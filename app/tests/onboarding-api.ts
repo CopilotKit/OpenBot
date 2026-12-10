@@ -312,6 +312,15 @@ export function serveOnboarding(
             : { current: null, accepted: null, acceptanceNeeded: false },
         );
       }
+      if (path === TERMS_ACCEPT_PATH && method === "POST") {
+        const version = String(body().version);
+        server.accepted += 1;
+        if (state.terms) state.terms.accepted = version;
+        return NativeResponse.json({
+          version,
+          acceptedAt: "2026-12-10T00:00:00Z",
+        });
+      }
       if (path === DEPLOYMENT_PATH) {
         if (server.failing.has("deployment")) return unavailable();
         return deploymentResponse(state.deployment);

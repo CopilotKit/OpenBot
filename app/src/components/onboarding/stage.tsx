@@ -1,5 +1,11 @@
-import { useReducedMotionConfig } from "motion/react";
-import { type ReactNode, useCallback, useState } from "react";
+import { motion, useReducedMotionConfig } from "motion/react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -47,3 +53,41 @@ export function useSequence(count: number): {
   );
   return { shown, next };
 }
+
+/**
+ * A part of a step that is not words (a card, a list, the buttons): it fades and rises in, then
+ * calls `onShown`, so the part after it can come in. With "reduce motion" it is there at once.
+ */
+export function Reveal({
+  children,
+  onShown,
+  className,
+}: {
+  children: ReactNode;
+  onShown?: () => void;
+  className?: string;
+}) {
+  const reduce = useReducedMotionConfig() ?? false;
+  const shown = useRef(onShown);
+  shown.current = onShown;
+  useEffect(() => {
+    if (reduce) {
+      shown.current?.();
+      return;
+    }
+    const timer = setTimeout(() => shown.current?.(), REVEAL_MS);
+    return () => clearTimeout(timer);
+  }, [reduce]);
+  return (
+    <motion.div
+      animate={{ opacity: 1, y: 0 }}
+      className={className}
+      initial={reduce ? false : { opacity: 0, y: 12 }}
+      transition={{ duration: REVEAL_MS / 1000, ease: "easeOut" }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+const REVEAL_MS = 400;

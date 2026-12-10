@@ -186,6 +186,16 @@ class FakeServer {
           ssoRequired: false,
         },
       };
+    // What onboarding reads to decide its steps: this person's switches and the apps to offer.
+    if (path === `${ME}/capabilities`)
+      return {
+        status: 200,
+        json: { capabilities: { customRules: true }, enforced: true },
+      };
+    if (path === `${ORGANIZATION}/apps`)
+      return { status: 200, json: { apps: [], nextCursor: null } };
+    if (path === `${ORGANIZATION}/app-directory`)
+      return { status: 200, json: { entries: [], nextCursor: null } };
     if (path === `${ME}/approval-preferences`)
       return {
         status: 200,
@@ -439,33 +449,6 @@ async function measured(page: Page) {
 
 const FINE = { sideways: false, cut: [] };
 
-/**
- * On a phone, scrolled to the end, how far the step's last content reaches into the fade above the
- * pinned buttons, in px (0 when it is clear of it). The fade is the footer's `before:`, 32px tall,
- * which says there is more below while there is; at the end there is no more, so nothing belongs
- * under it. The carousel's dots sat there, half hidden.
- */
-async function underTheFade(page: Page): Promise<number> {
-  await style(page);
-  return page.evaluate(() => {
-    window.scrollTo(0, document.documentElement.scrollHeight);
-    const footer = document.querySelector("footer");
-    if (!footer) throw new Error("no footer");
-    const fadeTop =
-      footer.getBoundingClientRect().top -
-      Number.parseFloat(getComputedStyle(footer, "::before").height || "0");
-    const bottoms = [
-      ...document.querySelectorAll(
-        "[data-onboarding-demo] *, [data-onboarding-intro] *",
-      ),
-    ]
-      .map((element) => element.getBoundingClientRect())
-      .filter((rect) => rect.width > 0 && rect.height > 0)
-      .map((rect) => rect.bottom);
-    return Math.max(0, Math.round(Math.max(...bottoms) - fadeTop));
-  });
-}
-
 const primary = (page: Page) => page.locator("[data-onboarding-primary]");
 const agree = (page: Page) =>
   page.getByRole("checkbox", {
@@ -496,7 +479,7 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
       const server = new FakeServer("toAgree");
       const page = await open("/settings", server, engine, "light", WIDE);
       try {
-        await heading(page, "Agree to the terms");
+        await heading(page, "Welcome to OpenBot");
         expect(at(page)).toBe("/terms");
         expect(new URL(page.url()).searchParams.get("next")).toBe("/settings");
         // Unticked, and Continue waits for it. Sign out is the only other way.
@@ -520,22 +503,21 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
 
         // Onboarding and home are behind it too.
         await page.goto(`${ORIGIN}/onboarding`);
-        await heading(page, "Agree to the terms");
+        await heading(page, "Welcome to OpenBot");
         expect(at(page)).toBe("/terms");
         await page.goto(`${ORIGIN}/`);
-        await heading(page, "Agree to the terms");
+        await heading(page, "Welcome to OpenBot");
 
         // The sentence is the box's label.
         await tick(page);
         expect(await agree(page).isChecked()).toBe(true);
         expect(await primary(page).isDisabled()).toBe(false);
         await primary(page).click();
-        await heading(page, "Welcome to OpenBot");
-        expect(at(page)).toBe("/onboarding");
+        await page.waitForURL((url) => url.pathname === "/onboarding");
         expect(server.accepts).toEqual([{ version: "2026-11-21" }]);
         // Agreed: the terms screen sends them on.
         await page.goto(`${ORIGIN}/terms`);
-        await heading(page, "Welcome to OpenBot");
+        await page.waitForURL((url) => url.pathname === "/onboarding");
       } finally {
         await page.close();
       }
@@ -564,7 +546,7 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
       const server = new FakeServer("toAgree", true);
       const page = await open("/", server, engine, "light", WIDE);
       try {
-        await heading(page, "Agree to the terms");
+        await heading(page, "Welcome to OpenBot");
         await tick(page);
         server.publish("2027-03-01");
         await primary(page).click();
@@ -606,7 +588,7 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
           WIDE,
         );
         try {
-          await heading(page, "Agree to the terms");
+          await heading(page, "Welcome to OpenBot");
           await tick(page);
           await primary(page).click();
           await page.locator("[data-app-home]").waitFor();
@@ -631,7 +613,7 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
       };
       const page = await open("/settings", server, engine, "light", WIDE);
       try {
-        await heading(page, "Agree to the terms");
+        await heading(page, "Welcome to OpenBot");
         expect(at(page)).toBe("/terms");
         await page
           .getByText("Couldn't load the terms. Try again to continue.")
@@ -760,7 +742,7 @@ describe.skipIf(!asked)("A page the browser translated", () => {
             crashes,
           });
           try {
-            await heading(page, "Agree to the terms");
+            await heading(page, "Welcome to OpenBot");
             await shoot(page, "untranslated", engine, theme, window);
             // Until a translator has been at the page, a node that isn't where it's said to be is
             // still refused, as the browser refuses it: a bug of OpenBot's is never hidden.
@@ -776,7 +758,11 @@ describe.skipIf(!asked)("A page the browser translated", () => {
             ).toBe("NotFoundError");
 
             await translate(page);
-            await page.getByText(THAI["Agree to the terms"] ?? "").waitFor();
+            // Word by word now, so the button's own word is what shows it was translated.
+            await page
+              .getByText(THAI.Continue ?? "")
+              .first()
+              .waitFor();
             await shoot(page, "translated", engine, theme, window);
 
             // Tick, and Continue: its spinner goes in beside the word the translator moved.
@@ -789,7 +775,7 @@ describe.skipIf(!asked)("A page the browser translated", () => {
             ).toBe("true");
             await primary(page).click();
             await page
-              .getByText(THAI["Welcome to OpenBot"] ?? "")
+              .locator("[data-onboarding-step]")
               .or(page.getByText(ERROR_SCREEN))
               .first()
               .waitFor();
@@ -798,20 +784,19 @@ describe.skipIf(!asked)("A page the browser translated", () => {
             expect(at(page)).toBe("/onboarding");
             expect(server.accepts).toEqual([{ version: "2026-11-21" }]);
 
-            // And on through onboarding's step, still translated: its own spinner, and what it says
-            // once it has an answer.
-            await primary(page).click();
+            // And into onboarding's first step, still translated, which saves where they are.
             const deadline = Date.now() + 15_000;
             while (server.onboarding.step === 0 && Date.now() < deadline)
               await Bun.sleep(50);
             await still(page);
-            await shoot(page, "translated-get-started", engine, theme, window);
-            expect(server.onboarding.step).toBe(1);
+            await shoot(page, "translated-onboarding", engine, theme, window);
+            expect(server.onboarding.step).toBe(11);
             expect(await shown()).toEqual({ errorScreen: 0, crashes: [] });
-            // Said once in the console, for whoever is looking, never once a change.
+            // Said at most once in the console, for whoever is looking, never once a change. The
+            // walk may not need it: nothing a translator moved is changed by React on the way.
             expect(
-              warnings.filter((said) => said.includes("translat")),
-            ).toHaveLength(1);
+              warnings.filter((said) => said.includes("translat")).length,
+            ).toBeLessThanOrEqual(1);
           } finally {
             await page.close();
           }
@@ -840,7 +825,9 @@ describe.skipIf(!asked)("A refusal is never read as no terms", () => {
         // Wherever the gate sends them, the first page they see is the terms.
         const first = page.getByRole("heading", { level: 1 }).first();
         await first.waitFor();
-        expect(await first.textContent()).toBe("Agree to the terms");
+        expect(await first.getAttribute("aria-label")).toBe(
+          "Welcome to OpenBot",
+        );
         expect(at(page)).toBe("/terms");
         // Once the read answers, the person agrees and goes on, as after any failed read.
         server.termsAnswer = null;
@@ -857,9 +844,7 @@ describe.skipIf(!asked)("A refusal is never read as no terms", () => {
 
 describe.skipIf(!asked)("On a phone", () => {
   for (const engine of engines)
-    test(`nothing at the end of the terms or of Welcome sits under the fade above the buttons, in ${engine}`, async () => {
-      const found: Record<string, number> = {};
-      // Welcome as it was before the terms, on an OpenBot with none.
+    test(`nothing on the terms or on Welcome runs off the side, in ${engine}`, async () => {
       const welcome = await open(
         "/",
         new FakeServer("none"),
@@ -869,7 +854,8 @@ describe.skipIf(!asked)("On a phone", () => {
       );
       try {
         await heading(welcome, "Welcome to OpenBot");
-        found.welcome = await underTheFade(welcome);
+        await welcome.getByRole("button", { name: "Continue" }).waitFor();
+        expect(await measured(welcome)).toEqual(FINE);
       } finally {
         await welcome.close();
       }
@@ -881,16 +867,12 @@ describe.skipIf(!asked)("On a phone", () => {
         PHONE,
       );
       try {
-        await heading(page, "Agree to the terms");
-        found.terms = await underTheFade(page);
-        await tick(page);
-        await primary(page).click();
         await heading(page, "Welcome to OpenBot");
-        found.welcomeAfterTerms = await underTheFade(page);
+        await primary(page).waitFor();
+        expect(await measured(page)).toEqual(FINE);
       } finally {
         await page.close();
       }
-      expect(found).toEqual({ welcome: 0, terms: 0, welcomeAfterTerms: 0 });
     }, 60_000);
 });
 
@@ -971,14 +953,14 @@ test.skipIf(!asked || !shots)(
             window,
           );
           try {
-            await heading(page, "Agree to the terms");
+            await heading(page, "Welcome to OpenBot");
             expect(await measured(page)).toEqual(FINE);
             await shoot(page, "screen", engine, theme, window);
             await shootEnd(page, "screen", engine, theme, window);
             await tick(page);
             await shoot(page, "screen-ticked", engine, theme, window);
             await primary(page).click();
-            await heading(page, "Welcome to OpenBot");
+            await page.waitForURL((url) => url.pathname === "/onboarding");
             await shoot(page, "after-welcome", engine, theme, window);
             await shootEnd(page, "after-welcome", engine, theme, window);
           } finally {

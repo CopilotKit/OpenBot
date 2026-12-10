@@ -11,6 +11,7 @@ import * as React from "react";
 import { Stage } from "@/components/onboarding/stage";
 import { StepPlaceholder } from "@/components/onboarding/step-placeholder";
 import type { StepProps } from "@/components/onboarding/step-props";
+import { WelcomeStep } from "@/components/onboarding/welcome-step";
 import { Button } from "@/components/ui/button";
 import {
   aiConnectionRequired,
@@ -272,7 +273,7 @@ function OnboardingSteps({ facts }: { facts: OnboardingFacts }) {
   const screen = (() => {
     switch (current) {
       case "welcome":
-        return <StepPlaceholder {...props} title="Welcome" />;
+        return <WelcomeStep {...props} />;
       case "about":
         return <StepPlaceholder {...props} title="About you" />;
       case "ai":
