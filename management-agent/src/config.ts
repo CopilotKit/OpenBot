@@ -70,6 +70,15 @@ export const AgentConfig = z
         statusUrl: z.url({ protocol: /^https?$/ }),
         /** The projected service account token the agent proves itself with. */
         tokenFile: z.string().startsWith("/"),
+        /**
+         * When platform mode applies. `always` (absent): from the start. `when-product-is-platform`:
+         * only once the product release it manages renders in platform mode (the bundle's
+         * `global.platformManagement.enabled`, which the server Deployment carries as
+         * OPENBOT_MANAGEMENT_AGENT=platform), never before: an agent that moved its own release ahead
+         * of the product would otherwise read a switch that is not there yet as off, and hold the
+         * very upgrade that brings the platform.
+         */
+        activation: z.enum(["always", "when-product-is-platform"]).optional(),
       })
       .optional(),
     product: z.strictObject({

@@ -123,6 +123,7 @@ afterAll(() => {
 function agent(
   statusUrl: string,
   chart: "bundle" | "intelligence",
+  activation?: "always" | "when-product-is-platform",
 ): ReadyAgent {
   const config = AgentConfig.parse({
     managementUrl: url,
@@ -132,7 +133,7 @@ function agent(
     commandPublicKey: fleet.publicKey,
     window: null,
     agentNamespace: "openbot-system",
-    platform: { statusUrl, tokenFile },
+    platform: { statusUrl, tokenFile, ...(activation ? { activation } : {}) },
     product: {
       chart,
       releaseName: chart === "intelligence" ? "intelligence" : "openbot",
@@ -615,6 +616,73 @@ describe("a standalone Intelligence", () => {
       expect(order.length).toBe(1);
       void fake;
       void logs;
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("the managed agent beside a bundle turns platform mode on by itself", () => {
+  test(
+    "only once the bundle renders in platform mode, never before, and says so",
+    async () => {
+      fleet.platformHeartbeat = true;
+      fleet.desired = null;
+      fleet.unsignedDesired = undefined;
+      const { api, kube } = await cluster();
+      const { fake, statusUrl } = platform();
+      fake.status.management.upgrades = "off";
+      const server = (env: { name: string; value: string }[]) =>
+        api.put({
+          apiVersion: "apps/v1",
+          kind: "Deployment",
+          metadata: {
+            name: "openbot-server",
+            namespace: "openbot",
+            labels: {
+              "app.kubernetes.io/instance": "openbot",
+              "app.kubernetes.io/component": "server",
+            },
+          },
+          spec: {
+            replicas: 1,
+            template: { spec: { containers: [{ name: "server", env }] } },
+          },
+        });
+      server([{ name: "OPENBOT_MANAGEMENT_ENABLED", value: "true" }]);
+      const logs: { message: string }[] = [];
+      const ready = agent(statusUrl, "bundle", "when-product-is-platform");
+      const management = new ManagementAgent(
+        ready,
+        kube,
+        new ManagementClient(url, ready.credentials),
+        (message) => logs.push({ message }),
+      );
+      await management.tick();
+      await management.tick();
+      // The bundle before the platform: no switch read, so not off; nothing reported to Intelligence.
+      expect(fleet.heartbeats.at(-1)?.upgrades).toBe("on");
+      expect(fleet.heartbeats.at(-1)?.platform).toBeUndefined();
+      expect(fake.reports).toEqual([]);
+      expect(helmRelease(api)?.spec.suspend).not.toBe(false);
+
+      // The bundle now renders in platform mode.
+      server([
+        { name: "OPENBOT_MANAGEMENT_ENABLED", value: "true" },
+        { name: "OPENBOT_MANAGEMENT_AGENT", value: "platform" },
+      ]);
+      await management.tick();
+      expect(fleet.heartbeats.at(-1)?.upgrades).toBe("off");
+      expect(fake.reports.length).toBeGreaterThan(0);
+      expect(logs.map((entry) => entry.message)).toEqual(
+        expect.arrayContaining([
+          "platform mode waits: the product release does not render in platform mode yet",
+          "platform mode on: the product release renders in platform mode",
+        ]),
+      );
+      // Said once each, not every minute.
+      expect(
+        logs.filter((entry) => entry.message.startsWith("platform mode waits")),
+      ).toHaveLength(1);
     },
     TIMEOUT_MS,
   );

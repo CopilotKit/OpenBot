@@ -78,6 +78,7 @@ import {
   certificateRefused,
   PlatformLink,
   type PlatformReading,
+  productIsPlatform,
 } from "./platform";
 import {
   type AgentJournal,
@@ -190,6 +191,8 @@ export class ManagementAgent {
   readonly platform: PlatformLink | null;
   /** How CopilotKit's service last took this agent's certificate, for the platform report. */
   private certificate: "ok" | "refused" | "none" = "none";
+  /** Whether platform mode applied at the last heartbeat (`platformActive`); null before the first. */
+  private platformOn: boolean | null = null;
   /** Whether the opt-out was logged, so it is said once rather than every minute. */
   private optedOutSaid = false;
   /** How often the agent asks the platform whether Intelligence has reached a release. */
@@ -336,7 +339,9 @@ export class ManagementAgent {
     // reports upgrading rather than a journal that blocks.
     this.resumeAgentUpgrade(view.journal);
     // Platform mode: the switch, the opt-out and Intelligence's version, from the platform.
-    const platform = this.platform ? await this.platform.read() : null;
+    const platform = (await this.platformActive())
+      ? await this.platform?.read()
+      : null;
     if (platform?.optedOut) {
       // Disconnected on the platform: no heartbeat, no command, no upgrade, and never enrolled
       // again (design 3.2). The platform still hears from the agent, so it shows the state.
@@ -410,6 +415,40 @@ export class ManagementAgent {
     }
     // A command may have changed the state or the HelmRelease (a pause, a resume): read again.
     await this.reconcile(signed, handled ? undefined : view);
+  }
+
+  /**
+   * Whether platform mode applies this heartbeat. `when-product-is-platform`: only once the product
+   * release renders in platform mode, never before; logged when it turns on or off.
+   */
+  private async platformActive() {
+    const settings = this.config.platform;
+    if (!this.platform || !settings) return false;
+    if ((settings.activation ?? "always") === "always") return true;
+    const deployments = await this.kube
+      .list<Parameters<typeof productIsPlatform>[0][number]>(
+        this.config.product.namespace,
+        DEPLOYMENT,
+        `app.kubernetes.io/instance=${this.config.product.releaseName}`,
+      )
+      .catch(() => null);
+    // Unreadable: keep what it was, so a blip neither turns it on nor off.
+    if (deployments === null) return this.platformOn;
+    const on = productIsPlatform(deployments, this.config.product.releaseName);
+    if (on !== this.platformOn)
+      this.log(
+        on
+          ? "platform mode on: the product release renders in platform mode"
+          : this.platformOn === null
+            ? "platform mode waits: the product release does not render in platform mode yet"
+            : "platform mode off: the product release no longer renders in platform mode",
+        {
+          release: this.config.product.releaseName,
+          namespace: this.config.product.namespace,
+        },
+      );
+    this.platformOn = on;
+    return on;
   }
 
   /** The agent's report to the platform (design 2.4): what it runs and what it last applied. */

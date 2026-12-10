@@ -229,3 +229,44 @@ export function certificateRefused(error: unknown) {
     )
   );
 }
+
+/** The env var the `openbot` chart renders on the server only in platform mode. */
+export const PLATFORM_MODE_ENV = "OPENBOT_MANAGEMENT_AGENT";
+
+interface ProductDeployment {
+  metadata: { name: string; labels?: Record<string, string> };
+  spec?: {
+    template?: {
+      spec?: {
+        containers?: {
+          name: string;
+          env?: { name: string; value?: string }[];
+        }[];
+      };
+    };
+  };
+}
+
+/**
+ * Whether the product release renders in platform mode: one of its own Deployments (the release's
+ * `app.kubernetes.io/instance`) carries OPENBOT_MANAGEMENT_AGENT=platform, which the `openbot` chart
+ * renders only when `global.platformManagement.enabled` is true. Read from the Deployments the agent
+ * already lists: no Secret, no Helm release record.
+ */
+export function productIsPlatform(
+  deployments: ProductDeployment[],
+  releaseName: string,
+) {
+  return deployments.some(
+    (deployment) =>
+      deployment.metadata.labels?.["app.kubernetes.io/instance"] ===
+        releaseName &&
+      (deployment.spec?.template?.spec?.containers ?? []).some((container) =>
+        (container.env ?? []).some(
+          (variable) =>
+            variable.name === PLATFORM_MODE_ENV &&
+            variable.value === "platform",
+        ),
+      ),
+  );
+}
