@@ -74,11 +74,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-async function open(
-  view: View,
-  theme: Theme,
-  width: number,
-): Promise<Page> {
+async function open(view: View, theme: Theme, width: number): Promise<Page> {
   if (!browser) throw new Error("no browser");
   const page = await browser.newPage({
     viewport: { width, height: 1000 },
@@ -199,10 +195,7 @@ describe.skipIf(!asked)("one clock on every proactive screen", () => {
         const page = await open("settings", theme, width);
         try {
           const schedule = page.locator("[data-settings-row=schedule]");
-          await page
-            .getByText(DRAWN.settings)
-            .first()
-            .waitFor();
+          await page.getByText(DRAWN.settings).first().waitFor();
           await schedule.getByText(/Next: /).waitFor();
           await page
             .locator("[data-screen=status-card]")

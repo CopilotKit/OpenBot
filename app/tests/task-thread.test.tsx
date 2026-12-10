@@ -766,7 +766,8 @@ test("last activity moves when the task does something, and keeps ageing when it
   expect(lastActivityOf(view)).toMatch(/^Last activity 5\d\sseconds\sago$/);
   // The task says and does nothing: the same stamp reads older as the seconds pass, by itself.
   await waitFor(
-    () => expect(lastActivityOf(view)).toBe("Last activity 1\u00A0minute\u00A0ago"),
+    () =>
+      expect(lastActivityOf(view)).toBe("Last activity 1\u00A0minute\u00A0ago"),
     { timeout: 6_000 },
   );
   // It takes a step: the stamp moves, and the card shows it on its next read.

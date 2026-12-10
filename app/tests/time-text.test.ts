@@ -47,7 +47,12 @@ describe("a time or a date is written whole", () => {
         formatTime(AT, { ...ZONE, timeStyle: "short" }, locale),
         formatTime(
           AT,
-          { ...ZONE, hour: "numeric", minute: "2-digit", timeZoneName: "short" },
+          {
+            ...ZONE,
+            hour: "numeric",
+            minute: "2-digit",
+            timeZoneName: "short",
+          },
           locale,
         ),
         formatDate(AT, ZONE, locale),
@@ -84,9 +89,7 @@ describe("a time or a date is written whole", () => {
         expect(pieces.length).toBeLessThanOrEqual(3);
         // ...and the time, written alone, is whole inside it.
         const alone = formatTime(AT, { ...ZONE, ...time }, locale);
-        expect(both.replace(/\s/gu, " ")).toContain(
-          alone.replace(/\s/gu, " "),
-        );
+        expect(both.replace(/\s/gu, " ")).toContain(alone.replace(/\s/gu, " "));
         expect(both).toContain(alone);
       }
     });
@@ -152,10 +155,16 @@ function files(dir: string): string[] {
   }
   return entries.flatMap((name) => {
     const path = join(dir, name);
-    if (name === "node_modules" || name === "shared-copy" || name === "generated")
+    if (
+      name === "node_modules" ||
+      name === "shared-copy" ||
+      name === "generated"
+    )
       return [];
     if (statSync(path).isDirectory()) return files(path);
-    return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
+    return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name)
+      ? [path]
+      : [];
   });
 }
 

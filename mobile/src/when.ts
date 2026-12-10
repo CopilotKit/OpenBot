@@ -15,8 +15,7 @@ export function shortWhen(iso: string | null | undefined, now = new Date()) {
       minute: "2-digit",
     });
   if (days === 1) return "Yesterday";
-  if (days > 1 && days < 7)
-    return formatDate(date, { weekday: "long" });
+  if (days > 1 && days < 7) return formatDate(date, { weekday: "long" });
   return formatDate(date, {
     month: "short",
     day: "numeric",

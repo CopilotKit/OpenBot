@@ -30,7 +30,9 @@ describe("a schedule kept in Pacific Time, read on a device set to UTC", () => {
     expect(sayNext("2026-12-10T22:23:00Z", LA)).toBe(
       "Today at 2:23\u00A0PM Pacific Time",
     );
-    expect(sayClock("2026-12-10T22:23:00Z", LA)).toBe("2:23\u00A0PM Pacific Time");
+    expect(sayClock("2026-12-10T22:23:00Z", LA)).toBe(
+      "2:23\u00A0PM Pacific Time",
+    );
     expect(sayTimeOfDay("2026-12-10T22:23:00Z", LA)).toBe(
       "2:23\u00A0PM Pacific Time",
     );
@@ -89,6 +91,8 @@ describe("a device on the same clock as the schedule", () => {
   test("no kept zone yet: the device's clock, unnamed", () => {
     const clock = { zone: null, device: "UTC", now: NOW, locale: "en-US" };
     expect(scheduleZoneNamed(clock)).toBeNull();
-    expect(sayNext("2026-12-10T22:23:00Z", clock)).toBe("Today at 10:23\u00A0PM");
+    expect(sayNext("2026-12-10T22:23:00Z", clock)).toBe(
+      "Today at 10:23\u00A0PM",
+    );
   });
 });
