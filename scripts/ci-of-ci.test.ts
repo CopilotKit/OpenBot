@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ciOfCi } from "./ci-of-ci";
+import { checks, ciOfCi } from "./ci-of-ci";
 
 const ROOT = join(import.meta.dir, "..");
 let dir: string | undefined;
@@ -62,5 +62,84 @@ describe("the CI-of-CI set is derived from what each test reads", () => {
       "scripts/ci-of-ci.test.ts",
     ])
       expect(set).toContain(file);
+  });
+});
+
+/**
+ * An admin merge at head skips CI's own format, lint and type jobs, so `run` checks the files the
+ * change touched: on openbot-backend, #1577 merged a test file biome then failed on main.
+ */
+describe("`run` checks the format, lint and types of what changed", () => {
+  const git = (root: string, ...args: string[]) => {
+    const run = Bun.spawnSync(["git", ...args], { cwd: root, stderr: "pipe" });
+    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+  };
+  /** A repository on `base` with `before`, then a branch commit that writes `after`. */
+  function change(
+    before: Record<string, string>,
+    after: Record<string, string>,
+  ) {
+    const root = tree(before);
+    git(root, "init", "-q", "-b", "base");
+    git(root, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A");
+    git(
+      root,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "base",
+    );
+    git(root, "checkout", "-q", "-b", "change");
+    for (const [path, text] of Object.entries(after)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    git(root, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A");
+    git(
+      root,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-q",
+      "-m",
+      "change",
+    );
+    return root;
+  }
+  const failed = (results: ReturnType<typeof checks>) =>
+    results.filter((check) => !check.ok).map((check) => check.name);
+
+  test("a misformatted changed file fails it, and names the file", () => {
+    const root = change({}, { "scripts/added.ts": "export  const a =1\n" });
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual(["format and lint"]);
+    expect(results[0]?.output).toContain("scripts/added.ts");
+  });
+
+  test("a type error on a line the change wrote fails it; one it did not touch does not", () => {
+    const root = change(
+      { "scripts/old.ts": 'export const old: number = "debt";\n' },
+      {
+        "scripts/old.ts":
+          'export const old: number = "debt";\nexport const more = 1;\n',
+        "scripts/new.ts": 'export const added: number = "wrong";\n',
+      },
+    );
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual(["types"]);
+    expect(results[1]?.output).toContain("scripts/new.ts");
+    expect(results[1]?.output).not.toContain("scripts/old.ts");
+  });
+
+  test("a clean change passes", () => {
+    const root = change({}, { "scripts/clean.ts": "export const a = 1;\n" });
+    expect(failed(checks(root, "base"))).toEqual([]);
   });
 });

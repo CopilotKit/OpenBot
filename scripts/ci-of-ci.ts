@@ -8,12 +8,22 @@
  * main's End to end went red on a CI-only change that had passed the list (10 December 2026).
  *
  *   bun scripts/ci-of-ci.ts          lists the set, one path per line
- *   bun scripts/ci-of-ci.ts run      runs the set, each file from its own package (its bunfig)
+ *   bun scripts/ci-of-ci.ts run      runs the set, each file from its own package (its bunfig), then
+ *                                    format, lint and types of the files changed against
+ *                                    origin/main (CI_OF_CI_BASE): an admin merge skips CI's own jobs
  *
+
  * Run it before any CI-only merge (CONTRIBUTING.md). tests/ci-of-ci.test.ts holds the derivation to a
  * test that reads a workflow only through a helper.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 /** What makes a file read CI: a path under .github/, or a CI script. */
@@ -115,6 +125,206 @@ function packageOf(root: string, file: string): string {
   return at.startsWith(root) ? at : root;
 }
 
+// --- Format, lint and types of what changed --------------------------------------------------------
+//
+// A CI-only merge at head skips CI's own format, lint and type jobs, so `run` does them too, on the
+// files changed against the base: #1577 merged a test file biome then failed on main (10 December).
+
+export type Check = { name: string; ok: boolean; output: string };
+
+const TOOLS = join(import.meta.dir, "..", "node_modules", ".bin");
+const BIOME_FILES = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|jsonc|css)$/;
+const TS_FILES = /\.(ts|tsx|mts|cts)$/;
+
+function git(root: string, args: string[]): string {
+  const run = Bun.spawnSync(["git", ...args], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (run.exitCode !== 0)
+    throw new Error(`git ${args.join(" ")}: ${run.stderr.toString().trim()}`);
+  return run.stdout.toString();
+}
+
+/** The files changed against where this branch left `base`, committed or not, and their new lines. */
+export function changes(root: string, base: string) {
+  const from = git(root, ["merge-base", base, "HEAD"]).trim();
+  const lines = new Map<string, Set<number>>();
+  let file: string | undefined;
+  for (const line of git(root, [
+    "diff",
+    "-U0",
+    "--no-color",
+    "--diff-filter=ACMR",
+    from,
+  ]).split("\n")) {
+    const target = /^\+\+\+ b\/(.+)$/.exec(line);
+    if (target) {
+      file = target[1] as string;
+      lines.set(file, new Set());
+      continue;
+    }
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (hunk && file) {
+      const start = Number(hunk[1]);
+      const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
+      for (let n = start; n < start + count; n++) lines.get(file)?.add(n);
+    }
+  }
+  for (const untracked of git(root, [
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+  ])
+    .split("\n")
+    .filter(Boolean)) {
+    const count = readFileSync(join(root, untracked), "utf8").split(
+      "\n",
+    ).length;
+    lines.set(
+      untracked,
+      new Set(Array.from({ length: count }, (_, i) => i + 1)),
+    );
+  }
+  const files = [...lines.keys()]
+    .filter((f) => existsSync(join(root, f)))
+    .sort();
+  return { files, lines };
+}
+
+function spawn(cmd: string[], cwd: string, env: Record<string, string> = {}) {
+  const run = Bun.spawnSync(cmd, {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, ...env },
+  });
+  return {
+    code: run.exitCode,
+    output: `${run.stdout.toString()}${run.stderr.toString()}`,
+  };
+}
+
+/** Format and lint, as the repository's own `format:check` and `lint` do, on the changed files. */
+function biome(root: string, files: string[]): Check {
+  const targets = files.filter((f) => BIOME_FILES.test(f));
+  if (!targets.length)
+    return {
+      name: "format and lint",
+      ok: true,
+      output: "no file biome reads changed",
+    };
+  const run = spawn(
+    [
+      join(TOOLS, "biome"),
+      "check",
+      "--error-on-warnings",
+      "--no-errors-on-unmatched",
+      "--files-ignore-unknown=true",
+      ...targets,
+    ],
+    root,
+  );
+  return { name: "format and lint", ok: run.code === 0, output: run.output };
+}
+
+/** The nearest folder at or above a file, inside root, with a tsconfig.json; root if none. */
+function projectOf(root: string, file: string): string {
+  let at = dirname(join(root, file));
+  while (
+    at.startsWith(root) &&
+    at !== root &&
+    !existsSync(join(at, "tsconfig.json"))
+  )
+    at = dirname(at);
+  return at.startsWith(root) ? at : root;
+}
+
+/**
+ * Types of the changed TypeScript, each project's files under that project's own tsconfig.json
+ * (a config of its own beside it, holding only those files, so the check stays in memory), or under
+ * strict defaults where no project holds them. An error fails it only on a line the change wrote,
+ * so a file's older debt does not block a change to it; an error with no file (a broken config, a
+ * missing type package) always fails: a checker that did not run must not pass.
+ */
+function types(root: string, changed: ReturnType<typeof changes>): Check {
+  const groups = new Map<string, string[]>();
+  for (const file of changed.files.filter((f) => TS_FILES.test(f))) {
+    const project = projectOf(root, file);
+    groups.set(project, [...(groups.get(project) ?? []), file]);
+  }
+  if (!groups.size)
+    return { name: "types", ok: true, output: "no TypeScript changed" };
+  const problems: string[] = [];
+  for (const [project, files] of groups) {
+    const own = join(project, "tsconfig.json");
+    const config = join(project, "tsconfig.ci-of-ci.json");
+    const options = {
+      noEmit: true,
+      composite: false,
+      incremental: false,
+      declaration: false,
+      skipLibCheck: true,
+    };
+    const defaults = {
+      target: "ESNext",
+      module: "Preserve",
+      moduleResolution: "bundler",
+      strict: true,
+      allowImportingTsExtensions: true,
+      resolveJsonModule: true,
+      esModuleInterop: true,
+      lib: ["ESNext", "DOM"],
+      ...(existsSync(join(root, "node_modules", "@types", "bun"))
+        ? { types: ["bun"] }
+        : {}),
+    };
+    writeFileSync(
+      config,
+      JSON.stringify({
+        ...(existsSync(own) ? { extends: own } : {}),
+        compilerOptions: { ...(existsSync(own) ? {} : defaults), ...options },
+        files: files.map((f) => join(root, f)),
+        include: [],
+      }),
+    );
+    try {
+      const run = spawn(
+        [join(TOOLS, "tsc"), "--pretty", "false", "-p", config],
+        root,
+        {
+          NODE_OPTIONS: "--max-old-space-size=6144",
+        },
+      );
+      for (const line of run.output.split("\n")) {
+        const at = /^(\S[^(]*)\((\d+),\d+\): error TS\d+/.exec(line);
+        if (at) {
+          const file = relative(root, resolve(root, at[1] as string));
+          if (changed.lines.get(file)?.has(Number(at[2]))) problems.push(line);
+        } else if (/error TS\d+/.test(line)) problems.push(line);
+      }
+      if (run.code !== 0 && !/error TS\d+/.test(run.output))
+        problems.push(
+          `tsc stopped without a diagnostic (${relative(root, project) || "."}):\n${run.output.slice(-2000)}`,
+        );
+    } finally {
+      rmSync(config, { force: true });
+    }
+  }
+  return {
+    name: "types",
+    ok: problems.length === 0,
+    output: problems.join("\n"),
+  };
+}
+
+/** Format, lint and types of what changed against `base`. */
+export function checks(root: string, base: string): Check[] {
+  const changed = changes(root, base);
+  return [biome(root, changed.files), types(root, changed)];
+}
+
 if (import.meta.main) {
   const root = resolve(import.meta.dir, "..");
   const set = ciOfCi(root);
@@ -143,6 +353,16 @@ if (import.meta.main) {
         },
       );
       if (run.exitCode !== 0) failed = true;
+    }
+    const base = process.env.CI_OF_CI_BASE || "origin/main";
+    for (const check of checks(root, base)) {
+      process.stderr.write(
+        `\n== ${check.name} (changed against ${base}): ${check.ok ? "passed" : "FAILED"}\n`,
+      );
+      if (!check.ok) {
+        process.stderr.write(`${check.output}\n`);
+        failed = true;
+      }
     }
     process.exit(failed ? 1 : 0);
   }
