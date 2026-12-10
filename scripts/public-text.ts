@@ -9,14 +9,15 @@
  * - a word with hyphens (`a-b`), lowercased, whose hash is listed;
  * - a path's first two segments (`a/b`), lowercased, wherever a path starts, whose hash is listed.
  *
- * Mentions already on main when the check began are listed per file in
- * .github/public-text-baseline.json, with their count: a file may only go down from there, and
- * every other file holds none. A change that adds one fails scripts/public-text.test.ts; say what
+ * The few mentions that cannot go are listed per file in .github/public-text-baseline.json, each
+ * with its count and why: a file may only go down from there, and every other file holds none. A change that adds one fails scripts/public-text.test.ts; say what
  * the code does instead (the server, its API, the published image).
  *
  * Usage:
  *   bun scripts/public-text.ts             each file over its baseline, and the line; exits 1 on any
  *   bun scripts/public-text.ts baseline    writes the baseline from the tree as it is (only to shrink it)
+ *   bun scripts/public-text.ts text        the pull request's title and description (CI's `release note`
+ *                                          job), or a merge group's commit message: exits 1 on any
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -66,6 +67,9 @@ export const BASELINE = ".github/public-text-baseline.json";
 /** The check's own files: the hashes, and the baseline's paths. */
 const SELF = new Set(["scripts/public-text.ts", BASELINE]);
 
+/** Binary as git judges it: a NUL in the first 8000 bytes. A NUL further in is still text. */
+const binary = (text: string) => text.slice(0, 8000).includes("\u0000");
+
 /** Every tracked file's count of mentions, text files only, the check's own left out. */
 export function count(root = ROOT): Record<string, number> {
   const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });
@@ -78,14 +82,16 @@ export function count(root = ROOT): Record<string, number> {
     } catch {
       continue; // a submodule or a path git lists that is not a file here
     }
-    if (text.includes("\u0000")) continue; // binary
+    if (binary(text)) continue;
     const found = mentions(text).length;
     if (found) counts[path] = found;
   }
   return counts;
 }
 
-export type Baseline = { $comment: string; files: Record<string, number> };
+/** A file allowed its mentions, how many, and why they cannot go. */
+export type Allowed = { count: number; why: string };
+export type Baseline = { $comment: string; files: Record<string, Allowed> };
 
 export function readBaseline(root = ROOT): Baseline {
   return JSON.parse(readFileSync(join(root, BASELINE), "utf8")) as Baseline;
@@ -96,13 +102,62 @@ export function over(
   counts: Record<string, number>,
   baseline: Baseline,
 ): string[] {
+  const allowed = (path: string) => baseline.files[path]?.count ?? 0;
   return Object.entries(counts)
-    .filter(([path, n]) => n > (baseline.files[path] ?? 0))
-    .map(([path, n]) => `${path}: ${n} (allowed ${baseline.files[path] ?? 0})`)
+    .filter(([path, n]) => n > allowed(path))
+    .map(([path, n]) => `${path}: ${n} (allowed ${allowed(path)})`)
     .sort();
 }
 
+/**
+ * A pull request's own text, which a squash merge makes the commit message on main: its title and
+ * description, read fresh (an edit after CI started counts), or a merge group's commit message from
+ * the event. `gh` reads the pull request; nothing of the pull request's code runs for it.
+ */
+export function pullRequestText(
+  event: {
+    pull_request?: { number: number };
+    merge_group?: { head_commit?: { message?: string } };
+  },
+  repository: string,
+): string {
+  if (event.merge_group) return event.merge_group.head_commit?.message ?? "";
+  const number = event.pull_request?.number;
+  if (!number) return "";
+  const read = Bun.spawnSync([
+    "gh",
+    "api",
+    `repos/${repository}/pulls/${number}`,
+    "--jq",
+    '"\\(.title)\\n\\n\\(.body // "")"',
+  ]);
+  if (read.exitCode !== 0)
+    throw new Error(
+      `Could not read pull request ${number}: ${read.stderr.toString().trim()}`,
+    );
+  return read.stdout.toString();
+}
+
 if (import.meta.main) {
+  if (process.argv[2] === "text") {
+    // The pull request's title and description, or the merge group's commit message.
+    const event = JSON.parse(
+      readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"),
+    );
+    const lines = mentions(
+      pullRequestText(event, process.env.GITHUB_REPOSITORY ?? ""),
+    );
+    if (lines.length) {
+      console.log(
+        `::error title=Public text::The pull request's title or description names something that is not public (lines ${[...new Set(lines)].join(", ")}). A squash merge makes it the commit message on main: say what the change does instead, and edit the description.`,
+      );
+      process.exit(1);
+    }
+    console.log(
+      "The pull request's title and description name nothing that is not public.",
+    );
+    process.exit(0);
+  }
   const counts = count();
   if (process.argv[2] === "baseline") {
     const previous = readBaseline();
@@ -110,7 +165,13 @@ if (import.meta.main) {
     const files = Object.fromEntries(
       Object.entries(counts)
         .filter(([path]) => path in previous.files)
-        .map(([path, n]) => [path, Math.min(n, previous.files[path] ?? 0)])
+        .map(([path, n]) => [
+          path,
+          {
+            ...previous.files[path],
+            count: Math.min(n, previous.files[path]?.count ?? 0),
+          },
+        ])
         .sort(([a], [b]) => (a as string).localeCompare(b as string)),
     );
     writeFileSync(
