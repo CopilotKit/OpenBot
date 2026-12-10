@@ -78,6 +78,12 @@ export type StoredThread = {
    */
   noAnswer?: true;
   /**
+   * Set when the store answered that it holds no such thread (404), told apart from a read that
+   * failed. A subagent's thread is made only once it starts, so a stopped subtask with none never
+   * began. With the runner's own store an unknown thread answers 200 with no messages instead.
+   */
+  missing?: true;
+  /**
    * Set when the store refused the read because this person asked too much of OpenBot at once (429),
    * with the `Retry-After` it gave. Nothing is lost: the history is there to read a little later.
    * A shared read waits that long, doubled for each refusal in a row, before it asks again
@@ -104,6 +110,9 @@ const NO_ANSWER_THREAD: StoredThread = {
 };
 
 const THREAD_MESSAGES_DEADLINE_MS = 1500;
+
+/** The store holds no such thread. */
+const NOT_FOUND = 404;
 
 /**
  * How long a shared read of a thread's history is let run before it is given up.
@@ -235,6 +244,8 @@ async function fetchThread(
         ...UNAVAILABLE_THREAD,
         tooManyRequests: { retryAfterMs: retryAfterOf(response) },
       };
+    if (response.status === NOT_FOUND)
+      return { ...UNAVAILABLE_THREAD, missing: true };
     if (!response.ok) return UNAVAILABLE_THREAD;
     const body: unknown = await response.json();
     const stored =

@@ -743,6 +743,10 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
     notConnectedText(event) ??
     (heldForReview(event) ? "Waiting for a person" : undefined) ??
     CHANGE_OUTCOME_WORDS[changeOutcomeOf(payload) ?? ""] ??
+    // A subtask its turn's stop ended is stopped, as its row in the conversation says: not a failure.
+    (event.eventType === "agent.subagent_failed" && payload.reason === "stopped"
+      ? "Stopped"
+      : undefined) ??
     (legacy ? undefined : DECISIONS[event.eventType]) ??
     (outcome === "refused"
       ? "Blocked"
