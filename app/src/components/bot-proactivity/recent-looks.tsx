@@ -1,3 +1,7 @@
+import {
+  lookReadSentence,
+  lookWakeSentence,
+} from "@openbot/shared/proactivity-look-words";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
@@ -80,39 +84,15 @@ function lastLooks(checks: readonly ProactiveSetting[]) {
   });
 }
 
-/** What woke a look, in a few words. A kind this app doesn't know yet reads as a look. */
-function wokeBy(look: ProactivityLook): string {
-  switch (look.wake.source) {
-    case "schedule":
-      return "On its schedule";
-    case "brief":
-      return "For your morning brief";
-    case "event":
-      return look.wake.event
-        ? `${look.wake.event.app}: ${look.wake.event.name}`
-        : "An app event";
-    case "bot_report":
-      return "A Bot reported";
-    case "in_flight":
-      return "Something in flight changed";
-    case "run_now":
-      return "Run now";
-    default:
-      return "A look";
-  }
-}
-
+/** When it looked: what woke it is the first sentence under it. */
 export function lookTitle(look: ProactivityLook): string {
-  return `${wokeBy(look)} · ${relativeTime(look.startedAt)}`;
+  return relativeTime(look.startedAt);
 }
 
-/** How a look ended and what it read, in one line. */
+/** What woke it, how it ended and what it read, each a whole sentence (shared/proactivity-look-words.ts). */
 export function lookDescription(look: ProactivityLook): string {
-  const { outcome, reads } = look;
-  const read =
-    reads.apps.length > 0
-      ? `Read ${reads.apps.map((app) => app.app).join(", ")}.`
-      : null;
+  const { outcome } = look;
+  const read = lookReadSentence(look);
   const ended = (() => {
     switch (outcome.state) {
       case "running":
@@ -137,5 +117,7 @@ export function lookDescription(look: ProactivityLook): string {
         return outcome.why ?? "";
     }
   })();
-  return [ended, read].filter(Boolean).join(" ");
+  // An event checked and not woken for says what it checked in its own sentence above.
+  const woke = outcome.state === "not_woken" ? null : lookWakeSentence(look);
+  return [woke, ended, read].filter(Boolean).join(" ");
 }

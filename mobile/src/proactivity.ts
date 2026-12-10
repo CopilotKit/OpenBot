@@ -27,6 +27,8 @@ import {
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
+  lookSentences,
+  lookWakeSentence,
 } from "./shared-copy/tool-name";
 import { momentWhen, shortWhen } from "./when";
 
@@ -518,80 +520,59 @@ export function wakeUpLine(
   };
 }
 
-/** What woke a look (listProactivityActivity), in a phrase. A source this app doesn't know reads as "Woken". */
+/**
+ * What woke a look (listProactivityActivity), in one sentence: "Looked because you pressed Look now." The web
+ * app's words, from shared/proactivity-look-words.ts.
+ */
 export function wakeWords(wake: ProactivityWake): string {
-  switch (wake.source) {
-    case "schedule":
-      return "On its schedule";
-    case "brief":
-      return "Morning brief";
-    case "event":
-      return wake.event
-        ? [wake.event.app, wake.event.name].filter(Boolean).join(": ")
-        : "An app event";
-    case "bot_report": {
-      const names = (wake.fromBots ?? []).map((bot) => bot.name);
-      return names.length
-        ? `Report from ${names.join(", ")}`
-        : "A Bot's report";
-    }
-    case "in_flight":
-      return wake.inFlight?.title?.trim() || "Something in flight changed";
-    case "run_now":
-      return "Run now";
-    default:
-      return "Woken";
-  }
+  return lookWakeSentence({ wake });
 }
 
-/** How a look came out, in a phrase. A state this app doesn't know reads as "Looked". */
-function outcomeWords({ outcome }: ProactivityLook): string {
+/** How a look came out, in a sentence. A state this app doesn't know says nothing more. */
+function outcomeWords({ outcome }: ProactivityLook): string | null {
   const why = outcome.why?.trim();
+  const things = (count: number) =>
+    count === 1 ? "1 thing" : `${count} things`;
   switch (outcome.state) {
     case "running":
-      return "Looking now";
+      return "Looking now.";
     case "quiet":
-      return "Nothing needed you";
+      return "Nothing needed you.";
     case "raised":
-      return `Raised ${outcome.raised}`;
+      return `Raised ${things(outcome.raised)}.`;
     case "held_back":
-      return outcome.heldBack ? `Held back ${outcome.heldBack}` : "Held back";
+      return outcome.heldBack
+        ? `Held back ${things(outcome.heldBack)}.`
+        : "Held back what it found.";
     case "skipped":
-      return why ? `Skipped: ${why}` : "Skipped";
+      return why ? `Skipped. ${why}` : "Skipped.";
     case "failed":
-      return why ? `Couldn't finish: ${why}` : "Couldn't finish";
+      return why ? `Couldn't finish. ${why}` : "Couldn't finish.";
     case "not_woken":
-      return why || "Didn't match, so it didn't look";
+      return why || "It didn't match, so it didn't look.";
     default:
-      return "Looked";
+      return null;
   }
 }
 
-/** A look's row: when and what woke it, then what the event was, how it came out, what it read and what it cost. */
+/**
+ * A look's row: when, then what woke it, what it read and what it cost, and how it came out, each a whole sentence
+ * (shared/proactivity-look-words.ts), as the web app's Activity says them.
+ */
 export function lookLine(look: ProactivityLook): {
   title: string;
   description: string;
 } {
-  const read = look.reads.apps.length
-    ? `Read ${look.reads.apps.map((one) => `${one.app} ${one.count}`).join(", ")}`
-    : look.reads.total
-      ? `${look.reads.total} reads`
-      : null;
-  const cost =
-    look.looks === 0
-      ? "No cost"
-      : look.looks === 1
-        ? "1 look"
-        : `${look.looks} looks`;
   return {
-    title: `${momentWhen(look.startedAt)} · ${wakeWords(look.wake)}`,
+    title: momentWhen(look.startedAt),
     description: [
-      look.wake.event?.summary?.trim() || null,
+      lookSentences(look),
+      look.wake.event?.summary?.trim()
+        ? `It was "${look.wake.event.summary.trim()}".`
+        : null,
       outcomeWords(look),
-      read,
-      cost,
     ]
       .filter(Boolean)
-      .join(" · "),
+      .join(" "),
   };
 }

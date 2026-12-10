@@ -1,3 +1,10 @@
+import {
+  botDaySentences,
+  lastThirtyDaysSentence,
+  lookSentences,
+  usageSentence,
+  wakeUsageTitle,
+} from "@openbot/shared/proactivity-look-words";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconArrowUp, IconRadar } from "@/components/icons";
@@ -45,18 +52,6 @@ import { SettingsReadCard } from "./settings-read-card";
 
 /** At most this many looks are drawn; the Bot is told the rest are there. */
 const SHOWN = 12;
-
-/** What woke a look, in the person's words. A wake-up this app doesn't know reads as "other". */
-const WAKE: Record<string, string> = {
-  schedule: "On its schedule",
-  brief: "Morning brief",
-  event: "A change in an app",
-  bot_report: "A Bot reported",
-  in_flight: "Something under way changed",
-  run_now: "Run now",
-};
-
-const wakeWords = (source: string) => WAKE[source] ?? "Other";
 
 /** How a look ended: the badge's words and its tone. */
 const ENDED: Record<
@@ -136,36 +131,15 @@ function Row({
   );
 }
 
-/** What woke a look, with who: "A Bot reported: Inbox, Calendar". */
-function wokeBy(look: ProactivityLook): string {
-  const words = wakeWords(look.wake.source);
-  const from = look.wake.fromBots?.map((bot) => bot.name) ?? [];
-  if (from.length > 0) return `${words}: ${from.join(", ")}`;
-  if (look.wake.event?.app) return `${words}: ${look.wake.event.app}`;
-  return words;
-}
-
-/** What a look cost: "1 look", "In your Chief of Staff's round", "Free". */
-function costOf(look: ProactivityLook): string {
-  if (look.round && !look.round.lead) return "In your Chief of Staff's round";
-  if (look.looks === 0) return "Cost no look";
-  return look.runNow ? "1 Run now look" : "1 look";
-}
-
 function LookRow({ look }: { look: ProactivityLook }) {
   const ended = ENDED[look.outcome.state] ?? {
     label: "Other",
     variant: "muted" as const,
   };
-  const reads =
-    look.reads.total > 0
-      ? look.reads.apps.length > 0
-        ? `Read ${look.reads.apps.map((app) => `${app.app} (${app.count})`).join(", ")}`
-        : `Read ${plural(look.reads.total, "thing")}`
-      : null;
+  // When, then what woke it, what it read and what it cost, each a whole sentence.
   const lines = [
-    `${relativeTime(look.startedAt)} · ${wokeBy(look)} · ${costOf(look)}`,
-    ...(reads ? [reads] : []),
+    relativeTime(look.startedAt),
+    lookSentences(look),
     ...(look.outcome.why ? [look.outcome.why] : []),
   ];
   return (
@@ -284,21 +258,14 @@ function UsageReport({ usage }: { usage: ProactivityUsage }) {
       >
         {today.byBot.map((row) => {
           const own = row.chiefOfStaff || row.allowanceUsed > 0;
-          const parts = [
-            plural(row.looks, "look"),
-            ...(row.inRounds > 0
-              ? [`${row.inRounds} in your Chief of Staff's rounds`]
-              : []),
-            ...(row.runNow > 0 ? [`${row.runNow} Run now`] : []),
-            ...(row.skipped > 0 ? [`${row.skipped} skipped`] : []),
-          ];
+
           return (
             <Row
               badge={chiefBadge(row.chiefOfStaff, row.bot)}
               bot={row.bot}
               id={row.bot.id}
               key={row.bot.id}
-              lines={[parts.join(" · ")]}
+              lines={[botDaySentences(row)]}
               title={row.bot.name}
             >
               {own ? (
@@ -325,7 +292,7 @@ function UsageReport({ usage }: { usage: ProactivityUsage }) {
           <div className="flex flex-wrap gap-1.5">
             {today.byWake.map((row) => (
               <Badge data-wake={row.wake} key={row.wake} variant="outline">
-                {`${wakeWords(row.wake)} · ${row.checks}`}
+                {`${wakeUsageTitle(row.wake)} · ${row.checks}`}
               </Badge>
             ))}
           </div>
@@ -355,11 +322,9 @@ export function ProactivityActivityCard({
   const looks = read?.looks ?? [];
   const caption = usage
     ? read?.usage
-      ? `${plural(read.usage.today.looks, "look")} today, ${read.usage.week.looks} this week`
+      ? usageSentence(read.usage.today.looks, read.usage.week.looks)
       : undefined
-    : looks.length > 0
-      ? `The last 30 days, ${plural(looks.length, "look")}${read?.more ? " and more" : ""}`
-      : "The last 30 days";
+    : lastThirtyDaysSentence(looks.length, Boolean(read?.more));
   return (
     <SettingsReadCard
       caption={caption}

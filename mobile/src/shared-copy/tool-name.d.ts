@@ -108,3 +108,27 @@ export const CHIEF_OF_STAFF_WHAT_IT_IS: string;
 
 /** A schedule's words in a picker's list, with the default marked: "Every 4 hours (default)". */
 export function scheduleChoiceLabel(minutes: number): string;
+
+/** A look, as its sentences need it (shared/proactivity-look-words.ts). */
+export type LookForWords = {
+  kind?: string;
+  wake: {
+    source: string;
+    event?: { app: string; name: string } | null;
+    fromBots?: readonly { name: string }[] | null;
+    inFlight?: { title?: string | null } | null;
+  };
+  reads: { total: number; apps: readonly { app: string; count: number }[] };
+  looks: number;
+  runNow?: boolean;
+  round?: { lead: boolean } | null;
+  chiefOfStaff?: boolean;
+};
+
+/** "Looked because you pressed Look now.": what woke a look, in one sentence. */
+export function lookWakeSentence(
+  look: Pick<LookForWords, "kind" | "wake" | "chiefOfStaff">,
+): string;
+
+/** What woke a look, what it read and what it cost, each a whole sentence. */
+export function lookSentences(look: LookForWords): string;

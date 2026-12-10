@@ -1,3 +1,10 @@
+import {
+  botWeekSentence,
+  checkedNotWokenSentence,
+  usageSentence,
+  wakeUsageTitle,
+  weekLooks,
+} from "@openbot/shared/proactivity-look-words";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
@@ -295,10 +302,9 @@ function BotsSection({
   );
 }
 
-/** "3 looks today · 14 this week", from the usage the activity log counts. */
+/** "3 looks today and 14 looks this week.", from the usage the activity log counts. */
 export function usageLine(usage: Usage): string {
-  const today = usage.today.looks;
-  return `${today} ${today === 1 ? "look" : "looks"} today · ${usage.week.looks} this week`;
+  return usageSentence(usage.today.looks, usage.week.looks);
 }
 
 /** Activity: a summary of how many looks there were, and a chevron to every one of them. */
@@ -310,8 +316,8 @@ function ActivitySection({ enabled }: { enabled: boolean }) {
         <SummaryRow
           description={
             usage.data
-              ? `${usageLine(usage.data)}. Every look, what it read, and what it held back.`
-              : "Every look, what it read, and what it held back."
+              ? `${usageLine(usage.data)} See every look, what it read and what it held back.`
+              : "See every look, what it read and what it held back."
           }
           link={<Link to="/chief-of-staff/settings/activity" />}
           slot="activity"
@@ -460,16 +466,6 @@ function WhatItWatchesSection({ chief }: { chief: Configured }) {
   );
 }
 
-/** A wake-up's kind, in the words the Usage rows use. A kind this app doesn't know is "Other". */
-const WAKE_NAMES: Record<string, string> = {
-  schedule: "Its schedule",
-  brief: "Morning brief",
-  event: "App events",
-  bot_report: "Bots' reports",
-  in_flight: "Things under way",
-  run_now: "Look now",
-};
-
 /**
  * Usage: read-only, how many looks were used today and this week, by Bot and by what woke them, and
  * the daily allowance each counts against. Counted from the same looks Activity lists.
@@ -502,9 +498,7 @@ function UsageSection({ enabled }: { enabled: boolean }) {
               <Fact
                 slot="usage-bot"
                 title={row.bot.name}
-                value={`${row.looks} ${row.looks === 1 ? "look" : "looks"} this week${
-                  row.inRounds > 0 ? ` · ${row.inRounds} in its rounds` : ""
-                }`}
+                value={botWeekSentence(row.looks, row.inRounds)}
               />
             </Fragment>
           ))}
@@ -513,8 +507,8 @@ function UsageSection({ enabled }: { enabled: boolean }) {
               <Separator />
               <Fact
                 slot="usage-wake"
-                title={`Woken by ${(WAKE_NAMES[row.wake] ?? "Other").toLowerCase()}`}
-                value={`${row.looks} ${row.looks === 1 ? "look" : "looks"} this week`}
+                title={wakeUsageTitle(row.wake)}
+                value={weekLooks(row.looks)}
               />
             </Fragment>
           ))}
@@ -524,7 +518,7 @@ function UsageSection({ enabled }: { enabled: boolean }) {
               <Fact
                 slot="usage-not-woken"
                 title="Events checked, not woken"
-                value={`${data.week.checkedNotWoken} this week, at no cost`}
+                value={checkedNotWokenSentence(data.week.checkedNotWoken)}
               />
             </>
           ) : null}

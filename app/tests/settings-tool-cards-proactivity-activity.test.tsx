@@ -123,17 +123,19 @@ test("the looks, newest first: how each ended, what woke it and what it cost, an
   const row = (id: string) =>
     looks.querySelector<HTMLElement>(`[data-look="${id}"]`)?.textContent ?? "";
   // Woken by what Inbox raised, and the item it held back from Inbox, not raised yet.
-  expect(row("look-held")).toContain("A Bot reported: Inbox");
+  expect(row("look-held")).toContain("Looked because Inbox reported something.");
   const held = looks.querySelector('[data-held-item="held-lunch"]');
   expect(held?.textContent).toContain("Lunch with Dana moved to 1pm");
   expect(held?.textContent).not.toContain("Raised anyway");
   // A Bot's look in the round costs nothing more; the round's lead costs one.
-  expect(row("look-follower")).toContain("In your Chief of Staff's round");
-  expect(row("look-round")).toContain("1 look");
-  expect(row("look-round")).toContain("Gmail (5)");
+  expect(row("look-follower")).toContain(
+    "Cost no look. It was part of its Chief of Staff's round.",
+  );
+  expect(row("look-round")).toContain("Counted as 1 look.");
+  expect(row("look-round")).toContain("Read 5 items from Gmail and 2 from Google Calendar.");
   // A skipped look says why, and costs nothing.
   expect(row("look-capped")).toContain("It used its looks for the day.");
-  expect(row("look-capped")).toContain("Cost no look");
+  expect(row("look-capped")).toContain("Cost no look.");
   within(looks).getByText("There are older looks. Ask your Bot for them.");
   expect(looks.querySelector("[data-screen-link]")?.getAttribute("href")).toBe(
     "/settings/chief-of-staff",
@@ -162,7 +164,7 @@ test("the day's looks: today and this week, each Bot's share of its allowance, a
     ["calendar", null],
   ]);
   expect(usage.querySelector('[data-look="calendar"]')?.textContent).toContain(
-    "1 in your Chief of Staff's rounds",
+    "1 was in your Chief of Staff's round.",
   );
   expect(
     [...usage.querySelectorAll("[data-wake]")].map((one) =>

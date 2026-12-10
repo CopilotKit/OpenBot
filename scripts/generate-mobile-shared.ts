@@ -13,7 +13,8 @@
  *   app, and an app it couldn't use is drawn as the same card; and `readLiveCheckIn` (shared/live-check-in.ts), the
  *   turn a check-in the person watches starts with, so it is drawn as that check-in rather than as their message;
  *   and the Chief of Staff's default timing and its schedules (shared/chief-of-staff-schedule.ts), so the phone
- *   names the same default as the web app, the docs and the server.
+ *   names the same default as the web app, the docs and the server; and a look's sentences
+ *   (shared/proactivity-look-words.ts), so Recent looks reads on the phone as Activity does on the web.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ const out = join(root, "mobile", "src", "shared-copy");
 const entry = join(out, ".entry.ts");
 
 const HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts and shared/chief-of-staff-schedule.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts and shared/proactivity-look-words.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -37,6 +38,7 @@ await writeFile(
     'export { readAnotherAccountPrompt, readConnectPrompt, SHOW_APP_ACCESS_TOOL } from "../../../shared/connect-prompt";',
     'export { readLiveCheckIn } from "../../../shared/live-check-in";',
     'export { CHIEF_OF_STAFF_DEFAULT, CHIEF_OF_STAFF_DEFAULT_WORDS, CHIEF_OF_STAFF_SCHEDULES, CHIEF_OF_STAFF_WHAT_IT_IS, scheduleChoiceLabel } from "../../../shared/chief-of-staff-schedule";',
+    'export { lookSentences, lookWakeSentence } from "../../../shared/proactivity-look-words";',
     "",
   ].join("\n"),
 );
