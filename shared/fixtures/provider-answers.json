@@ -157,6 +157,62 @@
       "expect": { "class": "needs_person", "reason": "billing" }
     },
     {
+      "name": "Gemini, a wrong key, on its own API: a 400",
+      "source": "Google's Gemini API, asked with a deliberately wrong key (builder C, 2026-12-09)",
+      "status": 400,
+      "headers": {},
+      "body": "{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"API_KEY_INVALID\",\"domain\":\"googleapis.com\",\"metadata\":{\"service\":\"generativelanguage.googleapis.com\"}}]}}",
+      "expect": { "class": "needs_person", "reason": "key" }
+    },
+    {
+      "name": "Gemini, a wrong key, on its OpenAI-compatible address: a 400 in an array",
+      "source": "Google's OpenAI-compatible endpoint, asked with a deliberately wrong key (builder C, 2026-12-09)",
+      "status": 400,
+      "headers": {},
+      "body": "[{\n  \"error\": {\n    \"code\": 400,\n    \"message\": \"Please pass a valid API key\",\n    \"status\": \"INVALID_ARGUMENT\"\n  }\n}\n]",
+      "expect": { "class": "needs_person", "reason": "key" }
+    },
+    {
+      "name": "xAI, a wrong key: a 400",
+      "source": "xAI's API, asked with a deliberately wrong key (builder C, 2026-12-09)",
+      "status": 400,
+      "headers": {},
+      "body": "{\"code\":\"invalid-argument\",\"error\":\"Incorrect API key provided. You can obtain an API key from https://console.x.ai.\"}",
+      "expect": { "class": "needs_person", "reason": "key" }
+    },
+    {
+      "name": "Anthropic, a credit balance too low: a 400",
+      "source": "Anthropic's API on an account with no credit (builder C, 2026-12-09); platform.claude.com/docs/en/api/errors",
+      "status": 400,
+      "headers": {},
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.\"}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "OpenAI, no credit remaining: a 429",
+      "source": "developers.openai.com/api/docs/guides/error-codes, credit_balance_exhausted",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"You have no credits remaining. Add credits to continue.\",\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"credit_balance_exhausted\"}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "OpenAI, a project's spend limit: a 429",
+      "source": "developers.openai.com/api/docs/guides/error-codes, project_spend_limit_exceeded",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"Project spend limit reached.\",\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"project_spend_limit_exceeded\"}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "Anthropic, an organization's input tokens per minute",
+      "source": "Anthropic's rate_limit_error for a per-minute token limit (platform.claude.com/docs/en/api/rate-limits)",
+      "status": 429,
+      "headers": { "retry-after": "12" },
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"This request would exceed the rate limit for your organization of 50,000 input tokens per minute.\"}}",
+      "expect": { "class": "temporary", "kind": "throttled", "askedMs": 12000 }
+    },
+    {
       "name": "A key the provider won't take",
       "source": "platform.claude.com/docs/en/api/errors",
       "status": 401,

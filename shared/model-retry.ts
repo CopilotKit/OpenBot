@@ -77,6 +77,7 @@ type Policy = {
     | "spent"
     | "notSpent"
     | "tooLarge"
+    | "wrongKey"
     | "daily"
     | "throttleKinds"
     | "serverKinds"
@@ -101,6 +102,7 @@ const SILENT = pattern("silent");
 const SPENT = pattern("spent");
 const NOT_SPENT = pattern("notSpent");
 const TOO_LARGE = pattern("tooLarge");
+const WRONG_KEY = pattern("wrongKey");
 const DAILY = pattern("daily");
 const THROTTLE_KINDS = pattern("throttleKinds");
 const SERVER_KINDS = pattern("serverKinds");
@@ -289,7 +291,16 @@ export function sortProviderAnswer(
   if (status >= 400 && status < 500 && status !== 408 && status !== 409) {
     const quota = quotaOf(text, kinds);
     if (quota) return { class: "needs_person", reason: quota };
-    if (status === 401 || status === 403)
+    /*
+     * A key the provider won't take: a 401 or 403, or a 400 that says so, as Gemini ("API key not
+     * valid", `API_KEY_INVALID`) and xAI ("Incorrect API key provided") answer it.
+     */
+    if (
+      status === 401 ||
+      status === 403 ||
+      WRONG_KEY.test(text) ||
+      WRONG_KEY.test(kinds)
+    )
       return { class: "needs_person", reason: "key" };
     return { class: "other" };
   }

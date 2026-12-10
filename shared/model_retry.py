@@ -39,6 +39,7 @@ _PATTERNS: tuple[str, ...] = (
     "spent",
     "notSpent",
     "tooLarge",
+    "wrongKey",
     "daily",
     "throttleKinds",
     "serverKinds",
@@ -103,6 +104,7 @@ SILENT = _pattern("silent")
 SPENT = _pattern("spent")
 NOT_SPENT = _pattern("notSpent")
 TOO_LARGE = _pattern("tooLarge")
+WRONG_KEY = _pattern("wrongKey")
 DAILY = _pattern("daily")
 THROTTLE_KINDS = _pattern("throttleKinds")
 SERVER_KINDS = _pattern("serverKinds")
@@ -307,7 +309,8 @@ def sort_provider_answer(
         quota = quota_of(text, kinds)
         if quota:
             return _needs_person(quota)
-        if status in (401, 403):
+        # A key the provider won't take: a 401 or 403, or a 400 that says so (Gemini, xAI).
+        if status in (401, 403) or WRONG_KEY.search(text) or WRONG_KEY.search(kinds):
             return _needs_person("key")
         return OTHER
     if told_not_to:
