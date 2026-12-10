@@ -111,14 +111,18 @@ export function statusLine(chief: Configured, now: Date = new Date()): string {
 }
 
 /**
- * The person's Chief of Staff, which is simply there (decision 1, David 2026-12-09): the first time
- * the page opens without one, it is made with the defaults (every Bot they use covered, reporting to
- * it, every hour), and its first look runs live in its conversation. There is no setup step. Made
- * once per page: the server's own set-up finds one already made and answers it, so a second press
- * from another tab changes nothing.
+ * The person's Chief of Staff, which is simply there (decision 1, David 2026-12-09). The server
+ * makes it, with the defaults (every Bot they use covered and reporting to it, a morning brief at
+ * 8:00 on weekdays, then every 4 hours: `CHIEF_OF_STAFF_DEFAULT`), for everyone who uses a Bot,
+ * whether or not they ever open this page, and on any read of it, from any client. So someone who
+ * never opens it still gets their brief and their pushes. There is no setup step.
  *
- * One a read made, that has never looked, runs its first look as the page opens, the same way
+ * One that has never looked runs its first look as the page opens, live in its conversation
  * (`useFirstLook`), on whichever tab the page opens.
+ *
+ * Making it here as well, when a read finds none (a server from before it made them itself), is a
+ * fallback that changes nothing otherwise: the server's set-up finds one already made and answers
+ * it, so a second press from another tab changes nothing.
  *
  * While proactivity is off for the person, it is not made: the server refuses, and the page says who
  * turned it off (`off`).
