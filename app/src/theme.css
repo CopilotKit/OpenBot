@@ -14,41 +14,42 @@
    * light and dark value and what it means live. Change a color there, never here.
    */
   /* tokens/src/scheme.ts, light: all (bun run tokens:generate) */
-  --background: oklch(0.985 0 0);
-  --foreground: oklch(0.179 0.02 252.2);
+  --background: oklch(0.986 0 0);
+  --foreground: oklch(0.179 0.0108 272);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.179 0.02 252.2);
+  --card-foreground: oklch(0.179 0.0108 272);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.179 0.02 252.2);
-  --primary: oklch(0.179 0.02 252.2);
+  --popover-foreground: oklch(0.179 0.0108 272);
+  --primary: oklch(0.179 0.0108 272);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.962 0.011 252.1);
-  --secondary-foreground: oklch(0.179 0.02 252.2);
-  --muted: oklch(0.936 0.009 264.5);
-  --muted-foreground: oklch(0.46 0.014 248.1);
-  --accent: oklch(0.962 0.011 252.1);
-  --accent-foreground: oklch(0.179 0.02 252.2);
+  --secondary: oklch(0.963 0.006 272);
+  --secondary-foreground: oklch(0.179 0.0108 272);
+  --muted: oklch(0.937 0.0054 272);
+  --muted-foreground: oklch(0.46 0.0078 272);
+  --accent: oklch(0.963 0.006 272);
+  --accent-foreground: oklch(0.179 0.0108 272);
   --destructive: oklch(0.46 0.173 22.6);
-  --success: oklch(0.461 0.0903 168.6);
-  --warning: oklch(0.492 0.143 44);
+  --success: oklch(0.451 0.0903 168.6);
+  --warning: oklch(0.477 0.143 44);
   --in-progress: oklch(0.448 0.189 261.7);
-  --border: oklch(0.928 0.001 252);
-  --input: oklch(0.928 0.001 252);
-  --ring: oklch(0.607 0.09 271.7);
+  --border: oklch(0.179 0.0108 272 / 10%);
+  --input: oklch(0.179 0.0108 272 / 10%);
+  --border-lit: oklch(0.179 0.0108 272 / 6%);
+  --ring: oklch(0.567 0.1585 275.2);
   --chart-1: oklch(0.46 0.2 264);
   --chart-2: oklch(0.66 0.146 66);
   --chart-3: oklch(0.62 0.122 170);
   --chart-4: oklch(0.5 0.2 18);
   --chart-5: oklch(0.6 0.2 286);
-  --empty-pattern-color: oklch(0.746 0.117 279.9);
-  --sidebar: oklch(0.936 0.009 264.5);
-  --sidebar-foreground: oklch(0.179 0.02 252.2);
-  --sidebar-primary: oklch(0.179 0.02 252.2);
+  --empty-pattern-color: oklch(0.746 0.1268 275.2);
+  --sidebar: oklch(0.911 0.006 272);
+  --sidebar-foreground: oklch(0.179 0.0108 272);
+  --sidebar-primary: oklch(0.179 0.0108 272);
   --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.832 0.085 281.4 / 30%);
-  --sidebar-accent-foreground: oklch(0.179 0.02 252.2);
-  --sidebar-border: oklch(0.928 0.001 252);
-  --sidebar-ring: oklch(0.607 0.09 271.7);
+  --sidebar-accent: oklch(0.767 0.0951 275.2 / 30%);
+  --sidebar-accent-foreground: oklch(0.179 0.0108 272);
+  --sidebar-border: oklch(0.179 0.0108 272 / 10%);
+  --sidebar-ring: oklch(0.567 0.1585 275.2);
   /* end of tokens/src/scheme.ts */
   /*
    * Every corner comes from this (docs/app-guidelines.md, "The look"), the design's radius base:
@@ -68,41 +69,42 @@
 .dark {
   color-scheme: dark;
   /* tokens/src/scheme.ts, dark: all (bun run tokens:generate) */
-  --background: oklch(0.179 0.02 252.2);
-  --foreground: oklch(0.962 0.011 252.1);
-  --card: oklch(0.206 0.019 252.1);
-  --card-foreground: oklch(0.962 0.011 252.1);
-  --popover: oklch(0.206 0.019 252.1);
-  --popover-foreground: oklch(0.962 0.011 252.1);
-  --primary: oklch(0.962 0.011 252.1);
-  --primary-foreground: oklch(0.179 0.02 252.2);
-  --secondary: oklch(0.253 0.016 252.4);
-  --secondary-foreground: oklch(0.962 0.011 252.1);
-  --muted: oklch(0.33 0.015 252.3);
-  --muted-foreground: oklch(0.719 0.012 252.1);
-  --accent: oklch(0.33 0.015 252.3);
-  --accent-foreground: oklch(0.962 0.011 252.1);
+  --background: oklch(0.172 0.0032 286);
+  --foreground: oklch(0.962 0.002 286);
+  --card: oklch(0.203 0.0031 286);
+  --card-foreground: oklch(0.962 0.002 286);
+  --popover: oklch(0.203 0.0031 286);
+  --popover-foreground: oklch(0.962 0.002 286);
+  --primary: oklch(0.962 0.002 286);
+  --primary-foreground: oklch(0.172 0.0032 286);
+  --secondary: oklch(0.246 0.0028 286);
+  --secondary-foreground: oklch(0.962 0.002 286);
+  --muted: oklch(0.323 0.0026 286);
+  --muted-foreground: oklch(0.719 0.0022 286);
+  --accent: oklch(0.323 0.0026 286);
+  --accent-foreground: oklch(0.962 0.002 286);
   --destructive: oklch(0.77 0.135 22);
   --success: oklch(0.782 0.1307 173);
   --warning: oklch(0.783 0.156 60.7);
   --in-progress: oklch(0.821 0.089 262.1);
-  --border: oklch(0.314 0.017 251.8);
-  --input: oklch(0.314 0.017 251.8);
-  --ring: oklch(0.607 0.09 271.7);
+  --border: oklch(0.962 0.002 286 / 12%);
+  --input: oklch(0.962 0.002 286 / 12%);
+  --border-lit: oklch(0.962 0.002 286 / 20%);
+  --ring: oklch(0.61 0.1585 275.2);
   --chart-1: oklch(0.58 0.2 264);
   --chart-2: oklch(0.76 0.168 66);
   --chart-3: oklch(0.86 0.17 170);
   --chart-4: oklch(0.6 0.2 18);
   --chart-5: oklch(0.76 0.128 286);
-  --empty-pattern-color: oklch(0.832 0.085 281.4);
-  --sidebar: oklch(0.113 0.011 251.8);
-  --sidebar-foreground: oklch(0.962 0.011 252.1);
-  --sidebar-primary: oklch(0.962 0.011 252.1);
-  --sidebar-primary-foreground: oklch(0.179 0.02 252.2);
-  --sidebar-accent: oklch(0.832 0.085 281.4 / 12%);
-  --sidebar-accent-foreground: oklch(0.962 0.011 252.1);
-  --sidebar-border: oklch(0.314 0.017 251.8);
-  --sidebar-ring: oklch(0.607 0.09 271.7);
+  --empty-pattern-color: oklch(0.832 0.0951 275.2);
+  --sidebar: oklch(0.14 0.002 286);
+  --sidebar-foreground: oklch(0.962 0.002 286);
+  --sidebar-primary: oklch(0.962 0.002 286);
+  --sidebar-primary-foreground: oklch(0.172 0.0032 286);
+  --sidebar-accent: oklch(0.832 0.0951 275.2 / 14%);
+  --sidebar-accent-foreground: oklch(0.962 0.002 286);
+  --sidebar-border: oklch(0.962 0.002 286 / 12%);
+  --sidebar-ring: oklch(0.61 0.1585 275.2);
   /* end of tokens/src/scheme.ts */
   --empty-pattern-opacity: 0.15;
 }
@@ -185,6 +187,7 @@ body {
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
+  --color-border-lit: var(--border-lit);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
@@ -210,6 +213,28 @@ body {
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/*
+ * A line is one pixel of the screen, not one CSS pixel. On a sharp screen (two device pixels to the
+ * CSS pixel, every Mac and phone) a 1px border is drawn two device pixels thick and reads as a
+ * stroke; Linear's lines are half that, and that is most of why they look fine. `--hairline` is 1px,
+ * and half a pixel from 2x up. Tailwind's `border`, `border-t`, `divide-y` and the rest take it as
+ * their width, and the drawn lines (`Separator`, a menu's separator) are `h-(--hairline)`.
+ *
+ * A checkbox's and a radio's edge is the control itself, at 3:1, so they ask for `border-1` and keep
+ * the full pixel. A number (`border-2`) is always what it says.
+ */
+:root {
+  --hairline: 1px;
+}
+@media (min-resolution: 2x) {
+  :root {
+    --hairline: 0.5px;
+  }
+}
+@theme inline {
+  --default-border-width: var(--hairline);
 }
 
 @layer base {

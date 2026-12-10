@@ -88,6 +88,8 @@ describe("default look tokens", () => {
         token !== "--success" &&
         token !== "--warning" &&
         token !== "--in-progress" &&
+        token !== "--border-lit" &&
+        token !== "--hairline" &&
         !token.startsWith("--empty-pattern"),
     );
     expect(extra).toEqual([]);
