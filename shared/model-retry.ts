@@ -76,6 +76,7 @@ type Policy = {
     | "silent"
     | "spent"
     | "notSpent"
+    | "tooLarge"
     | "daily"
     | "throttleKinds"
     | "serverKinds"
@@ -99,6 +100,7 @@ const pattern = (name: keyof Policy["patterns"]) =>
 const SILENT = pattern("silent");
 const SPENT = pattern("spent");
 const NOT_SPENT = pattern("notSpent");
+const TOO_LARGE = pattern("tooLarge");
 const DAILY = pattern("daily");
 const THROTTLE_KINDS = pattern("throttleKinds");
 const SERVER_KINDS = pattern("serverKinds");
@@ -274,7 +276,8 @@ export function sortProviderAnswer(
   if (status === 429) {
     const quota = quotaOf(text, kinds);
     if (quota) return { class: "needs_person", reason: quota };
-    if (toldNotTo) return { class: "other" };
+    // Groq answers a request bigger than its per-minute token limit with a 429: never fits.
+    if (toldNotTo || TOO_LARGE.test(text)) return { class: "other" };
     const askedMs = askedWaitMs(headers, text, now);
     return {
       class: "temporary",

@@ -11,7 +11,7 @@ COPY agent-langgraph-agui/requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt
 
 COPY agent-langgraph-agui/src ./src
-COPY shared/model_providers.py shared/model-providers.json shared/run_model_key.py shared/progress_reminder.py /shared/
+COPY shared/model_providers.py shared/model-providers.json shared/run_model_key.py shared/progress_reminder.py shared/model_retry.py shared/model-retry.json /shared/
 
 ENV PORT=4206
 EXPOSE 4206

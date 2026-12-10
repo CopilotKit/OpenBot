@@ -165,6 +165,14 @@
       "expect": { "class": "needs_person", "reason": "key" }
     },
     {
+      "name": "Groq, a request bigger than the per-minute token limit, said as a 429",
+      "source": "OpenBot Cloud log, 2026-12-07 ('litellm.RateLimitError: ... GroqException - Request too large for model')",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"Request too large for model `openai/gpt-oss-120b` in organization `org_x` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Requested 12850, please reduce your message size and try again.\",\"type\":\"tokens\",\"code\":\"rate_limit_exceeded\"}}",
+      "expect": { "class": "other" }
+    },
+    {
       "name": "A request the provider can't take",
       "source": "OpenBot Cloud log, 2026-12-07",
       "status": 400,

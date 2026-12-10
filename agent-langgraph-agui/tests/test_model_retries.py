@@ -6,7 +6,9 @@ body, its headers (`retry-after-ms`, `retry-after`, `x-should-retry`), its strea
 TCP reset part way through one. The ChatGPT plan's backend, whose address the client pins, is
 answered at the HTTP client's send instead, as in test_model_choice.py.
 
-The policy is model_retries.py's, the TypeScript engine's (retry.ts).
+The policy is the one every engine reads (shared/model-retry.json, through shared/model_retry.py);
+test_shared_retry_policy.py holds its reading to real provider answers. These hold this engine to it
+end to end.
 """
 
 import json
@@ -18,6 +20,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -29,6 +32,24 @@ from test_provider_boundaries import (
     _install_loopback_socket_guard,
     _write_synthetic_chatgpt_store,
 )
+
+from src import model_retries
+
+# Real answers providers gave OpenBot, kept once for every engine's tests.
+PROVIDER_ANSWERS = {
+    answer["name"]: answer
+    for answer in json.loads(
+        (
+            Path(__file__).resolve().parents[2] / "shared" / "fixtures" / "provider-answers.json"
+        ).read_text()
+    )["answers"]
+}
+
+
+def provider_answer(name):
+    """A fixture answer as this file's provider sends it: its status and its JSON body."""
+    answer = PROVIDER_ANSWERS[name]
+    return (answer["status"], json.loads(answer["body"]))
 
 CONTINUE = (
     "Your previous response was interrupted by a dropped connection right after the words above. "
@@ -219,7 +240,14 @@ class Provider:
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                provider.requests.append({"path": self.path, "body": body, "at": time.monotonic()})
+                provider.requests.append(
+                    {
+                        "path": self.path,
+                        "body": body,
+                        "at": time.monotonic(),
+                        "headers": {name.lower(): value for name, value in self.headers.items()},
+                    }
+                )
                 reply = provider.script.pop(0) if provider.script else answer("unscripted")
                 model = body.get("model") or self.path.split("/models/")[-1].split(":")[0]
                 if reply[0] == "refuse":
@@ -351,9 +379,78 @@ async def test_a_passing_429_is_asked_again_after_the_wait_the_provider_asked_fo
     assert len(provider.requests) == 2
     assert provider.requests[1]["at"] - provider.requests[0]["at"] >= 0.25, "the wait was kept to"
     assert custom(events, "openbot.reconnecting") == [
-        {"attempt": 1, "attempts": 3, "retryInMs": 250}
+        {"attempt": 1, "attempts": 10, "retryInMs": 250}
     ]
     assert said(events) == "answered"
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    """The waits a step kept to between tries, each taken at once: a test of a provider that asks
+    for ten seconds, or ninety, does not wait them. Only the retry loop's own sleep."""
+    kept = []
+
+    async def sleep(seconds):
+        kept.append(seconds)
+
+    monkeypatch.setattr(model_retries, "asyncio", SimpleNamespace(sleep=sleep))
+    return kept
+
+
+@pytest.mark.asyncio
+async def test_a_gemini_per_minute_limit_is_a_throttle_asked_again_after_the_wait_it_asked_for(
+    provider, monkeypatch, waits
+):
+    """Gemini answers every limit with "please check your plan and billing details"; its
+    QuotaFailure says this one is per minute, and its RetryInfo how long to wait. Found on OpenBot
+    Cloud, 2026-12-09: read as out of credit, it was never asked again."""
+    choice = use_gemini(monkeypatch, provider.base)
+    provider.script = [
+        refuse(
+            provider_answer(
+                "Gemini, a per-minute token limit on a paid tier (said as 'billing details', "
+                "and is a throttle)"
+            )
+        ),
+        answer("answered"),
+    ]
+
+    events = recovered(await run(run_body(model=choice)))
+
+    assert len(provider.requests) == 2
+    assert waits == [10.0], "Google's retryDelay was kept to"
+    [waiting] = custom(events, "openbot.reconnecting")
+    assert waiting == {"attempt": 1, "attempts": 10, "retryInMs": 10_000}
+    [snapshot] = [event for event in events if event["type"] == "MESSAGES_SNAPSHOT"]
+    assert snapshot["messages"][-1]["content"] == "answered"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("unattended", "waited"), [(True, True), (None, False)], ids=["unattended", "attended"]
+)
+async def test_a_run_nobody_watches_waits_out_a_longer_wait_than_one_somebody_watches(
+    provider, monkeypatch, waits, unattended, waited
+):
+    """A provider asking for 90 s: an unattended run (a routine, a task) waits it out, up to five
+    minutes; a run somebody is watching tells them after a minute."""
+    choice = use_openai_chat(monkeypatch, provider.base)
+    provider.script = [refuse(OPENAI_RATE_LIMIT, retry_after=90), answer("answered")]
+    body = run_body(model=choice)
+    if unattended is not None:
+        body["forwardedProps"]["openbotUnattended"] = unattended
+
+    events = await run(body)
+
+    if waited:
+        recovered(events)
+        assert waits == [90.0]
+        assert len(provider.requests) == 2
+        assert said(events) == "answered"
+    else:
+        assert run_types(events) == ["RUN_STARTED", "RUN_ERROR"]
+        assert waits == []
+        assert len(provider.requests) == 1
 
 
 @pytest.mark.asyncio
@@ -374,6 +471,12 @@ async def test_an_overloaded_or_failing_provider_is_asked_again(provider, monkey
     events = recovered(await run(run_body(model=choice)))
 
     assert len(provider.requests) == 2
+    # Every call says this engine retries its own, so OpenBot's model gateway passes the answer
+    # through rather than asking again too: one owner of retries.
+    assert [request["headers"].get("x-openbot-retries") for request in provider.requests] == [
+        "own",
+        "own",
+    ]
     # The thread's answer. (A Gemini step's words reach the stream only in the snapshot: the AG-UI
     # integration streams no text from its content parts, retried or not.)
     [snapshot] = [event for event in events if event["type"] == "MESSAGES_SNAPSHOT"]
@@ -456,11 +559,27 @@ async def test_a_timeout_is_asked_again(provider, monkeypatch):
     [
         (use_openai_chat, refuse(OPENAI_NO_QUOTA), "OPENBOT_MODEL_BILLING"),
         (use_anthropic, refuse(ANTHROPIC_NO_CREDIT), "OPENBOT_MODEL_BILLING"),
+        # No quota at all for the model: a 429 that no wait brings back.
+        (
+            use_gemini,
+            refuse(
+                provider_answer(
+                    "Gemini, the free tier's per-day limits with no quota at all for the model"
+                )
+            ),
+            "OPENBOT_MODEL_BILLING",
+        ),
         (use_openai_chat, refuse(OPENAI_BAD_KEY), "OPENBOT_MODEL_AUTH_REQUIRED"),
         # Whoever answered said not to ask again.
         (use_openai_chat, refuse(OPENAI_UNAVAILABLE, x_should_retry="false"), "OPENBOT_MODEL_REFUSED"),
     ],
-    ids=["openai-out-of-quota", "anthropic-out-of-credit", "bad-key", "x-should-retry-false"],
+    ids=[
+        "openai-out-of-quota",
+        "anthropic-out-of-credit",
+        "gemini-no-quota",
+        "bad-key",
+        "x-should-retry-false",
+    ],
 )
 async def test_a_refusal_asking_again_cannot_change_is_asked_once(
     provider, monkeypatch, use, reply, code
@@ -505,13 +624,15 @@ async def test_a_provider_that_keeps_failing_is_asked_ten_times_more_at_most(pro
 
 
 @pytest.mark.asyncio
-async def test_a_passing_429_is_asked_again_three_times_at_most(provider, monkeypatch):
+async def test_a_passing_429_is_asked_again_ten_times_at_most(provider, monkeypatch):
+    """Claude Code's ten, for a throttle as for every other passing failure."""
     choice = use_openai_chat(monkeypatch, provider.base)
-    provider.script = [refuse(OPENAI_RATE_LIMIT, retry_after_ms=1) for _ in range(10)]
+    provider.script = [refuse(OPENAI_RATE_LIMIT, retry_after_ms=1) for _ in range(20)]
 
     events = await run(run_body(model=choice))
 
-    assert len(provider.requests) == 4
+    assert len(provider.requests) == 11, "the first call and ten more"
+    assert [wait["attempts"] for wait in custom(events, "openbot.reconnecting")] == [10] * 10
     assert run_types(events) == ["RUN_STARTED", "RUN_ERROR"]
 
 
