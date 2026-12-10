@@ -26,7 +26,7 @@ const out = join(root, "mobile", "src", "shared-copy");
 const entry = join(out, ".entry.ts");
 
 const HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts and shared/proactivity-look-words.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts and shared/person-time-zone.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -43,6 +43,7 @@ await writeFile(
     'export { readLiveCheckIn } from "../../../shared/live-check-in";',
     'export { CHIEF_OF_STAFF_DEFAULT, CHIEF_OF_STAFF_DEFAULT_WORDS, CHIEF_OF_STAFF_SCHEDULES, CHIEF_OF_STAFF_WHAT_IT_IS, scheduleChoiceLabel } from "../../../shared/chief-of-staff-schedule";',
     'export { lookSentences, lookWakeSentence } from "../../../shared/proactivity-look-words";',
+    'export { deviceTimeZone, deviceZoneDiffers, zoneName } from "../../../shared/person-time-zone";',
     "",
   ].join("\n"),
 );

@@ -10,4 +10,10 @@ export interface UpdateMorningBriefSettingsRequest {
    * @pattern ^([01][0-9]|2[0-3]):[0-5][0-9]$
    */
   time?: string;
+  /**
+   * The person's own IANA time zone (America/Los_Angeles), the one the brief and every run no app starts are read in. OpenBot keeps the zone of the first device a person uses and never changes it from another device on its own: this is how the person changes it. One OpenBot doesn't know is refused.
+   * @minLength 1
+   * @maxLength 64
+   */
+  timeZone?: string;
 }

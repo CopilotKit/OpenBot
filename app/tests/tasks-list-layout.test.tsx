@@ -212,10 +212,14 @@ const BRIEF: MorningBrief = {
   createdAt: NOW,
 };
 
+/** The zone the browser is set to: a cloud desktop's, not the person's. */
+const DEVICE = "UTC";
+
 const SETTINGS: MorningBriefSettings = {
   enabled: true,
   time: CHIEF_OF_STAFF_DEFAULT.briefTime,
-  timeZone: "Europe/London",
+  // Kept in California, opened on a device set to UTC (`DEVICE`): the row's notice shows.
+  timeZone: "America/Los_Angeles",
   weekdays: [...CHIEF_OF_STAFF_DEFAULT.briefWeekdays],
   nextAt: new Date(Date.now() + 20 * 3_600_000).toISOString(),
   lastAt: null,
@@ -288,6 +292,7 @@ async function open(
     viewport: { width, height: 1000 },
     colorScheme: theme,
     reducedMotion: "reduce",
+    timezoneId: DEVICE,
   });
   page.on("pageerror", (error) => console.error(error));
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
@@ -483,6 +488,22 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
               page,
               "[data-morning-brief-row] [data-slot=item-description]",
             ),
+          ).toEqual([]);
+          /*
+           * A device on another zone is told so under the row, its two buttons inside the notice and
+           * the window, its words whole (people's zones never move on their own any more).
+           */
+          const notice = page.locator("[data-slot=time-zone-notice]");
+          expect(await notice.isVisible()).toBe(true);
+          expect(
+            await outsideOf(
+              page,
+              "[data-slot=time-zone-notice] button",
+              "[data-slot=time-zone-notice]",
+            ),
+          ).toEqual([]);
+          expect(
+            await cut(page, "[data-slot=time-zone-notice] [data-slot]"),
           ).toEqual([]);
           await page
             .locator("[data-morning-brief-row]")

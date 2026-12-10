@@ -1656,7 +1656,7 @@ export const GetMorningBriefSettingsResponse = zod
   .describe("The person's morning brief.");
 
 /**
- * Turn the morning brief on or off, or move it to another local time. Only the fields sent change. A new time takes effect from the next workday that hasn't had its brief yet: moving it later on a day that was already briefed doesn't brief again.
+ * Turn the morning brief on or off, move it to another local time, or change the person's own time zone. Only the fields sent change. A new time takes effect from the next workday that hasn't had its brief yet: moving it later on a day that was already briefed doesn't brief again.
  * @summary Change a person's morning brief
  */
 
@@ -1696,6 +1696,7 @@ export const UpdateMorningBriefSettingsHeader = zod.object({
 export const updateMorningBriefSettingsBodyTimeRegExp = new RegExp(
   "^([01][0-9]|2[0-3]):[0-5][0-9]$",
 );
+export const updateMorningBriefSettingsBodyTimeZoneMax = 64;
 
 export const UpdateMorningBriefSettingsBody = zod.object({
   enabled: zod
@@ -1707,6 +1708,14 @@ export const UpdateMorningBriefSettingsBody = zod.object({
     .regex(updateMorningBriefSettingsBodyTimeRegExp)
     .optional()
     .describe("The local time to brief at, 24-hour HH:MM."),
+  timeZone: zod
+    .string()
+    .min(1)
+    .max(updateMorningBriefSettingsBodyTimeZoneMax)
+    .optional()
+    .describe(
+      "The person's own IANA time zone (America/Los_Angeles), the one the brief and every run no app starts are read in. OpenBot keeps the zone of the first device a person uses and never changes it from another device on its own: this is how the person changes it. One OpenBot doesn't know is refused.",
+    ),
 });
 
 export const updateMorningBriefSettingsResponseTimeRegExp = new RegExp(

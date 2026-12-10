@@ -3,6 +3,7 @@ import {
   daysWords,
   type IsoWeekday,
 } from "@openbot/shared/chief-of-staff-schedule";
+import { deviceTimeZone, zoneName } from "@openbot/shared/person-time-zone";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import {
@@ -24,6 +25,7 @@ import { failureSaid } from "@/lib/load-failure";
 import { updateMorningBriefMutationOptions } from "@/lib/tasks-list/mutations";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
+import { TimeZoneNotice } from "./time-zone-notice";
 
 /**
  * The times a person picks from, every half hour from 6:00 to 11:00, always with the default
@@ -72,7 +74,14 @@ export function nextBrief(iso: string, now: Date = new Date()): string {
  * zone; the row says the time and days the server saved for them. The switch turns it
  * off or on; the time moves it. Each is saved as soon as it is changed, as every switch is.
  */
-export function MorningBriefRow({ disabled = false }: { disabled?: boolean }) {
+export function MorningBriefRow({
+  disabled = false,
+  device = deviceTimeZone(),
+}: {
+  disabled?: boolean;
+  /** This device's time zone: the browser's own unless a test gives one. */
+  device?: string | undefined;
+}) {
   const id = useId();
   const settings = useQuery(morningBriefSettingsQueryOptions());
   const update = useMutation(updateMorningBriefMutationOptions(queryClient));
@@ -107,7 +116,7 @@ export function MorningBriefRow({ disabled = false }: { disabled?: boolean }) {
           {/* Wrapped, never clamped: at a phone's width the time and switch leave it two lines. */}
           <ItemDescription className="line-clamp-none">
             {shown.enabled
-              ? `At ${clockOf(shown.time)} your time, ${daysWords(
+              ? `At ${clockOf(shown.time)} ${zoneName(shown.timeZone)}, ${daysWords(
                   shown.weekdays as IsoWeekday[],
                 )}.${saved.nextAt ? ` Next: ${nextBrief(saved.nextAt)}.` : ""}`
               : "Off. Your Chief of Staff doesn't brief you in the morning."}
@@ -152,6 +161,12 @@ export function MorningBriefRow({ disabled = false }: { disabled?: boolean }) {
           />
         </ItemActions>
       </Item>
+      <TimeZoneNotice
+        device={device}
+        disabled={update.isPending}
+        kept={saved.timeZone}
+        onUpdate={(timeZone) => update.mutate({ timeZone })}
+      />
       {update.error ? (
         <p className="px-2 pb-2 text-destructive text-sm" role="alert">
           {failureSaid(update.error)}

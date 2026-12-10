@@ -294,7 +294,7 @@ export const getUpdateMorningBriefSettingsUrl = (
 };
 
 /**
- * Turn the morning brief on or off, or move it to another local time. Only the fields sent change. A new time takes effect from the next workday that hasn't had its brief yet: moving it later on a day that was already briefed doesn't brief again.
+ * Turn the morning brief on or off, move it to another local time, or change the person's own time zone. Only the fields sent change. A new time takes effect from the next workday that hasn't had its brief yet: moving it later on a day that was already briefed doesn't brief again.
  * @summary Change a person's morning brief
  */
 export const updateMorningBriefSettings = async (
