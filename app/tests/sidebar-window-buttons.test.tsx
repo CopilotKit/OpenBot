@@ -963,6 +963,62 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
     }
   }, 120_000);
 
+  /*
+   * THE BARS ACROSS THE PAGE'S TOP ARE FILLED AS THE SIDEBAR IS. The design's Topbar fills a banner
+   * and the top bar with Back in it with the sidebar's color, with a line under each (2026-12-10);
+   * they had no fill of their own. Read from the real banners over the app's page and Settings' own
+   * top bar, light and dark: each one's fill is `sidebar` itself, as this engine resolves it, and the
+   * line under it is 1px.
+   */
+  test("the bars across the page's top are filled with the sidebar's color, with a line under each", async () => {
+    const expected: Record<string, { bar: string | null }[]> = {
+      "app-banners": [
+        { bar: "Apps to reconnect" },
+        { bar: "Self-host OpenBot" },
+      ],
+      "settings-hidden": [{ bar: "page-bar" }],
+    };
+    for (const [engine, browser] of engines) {
+      for (const theme of ["light", "dark"] as const) {
+        for (const [name, bars] of Object.entries(expected)) {
+          const shown = CASES.find((each) => each.name === name) as Case;
+          const page = await open(browser, shown, false, theme);
+          try {
+            const seen = await page.evaluate(() => {
+              const probe = document.createElement("div");
+              probe.style.backgroundColor = "var(--sidebar)";
+              document.body.append(probe);
+              const sidebar = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return [
+                ...document.querySelectorAll<HTMLElement>(
+                  '[data-slot="sidebar-inset"] aside, [data-slot="page-bar"]',
+                ),
+              ].map((bar) => {
+                const style = getComputedStyle(bar);
+                return {
+                  bar:
+                    bar.getAttribute("aria-label") ??
+                    bar.getAttribute("data-slot"),
+                  filled: style.backgroundColor === sidebar,
+                  line: style.borderBottomWidth,
+                };
+              });
+            });
+            expect({ engine, theme, name, bars: seen }).toEqual({
+              engine,
+              theme,
+              name,
+              bars: bars.map(({ bar }) => ({ bar, filled: true, line: "1px" })),
+            });
+          } finally {
+            await page.close();
+          }
+        }
+      }
+    }
+  }, 120_000);
+
   test("in the macOS desktop, the orb and the panel's heading start below the window's buttons", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser, CASES[0] as Case, true);

@@ -114,33 +114,43 @@ export function PageShell({
    * goes back to it instead, so it comes back as it was left and Forward still returns here.
    */
   const backTo = useBackTo(backButton?.linkProps as LinkOptions | undefined);
+  /*
+   * The bar is the design's top bar with Back in it (Figma's Topbar): 48px, filled with the sidebar's
+   * color and with a line under it, across the whole page, as the banners over it are. Its controls
+   * keep the page's column (`max-w-7xl`).
+   */
   const barRow = bar ? (
-    <div className="max-w-7xl w-full h-12 flex items-center gap-1 px-3">
-      {showToggle ? <SidebarToggle /> : null}
-      {!backButton ? null : backButton.disabled ? (
-        <Button className={backClass} disabled variant="ghost">
-          <IconChevronLeft />
-          {backLabel}
-        </Button>
-      ) : (
-        <Button
-          className={backClass}
-          variant="ghost"
-          render={(props) => (
-            <Link
-              {...backButton.linkProps}
-              {...props}
-              onClick={(event) => {
-                backTo?.(event);
-                props.onClick?.(event);
-              }}
-            />
-          )}
-        >
-          <IconChevronLeft />
-          {backLabel}
-        </Button>
-      )}
+    <div
+      className="h-12 w-full shrink-0 border-b border-border bg-sidebar"
+      data-slot="page-bar"
+    >
+      <div className="max-w-7xl w-full h-full flex items-center gap-1 px-3">
+        {showToggle ? <SidebarToggle /> : null}
+        {!backButton ? null : backButton.disabled ? (
+          <Button className={backClass} disabled variant="ghost">
+            <IconChevronLeft />
+            {backLabel}
+          </Button>
+        ) : (
+          <Button
+            className={backClass}
+            variant="ghost"
+            render={(props) => (
+              <Link
+                {...backButton.linkProps}
+                {...props}
+                onClick={(event) => {
+                  backTo?.(event);
+                  props.onClick?.(event);
+                }}
+              />
+            )}
+          >
+            <IconChevronLeft />
+            {backLabel}
+          </Button>
+        )}
+      </div>
     </div>
   ) : null;
 
