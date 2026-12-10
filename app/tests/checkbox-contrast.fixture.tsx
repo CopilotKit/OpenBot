@@ -47,3 +47,5 @@ if (root)
       </main>
     </QueryClientProvider>,
   );
+
+// Probe for the fast path; not for merge.
