@@ -1,4 +1,4 @@
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
@@ -203,7 +203,13 @@ export default function TasksScreen() {
   const list = tasks.list;
   const shown = (section: TaskSection) =>
     (list?.[section] ?? []).filter(
-      (entry) => !(entry.kind === "item" && hidden.has(entry.record.id)),
+      (entry) =>
+        !(
+          (entry.kind === "item" && hidden.has(entry.record.id)) ||
+          (entry.kind === "listed" &&
+            entry.record.kind === "item" &&
+            hidden.has(entry.record.sourceId))
+        ),
     );
   const needsYou = shown("needs_you");
   const handled = shown("being_handled");
@@ -412,6 +418,47 @@ export default function TasksScreen() {
             />
           </View>
         </View>
+      );
+    }
+    if (entry.kind === "listed") {
+      // One the server lists that this phone holds no record of (a stalled hand-off, or a kind newer than this app):
+      // its own words, under the Bot that holds it, and the way to where it is worked on.
+      const said = entry.record;
+      const holder = said.bots?.[0];
+      const conversationId = said.conversationId;
+      return (
+        <Item
+          first={first}
+          highlighted={said.sourceId === itemId}
+          seed={holder?.avatarSeed || holder?.id || said.sourceId}
+          name={holder?.name ?? "Bot"}
+        >
+          {entry.speed === "now" ? <NowMark /> : null}
+          <Text variant="label">{said.title}</Text>
+          {said.detail ? (
+            <Text tone="muted" className="text-sm leading-5">
+              {said.detail}
+            </Text>
+          ) : null}
+          {conversationId ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="mt-2 self-start"
+              onPress={() =>
+                router.push({
+                  pathname: "/conversation",
+                  params: {
+                    channelId: conversationId,
+                    ...(holder ? { agentId: holder.id } : {}),
+                  },
+                })
+              }
+            >
+              Open
+            </Button>
+          ) : null}
+        </Item>
       );
     }
     const task = entry.record as Task;

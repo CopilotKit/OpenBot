@@ -43,12 +43,16 @@ import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
 import { getPerson } from "./api/generated/people/people";
 import { getRoutine, listRoutines } from "./api/generated/routines/routines";
-import { getTask, listTasks } from "./api/generated/tasks/tasks";
+import {
+  getTask,
+  listTaskListEntries,
+  listTasks,
+} from "./api/generated/tasks/tasks";
 import { loadDestinations, loadPublished } from "./bot-context";
 import { SEARCH_PAGE, searchText } from "./conversation-search";
 import { type LoadPages, PAGE_SIZE } from "./load-pages";
 import type { NewestLoad } from "./newest-pages";
-import { readLooks, readTaskList, readWakeEvents } from "./proactivity-reads";
+import { readLooks, readWakeEvents } from "./proactivity-reads";
 import { WAITS_ON_YOU, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
@@ -80,6 +84,12 @@ export function notOffered(error: unknown, known: readonly string[] = []) {
     !(error.code && known.includes(error.code))
   );
 }
+
+/**
+ * How much of the server's Tasks list the phone reads: the API's most in one page. Past it, an entry is placed by the
+ * phone's own rule, and the badge still says the server's count of the whole list.
+ */
+const TASK_LIST_PAGE = 100;
 
 /** How long the Bots' list is shown as it is when a screen opens on it: the socket says when it changes. */
 const BOTS_FRESH_MS = 10 * 60_000;
@@ -368,12 +378,23 @@ export const queries = {
     },
   }),
   /**
-   * The server's merged Tasks list (S4), for each entry's part, speed and place, or null where the server doesn't offer
-   * it: the Tasks tab then places the same records itself (./task-list.ts). Under `needsYou`, with what it orders.
+   * The server's merged Tasks list (listTaskListEntries): its first page, by rank, with its counts of the whole list,
+   * for each entry's part, speed and place. Null on an OpenBot from before the list, which doesn't have the address:
+   * the Tasks tab then places the same records itself (./task-list.ts). Under `needsYou`, with what it orders.
    */
-  serverTaskList: (offered: boolean) => ({
-    queryKey: [...KINDS.needsYou, "taskList", offered],
-    queryFn: async () => (offered ? await readTaskList() : null),
+  serverTaskList: () => ({
+    queryKey: [...KINDS.needsYou, "taskList"],
+    queryFn: async () => {
+      try {
+        const page = await listTaskListEntries(ORGANIZATION_ID, ME, {
+          limit: TASK_LIST_PAGE,
+        });
+        return { entries: page.entries, counts: page.counts };
+      } catch (error) {
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
   }),
   /** The app events one check wakes on (S3). Read only where the server offers them. */
   wakeEvents: (checkInId: string) => ({

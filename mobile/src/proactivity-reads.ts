@@ -1,25 +1,19 @@
 /**
  * What Proactivity 2 adds to the API, the calls themselves. DRAFT, as ./proactivity-contracts.ts says, which reads each
- * answer: S4's merged Tasks list, S3's events, S6's looks, and S5's morning brief and apps.
+ * answer: S3's events, S6's looks, and S5's morning brief and apps. Each moves to the generated client as its spec
+ * lands, as S4's Tasks list has.
  */
 import { ME, ORGANIZATION_ID } from "./api";
 import { apiRequest } from "./api/request";
 import {
   type Look,
   looksOf,
-  taskListOf,
   type WakeEvent,
   wakeEventsOf,
 } from "./proactivity-contracts";
-import type { ServerEntry } from "./task-list";
 
 const base = `/api/v2/organizations/${encodeURIComponent(ORGANIZATION_ID)}`;
 const me = `${base}/people/${ME}`;
-
-/** S4: the merged Tasks list, in the server's order. */
-export async function readTaskList(): Promise<ServerEntry[]> {
-  return taskListOf(await apiRequest<unknown>(`${me}/task-list`));
-}
 
 /** S3: the events a check wakes on. */
 export async function readWakeEvents(checkInId: string): Promise<WakeEvent[]> {

@@ -7,6 +7,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse } from "yaml";
+import type { TaskListPage } from "../src/api/generated/model";
 import { notificationDestination } from "../src/links";
 import { createPendingHides, UNDO_MS } from "../src/pending-hide";
 import { proactiveLine, watchesLine } from "../src/proactivity";
@@ -15,8 +17,6 @@ import {
   lookLine,
   looksOf,
   morningBriefOf,
-  offers,
-  taskListOf,
   wakeEventLine,
   wakeEventsOf,
   wokeByWords,
@@ -24,6 +24,7 @@ import {
 import {
   buildTaskList,
   needsYouCount,
+  type ServerEntry,
   sectionHeading,
   type TaskLike,
 } from "../src/task-list";
@@ -115,21 +116,40 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     expect(sectionHeading("needs_you", 6)).toBe("Needs you · 6");
   });
 
+  /** An entry as listTaskListEntries answers it, with only what a test changes said. */
+  const entry = (
+    kind: string,
+    sourceId: string,
+    rank: number,
+    over: Partial<ServerEntry> = {},
+  ): ServerEntry => ({
+    kind,
+    sourceId,
+    state: "needs_you",
+    speed: "today",
+    rank,
+    title: `${kind} ${sourceId}`,
+    detail: null,
+    ...over,
+  });
+
   test("where the server ranks the list, its parts, speeds and order win, and a value it adds later reads safely", () => {
     const list = buildTaskList(
       records,
-      [
-        { kind: "task", id: "t_working", state: "needs_you", speed: "now" },
-        { kind: "question", id: "q_1", state: "needs_you" },
-        { kind: "approval", id: "ap_1", state: "needs_you", speed: "today" },
-        // A part from a newer server: read as Needs you, so nothing that may wait on the person is hidden.
-        { kind: "item", id: "ci_today", state: "snoozed", speed: "soon" },
-        { kind: "task", id: "t_reply", state: "being_handled" },
-      ],
+      {
+        entries: [
+          entry("task", "t_working", 1, { speed: "now" }),
+          entry("question", "q_1", 2),
+          entry("approval", "ap_1", 3),
+          // A part and a speed from a newer server: read as Needs you and Today, so nothing that may wait is hidden.
+          entry("item", "ci_today", 4, { state: "snoozed", speed: "soon" }),
+          entry("task", "t_reply", 5, { state: "being_handled" }),
+        ],
+      },
       NOW,
     );
     expect(keys(list.needs_you)).toEqual([
-      // The server's Now goes first, then the server's own order, then what its list didn't name yet.
+      // The server's Now goes first, then the server's own rank, then what its list didn't name yet.
       "task:t_working",
       "item:ci_now",
       "question:q_1",
@@ -143,17 +163,62 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     ).toBe("today");
   });
 
-  test("the server's answers are read tolerantly: an entry it can't read is dropped, never the list", () => {
-    expect(taskListOf(null)).toEqual([]);
-    expect(
-      taskListOf({
-        entries: [
-          { kind: "item", id: "ci_1", state: "needs_you", speed: "now" },
-          { kind: "item", id: 7, state: "needs_you" },
-          "nonsense",
+  test("the spec's own Tasks list reads as the server ranks it, and what the phone holds no record of is still listed", () => {
+    const spec = parse(
+      readFileSync(
+        join(import.meta.dir, "..", "..", "api", "openapi", "tasks.yaml"),
+        "utf8",
+      ),
+    );
+    const page: TaskListPage =
+      spec.components.examples.TaskListPageExample.value;
+    // The page's approval is one the phone holds; its item, and a stalled hand-off, it doesn't.
+    const handoff = entry("handoff", "ho_1", 3, {
+      title: "Research Bot's hand-off to Sales Bot stalled",
+      bots: [
+        {
+          id: "bot_research",
+          name: "Research",
+          avatarSeed: null,
+          role: "holder",
+        },
+      ],
+      conversationId: "conv_1",
+    });
+    const list = buildTaskList(
+      {
+        approvals: [
+          {
+            id: "appr_5d1c2b3a",
+            status: "pending",
+            createdAt: at(9),
+            action: { botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21" },
+          },
         ],
-      }),
-    ).toEqual([{ kind: "item", id: "ci_1", state: "needs_you", speed: "now" }]);
+        questions: [],
+        items: [],
+        tasks: [],
+      },
+      { entries: [...page.entries, handoff], counts: page.counts },
+      NOW,
+    );
+    expect(list.needs_you.map((one) => [one.kind, one.key, one.speed])).toEqual(
+      [
+        ["listed", "item:c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f", "now"],
+        ["approval", "approval:appr_5d1c2b3a", "now"],
+        ["listed", "handoff:ho_1", "today"],
+      ],
+    );
+    const first = list.needs_you[0];
+    expect(first?.kind === "listed" && first.record.title).toBe(
+      "Approve the revised Acme contract before their 11:00 deadline",
+    );
+    // The badge says the server's count of the whole list, past the page the phone read.
+    expect(needsYouCount(list)).toBe(page.counts.needsYou);
+    expect(needsYouCount({ ...list, counts: undefined })).toBe(3);
+  });
+
+  test("the server's other answers are read tolerantly: an entry it can't read is dropped, never the list", () => {
     expect(
       looksOf(
         { looks: [{ id: "l1", at: at(9), reads: [{ app: "Gmail" }] }, {}] },
@@ -178,10 +243,11 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     ]);
   });
 
-  test("the list is offered only where the server says so, and its badge is the tab's", () => {
-    expect(offers({ taskList: true }, "taskList")).toBe(true);
-    for (const deployment of [null, {}, { taskList: "yes" }, { taskList: 1 }])
-      expect(offers(deployment, "taskList")).toBe(false);
+  test("the list is read through the generated client, an OpenBot from before it is not an error, and the badge is the tab's", () => {
+    const queries = source("src", "queries.ts");
+    expect(queries).toContain("listTaskListEntries(ORGANIZATION_ID, ME");
+    expect(queries).toContain('notOffered(error, ["ORGANIZATION_NOT_FOUND"])');
+    expect(source("src", "proactivity-reads.ts")).not.toContain("task-list");
     expect(source("src", "waiting-count.ts")).toContain("needsYouCount(");
     const tabs = source("app", "(tabs)", "_layout.tsx");
     expect(tabs).toContain(

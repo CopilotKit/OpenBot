@@ -1,4 +1,3 @@
-import { offers } from "./proactivity-contracts";
 import { queries } from "./queries";
 import { buildTaskList, type TaskList } from "./task-list";
 import { useLoad } from "./use-load";
@@ -6,18 +5,15 @@ import { useLoad } from "./use-load";
 /**
  * The Tasks tab's list and the reads it is built from, shared by the tab and its badge (./waiting-count.ts) so the two
  * always agree. Every read is one the screens already share (./queries.ts), read again when the socket says what waits
- * on the person changed, on a pull, and when the app comes back to the front.
+ * on the person changed, on a pull, and when the app comes back to the front. The server's merged list
+ * (listTaskListEntries) orders the records the phone holds and adds what it holds no record of; an OpenBot from before
+ * the list answers that it has none, and the phone orders the same records itself.
  */
 export function useTaskList(enabled: boolean) {
-  const deployment = useLoad(queries.deployment(), enabled);
   const inbox = useLoad(queries.approvalInbox(), enabled);
   const items = useLoad(queries.checkIns(), enabled);
   const tasks = useLoad(queries.tasks(), enabled);
-  const serverOffers = offers(deployment.data, "taskList");
-  const server = useLoad(
-    queries.serverTaskList(serverOffers),
-    enabled && deployment.data !== undefined,
-  );
+  const server = useLoad(queries.serverTaskList(), enabled);
   const read = Boolean(inbox.data && items.data && tasks.data);
   const list: TaskList | undefined = read
     ? buildTaskList(

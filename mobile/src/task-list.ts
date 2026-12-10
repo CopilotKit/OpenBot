@@ -8,13 +8,16 @@
  * - Being handled: the tasks a Bot is working on.
  * - Done: today's finished tasks.
  *
- * Where the server offers the merged list (S4's `tasks.yaml`, `deployment.taskList`), each entry's part, speed and order
+ * Where the server has the merged list (listTaskListEntries, api/openapi/tasks.yaml), each entry's part, speed and order
  * are the server's, so the phone and the web app say the same; the phone still draws each entry from the record it is
- * (an approval with its answers, an item with Useful and Not useful), since that is what the person acts on. Where it
- * doesn't, the phone sorts the same records itself. Either way an entry nothing knows reads as Needs you, never lost.
+ * (an approval with its answers, an item with Useful and Not useful), since that is what the person acts on. An entry
+ * the phone holds no record of (a stalled hand-off, or a kind newer than this app) is drawn from the server's own words,
+ * so nothing the server lists is left off. On a server from before the list, the phone sorts the same records itself.
+ * Either way a part nothing knows reads as Needs you, never lost.
  *
  * Imports nothing that needs a phone, so the tests read it.
  */
+import type { TaskListEntry, TaskListPage } from "./api/generated/model";
 import { WAITS_ON_YOU } from "./tasks";
 
 /** Which part of the list an entry is in. */
@@ -51,18 +54,20 @@ export type TaskLike = {
 };
 
 /**
- * One entry of the server's merged list (S4, `api/openapi/tasks.yaml`, DRAFT until it lands in `proactivity-2`): which
- * record it is, its part, its speed, and its place. Every enum is open: a value the phone doesn't know reads as the
- * nearest it does.
+ * One entry of the server's merged list, as much of it as the phone reads: which record it is (`kind`, `sourceId`), its
+ * part, its speed and its place, and the words and Bots to draw it from where the phone holds no record of it. Every
+ * enum is open: a value the phone doesn't know reads as the nearest it does.
  */
-export type ServerEntry = {
-  kind: string;
-  /** The record's own id: the approval's, the question's, the item's or the task's. */
-  id: string;
-  state: string;
-  speed?: string | null;
-  /** The Bots it came from or is with, first the one that owns it. */
-  ownerBotIds?: string[];
+export type ServerEntry = Pick<
+  TaskListEntry,
+  "kind" | "sourceId" | "state" | "speed" | "rank" | "title" | "detail"
+> &
+  Partial<Pick<TaskListEntry, "bots" | "conversationId">>;
+
+/** The server's list as the phone reads it: its entries (one page, by rank) and its counts of the whole list. */
+export type ServerList = {
+  entries: readonly ServerEntry[];
+  counts?: TaskListPage["counts"];
 };
 
 /** One entry as the screen draws it. */
@@ -70,9 +75,14 @@ export type TaskEntry =
   | { kind: "approval"; key: string; speed: Speed; record: ApprovalLike }
   | { kind: "question"; key: string; speed: Speed; record: QuestionLike }
   | { kind: "item"; key: string; speed: Speed; record: ItemLike }
-  | { kind: "task"; key: string; speed: Speed; record: TaskLike };
+  | { kind: "task"; key: string; speed: Speed; record: TaskLike }
+  /** One the server lists that the phone holds no record of: drawn from the server's own words. */
+  | { kind: "listed"; key: string; speed: Speed; record: ServerEntry };
 
-export type TaskList = Record<TaskSection, TaskEntry[]>;
+export type TaskList = Record<TaskSection, TaskEntry[]> & {
+  /** The server's counts of the whole list, where it has one: the badge says these, past the page the phone holds. */
+  counts?: TaskListPage["counts"];
+};
 
 /** A speed in the phone's words: only `now` is Now; anything else, said or not, is Today. */
 export function speedOf(value: unknown): Speed {
@@ -110,17 +120,24 @@ function taskSection(task: TaskLike, now: Date): TaskSection | null {
 }
 
 /** The kinds, in the order the phone lists them in Needs you when the server ranks nothing: what blocks a Bot first. */
-const KIND_ORDER = ["approval", "question", "item", "task"] as const;
+const KIND_ORDER: readonly TaskEntry["kind"][] = [
+  "approval",
+  "question",
+  "item",
+  "task",
+  "listed",
+];
 
 const newestFirst = (a: string, b: string) => Date.parse(b) - Date.parse(a);
 
 /**
- * The list, from the records the phone holds and, where the server offers it, its merged list.
+ * The list, from the records the phone holds and, where the server has it, its merged list.
  *
  * - Only pending approvals and open items are listed: the rest no longer wait on anybody.
  * - An item already started is not listed twice: the task it started is.
  * - With the server's list, an entry takes its part, speed and place from there; a record the server's list doesn't
- *   name yet (it arrived between the two reads) is placed by the phone's own rule after the server's.
+ *   name yet (it arrived between the two reads) is placed by the phone's own rule after the server's, and an entry the
+ *   phone holds no record of is drawn from the server's words.
  */
 export function buildTaskList(
   records: {
@@ -129,7 +146,7 @@ export function buildTaskList(
     items: readonly ItemLike[];
     tasks: readonly TaskLike[];
   },
-  server: readonly ServerEntry[] | null,
+  server: ServerList | null,
   now = new Date(),
 ): TaskList {
   const entries: { entry: TaskEntry; section: TaskSection; at: string }[] = [];
@@ -183,22 +200,37 @@ export function buildTaskList(
       });
   }
 
-  // The server's word on each entry, by the record it names.
-  const ranked = new Map<string, { index: number; entry: ServerEntry }>();
-  server?.forEach((entry, index) => {
-    const kind = KIND_ORDER.find((one) => one === entry.kind) ?? entry.kind;
-    ranked.set(`${kind}:${entry.id}`, { index, entry });
+  // The server's word on each entry, by the record it names (`kind` and `sourceId`), in its rank.
+  const ranked = new Map<string, { rank: number; entry: ServerEntry }>();
+  server?.entries.forEach((entry, index) => {
+    const rank = Number.isFinite(entry.rank) ? entry.rank : index + 1;
+    ranked.set(`${entry.kind}:${entry.sourceId}`, { rank, entry });
   });
   const placed = entries.map((one) => {
     const said = ranked.get(one.entry.key);
     if (!said) return { ...one, rank: Number.POSITIVE_INFINITY };
+    ranked.delete(one.entry.key);
     return {
       entry: { ...one.entry, speed: speedOf(said.entry.speed) } as TaskEntry,
       section: sectionOf(said.entry.state),
       at: one.at,
-      rank: said.index,
+      rank: said.rank,
     };
   });
+  // What the server lists and the phone holds no record of: a stalled hand-off, a kind newer than this app, or a record
+  // past the page the phone read. Drawn from the server's words, in its place.
+  for (const [key, said] of ranked)
+    placed.push({
+      entry: {
+        kind: "listed",
+        key,
+        speed: speedOf(said.entry.speed),
+        record: said.entry,
+      },
+      section: sectionOf(said.entry.state),
+      at: "",
+      rank: said.rank,
+    });
 
   const order = (a: (typeof placed)[number], b: (typeof placed)[number]) => {
     // Now first, in every part.
@@ -219,14 +251,25 @@ export function buildTaskList(
     }
     return newestFirst(a.at, b.at);
   };
-  const list: TaskList = { needs_you: [], being_handled: [], done: [] };
+  const list: TaskList = {
+    needs_you: [],
+    being_handled: [],
+    done: [],
+    ...(server?.counts ? { counts: server.counts } : {}),
+  };
   for (const one of placed.sort(order)) list[one.section].push(one.entry);
   return list;
 }
 
-/** How many things the Tasks tab's badge says wait on the person: Needs you, and nothing else. */
+/**
+ * How many things the Tasks tab's badge says wait on the person: Needs you, and nothing else. The server's count of
+ * its whole list where it has one, so an entry past the page the phone read still counts; the phone's own otherwise.
+ */
 export function needsYouCount(list: TaskList): number {
-  return list.needs_you.length;
+  const counted = list.counts?.needsYou;
+  return typeof counted === "number" && counted >= 0
+    ? counted
+    : list.needs_you.length;
 }
 
 /** The tab's name, and the parts' headings, as the web app's Tasks tab says them. */

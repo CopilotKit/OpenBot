@@ -2,9 +2,9 @@
  * What Proactivity 2 adds to the API, as the phone reads it, in one place.
  *
  * DRAFT: built against the build doc's contracts before they land in `proactivity-2`
- * (https://app.notion.com/p/4323aa381852813b8ce5f6fc9bd5ff76, "Contracts"). Each one is owned by another slice:
+ * (https://app.notion.com/p/4323aa381852813b8ce5f6fc9bd5ff76, "Contracts"). Each one is owned by another slice. S4's
+ * Tasks list has landed and is read through the generated client (listTaskListEntries, ./queries.ts); these have not:
  *
- * - S4, `api/openapi/tasks.yaml`: the merged Tasks list, each entry with its state and speed (now | today).
  * - S3, `api/openapi/proactivity-events.yaml`: the app events a check wakes on, each with its plain-words condition.
  * - S6, `api/openapi/proactivity-activity.yaml`: every look, with what woke it, what it read, its outcome and its cost.
  * - S5, `api/openapi/chief-of-staff.yaml`: the Chief of Staff's morning brief and the person's apps it reads.
@@ -16,12 +16,9 @@
  * `deployment` answer offers it (docs/api-and-migrations.md, rule 9), so a server that has none of it is never asked,
  * and a field a server leaves out leaves its section off. Imports nothing that needs a phone, so the tests read it.
  */
-import type { ServerEntry } from "./task-list";
 
 /** What `deployment` says of Proactivity 2. Each is absent from a server older than it, which offers none of it. */
 export type ProactivityOffers = {
-  /** S4: the merged Tasks list. */
-  taskList?: boolean;
   /** S3: events that wake a check. */
   proactivityEvents?: boolean;
   /** S6: the activity log. */
@@ -37,24 +34,6 @@ export function offers(
     Boolean(deployment) &&
     typeof deployment === "object" &&
     (deployment as Record<string, unknown>)[what] === true
-  );
-}
-
-/** S4: the merged Tasks list, in the server's order. */
-export function taskListOf(answer: unknown): ServerEntry[] {
-  const entries = (answer as { entries?: unknown } | null)?.entries;
-  return Array.isArray(entries)
-    ? (entries as unknown[]).filter(isServerEntry)
-    : [];
-}
-
-function isServerEntry(value: unknown): value is ServerEntry {
-  if (!value || typeof value !== "object") return false;
-  const entry = value as Record<string, unknown>;
-  return (
-    typeof entry.kind === "string" &&
-    typeof entry.id === "string" &&
-    typeof entry.state === "string"
   );
 }
 
