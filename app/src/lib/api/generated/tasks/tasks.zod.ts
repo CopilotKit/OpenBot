@@ -1609,6 +1609,12 @@ export const GetMorningBriefSettingsParams = zod.object({
 export const getMorningBriefSettingsResponseTimeRegExp = new RegExp(
   "^([01][0-9]|2[0-3]):[0-5][0-9]$",
 );
+export const getMorningBriefSettingsResponseTimeZoneRegExp = new RegExp(
+  "^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$",
+);
+
+export const getMorningBriefSettingsResponseTimeZoneMax = 64;
+
 export const getMorningBriefSettingsResponseWeekdaysItemMax = 7;
 
 export const GetMorningBriefSettingsResponse = zod
@@ -1625,7 +1631,12 @@ export const GetMorningBriefSettingsResponse = zod
         "The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.",
       ),
     timeZone: zod
-      .string()
+      .stringFormat(
+        "iana-time-zone",
+        getMorningBriefSettingsResponseTimeZoneRegExp,
+      )
+      .min(1)
+      .max(getMorningBriefSettingsResponseTimeZoneMax)
       .describe(
         "The IANA time zone the time is read in: the person's own, or UTC when OpenBot doesn't know theirs.",
       ),
@@ -1696,6 +1707,10 @@ export const UpdateMorningBriefSettingsHeader = zod.object({
 export const updateMorningBriefSettingsBodyTimeRegExp = new RegExp(
   "^([01][0-9]|2[0-3]):[0-5][0-9]$",
 );
+export const updateMorningBriefSettingsBodyTimeZoneRegExp = new RegExp(
+  "^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$",
+);
+
 export const updateMorningBriefSettingsBodyTimeZoneMax = 64;
 
 export const UpdateMorningBriefSettingsBody = zod.object({
@@ -1709,7 +1724,10 @@ export const UpdateMorningBriefSettingsBody = zod.object({
     .optional()
     .describe("The local time to brief at, 24-hour HH:MM."),
   timeZone: zod
-    .string()
+    .stringFormat(
+      "iana-time-zone",
+      updateMorningBriefSettingsBodyTimeZoneRegExp,
+    )
     .min(1)
     .max(updateMorningBriefSettingsBodyTimeZoneMax)
     .optional()
@@ -1721,6 +1739,12 @@ export const UpdateMorningBriefSettingsBody = zod.object({
 export const updateMorningBriefSettingsResponseTimeRegExp = new RegExp(
   "^([01][0-9]|2[0-3]):[0-5][0-9]$",
 );
+export const updateMorningBriefSettingsResponseTimeZoneRegExp = new RegExp(
+  "^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$",
+);
+
+export const updateMorningBriefSettingsResponseTimeZoneMax = 64;
+
 export const updateMorningBriefSettingsResponseWeekdaysItemMax = 7;
 
 export const UpdateMorningBriefSettingsResponse = zod
@@ -1737,7 +1761,12 @@ export const UpdateMorningBriefSettingsResponse = zod
         "The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.",
       ),
     timeZone: zod
-      .string()
+      .stringFormat(
+        "iana-time-zone",
+        updateMorningBriefSettingsResponseTimeZoneRegExp,
+      )
+      .min(1)
+      .max(updateMorningBriefSettingsResponseTimeZoneMax)
       .describe(
         "The IANA time zone the time is read in: the person's own, or UTC when OpenBot doesn't know theirs.",
       ),

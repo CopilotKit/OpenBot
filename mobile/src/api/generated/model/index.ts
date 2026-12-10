@@ -1028,6 +1028,7 @@ export * from "./teamRole";
 export * from "./teamSource";
 export * from "./testEventWakeUpRequest";
 export * from "./textMessagesUnavailableResponse";
+export * from "./timeZoneName";
 export * from "./tooManyPendingRequestsResponse";
 export * from "./tooManyRequestsResponse";
 export * from "./transcription";

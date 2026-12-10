@@ -583,7 +583,7 @@ components:
             Staff round and each Bot on its own schedule may use over any 24
             hours, and Run now beside it.
         timeZone:
-          type: string
+          $ref: './common.yaml#/components/schemas/TimeZoneName'
           description: The time zone today was counted in.
         today:
           $ref: '#/components/schemas/ProactivityUsageWindow'

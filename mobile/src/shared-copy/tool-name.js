@@ -6661,12 +6661,12 @@ function lookSentences(look) {
   ].filter(Boolean).join(" ");
 }
 var MAX_TIME_ZONE_LENGTH = 64;
-var IANA_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
+var IANA_TIME_ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
 function personTimeZone(value) {
   if (typeof value !== "string")
     return;
   const zone = value.trim();
-  if (zone.length === 0 || zone.length > MAX_TIME_ZONE_LENGTH || !IANA_NAME.test(zone))
+  if (zone.length === 0 || zone.length > MAX_TIME_ZONE_LENGTH || !IANA_TIME_ZONE_NAME.test(zone))
     return;
   try {
     return new Intl.DateTimeFormat("en-US", {

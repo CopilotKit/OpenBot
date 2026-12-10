@@ -35955,6 +35955,14 @@ components:
       pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
       description: 'A notice OpenBot shows a person once, such as a nudge, by its id: star-on-github is the ask to star OpenBot on GitHub.'
       example: star-on-github
+    TimeZoneName:
+      type: string
+      format: iana-time-zone
+      minLength: 1
+      maxLength: 64
+      pattern: ^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$
+      description: 'A time zone by its name in the IANA time zone database (America/Los_Angeles, Europe/London, UTC), never an offset such as +05:00. The pattern holds a name''s shape: ASCII letters, digits, _, + and -, parts joined by /, starting with a letter. A request naming a zone of that shape the database doesn''t hold is still refused with 400. Every new time zone field uses this schema.'
+      example: America/Los_Angeles
     AssignableRole:
       type: string
       enum:
@@ -58563,7 +58571,7 @@ components:
           minimum: 1
           description: 'The administrator''s daily limit: how many looks each Chief of Staff round and each Bot on its own schedule may use over any 24 hours, and Run now beside it.'
         timeZone:
-          type: string
+          $ref: '#/components/schemas/TimeZoneName'
           description: The time zone today was counted in.
         today:
           $ref: '#/components/schemas/ProactivityUsageWindow'
@@ -59572,7 +59580,7 @@ components:
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
           description: The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.
         timeZone:
-          type: string
+          $ref: '#/components/schemas/TimeZoneName'
           description: 'The IANA time zone the time is read in: the person''s own, or UTC when OpenBot doesn''t know theirs.'
         weekdays:
           type: array
@@ -59611,9 +59619,7 @@ components:
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
           description: The local time to brief at, 24-hour HH:MM.
         timeZone:
-          type: string
-          minLength: 1
-          maxLength: 64
+          $ref: '#/components/schemas/TimeZoneName'
           description: 'The person''s own IANA time zone (America/Los_Angeles), the one the brief and every run no app starts are read in. OpenBot keeps the zone of the first device a person uses and never changes it from another device on its own: this is how the person changes it. One OpenBot doesn''t know is refused.'
     MorningBriefEntry:
       type: object
