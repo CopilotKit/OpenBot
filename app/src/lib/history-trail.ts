@@ -202,6 +202,58 @@ export function useOpenedFrom(): string | null {
   return opener;
 }
 
+/**
+ * The pages drawn as tabs, each tab a page of its own with an address: a Bot's (Overview,
+ * Proactivity, Settings: `BotTabs`) and the Chief of Staff's (Chat, Tasks, Made:
+ * `ChiefOfStaffTabs`). Each answers the page's own address for one of its tabs' addresses, and
+ * nothing for any other.
+ */
+const TABBED_PAGES: ((pathname: string) => string | null)[] = [
+  (pathname) =>
+    /^(\/bots\/(?!templates$)[^/]+)(?:\/(?:proactivity|settings))?$/.exec(
+      pathname,
+    )?.[1] ?? null,
+  (pathname) =>
+    /^(\/chief-of-staff)(?:\/(?:tasks|made))?$/.exec(pathname)?.[1] ?? null,
+];
+
+/** The page `pathname` is one tab of, by the page's own address; null for any other address. */
+export function tabbedPageOf(pathname: string): string | null {
+  for (const page of TABBED_PAGES) {
+    const found = page(pathname);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * The tab a screen under a tabbed page was opened from, for its Back to go to: the last tab of
+ * `pathname`'s page in this window's history, while every step since was on that page or a screen
+ * under it. Null when `pathname` is no tab, or the person came from elsewhere (a link, the sidebar,
+ * a new window), for the Back to go to its own tab.
+ *
+ * WHY. A Back with a fixed address goes to one tab, whichever the screen was opened from. A Bot's
+ * Settings tab (Proactivity 2, decision 10) holds Skills, Setup and the rest, whose Back went to
+ * Overview; Apps opens from Settings and from Proactivity; the Chief of Staff's Settings opens from
+ * Chat, Tasks and Made and went back to Chat. Back returns to where the person was, as the browser's
+ * own Back does and as Android's back stack keeps each tab's place.
+ */
+export function tabCameFrom(
+  router: AnyRouter,
+  pathname: string,
+): string | null {
+  const page = tabbedPageOf(pathname);
+  if (!page || !router.history) return null;
+  const here = stepOf(router.history.location)[0];
+  for (let index = here - 1; trail.has(index); index--) {
+    const step = trail.get(index);
+    if (!step) return null;
+    if (tabbedPageOf(step.pathname) === page) return step.pathname;
+    if (!step.pathname.startsWith(`${page}/`)) return null;
+  }
+  return null;
+}
+
 /** Settings and Admin: the screens "Back to app" leaves. Everything else is the app. */
 export function isOutsideApp(pathname: string): boolean {
   return /^\/(?:settings|admin)(?:\/|$)/.test(pathname);
