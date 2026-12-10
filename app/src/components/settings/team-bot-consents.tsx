@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { IconApps } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -6,6 +7,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -38,6 +40,9 @@ export function TeamBotConsents() {
       ) : null}
       <PageRows>
         <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconApps />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>Apps you let shared Bots use</ItemTitle>
             <ItemDescription>

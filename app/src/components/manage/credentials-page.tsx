@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { IconKey, IconPlus } from "@/components/icons";
+import { IconLockAccess, IconPlus } from "@/components/icons";
 import {
   PageAddButton,
   PageEmpty,
@@ -81,7 +81,7 @@ export function CredentialsList() {
             Add {noun}
           </Button>
         }
-        icon={IconKey}
+        icon={IconLockAccess}
         title={`No ${noun}s yet`}
       >
         {personal

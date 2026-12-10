@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { IconBrowser } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   HOME_SCREEN_FIRST,
@@ -9,6 +10,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -85,6 +87,9 @@ export function BrowserNotifications() {
     <PageSection title="This browser">
       <PageRows>
         <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconBrowser />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>{TITLE}</ItemTitle>
             <ItemDescription className="line-clamp-none">

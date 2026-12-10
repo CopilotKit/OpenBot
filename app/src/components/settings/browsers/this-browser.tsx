@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { noteStoreTabOpened } from "@/components/browser/browser-nav-item";
+import { IconBrowserCode } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -8,6 +9,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -185,6 +187,9 @@ export function ThisBrowser({
       ) : detected === undefined ? null : (
         <PageRows>
           <Item size="sm">
+            <ItemMedia variant="icon">
+              <IconBrowserCode />
+            </ItemMedia>
             <ItemContent>
               <ItemTitle>OpenBot Recorder</ItemTitle>
               <ItemDescription>

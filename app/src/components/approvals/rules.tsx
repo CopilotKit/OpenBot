@@ -5,7 +5,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { IconChevronRight } from "@/components/icons";
+import { IconChevronRight, IconPlus } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,6 +23,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -347,6 +348,9 @@ export function RuleForm({
   return (
     <>
       <Item render={<button onClick={show} type="button" />} size="sm">
+        <ItemMedia variant="icon">
+          <IconPlus />
+        </ItemMedia>
         <ItemContent>
           <ItemTitle>{label}</ItemTitle>
           <ItemDescription>

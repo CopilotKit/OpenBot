@@ -1,6 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { IconListCheck, IconPlug, IconShieldCheck } from "@/components/icons";
+import {
+  IconCloud,
+  IconDeviceDesktop,
+  IconListCheck,
+  IconLogout,
+  IconPlug,
+  IconShieldCheck,
+  IconUserCircle,
+} from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   LogsRow,
@@ -21,6 +29,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -65,6 +74,9 @@ export function ConnectionSections({ address }: { address: string }) {
       <PageSection id={COMPUTER_SECTION.thisComputer} title="Connection">
         <PageRows>
           <Item size="sm">
+            <ItemMedia variant="icon">
+              <IconCloud />
+            </ItemMedia>
             <ItemContent>
               <ItemTitle>Connected to</ItemTitle>
               <ItemDescription className="line-clamp-none break-all">
@@ -76,6 +88,9 @@ export function ConnectionSections({ address }: { address: string }) {
             <>
               <Separator />
               <Item size="sm">
+                <ItemMedia variant="icon">
+                  <IconUserCircle />
+                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Signed in as</ItemTitle>
                   <ItemDescription className="line-clamp-none break-all">
@@ -118,6 +133,9 @@ function SignOutRow({ host }: { host: string }) {
   return (
     <>
       <Item size="sm">
+        <ItemMedia variant="icon">
+          <IconLogout />
+        </ItemMedia>
         <ItemContent>
           <ItemTitle>Sign out</ItemTitle>
           <ItemDescription className="line-clamp-none">
@@ -192,6 +210,9 @@ export function ConnectInsteadSection({
           </>
         ) : null}
         <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconDeviceDesktop />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>OpenBot runs on this computer</ItemTitle>
             <ItemDescription className="line-clamp-none">
@@ -254,6 +275,9 @@ function MoveToCloudRow() {
   return (
     <>
       <Item size="sm">
+        <ItemMedia variant="icon">
+          <IconCloud />
+        </ItemMedia>
         <ItemContent>
           <ItemTitle>OpenBot Cloud</ItemTitle>
           <ItemDescription className="line-clamp-none">
@@ -327,6 +351,9 @@ function UseThisComputerRow({ host }: { host: string }) {
   return (
     <>
       <Item size="sm">
+        <ItemMedia variant="icon">
+          <IconDeviceDesktop />
+        </ItemMedia>
         <ItemContent>
           <ItemTitle>Use OpenBot on this computer instead</ItemTitle>
           <ItemDescription className="line-clamp-none">

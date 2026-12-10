@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { IconChevronRight } from "@/components/icons";
+import { IconChevronRight, IconCode } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -12,6 +12,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -44,6 +45,9 @@ export function CodingAgentsSection() {
     <PageSection title="Coding agents">
       <PageRows>
         <Item render={<Link to="/settings/computer/coding-agents" />} size="sm">
+          <ItemMedia variant="icon">
+            <IconCode />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>Claude Code, Codex and Cursor</ItemTitle>
             <ItemDescription>{agentSyncSummary(sync.data)}</ItemDescription>

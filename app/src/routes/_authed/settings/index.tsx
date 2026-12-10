@@ -1,6 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import React from "react";
 import {
+  type Icon,
+  IconArrowLeft,
+  IconArrowRight,
+  IconCommand,
+  IconKeyboard,
+  IconLayoutSidebar,
+  IconSettings,
+  IconTap,
+} from "@/components/icons";
+import {
   PageRows,
   PageSection,
   PageShell,
@@ -18,6 +28,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -29,6 +40,7 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   formatHotkey,
   HOTKEYS,
+  type HotkeyId,
   hotkeyCombos,
   isHotkeyAvailable,
   KEYBOARD_SHORTCUTS_SECTION,
@@ -117,6 +129,9 @@ function RouteComponent() {
           {hotkeys.map((hotkey, index) => (
             <React.Fragment key={hotkey.id}>
               <Item size="sm">
+                <ItemMedia variant="icon">
+                  <HotkeyIcon id={hotkey.id} />
+                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{hotkey.label}</ItemTitle>
                   <ItemDescription>{hotkey.description}</ItemDescription>
@@ -133,7 +148,7 @@ function RouteComponent() {
                         ) : null}
                         {formatHotkey(combo).map((part) => (
                           <kbd
-                            className="rounded-md border bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground"
+                            className="inline-flex h-8 min-w-8 items-center justify-center rounded-md bg-secondary px-1.5 font-sans text-base text-muted-foreground"
                             key={part}
                           >
                             {part}
@@ -153,4 +168,23 @@ function RouteComponent() {
       <DeleteAccountSection />
     </PageShell>
   );
+}
+
+/**
+ * Each shortcut's mark on its row's tile, as the design gives every row of Settings one. New
+ * conversation is the design's own; the rest say what their keys do.
+ */
+const HOTKEY_ICONS: Record<HotkeyId, Icon> = {
+  "new-chat": IconTap,
+  "command-menu": IconCommand,
+  settings: IconSettings,
+  back: IconArrowLeft,
+  forward: IconArrowRight,
+  "toggle-sidebar": IconLayoutSidebar,
+  "keyboard-shortcuts": IconKeyboard,
+};
+
+function HotkeyIcon({ id }: { id: HotkeyId }) {
+  const Glyph = HOTKEY_ICONS[id];
+  return <Glyph />;
 }

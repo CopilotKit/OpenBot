@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { IconChevronRight } from "@/components/icons";
+import { IconChevronRight, IconUserShield } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
@@ -35,6 +36,9 @@ export function ChiefOfStaffSection() {
             render={<Link to="/settings/chief-of-staff" />}
             size="sm"
           >
+            <ItemMedia variant="icon">
+              <IconUserShield />
+            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {set ? set.name || "Chief of Staff" : "Set up a Chief of Staff"}

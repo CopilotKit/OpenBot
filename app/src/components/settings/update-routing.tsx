@@ -1,6 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
-import { IconInbox, IconRoute } from "@/components/icons";
+import {
+  type Icon,
+  IconApps,
+  IconBellRinging,
+  IconInbox,
+  IconMessageQuestion,
+  IconProgress,
+  IconRoute,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -12,6 +20,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -36,6 +45,7 @@ import { transportsQueryOptions } from "@/lib/delivery";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { primitive } from "@/lib/primitives";
 import { mayOpenSetup } from "@/lib/setup/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -47,6 +57,22 @@ import { queryClient } from "@/query-client";
  */
 export const CHANNEL_SETUP_DOCS =
   "https://github.com/CopilotKit/openbot/blob/main/docs/configuration.md#slack-and-microsoft-teams-opentag-pairing";
+
+/**
+ * Each kind's mark on its row's tile, as the design gives every row of Settings one: decisions take
+ * Approvals' own, the rest say what they bring.
+ */
+const KIND_ICON: Record<UpdateKind, Icon> = {
+  progress: IconProgress,
+  decision: primitive("approvals").icon,
+  question: IconMessageQuestion,
+  attention: IconBellRinging,
+};
+
+function KindIcon({ kind }: { kind: UpdateKind }) {
+  const Glyph = KIND_ICON[kind];
+  return <Glyph />;
+}
 
 const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
   progress: {
@@ -168,6 +194,9 @@ export function UpdateRoutingSection() {
               <Fragment key={kind}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
+                  <ItemMedia variant="icon">
+                    <KindIcon kind={kind} />
+                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{KIND_LABEL[kind].title}</ItemTitle>
                     <ItemDescription>
@@ -306,6 +335,9 @@ export function AppRequestRoutingSection() {
       ) : (
         <PageRows>
           <Item size="sm">
+            <ItemMedia variant="icon">
+              <IconApps />
+            </ItemMedia>
             <ItemContent>
               <ItemTitle>{APP_REQUESTS_ROW.title}</ItemTitle>
               <ItemDescription>{APP_REQUESTS_ROW.description}</ItemDescription>

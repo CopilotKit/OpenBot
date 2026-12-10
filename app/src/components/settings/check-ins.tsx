@@ -1,10 +1,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { IconUserCircle } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -55,6 +57,9 @@ export function CheckInsSection() {
       ) : (
         <PageRows>
           <Item size="sm">
+            <ItemMedia variant="icon">
+              <IconUserCircle />
+            </ItemMedia>
             <ItemContent>
               <ItemTitle>Proactivity from all your Bots</ItemTitle>
               <ItemDescription>

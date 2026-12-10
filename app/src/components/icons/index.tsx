@@ -14,10 +14,12 @@
  */
 import {
   AiBrain01Icon,
+  AiChat02Icon,
   AiGenerativeIcon,
   AiImageIcon,
   Alert02Icon,
   AlertDiamondIcon,
+  Analytics03Icon,
   AppWindowIcon,
   Archive02Icon,
   ArrowDataTransferHorizontalIcon,
@@ -38,6 +40,7 @@ import {
   BankIcon,
   BookOpen01Icon,
   BotIcon,
+  BracesIcon,
   BrowserIcon,
   BubbleChatIcon,
   Bug01Icon,
@@ -53,6 +56,7 @@ import {
   CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
   CheckmarkSquare02Icon,
+  ChipIcon,
   CircleDashedIcon,
   ClipboardIcon,
   Clock01Icon,
@@ -62,6 +66,8 @@ import {
   CloudOffIcon,
   CloudServerIcon,
   CloudUploadIcon,
+  ColorsIcon,
+  CommandIcon,
   CompassIcon,
   ComputerArrowDownIcon,
   ComputerIcon,
@@ -78,6 +84,7 @@ import {
   DashboardSpeed01Icon,
   DashboardSquare01Icon,
   DashboardSquare02Icon,
+  DashboardSquareAddIcon,
   DashboardSquareRemoveIcon,
   Database01Icon,
   DatabaseLockedIcon,
@@ -102,6 +109,7 @@ import {
   FloppyDiskIcon,
   Folder01Icon,
   FolderLibraryIcon,
+  FolderOpenIcon,
   FolderSearchIcon,
   GitBranchIcon,
   GitCommitIcon,
@@ -154,11 +162,13 @@ import {
   MessageBlockedIcon,
   MessageNotification01Icon,
   MessageQuestionIcon,
+  MessageSquareTextIcon,
   Mic01Icon,
   MicOff01Icon,
   MicrosoftTeamsIcon,
   Minimize01Icon,
   MinusSignCircleIcon,
+  Moon02Icon,
   MoreHorizontalIcon,
   Mortarboard02Icon,
   NetworkIcon,
@@ -213,6 +223,7 @@ import {
   SmartPhone01Icon,
   Sorting05Icon,
   SourceCodeIcon,
+  SourceCodeSquareIcon,
   SparklesIcon,
   SquareLock02Icon,
   SquareUnlock02Icon,
@@ -222,6 +233,7 @@ import {
   SunMoonIcon,
   TableIcon,
   Tag01Icon,
+  TapIcon,
   Target01Icon,
   Target02Icon,
   TeacherIcon,
@@ -249,6 +261,7 @@ import {
   ViewIcon,
   ViewOffSlashIcon,
   WebhookIcon,
+  WebProgrammingIcon,
   WindowsNewIcon,
   Wrench01Icon,
   Xls01Icon,
@@ -323,6 +336,7 @@ export const IconAdjustmentsHorizontal = defineIcon(
   "adjustments-horizontal",
   SlidersHorizontalIcon,
 );
+export const IconAiChat = defineIcon("ai-chat", AiChat02Icon);
 export const IconAiGenerative = defineIcon("ai-generative", AiGenerativeIcon);
 export const IconAlertOctagon = defineIcon("alert-octagon", AlertDiamondIcon);
 export const IconAlertTriangle = defineIcon("alert-triangle", Alert02Icon);
@@ -330,6 +344,7 @@ export const IconAlertTriangleFilled = defineIcon(
   "alert-triangle-filled",
   Alert02Icon,
 );
+export const IconAppsAdd = defineIcon("apps-add", DashboardSquareAddIcon);
 export const IconAppWindow = defineIcon("app-window", AppWindowIcon);
 export const IconApps = defineIcon("apps", DashboardSquare01Icon);
 export const IconAppsOff = defineIcon("apps-off", DashboardSquareRemoveIcon);
@@ -365,6 +380,7 @@ export const IconBellRinging = defineIcon("bell-ringing", Notification03Icon);
 export const IconBolt = defineIcon("bolt", FlashIcon);
 export const IconBook = defineIcon("book", BookOpen01Icon);
 export const IconBox = defineIcon("box", PackageIcon);
+export const IconBraces = defineIcon("braces", BracesIcon);
 export const IconBrain = defineIcon("brain", AiBrain01Icon);
 export const IconBrandGithub = defineIcon("brand-github", GithubIcon);
 export const IconBrandGoogle = defineIcon("brand-google", GoogleIcon);
@@ -377,6 +393,7 @@ export const IconBrandSlack = defineIcon("brand-slack", SlackIcon);
 export const IconBrandTeams = defineIcon("brand-teams", MicrosoftTeamsIcon);
 export const IconBrandWindows = defineIcon("brand-windows", WindowsNewIcon);
 export const IconBrowser = defineIcon("browser", BrowserIcon);
+export const IconBrowserCode = defineIcon("browser-code", WebProgrammingIcon);
 export const IconBug = defineIcon("bug", Bug01Icon);
 export const IconBuilding = defineIcon("building", Building03Icon);
 export const IconBuildingBank = defineIcon("building-bank", BankIcon);
@@ -396,6 +413,7 @@ export const IconChalkboardTeacher = defineIcon(
   TeacherIcon,
 );
 export const IconChartBar = defineIcon("chart-bar", ChartHistogramIcon);
+export const IconChartBars = defineIcon("chart-bars", Analytics03Icon);
 export const IconCheck = defineIcon("check", Tick02Icon);
 export const IconChecklist = defineIcon("checklist", CheckListIcon);
 export const IconChecks = defineIcon("checks", TickDouble02Icon);
@@ -403,6 +421,7 @@ export const IconChevronDown = defineIcon("chevron-down", ArrowDown01Icon);
 export const IconChevronLeft = defineIcon("chevron-left", ArrowLeft01Icon);
 export const IconChevronRight = defineIcon("chevron-right", ArrowRight01Icon);
 export const IconChevronUp = defineIcon("chevron-up", ArrowUp01Icon);
+export const IconChip = defineIcon("chip", ChipIcon);
 export const IconCircleCheck = defineIcon(
   "circle-check",
   CheckmarkCircle02Icon,
@@ -427,6 +446,9 @@ export const IconCloudComputing = defineIcon(
 export const IconCloudOff = defineIcon("cloud-off", CloudOffIcon);
 export const IconCloudUpload = defineIcon("cloud-upload", CloudUploadIcon);
 export const IconCode = defineIcon("code", SourceCodeIcon);
+export const IconCodeSquare = defineIcon("code-square", SourceCodeSquareIcon);
+export const IconColors = defineIcon("colors", ColorsIcon);
+export const IconCommand = defineIcon("command", CommandIcon);
 export const IconCompass = defineIcon("compass", CompassIcon);
 export const IconCopy = defineIcon("copy", Copy01Icon);
 export const IconCornerDownLeft = defineIcon(
@@ -495,6 +517,7 @@ export const IconFolder = defineIcon("folder", Folder01Icon);
 export const IconFolderFilled = defineIcon("folder-filled", Folder01Icon, {
   filled: true,
 });
+export const IconFolderOpen = defineIcon("folder-open", FolderOpenIcon);
 export const IconFolders = defineIcon("folders", FolderLibraryIcon);
 export const IconFolderSearch = defineIcon("folder-search", FolderSearchIcon);
 export const IconGauge = defineIcon("gauge", DashboardSpeed01Icon);
@@ -564,10 +587,15 @@ export const IconMessageQuestion = defineIcon(
   MessageQuestionIcon,
 );
 export const IconMessages = defineIcon("messages", Message02Icon);
+export const IconMessageText = defineIcon(
+  "message-text",
+  MessageSquareTextIcon,
+);
 export const IconMicrophone = defineIcon("microphone", Mic01Icon);
 export const IconMicrophoneOff = defineIcon("microphone-off", MicOff01Icon);
 export const IconMinimize = defineIcon("minimize", Minimize01Icon);
 export const IconMoodSad = defineIcon("mood-sad", Sad01Icon);
+export const IconMoon = defineIcon("moon", Moon02Icon);
 export const IconNetwork = defineIcon("network", NetworkIcon);
 export const IconNotes = defineIcon("notes", Note01Icon);
 export const IconPalette = defineIcon("palette", PaintBoardIcon);
@@ -653,6 +681,7 @@ export const IconSubtask = defineIcon("subtask", HierarchySquare02Icon);
 export const IconSunMoon = defineIcon("sun-moon", SunMoonIcon);
 export const IconTable = defineIcon("table", TableIcon);
 export const IconTag = defineIcon("tag", Tag01Icon);
+export const IconTap = defineIcon("tap", TapIcon);
 export const IconTarget = defineIcon("target", Target01Icon);
 export const IconTargetArrow = defineIcon("target-arrow", Target02Icon);
 export const IconTerminal2 = defineIcon("terminal-2", ComputerTerminal01Icon);

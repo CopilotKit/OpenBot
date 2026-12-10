@@ -217,8 +217,5 @@
   "routes/_authed/settings/components-gallery/$name.tsx": {
     "cornerStep": 1,
     "card": 1
-  },
-  "routes/_authed/settings/components-gallery/index.tsx": {
-    "card": 1
   }
 }

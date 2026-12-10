@@ -7,6 +7,16 @@ import {
 } from "@openbot/shared/desktop-updates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
+import {
+  IconChip,
+  IconCopy,
+  IconCube,
+  IconFolderOpen,
+  IconInfoCircle,
+  IconNotes,
+  IconServer,
+  IconSparkles,
+} from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { describe } from "@/components/layout/update-banner";
 import { Button } from "@/components/ui/button";
@@ -15,6 +25,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -111,6 +122,9 @@ function OpenBotSection({
     <PageSection id={COMPUTER_SECTION.thisComputer} title="App">
       <PageRows>
         <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconChip />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>
               {status.openbotRunning ? "Running" : "Stopped"}
@@ -190,6 +204,9 @@ function IntelligenceSection({
     >
       <PageRows>
         <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconSparkles />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>
               {running ? READINESS[readiness ?? "unknown"] : "Stopped"}
@@ -275,6 +292,7 @@ function MachineSection({
           size="sm"
           variant="outline"
         >
+          <IconCopy data-icon="inline-start" />
           {copied ? "Copied" : "Copy diagnostics"}
         </Button>
       }
@@ -282,6 +300,9 @@ function MachineSection({
     >
       <PageRows>
         <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconServer />
+          </ItemMedia>
           <ItemContent>
             {/* Docker or Podman, said as setup says it. Which one is in Copy diagnostics. */}
             <ItemTitle>Software OpenBot runs on</ItemTitle>
@@ -300,6 +321,9 @@ function MachineSection({
         </Item>
         <Separator />
         <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconFolderOpen />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>Installed in</ItemTitle>
             <ItemDescription className="line-clamp-none break-all">
@@ -328,6 +352,9 @@ export function LogsRow({ folder }: { folder: string }) {
   const open = useMutation(openLogFolderMutationOptions());
   return (
     <Item size="sm">
+      <ItemMedia variant="icon">
+        <IconNotes />
+      </ItemMedia>
       <ItemContent>
         <ItemTitle>Logs</ItemTitle>
         <ItemDescription className="line-clamp-none">
@@ -398,6 +425,9 @@ export function VersionRow({ status }: { status: DesktopStatus }) {
   const updatesItself = offer.data?.updatesItself !== false;
   return (
     <Item size="sm">
+      <ItemMedia variant="icon">
+        <IconInfoCircle />
+      </ItemMedia>
       <ItemContent>
         {/* The build it was made from is for support, in Copy diagnostics. */}
         <ItemTitle>Version {status.version}</ItemTitle>
@@ -496,6 +526,9 @@ function PartRows({
     <React.Fragment key={part.name}>
       {(separatorFirst || index > 0) && <Separator />}
       <Item size="sm">
+        <ItemMedia variant="icon">
+          <IconCube />
+        </ItemMedia>
         <ItemContent>
           <ItemTitle className="font-normal">
             {partLabel(part.name, group)}

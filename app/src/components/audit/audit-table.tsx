@@ -16,6 +16,7 @@ import { useMemo, useState } from "react";
 import { IconCirclePlus, IconSearch } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -243,80 +244,92 @@ export function AuditTable({
        * above says so, and a header with no rows under it read as a table still loading.
        */}
       {events.length === 0 ? null : (
-        <Table
-          containerClassName={rows.length > 0 ? "min-h-0 flex-1" : undefined}
+        /*
+         * On a card, as the design draws the trail: a table is a group on the page (the design
+         * system's levels), and the card's corner clips the header's strip. While rows fill it, the
+         * card takes the page's height and the table scrolls inside it.
+         */
+        <Card
+          className={cn(
+            "flex flex-col overflow-hidden",
+            rows.length > 0 && "min-h-0 flex-1",
+          )}
         >
-          <TableHeader>
-            {table.getHeaderGroups().map((group) => (
-              <TableRow key={group.id}>
-                {group.headers
-                  .filter((header) => drawn(header.column.id))
-                  .map((header) => (
-                    <TableHead
-                      aria-sort={ariaSort(header.column.getIsSorted())}
-                      className={cn(
-                        header.column.id === "mark" && "w-8 pr-0 pl-4",
-                      )}
-                      key={header.id}
-                    >
-                      {header.isPlaceholder ? null : (
-                        <table.FlexRender header={header} />
-                      )}
-                    </TableHead>
-                  ))}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => {
-              const outcome = outcomeOf(row.original);
-              return (
-                <TableRow
-                  className={OUTCOME_ROW[outcome]}
-                  data-outcome={outcome}
-                  key={row.id}
-                >
-                  {row
-                    .getAllCells()
-                    .filter((cell) => drawn(cell.column.id))
-                    .map((cell) => (
-                      <TableCell
+          <Table
+            containerClassName={rows.length > 0 ? "min-h-0 flex-1" : undefined}
+          >
+            <TableHeader>
+              {table.getHeaderGroups().map((group) => (
+                <TableRow key={group.id}>
+                  {group.headers
+                    .filter((header) => drawn(header.column.id))
+                    .map((header) => (
+                      <TableHead
+                        aria-sort={ariaSort(header.column.getIsSorted())}
                         className={cn(
-                          cell.column.id === "mark" && "w-8 pr-0 pl-4",
-                          cell.column.id === "when" &&
-                            "whitespace-nowrap font-mono text-muted-foreground text-xs tabular-nums",
-                          // Room for a Bot's name and "Started by a person" on a line each; a longer
-                          // name wraps. Without it the column gave way to Decision's longer lines.
-                          cell.column.id === "bot" && "min-w-40",
-                          // Room for a reason line such as "Stopped by: Bots may not visit social
-                          // media sites" on a line or two. Without it the column got what What, whose
-                          // longest rows never wrap, left over: about 150px at 1280, and the rule's
-                          // name ran to three lines.
-                          cell.column.id === "decision" && "min-w-64",
+                          header.column.id === "mark" && "w-8 pr-0 pl-4",
                         )}
-                        data-column={cell.column.id}
-                        key={cell.id}
+                        key={header.id}
                       >
-                        <table.FlexRender cell={cell} />
-                      </TableCell>
+                        {header.isPlaceholder ? null : (
+                          <table.FlexRender header={header} />
+                        )}
+                      </TableHead>
                     ))}
                 </TableRow>
-              );
-            })}
-            {footer && rows.length > 0 ? (
-              <TableRow className="hover:bg-transparent">
-                <TableCell
-                  className="p-0"
-                  colSpan={
-                    columns.filter((column) => drawn(column.id ?? "")).length
-                  }
-                >
-                  {footer}
-                </TableCell>
-              </TableRow>
-            ) : null}
-          </TableBody>
-        </Table>
+              ))}
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => {
+                const outcome = outcomeOf(row.original);
+                return (
+                  <TableRow
+                    className={OUTCOME_ROW[outcome]}
+                    data-outcome={outcome}
+                    key={row.id}
+                  >
+                    {row
+                      .getAllCells()
+                      .filter((cell) => drawn(cell.column.id))
+                      .map((cell) => (
+                        <TableCell
+                          className={cn(
+                            cell.column.id === "mark" && "w-8 pr-0 pl-4",
+                            cell.column.id === "when" &&
+                              "whitespace-nowrap font-mono text-muted-foreground text-xs tabular-nums",
+                            // Room for a Bot's name and "Started by a person" on a line each; a longer
+                            // name wraps. Without it the column gave way to Decision's longer lines.
+                            cell.column.id === "bot" && "min-w-40",
+                            // Room for a reason line such as "Stopped by: Bots may not visit social
+                            // media sites" on a line or two. Without it the column got what What, whose
+                            // longest rows never wrap, left over: about 150px at 1280, and the rule's
+                            // name ran to three lines.
+                            cell.column.id === "decision" && "min-w-64",
+                          )}
+                          data-column={cell.column.id}
+                          key={cell.id}
+                        >
+                          <table.FlexRender cell={cell} />
+                        </TableCell>
+                      ))}
+                  </TableRow>
+                );
+              })}
+              {footer && rows.length > 0 ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell
+                    className="p-0"
+                    colSpan={
+                      columns.filter((column) => drawn(column.id ?? "")).length
+                    }
+                  >
+                    {footer}
+                  </TableCell>
+                </TableRow>
+              ) : null}
+            </TableBody>
+          </Table>
+        </Card>
       )}
       {events.length > 0 && rows.length === 0 ? (
         <div className="px-4">
