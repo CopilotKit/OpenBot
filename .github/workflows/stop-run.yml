@@ -30,6 +30,13 @@ on:
         description: The job that failed, for the log.
         required: false
         type: string
+      runner:
+        description: >-
+          The runner to stop on. Each repository passes its reserved one, so a stop never queues
+          behind the work it is meant to cancel; this file names none of its own.
+        required: false
+        type: string
+        default: ubuntu-latest
   workflow_call:
     inputs:
       run_id:
@@ -40,6 +47,13 @@ on:
         description: The job that failed, for the log.
         required: false
         type: string
+      runner:
+        description: >-
+          The runner to stop on. Each repository passes its reserved one, so a stop never queues
+          behind the work it is meant to cancel; this file names none of its own.
+        required: false
+        type: string
+        default: ubuntu-latest
 
 permissions:
   contents: read
@@ -52,7 +66,9 @@ concurrency:
 jobs:
   stop:
     name: stop the run at its failure
-    runs-on: ubuntu-latest
+    # The caller's choice (`runner`): its reserved runner, so the stop does not wait 4 min 49 s behind
+    # the very jobs it is to cancel, as it did on the shared pool (10 Dec 2026).
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       # To read the run's jobs and cancel the run.

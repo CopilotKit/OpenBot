@@ -61,3 +61,5 @@ jobs:
       # On a failure, stops the pull request's checks at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'ubuntu-latest' }}

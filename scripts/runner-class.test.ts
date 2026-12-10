@@ -533,3 +533,67 @@ describe("a pull request's big matrix holds only part of the 16-core pool at onc
     expect(cap).toBeLessThanOrEqual(PULL_REQUEST_CAP);
   });
 });
+
+// Stop a run cancels a pull request's run once its failed job has ended. On the shared pool it
+// queued 4 min 49 s behind the very jobs it was to cancel (10 Dec 2026). It is shared with other
+// repositories, so it names no runner of its own: it runs where its `runner` input says, and every
+// stop here passes this repository's reserved runner with its dispatch (the stop-on-failure action's
+// `runner`). The start check dispatches nothing, so it passes none.
+describe("Stop a run runs on the reserved runner every stop passes it", () => {
+  const STOP = "$/.github/actions/stop-on-failure";
+  type StopStep = { uses?: string; with?: Record<string, unknown> };
+  const stops = files.flatMap((file) =>
+    Object.entries(workflows.get(file)?.jobs ?? {}).flatMap(([id, job]) =>
+      ((job as { steps?: StopStep[] }).steps ?? [])
+        .filter((step) => step.uses === STOP && step.with?.at !== "start")
+        .map((step) => [`${file}: ${id}`, file, step] as const),
+    ),
+  );
+
+  test("the stops are found", () => {
+    expect(stops.length).toBeGreaterThan(20);
+  });
+
+  test.each(stops)(
+    "%s passes the reserved runner, and a standard one until it exists",
+    (_, file, step) => {
+      const c = { run: READY, file, vars: VARIABLES };
+      expect(evaluate(step.with?.runner, c)).toBe(RESERVED.linux);
+      expect(evaluate(step.with?.runner, { ...c, vars: {} })).toBe(
+        "ubuntu-latest",
+      );
+    },
+  );
+
+  test("Stop a run's job runs where the runner it was given says, never the shared pool by default", () => {
+    const job = workflows.get("stop-run.yml")?.jobs?.stop as Job;
+    // Its runs-on as GitHub's evaluator reads it, for the runner it was given or none.
+    const given = (runner: string | undefined) => {
+      const inputs = runner === undefined ? {} : { runner };
+      const tree = new Parser(
+        new Lexer(
+          String(job["runs-on"]).replace(/^\s*\$\{\{|\}\}\s*$/g, ""),
+        ).lex().tokens,
+        ["inputs"],
+        [],
+      ).parse();
+      return new Evaluator(
+        tree,
+        JSON.parse(JSON.stringify({ inputs }), data.reviver) as data.Dictionary,
+        new Map(),
+      )
+        .evaluate()
+        .coerceString();
+    };
+    expect(given(RESERVED.linux)).toBe(RESERVED.linux);
+    expect(given(undefined)).toBe("ubuntu-latest");
+    expect(given(undefined) in SHARED).toBe(false);
+    // Its input, on both ways in, defaults to a standard runner.
+    const on = triggers("stop-run.yml") as Record<
+      string,
+      { inputs?: Record<string, { default?: string }> }
+    >;
+    expect(on.workflow_dispatch?.inputs?.runner?.default).toBe("ubuntu-latest");
+    expect(on.workflow_call?.inputs?.runner?.default).toBe("ubuntu-latest");
+  });
+});
