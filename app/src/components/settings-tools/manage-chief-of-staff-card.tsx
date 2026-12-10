@@ -35,6 +35,7 @@ import {
 import type { LastCheckIn } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { intervalLabel } from "@/lib/routines/merged";
+import { usePersonClock } from "@/lib/schedule-clock";
 import { cn } from "@/lib/utils";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
@@ -393,6 +394,7 @@ function StatusCard({
   reason?: string;
 }) {
   const seeds = useBotSeeds();
+  const clock = usePersonClock();
   const chief = output.chiefOfStaff;
   const bots = output.coverage ?? [];
   const paused = output.paused ?? chief?.paused;
@@ -430,7 +432,7 @@ function StatusCard({
             {paused
               ? "None while it's paused."
               : chief.nextSweepAt
-                ? lookWhen(chief.nextSweepAt)
+                ? lookWhen(chief.nextSweepAt, clock)
                 : "None while proactivity is off."}
           </SettingsRow>
         </SettingsSection>

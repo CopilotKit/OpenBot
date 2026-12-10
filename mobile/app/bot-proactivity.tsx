@@ -32,6 +32,7 @@ import {
   IconRoute,
 } from "../src/icons";
 import { MenuRow } from "../src/menu-row";
+import { usePersonZone } from "../src/person-clock";
 import {
   closedLine,
   followsChiefOfStaff,
@@ -87,6 +88,8 @@ export default function BotProactivityScreen() {
     signedIn && Boolean(chiefOfStaff.data?.chiefOfStaff),
   );
   const deployment = useLoad(queries.deployment(), signedIn);
+  // What it closed, on the person's own kept clock, named when the phone keeps another.
+  const zone = usePersonZone();
   const pull = usePull(
     bot.refresh,
     pause.refresh,
@@ -354,7 +357,7 @@ export default function BotProactivityScreen() {
                     closedItem.outcome === "raised" ? IconCheck : IconEyeOff
                   }
                   title={closedItem.item.title}
-                  description={`Your Chief of Staff · ${closedLine(closedItem)}`}
+                  description={`Your Chief of Staff · ${closedLine(closedItem, new Date(), zone)}`}
                   onPress={
                     closedItem.raisedAsItemId
                       ? () =>
@@ -432,6 +435,7 @@ function WakesWhen({ check }: { check: CheckIn }) {
  */
 function RecentLooks({ botId }: { botId: string }) {
   const looks = useLoad(queries.looks(botId));
+  const zone = usePersonZone();
   if (looks.data === null || (looks.data === undefined && !looks.error))
     return null;
   return (
@@ -440,7 +444,7 @@ function RecentLooks({ botId }: { botId: string }) {
       {looks.data?.length ? (
         <Rows>
           {looks.data.map((look) => {
-            const said = lookLine(look);
+            const said = lookLine(look, zone);
             return (
               <Row
                 key={look.id}

@@ -1,3 +1,8 @@
+import {
+  type ScheduleClock,
+  sayClock,
+  sayNext,
+} from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
@@ -26,6 +31,7 @@ import {
   seesApps,
 } from "@/lib/chief-of-staff/queries";
 import { failureSaid } from "@/lib/load-failure";
+import { usePersonClock } from "@/lib/schedule-clock";
 import { needsYouSaid } from "@/lib/tasks-list/groups";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -52,39 +58,21 @@ export const WHAT_IT_DOES =
 
 /**
  * When it looks next, as a person says it, at whatever time of day its schedule lands: "Today at
- * 3:00 PM", "Tomorrow at 9:00 AM", or the weekday further out, in the person's own time zone. A time
- * already past is one the scheduler hasn't picked up yet: it is due, never "Today at" an hour ago.
+ * 3:00 PM", "Tomorrow at 9:00 AM", or the weekday further out, on the person's own kept clock
+ * (`usePersonClock`), the zone named when this device keeps another. A time already past is one the
+ * scheduler hasn't picked up yet: it is due, never "Today at" an hour ago. shared/scheduled-time.ts.
  */
-export function lookWhen(iso: string, now: Date = new Date()): string {
-  const at = new Date(iso);
-  if (!Number.isFinite(at.getTime())) return iso;
-  if (at.getTime() <= now.getTime()) return "Due now";
-  const time = at.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  const day = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((day(at) - day(now)) / 86_400_000);
-  if (days <= 0) return `Today at ${time}`;
-  if (days === 1) return `Tomorrow at ${time}`;
-  return `${at.toLocaleDateString(undefined, { weekday: "long" })} at ${time}`;
+export function lookWhen(iso: string, clock: ScheduleClock = {}): string {
+  return sayNext(iso, clock);
 }
 
 /**
  * A time as the status line says it: the time of day when it is today ("10:02 AM"), and the weekday
- * before it when it isn't ("Tue 2:00 PM"), in the person's own time zone.
+ * before it when it isn't ("Tue 2:00 PM"), on the person's own kept clock, the zone named when this
+ * device keeps another.
  */
-export function clockTime(iso: string, now: Date = new Date()): string {
-  const at = new Date(iso);
-  if (!Number.isFinite(at.getTime())) return iso;
-  const time = at.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  return at.toDateString() === now.toDateString()
-    ? time
-    : `${at.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
+export function clockTime(iso: string, clock: ScheduleClock = {}): string {
+  return sayClock(iso, clock);
 }
 
 /**
@@ -92,7 +80,10 @@ export function clockTime(iso: string, now: Date = new Date()): string {
  * what it covers ("Last looked 10:02 AM · Next at 2:00 PM · 6 Bots, 4 apps"). A look still running
  * says so. A server that doesn't read the person's apps sends no `apps`, and the line names Bots only.
  */
-export function statusLine(chief: Configured, now: Date = new Date()): string {
+export function statusLine(
+  chief: Configured,
+  clock: ScheduleClock = {},
+): string {
   const run = chief.lastRun;
   const bots = `${chief.covered} ${chief.covered === 1 ? "Bot" : "Bots"}`;
   return [
@@ -100,11 +91,11 @@ export function statusLine(chief: Configured, now: Date = new Date()): string {
       ? "Not looked yet"
       : run.outcome === "running"
         ? "Looking now"
-        : `Last looked ${clockTime(run.startedAt, now)}`,
+        : `Last looked ${clockTime(run.startedAt, clock)}`,
     chief.paused
       ? "Paused"
       : chief.nextSweepAt
-        ? `Next at ${clockTime(chief.nextSweepAt, now)}`
+        ? `Next at ${clockTime(chief.nextSweepAt, clock)}`
         : null,
     seesApps(chief)
       ? `${bots}, ${chief.apps} ${chief.apps === 1 ? "app" : "apps"}`
@@ -215,7 +206,7 @@ export function useLookNow() {
 }
 
 /** The sentence, and the status line under it once there is a Chief of Staff. */
-function description(chief: Configured | null) {
+function description(chief: Configured | null, clock: ScheduleClock) {
   return (
     <>
       {CHIEF_OF_STAFF_SENTENCE}
@@ -224,7 +215,7 @@ function description(chief: Configured | null) {
           className="mt-1 block text-muted-foreground text-xs tabular-nums"
           data-slot="chief-of-staff-status"
         >
-          {statusLine(chief)}
+          {statusLine(chief, clock)}
         </span>
       ) : null}
     </>
@@ -236,10 +227,11 @@ function description(chief: Configured | null) {
  * Settings. A skipped Look now says why under it, in the server's sentence.
  */
 function Header({ chief }: { chief: Configured | null }) {
+  const clock = usePersonClock();
   return (
     <PageHeader
       action={<HeaderActions chief={chief} />}
-      description={description(chief)}
+      description={description(chief, clock)}
       title="Chief of Staff"
     />
   );
@@ -330,11 +322,12 @@ export function ChiefOfStaffFrame({
   children: (page: ReturnType<typeof useChiefOfStaff>) => ReactNode;
 }) {
   const page = useChiefOfStaff();
+  const clock = usePersonClock();
   return (
     <PageShell
       className={WHOLE_ROWS}
       action={<HeaderActions chief={page.chiefOfStaff} />}
-      description={description(page.chiefOfStaff)}
+      description={description(page.chiefOfStaff, clock)}
       title="Chief of Staff"
     >
       <ChiefOfStaffTabs tab={tab} />

@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts and shared/person-time-zone.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts and shared/scheduled-time.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -6726,6 +6726,122 @@ function deviceTimeZone() {
     return;
   }
 }
+function resolve(clock = {}) {
+  const now = clock.now ?? new Date;
+  const device = clock.device === undefined ? deviceTimeZone() : clock.device ?? undefined;
+  const kept = personTimeZone(clock.zone);
+  const zone = kept ?? personTimeZone(device);
+  const named = kept && deviceZoneDiffers(kept, device, now) ? zoneName(kept, clock.locale) : null;
+  return { zone, named, now, locale: clock.locale };
+}
+function scheduleZoneNamed(clock = {}) {
+  return resolve(clock).named;
+}
+function parse5(iso) {
+  if (!iso)
+    return;
+  const at = new Date(iso);
+  return Number.isFinite(at.getTime()) ? at : undefined;
+}
+function dayNumber(at, zone) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    ...zone ? { timeZone: zone } : {},
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(at);
+  const get = (type) => Number(parts.find((part) => part.type === type)?.value);
+  return Math.round(Date.UTC(get("year"), get("month") - 1, get("day")) / 86400000);
+}
+function daysAhead(at, { zone, now }) {
+  return dayNumber(at, zone) - dayNumber(now, zone);
+}
+function timeOf(at, { zone, locale }) {
+  return at.toLocaleTimeString(locale, {
+    ...zone ? { timeZone: zone } : {},
+    hour: "numeric",
+    minute: "2-digit"
+  });
+}
+function weekdayOf(at, { zone, locale }, weekday) {
+  return at.toLocaleDateString(locale, {
+    ...zone ? { timeZone: zone } : {},
+    weekday
+  });
+}
+function dateOf(at, resolved) {
+  const { zone, locale, now } = resolved;
+  const year = (d) => new Intl.DateTimeFormat("en-US", {
+    ...zone ? { timeZone: zone } : {},
+    year: "numeric"
+  }).format(d);
+  return at.toLocaleDateString(locale, {
+    ...zone ? { timeZone: zone } : {},
+    month: "short",
+    day: "numeric",
+    ...year(at) === year(now) ? {} : { year: "numeric" }
+  });
+}
+function clockOf(at, resolved) {
+  const time = timeOf(at, resolved);
+  return resolved.named ? `${time} ${resolved.named}` : time;
+}
+function sayNext(iso, clock = {}) {
+  const at = parse5(iso);
+  if (!at)
+    return iso;
+  const resolved = resolve(clock);
+  if (at.getTime() <= resolved.now.getTime())
+    return "Due now";
+  const time = clockOf(at, resolved);
+  const days = daysAhead(at, resolved);
+  if (days <= 0)
+    return `Today at ${time}`;
+  if (days === 1)
+    return `Tomorrow at ${time}`;
+  if (days < 7)
+    return `${weekdayOf(at, resolved, "long")} at ${time}`;
+  return `${dateOf(at, resolved)} at ${time}`;
+}
+function sayClock(iso, clock = {}) {
+  const at = parse5(iso);
+  if (!at)
+    return iso;
+  const resolved = resolve(clock);
+  const time = clockOf(at, resolved);
+  return daysAhead(at, resolved) === 0 ? time : `${weekdayOf(at, resolved, "short")} ${time}`;
+}
+function sayTimeOfDay(iso, clock = {}) {
+  const at = parse5(iso);
+  return at ? clockOf(at, resolve(clock)) : "";
+}
+function sayMoment(iso, clock = {}) {
+  const at = parse5(iso);
+  if (!at)
+    return "";
+  const resolved = resolve(clock);
+  const days = daysAhead(at, resolved);
+  const day = days === 0 ? "Today" : days === -1 ? "Yesterday" : days === 1 ? "Tomorrow" : Math.abs(days) < 7 ? weekdayOf(at, resolved, "long") : dateOf(at, resolved);
+  return `${day}, ${clockOf(at, resolved)}`;
+}
+function sayDay(iso, clock = {}) {
+  const at = parse5(iso);
+  if (!at)
+    return iso;
+  const resolved = resolve(clock);
+  const days = daysAhead(at, resolved);
+  if (days <= 0)
+    return "today";
+  if (days === 1)
+    return "tomorrow";
+  if (days < 7)
+    return weekdayOf(at, resolved, "long");
+  return dateOf(at, resolved);
+}
+function sayScheduleIn(schedule, clock = {}) {
+  const named = scheduleZoneNamed(clock);
+  return named ? `${schedule} · ${named}` : schedule;
+}
 export {
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_DEFAULT_WORDS,
@@ -6744,6 +6860,13 @@ export {
   readLiveCheckIn,
   readToolName,
   researchRoleOfToolName,
+  sayClock,
+  sayDay,
+  sayMoment,
+  sayNext,
+  sayScheduleIn,
+  sayTimeOfDay,
   scheduleChoiceLabel,
+  scheduleZoneNamed,
   zoneName
 };

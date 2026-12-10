@@ -935,6 +935,7 @@ jobs:
             app/tests/routines-welcome-layout.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
             app/tests/run-refused-browser.test.tsx
+            app/tests/schedule-clock-layout.test.tsx
             app/tests/section-strip-routines.test.tsx
             app/tests/select-long-names-layout.test.tsx
             app/tests/select-scrolls-layout.test.tsx

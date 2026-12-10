@@ -25,6 +25,7 @@ import {
   wakeWords,
   watchesLine,
 } from "../src/proactivity";
+import { zoneName } from "../src/shared-copy/tool-name";
 import {
   buildTaskList,
   needsYouCount,
@@ -549,7 +550,10 @@ describe("the Chief of Staff on the phone", () => {
       hour: "numeric",
       minute: "2-digit",
     });
-    expect(briefLine(brief)).toBe(`${eight} on weekdays`);
+    // The zone it is kept in, named as the web app's Morning brief row names it.
+    expect(briefLine(brief)).toBe(
+      `${eight} ${zoneName(brief.timeZone)} on weekdays`,
+    );
     expect(briefLine({ time: "08:00", weekdays: [7, 1, 2, 3, 4, 5, 6] })).toBe(
       `${eight} every day`,
     );

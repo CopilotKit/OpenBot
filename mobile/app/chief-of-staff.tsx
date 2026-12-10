@@ -41,6 +41,7 @@ import {
   IconSunrise,
   IconUsersGroup,
 } from "../src/icons";
+import { usePersonZone } from "../src/person-clock";
 import {
   briefLine,
   closedLine,
@@ -371,6 +372,8 @@ function Overview({
   const action = useAction();
   const instructions = useLoad(queries.chiefOfStaffInstructions());
   const closed = useLoad(queries.closedItems());
+  // Its looks on the person's own kept clock, the morning brief's, named when the phone keeps another.
+  const zone = usePersonZone();
   const [pending, setPending] = useState<ChiefOfStaffCoverageChange>();
   const bots = coverage.data ?? [];
   const said = instructions.data;
@@ -448,13 +451,17 @@ function Overview({
           <Row
             title="Last look"
             description={
-              lastRunLine(chiefOfStaff.lastRun) ??
+              lastRunLine(chiefOfStaff.lastRun, new Date(), zone) ??
               "Not yet. Its first look runs in its conversation."
             }
           />
           <Row
             title="Next look"
-            description={nextLookLine(chiefOfStaff.nextSweepAt)}
+            description={nextLookLine(
+              chiefOfStaff.nextSweepAt,
+              new Date(),
+              zone,
+            )}
           />
         </Rows>
       </Section>
@@ -527,7 +534,7 @@ function Overview({
                 key={entry.item.id}
                 icon={entry.outcome === "raised" ? IconCheck : IconEyeOff}
                 title={entry.item.title}
-                description={`${nameOf(entry.item.botId)} · ${closedLine(entry)}`}
+                description={`${nameOf(entry.item.botId)} · ${closedLine(entry, new Date(), zone)}`}
                 onPress={
                   entry.raisedAsItemId
                     ? () =>

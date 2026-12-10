@@ -16,7 +16,9 @@
  *   names the same default as the web app, the docs and the server; and `appName` and `eventName`
  *   (shared/app-name.ts, shared/event-name.ts), the one way an app and an event are named, so the phone never
  *   keeps a naming rule of its own (it read "Github" where the web said "GitHub"); and a look's sentences
- *   (shared/proactivity-look-words.ts), so Recent looks reads on the phone as Activity does on the web.
+ *   (shared/proactivity-look-words.ts), so Recent looks reads on the phone as Activity does on the web; and the one
+ *   way a scheduled time is said (shared/scheduled-time.ts), on the person's kept clock with its zone named when the
+ *   phone keeps another, so the phone never shows a second clock beside the web app's.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -26,7 +28,7 @@ const out = join(root, "mobile", "src", "shared-copy");
 const entry = join(out, ".entry.ts");
 
 const HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts and shared/person-time-zone.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts and shared/scheduled-time.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -44,6 +46,7 @@ await writeFile(
     'export { CHIEF_OF_STAFF_DEFAULT, CHIEF_OF_STAFF_DEFAULT_WORDS, CHIEF_OF_STAFF_SCHEDULES, CHIEF_OF_STAFF_WHAT_IT_IS, scheduleChoiceLabel } from "../../../shared/chief-of-staff-schedule";',
     'export { lookSentences, lookWakeSentence } from "../../../shared/proactivity-look-words";',
     'export { deviceTimeZone, deviceZoneDiffers, zoneName } from "../../../shared/person-time-zone";',
+    'export { sayClock, sayDay, sayMoment, sayNext, sayScheduleIn, sayTimeOfDay, scheduleZoneNamed } from "../../../shared/scheduled-time";',
     "",
   ].join("\n"),
 );

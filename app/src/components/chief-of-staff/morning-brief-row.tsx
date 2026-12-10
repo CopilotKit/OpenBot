@@ -4,6 +4,7 @@ import {
   type IsoWeekday,
 } from "@openbot/shared/chief-of-staff-schedule";
 import { deviceTimeZone, zoneName } from "@openbot/shared/person-time-zone";
+import { sayDay } from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import {
@@ -53,18 +54,15 @@ export function clockOf(time: string): string {
 
 /**
  * Which day the next brief comes, as a person says it: "today", "tomorrow", "Monday". Its time is
- * said beside it already. Kept here, beside the row, so the row moves to whichever Chief of Staff
- * screen holds it with nothing else.
+ * said beside it already, in the zone it is kept in, so the day is counted there too, never on this
+ * device's calendar (shared/scheduled-time.ts).
  */
-export function nextBrief(iso: string, now: Date = new Date()): string {
-  const at = new Date(iso);
-  if (!Number.isFinite(at.getTime())) return iso;
-  const day = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((day(at) - day(now)) / 86_400_000);
-  if (days <= 0) return "today";
-  if (days === 1) return "tomorrow";
-  return at.toLocaleDateString(undefined, { weekday: "long" });
+export function nextBrief(
+  iso: string,
+  zone: string,
+  device: string | undefined,
+): string {
+  return sayDay(iso, { zone, device });
 }
 
 /**
@@ -118,7 +116,7 @@ export function MorningBriefRow({
             {shown.enabled
               ? `At ${clockOf(shown.time)} ${zoneName(shown.timeZone)}, ${daysWords(
                   shown.weekdays as IsoWeekday[],
-                )}.${saved.nextAt ? ` Next: ${nextBrief(saved.nextAt)}.` : ""}`
+                )}.${saved.nextAt ? ` Next: ${nextBrief(saved.nextAt, saved.timeZone, device)}.` : ""}`
               : "Off. Your Chief of Staff doesn't brief you in the morning."}
           </ItemDescription>
         </ItemContent>
