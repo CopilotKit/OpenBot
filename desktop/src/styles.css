@@ -2542,7 +2542,7 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
     --secondary: oklch(0.253 0.016 252.4);
     --muted: oklch(0.33 0.015 252.3);
     --muted-foreground: oklch(0.719 0.012 252.1);
-    --destructive: oklch(0.829 0.092 13.4);
+    --destructive: oklch(0.77 0.135 22);
     --success: oklch(0.782 0.1307 173);
     --border: oklch(0.314 0.017 251.8);
     --input: oklch(0.314 0.017 251.8);

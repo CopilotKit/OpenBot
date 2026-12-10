@@ -146,6 +146,31 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   `destructive` edge and gets the same ring. A primitive that still draws the half ring moves to
   this one in a pull request of its own.
 
+### Status fills
+
+A destructive or warning fill, the tint under an alert, a destructive button, a destructive menu
+item, an invalid field and a toast's status tile, is the status's color at **10% in light and 20% in
+dark** (25% under the pointer in dark, where light goes to 20%). It is the one color a primitive
+sets under `dark:`, and only its strength: `dark:bg-destructive/20`, `dark:bg-warning/20`. Agreed
+with David on 2026-12-10.
+
+- **Why.** At 10% over the dark blue-gray surfaces, the surface's blue wins: a red came out a violet
+  gray and a warning a flat gray-brown, so every delete confirmation and destructive card lost its
+  red in dark. No red whose words still read at 4.5:1 is saturated enough to show through 10%.
+  shadcn draws its dark fills at 20% for the same reason (`dark:bg-destructive/20` on its badge and
+  button).
+- **The dark `destructive` is a red, not a pink:** as saturated as a red can be while its words read
+  at 4.5:1 on the page, a card, a badge's tint over a muted row and a button's 25% fill.
+- **A badge keeps 10% in dark.** Its color is its words, and at 20% they fall under 4.5:1 on a muted
+  row.
+- **A screen doesn't do this.** A screen that draws its own status tint stays on one class; use
+  `Alert` or `Badge` instead of a hand-drawn tint.
+
+[`tokens/tests/status-fill.test.ts`](../tokens/tests/status-fill.test.ts) holds each fill's hue
+within 30° of its color and at least as colorful as light's, with its words at 4.5:1;
+[`app/tests/status-fill-paint.test.tsx`](../app/tests/status-fill-paint.test.tsx) measures the same on
+what Chrome and WebKit paint.
+
 ## The rest of the look
 
 [The look](app-guidelines.md#the-look) names the type, the corners, the shadows, the sizes and the
@@ -226,6 +251,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`tokens/tests/contrast.test.ts`](../tokens/tests/contrast.test.ts) | Text reads on the surfaces it is set on (4.5:1) and the focus ring shows (3:1), in light and in dark. |
 | [`app/tests/skins.test.ts`](../app/tests/skins.test.ts) | A skin sets every light token for dark too, sets none of the scheme's colors and no radius of its own, and draws each state apart from, and stronger than, the one before. |
 | [`app/tests/checkbox-contrast.test.tsx`](../app/tests/checkbox-contrast.test.tsx) | A checkbox's edge can be seen. |
+| [`tokens/tests/status-fill.test.ts`](../tokens/tests/status-fill.test.ts), [`app/tests/status-fill-paint.test.tsx`](../app/tests/status-fill-paint.test.tsx) | A destructive or warning fill reads as its color in light and dark, and its words read on it ([Status fills](#status-fills)). |
 
 ## Before you ask for a review
 

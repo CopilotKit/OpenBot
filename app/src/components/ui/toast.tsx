@@ -206,12 +206,13 @@ const TOAST_ICONS: Record<string, React.ReactNode> = {
  * A toast is the design's notification: the card it always was, its status on the icon's 32px tile,
  * as an alert carries it, and its words in `foreground`. A status tile is its color at 10% with the
  * glyph in the color; information and loading sit on `muted`. tokens/tests/contrast.test.ts holds
- * each glyph at 3:1 on its tile over a popover (the badge's pairs).
+ * each glyph at 3:1 on its tile over a popover (the badge's pairs). In dark, an error's and a
+ * warning's tile is 20%, as an alert's tint is (docs/design-system.md, "Status fills").
  */
 const TOAST_TONES: Record<string, string> = {
   success: "bg-success/10 text-success",
-  warning: "bg-warning/10 text-warning",
-  error: "bg-destructive/10 text-destructive",
+  warning: "bg-warning/10 text-warning dark:bg-warning/20",
+  error: "bg-destructive/10 text-destructive dark:bg-destructive/20",
 };
 
 function ToastIcon({ type }: { type: string | undefined }) {

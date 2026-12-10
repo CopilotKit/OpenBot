@@ -198,7 +198,7 @@ export function RowGlyph({
     <View
       className={cn(
         "items-center justify-center rounded-full",
-        tone === "danger" ? "bg-danger/10" : "bg-fill",
+        tone === "danger" ? "bg-danger/10 dark:bg-danger/20" : "bg-fill",
       )}
       style={{ width: size, height: size }}
     >
