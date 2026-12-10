@@ -61,10 +61,10 @@ const searchFieldClasses =
  * what the browser's own × in a search field does.
  */
 function clearSearch(input: HTMLInputElement) {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
-    input,
-    "",
-  );
+  Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )?.set?.call(input, "");
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 

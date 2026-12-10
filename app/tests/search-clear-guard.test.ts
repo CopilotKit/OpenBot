@@ -116,20 +116,21 @@ export function unclearable(file: string, source: string): Field[] {
         const why = beside(node, tree).includes("IconSearch")
           ? "has the search icon beside it"
           : strings(attributes.get("type")).includes("search")
-          ? 'type="search"'
-          : strings(attributes.get("role")).includes("searchbox")
-            ? 'role="searchbox"'
-            : said.find((text) => SAYS_SEARCH.test(text))
-              ? `says "${said.find((text) => SAYS_SEARCH.test(text))}"`
-              : HOLDS_SEARCH.test(value)
-                ? `holds ${value}`
-                : null;
+            ? 'type="search"'
+            : strings(attributes.get("role")).includes("searchbox")
+              ? 'role="searchbox"'
+              : said.find((text) => SAYS_SEARCH.test(text))
+                ? `says "${said.find((text) => SAYS_SEARCH.test(text))}"`
+                : HOLDS_SEARCH.test(value)
+                  ? `holds ${value}`
+                  : null;
         const goesSomewhere = said.some((text) => NOT_A_FILTER.test(text));
         const clears = tag === "ComboboxInput" && attributes.has("search");
         if (why && !goesSomewhere && !clears)
           found.push({
             file,
-            line: tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1,
+            line:
+              tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1,
             tag,
             why,
           });
@@ -149,7 +150,9 @@ test("finds a search box drawn without the clear, and passes one drawn with it",
     'says "Search Bots"',
   ]);
   expect(
-    offences(`<InputGroupInput placeholder={wide ? "Find a conversation…" : "Find"} />`),
+    offences(
+      `<InputGroupInput placeholder={wide ? "Find a conversation…" : "Find"} />`,
+    ),
   ).toEqual(['says "Find a conversation…"']);
   expect(offences(`<input type="search" />`)).toEqual(['type="search"']);
   expect(
@@ -162,13 +165,15 @@ test("finds a search box drawn without the clear, and passes one drawn with it",
     "holds query",
   ]);
   expect(
-    offences(`<ComboboxInput placeholder="Search teams" showTrigger={false} />`),
+    offences(
+      `<ComboboxInput placeholder="Search teams" showTrigger={false} />`,
+    ),
   ).toEqual(['says "Search teams"']);
   // Drawn with the clear.
   expect(offences(`<SearchInput aria-label="Search Bots" />`)).toEqual([]);
-  expect(offences(`<ComboboxInput search placeholder="Search teams" />`)).toEqual(
-    [],
-  );
+  expect(
+    offences(`<ComboboxInput search placeholder="Search teams" />`),
+  ).toEqual([]);
   // Not search boxes.
   expect(offences(`<Input aria-label="Name" value={name} />`)).toEqual([]);
   expect(
@@ -187,6 +192,8 @@ test("every search and filter box in the app clears with its × and with Escape"
       found.push(...unclearable(file, readFileSync(join(REPO, file), "utf8")));
     }
   expect(
-    found.map((field) => `${field.file}:${field.line} <${field.tag}> ${field.why}`),
+    found.map(
+      (field) => `${field.file}:${field.line} <${field.tag}> ${field.why}`,
+    ),
   ).toEqual([]);
 });
