@@ -50,6 +50,7 @@ export const getListProactivityActivityResponseMock =
               avatarSeed: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
             },
             raisedAnyway: false,
+            why: "A newsletter, and nothing in it needs you.",
           },
         ],
       },

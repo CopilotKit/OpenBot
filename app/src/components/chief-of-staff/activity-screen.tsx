@@ -39,6 +39,7 @@ import {
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
+import { HeldWhy } from "./held-why";
 import { BACK_TO_SETTINGS } from "./page-frame";
 
 const EVERY_BOT = "every";
@@ -256,6 +257,7 @@ function HeldBackRow({
             </span>
           ) : null}
         </ItemDescription>
+        <HeldWhy why={item.why} />
       </ItemContent>
       <ItemActions>
         {raised ? (

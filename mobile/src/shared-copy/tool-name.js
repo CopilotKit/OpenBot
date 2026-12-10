@@ -6140,6 +6140,10 @@ var OWN_TOOLS = {
     running: "Clearing a next step",
     done: "Cleared a next step"
   },
+  openbot_hold_back_next_step: {
+    running: "Holding back a next step",
+    done: "Held back a next step"
+  },
   openbot_post_morning_brief: {
     running: "Writing the morning brief",
     done: "Wrote the morning brief"

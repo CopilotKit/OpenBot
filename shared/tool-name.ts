@@ -1886,6 +1886,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     running: "Clearing a next step",
     done: "Cleared a next step",
   },
+  // A Chief of Staff keeping back something its Bots raised, with the reason Activity shows.
+  openbot_hold_back_next_step: {
+    running: "Holding back a next step",
+    done: "Held back a next step",
+  },
   // The morning brief: the Chief of Staff writing it, and its card, which OpenBot says.
   openbot_post_morning_brief: {
     running: "Writing the morning brief",

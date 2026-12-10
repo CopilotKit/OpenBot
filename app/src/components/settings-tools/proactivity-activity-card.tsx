@@ -7,6 +7,7 @@ import {
 } from "@openbot/shared/proactivity-look-words";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import { IconArrowUp, IconRadar } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -177,6 +178,7 @@ function LookRow({ look }: { look: ProactivityLook }) {
                   <Badge variant="success">Raised anyway</Badge>
                 ) : null}
               </span>
+              <HeldWhy why={item.why} />
             </li>
           ))}
         </ul>

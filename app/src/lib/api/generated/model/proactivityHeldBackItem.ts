@@ -14,4 +14,6 @@ export interface ProactivityHeldBackItem {
   fromBot: ProactivityBotRef;
   /** Whether the person raised it anyway since. */
   raisedAnyway: boolean;
+  /** Why the Chief of Staff held it back, in its own words: the reason it gave for this item, or else what it said at the end of the look. "No reason given" when it said nothing; never blank. Absent from an older server. */
+  why?: string;
 }

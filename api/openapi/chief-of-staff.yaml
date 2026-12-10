@@ -1351,6 +1351,15 @@ components:
             - string
             - 'null'
           description: The Chief of Staff's own item it became, when it was raised; null when held.
+        why:
+          type:
+            - string
+            - 'null'
+          description: >-
+            Why the Chief of Staff held it back, in its own words: the reason it
+            gave for this item, or else what it said at the end of the look.
+            "No reason given" when it said nothing; never blank. Null when it
+            was raised. Absent from an older server.
         closedAt:
           type: string
           format: date-time
@@ -1601,5 +1610,6 @@ components:
               createdAt: '2026-12-08T07:10:00Z'
             outcome: held
             raisedAsItemId: null
+            why: Rosa already has the signed renewal; you sent it yesterday.
             closedAt: '2026-12-08T08:01:40Z'
         nextCursor: null

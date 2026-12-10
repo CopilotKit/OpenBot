@@ -16,8 +16,13 @@ export interface ProactivityWakeEvent {
    */
   condition: string | null;
   /**
-   * One line on the event itself, as the check saw it ("From Dana Reyes: Renewal terms"), or null. Never the whole message.
+   * One line on the event itself, as the check saw it ("From Dana Reyes: Renewal terms"), or null. Never the whole message. A comment's line leads with the comment's words, not the title of what it is on.
    * @nullable
    */
   summary?: string | null;
+  /**
+   * The event's own web page (the comment, the message), to open it; null when it has none. Absent from a look a server recorded before it kept links.
+   * @nullable
+   */
+  link?: string | null;
 }

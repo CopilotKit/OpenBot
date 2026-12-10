@@ -1456,6 +1456,12 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
             .describe(
               "The Chief of Staff's own item it became, when it was raised; null when held.",
             ),
+          why: zod
+            .string()
+            .nullish()
+            .describe(
+              'Why the Chief of Staff held it back, in its own words: the reason it gave for this item, or else what it said at the end of the look. "No reason given" when it said nothing; never blank. Null when it was raised. Absent from an older server.',
+            ),
           closedAt: zod.iso
             .datetime({ offset: true })
             .describe("When the Chief of Staff closed it."),
