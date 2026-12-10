@@ -1136,7 +1136,7 @@ A job added to `ci.yml` is covered by it without anybody updating a list.
 | `native types` | a type error in the `mobile` app, which installs from its own npm lockfile |
 | `app (real browser)`, `app (real browser, Chromium) (shard N of 3)`, `app (real browser, WebKit) (shard N of 3)`, `app (real browser, desktop setup window)` | the app and desktop setup window behavior only a real browser shows, such as layout, and following the system's light or dark, in Chromium and in WebKit, the engine the Mac window draws with: the cross-browser list runs in three shards for each engine, and all six must pass |
 | `tests`, `tests (shard N of 5)` | a decision made wrongly, in isolation: the suite runs in five shards, and `tests` passes only when every shard did and their counts reach the floor |
-| `tests (changed files)` | the same, for a pull request that changes only tests: the changed test files and every test that names one, run on their own |
+| `tests (changed files)` | the same, for a pull request that changes only tests: the changed test files and every test that names one, run on their own; and for a pull request whose changes reach few tests by the module graph (scripts/ci-affected.ts), those tests in place of the suite's shards, the real-browser jobs and `startup` |
 | `typescript langgraph engine` | a type error or a failing test in the TypeScript LangGraph engine, the default Bot engine |
 | `python harness (agent-crewai)` and one per harness | a provider-boundary regression in that Python Bot harness |
 | `compose config` | a Compose file an older Compose cannot read |
