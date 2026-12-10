@@ -12,9 +12,9 @@ import { AboutStep } from "@/components/onboarding/about-step";
 import { AiOnboardingStep } from "@/components/onboarding/ai-onboarding-step";
 import { AppsStep } from "@/components/onboarding/apps-step";
 import { BusinessStep } from "@/components/onboarding/business-step";
+import { FirstTaskStep } from "@/components/onboarding/first-task-step";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
 import { Stage } from "@/components/onboarding/stage";
-import { StepPlaceholder } from "@/components/onboarding/step-placeholder";
 import type { StepProps } from "@/components/onboarding/step-props";
 import { WelcomeStep } from "@/components/onboarding/welcome-step";
 import { Button } from "@/components/ui/button";
@@ -298,7 +298,7 @@ function OnboardingSteps({ facts }: { facts: OnboardingFacts }) {
       case "business":
         return <BusinessStep {...props} />;
       case "task":
-        return <StepPlaceholder {...props} title="Your first task" />;
+        return <FirstTaskStep {...props} />;
     }
   })();
 

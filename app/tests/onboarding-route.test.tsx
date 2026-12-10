@@ -299,7 +299,11 @@ test("the first task finishes onboarding and opens the app", async () => {
   server = serveOnboarding("cloud-member", { user: { step: 15 } });
   const view = open("/onboarding");
   await onStep(view, "task");
-  await pressContinue(view, "Continue");
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: "Research the latest news in my industry and summarize it",
+    }),
+  );
   await view.findByText("Home");
   expect(server.completions).toBe(1);
 });

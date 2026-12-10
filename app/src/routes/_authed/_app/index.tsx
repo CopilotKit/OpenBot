@@ -16,11 +16,11 @@ import {
   toAgentOptions,
 } from "@/components/channels/composer";
 import { heldFileOf } from "@/components/channels/composer/attachments";
+import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   handDraftOn,
   takeDraft,
 } from "@/components/channels/composer/saved-draft";
-import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
@@ -60,6 +60,7 @@ import {
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { usePickedBotModel } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
+import { useFirstTaskHandOff } from "@/lib/onboarding/first-task";
 import { takeInvitationLink } from "@/lib/organizations/invitation-link";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
 import { loadFirstScreen } from "@/lib/route-data";
@@ -373,6 +374,25 @@ function RouteComponent() {
     });
     void startBehind(pendingId, draft, starter);
   };
+
+  /*
+   * The words onboarding's last step handed over in router state (`useFirstTaskHandOff`): sent once,
+   * as a starter task is, to the Bot the starter tasks are offered for.
+   */
+  const starterBot = lockedBot ?? fallback;
+  useFirstTaskHandOff((text) => {
+    if (!starterBot) return;
+    void send(
+      {
+        text,
+        commandIds: [],
+        attachments: [],
+        agentId: starterBot.id,
+        isEmpty: false,
+      },
+      true,
+    );
+  }, starterBot !== undefined);
 
   return (
     // All of Home takes a dropped file, as the box does (`dropArea`).
