@@ -30,7 +30,8 @@ import { EASE_OUT } from "@/lib/motion";
  */
 
 const ANIMATION_DURATION_SECONDS = 0.3;
-const DEFAULT_DETAIL_WIDTH = 400;
+/** The design's side panel: 432px. */
+const DEFAULT_DETAIL_WIDTH = 432;
 const MIN_MAIN_WIDTH = 400;
 
 /**
@@ -123,6 +124,12 @@ export function DetailPanel({
 }) {
   // Reduced motion keeps the fade, which explains the change, and drops the movement.
   const shouldReduceMotion = useReducedMotion();
+  /*
+   * A pane named in words (Task details, Computer) or not named at all (the conversation's Bot) has
+   * the design's side panel heading: 20px in from the edge, a 20px title, 24px above what it shows.
+   * An artifact or the canvas brings a heading of its own, with its controls, on the row as it was.
+   */
+  const heading = title === undefined || typeof title === "string";
   const container = useRef<HTMLDivElement>(null);
   const [overlay, setOverlay] = useState(true);
   /** The width the main pane and the detail share. */
@@ -173,7 +180,13 @@ export function DetailPanel({
             className="gap-0"
             style={{ width: `min(${detailWidth}px, 100vw)`, maxWidth: "100vw" }}
           >
-            <SheetTitle className="h-12 shrink-0 px-4 pr-12 flex items-center">
+            <SheetTitle
+              className={
+                heading
+                  ? "shrink-0 px-5 pt-5 pr-12 pb-1 font-semibold text-xl"
+                  : "h-12 shrink-0 px-4 pr-12 flex items-center"
+              }
+            >
               {title ?? "Details"}
             </SheetTitle>
             <div className="flex-1 min-h-0 overflow-y-auto">
@@ -206,29 +219,37 @@ export function DetailPanel({
             />
           ) : null}
           <div
-            className="flex h-full flex-col bg-sidebar border-l border-border"
+            className="flex h-full flex-col bg-card border-l border-border"
             data-slot="detail-pane"
             style={{ width }}
           >
             {/* Rendered for the whole animation, so the way out is available immediately. */}
             <div
-              className="h-12 shrink-0 sticky top-0 flex flex-row items-center justify-between px-2 gap-2"
+              className={
+                heading
+                  ? "shrink-0 sticky top-0 flex flex-row items-start justify-between gap-3 px-5 pt-5 pb-1"
+                  : "h-12 shrink-0 sticky top-0 flex flex-row items-center justify-between px-2 gap-2"
+              }
               data-slot="detail-pane-header"
             >
               <div
                 className="flex min-w-0 w-full items-center gap-1.5"
                 data-slot="detail-pane-title"
               >
-                {title}
+                {heading && title ? (
+                  <h2 className="truncate font-semibold text-xl">{title}</h2>
+                ) : (
+                  title
+                )}
               </div>
               <div className="flex flex-row gap-1.5">
                 <Button
                   aria-label="Close details"
                   onClick={onClose}
                   variant="ghost"
-                  size="icon"
+                  size={heading ? "icon-sm" : "icon"}
                 >
-                  <IconX className="size-4.5" />
+                  <IconX className={heading ? "size-5" : "size-4.5"} />
                 </Button>
               </div>
             </div>

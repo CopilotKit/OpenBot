@@ -17,6 +17,7 @@ import {
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useContext, useState } from "react";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { elapsed, useNow } from "@/lib/elapsed";
@@ -714,18 +715,19 @@ export function SentFromBot({
 }) {
   const { data: tasks } = useQuery(taskListQueryOptions());
   const task = tasks?.find((task) => task.threadId === threadId);
+  // The person's bubble, as the design draws a message sent from a Bot: who sent it on its first
+  // line, then what it said.
   return (
-    <div
-      className="flex w-full flex-col items-end gap-1"
-      data-slot="task-brief"
-    >
-      <p className="text-muted-foreground text-xs">
-        <SentFromLabel task={task} />
-      </p>
-      <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-muted px-4 py-2.5 text-sm">
-        {brief}
-      </div>
-    </div>
+    <Bubble align="end" data-slot="task-brief" variant="secondary">
+      <BubbleContent className="flex flex-col gap-2 rounded-lg rounded-tr-none p-3">
+        <p className="self-end text-muted-foreground text-xs">
+          <SentFromLabel task={task} />
+        </p>
+        <div className="whitespace-pre-wrap text-(length:--text-conversation)/(--text-conversation--line-height)">
+          {brief}
+        </div>
+      </BubbleContent>
+    </Bubble>
   );
 }
 

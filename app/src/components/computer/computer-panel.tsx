@@ -8,6 +8,7 @@ import {
   IconTerminal2,
 } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-parts";
+import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { WindowsComputerView } from "@/components/windows-computer/windows-computer-page";
 import { agentQueryOptions } from "@/lib/agents/queries";
@@ -70,7 +71,7 @@ export function ComputerViewPanel({
   if (noComputers)
     return (
       // The empty state brings its own 16px above it, which is the panel's top padding.
-      <section aria-label="Computer sidebar" className="px-4 pb-4">
+      <section aria-label="Computer sidebar" className="px-5 pb-5">
         <PageEmpty icon={IconDeviceDesktopOff} title="No computers for Bots">
           Bots can't browse or run commands on this OpenBot. An admin can set
           computers up.
@@ -91,7 +92,7 @@ export function ComputerViewPanel({
 function RefusedComputerPanel() {
   return (
     // The empty state brings its own 16px above it, which is the panel's top padding.
-    <section aria-label="Computer sidebar" className="px-4 pb-4">
+    <section aria-label="Computer sidebar" className="px-5 pb-5">
       <PageEmpty icon={IconLock} title={COMPUTER_REFUSED_TITLE}>
         {COMPUTER_REFUSED_SAID}
       </PageEmpty>
@@ -108,7 +109,7 @@ function WindowsComputerPanel() {
   const computer = useQuery(windowsComputerQueryOptions());
   if (computer.isPending) return null;
   return (
-    <section aria-label="Windows computer sidebar" className="px-4 pb-4">
+    <section aria-label="Windows computer sidebar" className="px-5 pb-5">
       {computer.error ? (
         <p className="pt-4 text-destructive text-sm" role="alert">
           {loadFailure(
@@ -183,7 +184,7 @@ function LiveComputerPanel({
   if (refused) return <RefusedComputerPanel />;
 
   return (
-    <section aria-label="Computer sidebar" className="p-4">
+    <section aria-label="Computer sidebar" className="p-5">
       <Tabs
         onValueChange={(next) =>
           setPicked({ agentId, view: next as PanelView })
@@ -202,12 +203,9 @@ function LiveComputerPanel({
             </TabsTrigger>
           </TabsList>
           {youHaveIt ? (
-            <span
-              className="rounded-full bg-warning/15 px-2.5 py-1 font-medium text-warning text-xs"
-              role="status"
-            >
+            <Badge role="status" variant="warning">
               You have control
-            </span>
+            </Badge>
           ) : null}
         </div>
         <TabsContent keepMounted value="screen">
@@ -217,8 +215,9 @@ function LiveComputerPanel({
           <ComputerTerminal computerId={agentId} />
         </TabsContent>
       </Tabs>
-      <div className="mt-8">
-        <h2 className="mb-2 font-medium text-sm">Activity</h2>
+      <div className="mt-6">
+        {/* A small label over its rows, as the side panel's sections are headed. */}
+        <h2 className="mb-3 text-muted-foreground text-xs">Activity</h2>
         <ActivityLog computerId={agentId} />
       </div>
     </section>

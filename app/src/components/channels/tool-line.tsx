@@ -104,8 +104,14 @@ export function ToolLine({
   drawnWhenOpened,
   announce,
   wraps,
+  small,
   children,
 }: {
+  /**
+   * The line is a status above the Bot's words, as the design draws a turn's "Worked for 1m": 12px,
+   * where a step's own line is 14px.
+   */
+  small?: boolean;
   /**
    * The label is the Bot's words, not a few of the line's own: it wraps, up to three lines, and the
    * icon stands at its first line.
@@ -217,7 +223,7 @@ export function ToolLine({
 
   const text = (
     <span
-      className={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 text-sm ${tone} ${
+      className={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 ${small ? "text-xs" : "text-sm"} ${tone} ${
         running ? "tool-line-running tabular-nums" : ""
       } ${saysWhy ? "flex-wrap" : ""}`}
     >

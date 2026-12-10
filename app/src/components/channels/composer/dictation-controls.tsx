@@ -108,12 +108,13 @@ function LiveDictationButton({
       data-slot="composer-dictate-stop"
       data-state={state.phase}
       title="Stop dictation"
-      className="relative shrink-0 self-end bg-muted text-foreground hover:bg-muted"
+      // The design's pale blue (`secondary`) while it listens, its ring pulsing.
+      className="relative shrink-0 self-end"
       disabled={stopping}
       onClick={() => void session.stop()}
       size="icon-lg"
       type="button"
-      variant="ghost"
+      variant="secondary"
     >
       {state.phase === "listening" && (
         <span

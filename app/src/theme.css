@@ -148,12 +148,13 @@ body {
  * reads `text-base`, so unclassed text is 16px. Text was once 15/16 of these, which put every
  * step on a fraction of a pixel and made it smaller than the same step in shadcn.
  *
- * `--text-conversation` is ours: the size a conversation's messages are set in. `--text-composer-touch`
+ * `--text-conversation` is ours: the size a conversation's messages are set in, the design's 14px on
+ * a 20px line (Body/14), the same as `text-sm`. `--text-composer-touch`
  * is the message box's on a touch screen.
  */
 @theme inline {
-  --text-conversation: 0.9375rem; /* 15px */
-  --text-conversation--line-height: 1.5;
+  --text-conversation: 0.875rem; /* 14px */
+  --text-conversation--line-height: calc(1.25 / 0.875); /* 20px */
   /* The message box on a touch screen: iPhone Safari zooms the page into a field under 16px. */
   --text-composer-touch: 1rem; /* 16px */
   --text-composer-touch--line-height: 1.5;

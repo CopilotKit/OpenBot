@@ -10,6 +10,7 @@ import { type ReactNode, useState } from "react";
 import { ToolLine } from "@/components/channels/tool-line";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { outputOf, readOutcome } from "@/lib/computers/activity";
 import type { ToolOutcome } from "@/lib/computers/call";
 import { showComputerView } from "@/lib/computers/panel-view";
@@ -154,79 +155,83 @@ export function TerminalBlock({
   );
 
   return (
-    <section
-      aria-label={typeof label === "string" ? label : "Command"}
-      className="my-1.5 flex w-full min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-sidebar p-1.5 dark:border-white/10"
-    >
-      <header className="flex h-7 min-w-0 items-center gap-2 px-1 text-xs">
-        <IconTerminal2
-          aria-hidden
-          className="size-4 shrink-0 text-muted-foreground"
-        />
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {label}
-        </span>
-        {aside}
-        <StatusBadge status={status} />
-        {openTerminal ? (
-          <Button
-            aria-label="Open in the terminal"
-            className="text-muted-foreground"
-            onClick={openTerminal}
-            size="icon-xs"
-            title="Open in the terminal"
-            variant="ghost"
-          >
-            <IconArrowUpRight />
-          </Button>
-        ) : null}
-      </header>
-      <div
-        className="min-w-0 overflow-hidden rounded-lg ring-1 ring-black/10 dark:ring-white/15"
-        style={{ background: TERMINAL_BACKGROUND }}
+    // As the design draws a command: a card, what ran on its first row with how it ended, and the
+    // terminal inset under it.
+    <Card className="my-1.5 w-full min-w-0 p-2">
+      <section
+        aria-label={typeof label === "string" ? label : "Command"}
+        className="flex min-w-0 flex-col gap-2"
       >
-        {openTerminal ? (
-          <button
-            className="block w-full cursor-pointer px-3 py-2 text-left font-mono text-xs leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={openTerminal}
-            style={{ color: TERMINAL_TEXT.foreground }}
-            type="button"
-          >
-            {body}
-          </button>
-        ) : (
-          <div
-            className="px-3 py-2 font-mono text-xs leading-5"
-            style={{ color: TERMINAL_TEXT.foreground }}
-          >
-            {body}
-          </div>
-        )}
-        {folds || truncated ? (
-          <div className="flex items-center justify-between gap-2 border-white/10 border-t px-1.5 py-1">
-            {folds ? (
-              <Button
-                aria-expanded={open}
-                className="text-white/70 hover:bg-white/10 hover:text-white"
-                onClick={() => setOpen((was) => !was)}
-                size="xs"
-                variant="ghost"
-              >
-                {open ? <IconChevronUp /> : <IconChevronDown />}
-                {open ? "Show less" : `Show all ${lines.length} lines`}
-              </Button>
-            ) : (
-              <span />
-            )}
-            {truncated ? (
-              <span className="px-1.5 text-[11px] text-white/60">
-                Long output. This is the end of it.
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-    </section>
+        <header className="flex h-12 min-w-0 items-center gap-3 px-3 text-sm">
+          <IconTerminal2
+            aria-hidden
+            className="size-6 shrink-0 text-muted-foreground"
+          />
+          <span className="min-w-0 flex-1 truncate font-semibold text-muted-foreground">
+            {label}
+          </span>
+          {aside}
+          <StatusBadge status={status} />
+          {openTerminal ? (
+            <Button
+              aria-label="Open in the terminal"
+              className="text-muted-foreground"
+              onClick={openTerminal}
+              size="icon-xs"
+              title="Open in the terminal"
+              variant="ghost"
+            >
+              <IconArrowUpRight />
+            </Button>
+          ) : null}
+        </header>
+        <div
+          className="min-w-0 overflow-hidden rounded-lg ring-1 ring-black/10 dark:ring-white/15"
+          style={{ background: TERMINAL_BACKGROUND }}
+        >
+          {openTerminal ? (
+            <button
+              className="block w-full cursor-pointer px-3 py-2 text-left font-mono text-xs leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={openTerminal}
+              style={{ color: TERMINAL_TEXT.foreground }}
+              type="button"
+            >
+              {body}
+            </button>
+          ) : (
+            <div
+              className="px-3 py-2 font-mono text-xs leading-5"
+              style={{ color: TERMINAL_TEXT.foreground }}
+            >
+              {body}
+            </div>
+          )}
+          {folds || truncated ? (
+            <div className="flex items-center justify-between gap-2 border-white/10 border-t px-1.5 py-1">
+              {folds ? (
+                <Button
+                  aria-expanded={open}
+                  className="text-white/70 hover:bg-white/10 hover:text-white"
+                  onClick={() => setOpen((was) => !was)}
+                  size="xs"
+                  variant="ghost"
+                >
+                  {open ? <IconChevronUp /> : <IconChevronDown />}
+                  {open ? "Show less" : `Show all ${lines.length} lines`}
+                </Button>
+              ) : (
+                <span />
+              )}
+              {truncated ? (
+                <span className="px-1.5 text-[11px] text-white/60">
+                  Long output. This is the end of it.
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </section>
+    </Card>
   );
 }
 

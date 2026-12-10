@@ -2427,7 +2427,7 @@ export function Composer({
     </p>
   ) : null;
 
-  // The transcript's 15px at a computer. On a touch screen 16px: iPhone Safari zooms the page into
+  // The transcript's 14px at a computer. On a touch screen 16px: iPhone Safari zooms the page into
   // a field set any smaller. At fractional zoom, WebKit can report a pixel of horizontal overflow
   // even when the text wraps. Keep PromptArea's vertical scrolling for long drafts.
   const inputClassName = cn(
@@ -2458,6 +2458,7 @@ export function Composer({
         <LiveDictationNotice dictation={dictation} />
         <form
           aria-busy={isBusy}
+          data-disabled={disabled ? "" : undefined}
           data-slot="composer"
           data-typing={draft.isEmpty ? undefined : ""}
           className={cn(
@@ -2573,6 +2574,7 @@ export function Composer({
       <LiveDictationNotice dictation={dictation} />
       <form
         aria-busy={isBusy}
+        data-disabled={disabled ? "" : undefined}
         className={cn("overflow-hidden", MESSAGE_BOX_FRAME)}
         data-slot="composer"
         data-typing={draft.isEmpty ? undefined : ""}

@@ -1515,6 +1515,15 @@ function ResponsibilityFiring({
  * It is also what keeps the entrance honest — no remount means no replay of the fade.
  */
 /**
+ * The toolbar under a message (Copy, and what sits beside it), small: 24px buttons with 16px
+ * icons, the size of the conversation header's actions, and the first icon on the words' left edge.
+ * Its row is kept whether or not it shows, so it is what stands between two messages beside the
+ * column's 16px: 4px above it, 24px of it. CopilotKit's own toolbar, on the Bot chat page, is 36px.
+ */
+const MESSAGE_TOOLBAR =
+  "[&_button]:size-6 [&_svg]:size-4 [&_[data-testid=copilot-assistant-toolbar]]:-ml-1";
+
+/**
  * Shown when the pointer is over the message, or the keyboard is in it. A screen with no hover (a
  * phone, a tablet) shows it always: there is no pointer to bring it out with.
  */
@@ -1543,7 +1552,12 @@ function ReplyActions({
   return (
     <div
       aria-hidden={settled ? undefined : true}
-      className={cn("mt-3", !settled && "invisible", !newestReply && ON_HOVER)}
+      className={cn(
+        "mt-1",
+        MESSAGE_TOOLBAR,
+        !settled && "invisible",
+        !newestReply && ON_HOVER,
+      )}
       data-reply-actions=""
       inert={!settled}
     >
@@ -1685,13 +1699,15 @@ const TranscriptMessage = memo(function TranscriptMessage({
           */}
           <Bubble
             align={align}
-            variant={isUser ? "muted" : "ghost"}
+            variant={isUser ? "secondary" : "ghost"}
             className={isUser ? undefined : "w-full"}
           >
             <BubbleContent
               className={cn(
                 "text-(length:--text-conversation)/(--text-conversation--line-height)",
-                !isUser && "w-full",
+                // The person's bubble, as the design draws it: the card's corner, squared where it
+                // points at the person, and 12px of room on every side.
+                isUser ? "rounded-lg rounded-tr-none p-3" : "w-full",
               )}
             >
               {isUser ? (
@@ -1780,15 +1796,20 @@ const TranscriptMessage = memo(function TranscriptMessage({
           {isUser && said.trim() !== "" ? (
             <div
               // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
-              className={cn("mt-1 ml-auto w-fit", ON_HOVER)}
+              className={cn(
+                "mt-1 ml-auto w-fit -mr-1",
+                MESSAGE_TOOLBAR,
+                "[&_[data-testid=copilot-assistant-toolbar]]:ml-0",
+                ON_HOVER,
+              )}
               data-slot="own-message-copy"
             >
               <ReplyToolbar messageId={messageId} text={said} />
             </div>
           ) : null}
           {/*
-           * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
-           * far below the last line as it sits there (a paragraph's space).
+           * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, drawn
+           * small and close under the last line, so two messages stay close (`MESSAGE_TOOLBAR`).
            *
            * Its room is kept while the reply is still being written, unseen and out of reach, so the
            * reply does not move when its turn ends and the toolbar shows: the transcript holds a
@@ -1845,6 +1866,7 @@ const MakeArtifactAction = memo(function MakeArtifactAction({
       aria-hidden={settled ? undefined : true}
       className={cn(
         "mt-1",
+        MESSAGE_TOOLBAR,
         !settled && "invisible",
         settled && !newest && ON_HOVER,
       )}
@@ -3778,7 +3800,7 @@ export function ChatTranscript({
     return (
       <div className="flex size-full min-h-0 flex-col overflow-hidden">
         <div
-          className={cn("flex flex-col gap-6 py-6", column)}
+          className={cn("flex flex-col gap-4 py-6", column)}
           data-transcript-column
         >
           <RestoringTranscript />
@@ -4029,10 +4051,10 @@ export function ChatTranscript({
         {/*
          * Inside the message's own row, not a row of its own: the scroller counts its rows by
          * position, and a row added beside a message would read as a new one arriving. The gap is
-         * the column's own (`gap-6`), so it sits as the live notice does.
+         * the column's own (`gap-4`), so it sits as the live notice does.
          */}
         {refusal !== undefined ? (
-          <div className="mt-6">
+          <div className="mt-4">
             <Stopped
               notice={item.id === noticeUnder ? stoppedNotice : undefined}
               reason={{ message: refusal }}
@@ -4072,7 +4094,8 @@ export function ChatTranscript({
                 >
                   <MessageScrollerContent
                     aria-busy={busy}
-                    className={cn("py-6", column)}
+                    // 16px between messages, as the design's chat spaces them.
+                    className={cn("gap-4 py-6", column)}
                     data-transcript-column
                     spacerClassName="order-2"
                   >
@@ -4147,7 +4170,7 @@ export function ChatTranscript({
                      * hoisting the queue out of `MessageScrollerContent` into a sibling region — the
                      * cleanest END STATE, since a parked message is genuinely not a log entry — puts it
                      * outside a column that is `min-h-full`, so it lands below the fold on a short
-                     * transcript, outside the `gap-6` rhythm, and outside the spacer's height arithmetic.
+                     * transcript, outside the `gap-4` rhythm, and outside the spacer's height arithmetic.
                      * Paying it properly means the scroller identifying new rows by identity rather than by
                      * position, which is the library's to change and is worth asking for.
                      */}

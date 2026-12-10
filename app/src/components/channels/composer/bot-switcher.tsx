@@ -103,11 +103,12 @@ export function BotSwitcher({
           render={
             <PopoverTrigger
               aria-label={`Bot: ${name}. Continue with another Bot`}
-              className="h-8 min-w-0 shrink gap-1 px-2 font-normal text-muted-foreground"
+              className="min-w-0 shrink gap-1 px-2 font-normal text-muted-foreground"
               data-slot="composer-bot"
               disabled={disabled || !bot}
               ref={trigger}
-              render={<Button size="sm" type="button" variant="ghost" />}
+              // 36px, as every control in the message box is.
+              render={<Button size="default" type="button" variant="ghost" />}
             >
               {change.isPending ? (
                 <IconLoader

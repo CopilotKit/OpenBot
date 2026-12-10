@@ -34,6 +34,7 @@ import {
   type ComputerActivity,
   subscribeToActivity,
 } from "@/lib/computers/activity";
+import { ItemMedia } from "@/components/ui/item";
 import { CommandOutput } from "./command-output";
 import { commandStatus, TerminalBlock } from "./terminal-block";
 
@@ -73,10 +74,19 @@ const ALLOWED: Record<AllowedDecision, string> = {
 };
 
 /** The line under a step the person allowed on its card, as one they declined has its own. */
-function AllowedLine({ allowed }: { allowed: AllowedDecision | undefined }) {
+function AllowedLine({
+  allowed,
+  under = "row",
+}: {
+  allowed: AllowedDecision | undefined;
+  /** Under a row's words, past its icon's tile; or under a command's card, at the card's inset. */
+  under?: "row" | "card";
+}) {
   if (!allowed) return null;
   return (
-    <p className="mt-1 pl-5 text-muted-foreground text-xs">
+    <p
+      className={`mt-1 text-muted-foreground text-xs ${under === "row" ? "pl-11" : "px-3"}`}
+    >
       {ALLOWED[allowed]}
     </p>
   );
@@ -107,7 +117,7 @@ function CommandEntry({
         aside={
           entry.at === undefined ? null : (
             <time
-              className="shrink-0 text-[10px] text-muted-foreground tabular-nums"
+              className="shrink-0 text-muted-foreground text-xs tabular-nums"
               dateTime={new Date(entry.at).toISOString()}
             >
               {timeOf(entry.at)}
@@ -129,7 +139,7 @@ function CommandEntry({
         })}
         truncated={entry.truncated === true}
       />
-      <AllowedLine allowed={entry.allowed} />
+      <AllowedLine allowed={entry.allowed} under="card" />
     </li>
   );
 }
@@ -143,25 +153,32 @@ function BrowserEntry({ entry }: { entry: ComputerActivity }) {
   const Icon = BROWSER_ICONS[step];
   const failed = entry.refused === true || entry.failed === true;
   return (
-    <li className="border-border/60 border-b py-2 last:border-b-0">
-      <div className="flex items-baseline gap-2">
-        <Icon
-          aria-hidden
-          className={`size-3.5 shrink-0 translate-y-0.5 ${
-            failed ? "text-destructive" : "text-muted-foreground"
-          }`}
-        />
-        <span className="shrink-0 text-muted-foreground text-xs">
-          {entry.declined === true ? "Declined" : ownToolLabel(step)}
-        </span>
-        {entry.subject ? (
-          <code className="min-w-0 break-all font-mono text-xs">
-            {entry.subject}
-          </code>
-        ) : null}
+    // As the design's activity row: the step's icon on its tile, what it was over what it acted on,
+    // and when, at the row's end.
+    <li className="py-1.5">
+      <div className="flex items-center gap-3">
+        <ItemMedia
+          className={failed ? "text-destructive" : undefined}
+          variant="icon"
+        >
+          <Icon aria-hidden />
+        </ItemMedia>
+        <div className="min-w-0 flex-1">
+          <p className={`text-sm ${failed ? "text-destructive" : ""}`}>
+            {entry.declined === true ? "Declined" : ownToolLabel(step)}
+          </p>
+          {entry.subject ? (
+            <p
+              className="truncate text-muted-foreground text-xs"
+              title={entry.subject}
+            >
+              {entry.subject}
+            </p>
+          ) : null}
+        </div>
         {entry.at === undefined ? null : (
           <time
-            className="ml-auto shrink-0 text-[10px] text-muted-foreground tabular-nums"
+            className="shrink-0 text-muted-foreground text-xs tabular-nums"
             dateTime={new Date(entry.at).toISOString()}
           >
             {timeOf(entry.at)}
@@ -170,14 +187,14 @@ function BrowserEntry({ entry }: { entry: ComputerActivity }) {
       </div>
       {entry.output ? (
         <p
-          className={`mt-1 break-words pl-5 text-xs ${
+          className={`mt-1 break-words pl-11 text-xs ${
             failed ? "text-destructive" : "text-muted-foreground"
           }`}
         >
           {entry.output}
         </p>
       ) : failed ? (
-        <p className="mt-1 pl-5 text-destructive text-xs">
+        <p className="mt-1 pl-11 text-destructive text-xs">
           {entry.refused === true
             ? "A boundary refused it."
             : "It did not work."}
@@ -206,32 +223,34 @@ function Entry({ entry }: { entry: ComputerActivity }) {
     (typeof entry.exitCode === "number" && entry.exitCode !== 0);
 
   return (
-    <li className="border-border/60 border-b py-2 last:border-b-0">
-      <div className="flex items-baseline gap-2">
-        <Icon
-          aria-hidden
-          className={`size-3.5 shrink-0 translate-y-0.5 ${
-            failed ? "text-destructive" : "text-muted-foreground"
-          }`}
-        />
-        <span className="shrink-0 text-muted-foreground text-xs">
-          {entry.declined === true
-            ? "Declined"
-            : notDone && entry.kind !== "command"
-              ? NOT_DONE_LABELS[entry.kind]
-              : LABELS[entry.kind]}
-        </span>
-        {/*
-          The command wraps rather than truncating. In the transcript one line per call is what keeps
-          it readable; here the whole point is to see exactly what ran, and a long command with its
-          middle cut out is the one thing this pane must not do.
-        */}
-        <code className="min-w-0 break-all font-mono text-xs">
-          {entry.subject}
-        </code>
+    <li className="py-1.5">
+      <div className="flex items-center gap-3">
+        <ItemMedia
+          className={failed ? "text-destructive" : undefined}
+          variant="icon"
+        >
+          <Icon aria-hidden />
+        </ItemMedia>
+        <div className="min-w-0 flex-1">
+          <p className={`text-sm ${failed ? "text-destructive" : ""}`}>
+            {entry.declined === true
+              ? "Declined"
+              : notDone && entry.kind !== "command"
+                ? NOT_DONE_LABELS[entry.kind]
+                : LABELS[entry.kind]}
+          </p>
+          {/*
+            The path wraps rather than truncating. In the transcript one line per call is what keeps
+            it readable; here the whole point is to see exactly what ran, and a long path with its
+            middle cut out is the one thing this pane must not do.
+          */}
+          <code className="block min-w-0 break-all font-mono text-muted-foreground text-xs">
+            {entry.subject}
+          </code>
+        </div>
         {entry.at === undefined ? null : (
           <time
-            className="ml-auto shrink-0 text-[10px] text-muted-foreground tabular-nums"
+            className="shrink-0 text-muted-foreground text-xs tabular-nums"
             dateTime={new Date(entry.at).toISOString()}
           >
             {timeOf(entry.at)}
@@ -240,19 +259,19 @@ function Entry({ entry }: { entry: ComputerActivity }) {
       </div>
 
       {entry.refused === true ? (
-        <p className="mt-1 pl-5 text-destructive text-xs">
+        <p className="mt-1 pl-11 text-destructive text-xs">
           {entry.output || "A boundary refused it."}
         </p>
       ) : notDone ? (
-        <p className="mt-1 pl-5 text-destructive text-xs">
+        <p className="mt-1 pl-11 text-destructive text-xs">
           {entry.output || "It did not work."}
         </p>
       ) : entry.doneByPerson === true ? (
-        <p className="mt-1 pl-5 text-muted-foreground text-xs">
+        <p className="mt-1 pl-11 text-muted-foreground text-xs">
           {entry.output || "You did it yourself."}
         </p>
       ) : (
-        <div className="mt-1 max-h-64 overflow-auto pl-5">
+        <div className="mt-1 max-h-64 overflow-auto pl-11">
           <CommandOutput
             {...(entry.exitCode !== undefined
               ? { exitCode: entry.exitCode }

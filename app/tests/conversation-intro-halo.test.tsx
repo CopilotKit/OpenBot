@@ -18,6 +18,10 @@ import { deploymentKeys } from "../src/lib/deployment/queries";
 /**
  * The Bot's orb at the top of a conversation looks the same on the dark page as on the light one.
  *
+ * The intro no longer draws a halo behind the orb (the design's chat has none, and Home's field is
+ * the app's one decoration), so what is held now is the orb: drawn whole in every pane, with no
+ * outline, on the same ground in both themes, and with no halo behind it.
+ *
  * Reported on 1.0.1 in the dark theme: the orb had a thin light ring around it, its halo was cut
  * flat with a hard edge, and a block of pixels sat around it, where the light theme looked fine.
  * The ring was the avatar's outline, left floating off a disc that idles at 94% of its box. The
@@ -163,32 +167,25 @@ async function open(width: number, theme: Theme): Promise<Page> {
 type Box = { top: number; right: number; bottom: number; left: number };
 
 /**
- * Where the halo paints, and where it can be seen. The halo is the pattern's box (its mask is gone
- * by the box's edge) and the orb, which draws nothing past its own box. It can be seen inside the
- * window and inside every ancestor that clips what overflows it.
+ * Where the orb paints, and where it can be seen. The orb draws nothing past its own box. It can be
+ * seen inside the window and inside every ancestor that clips what overflows it.
  */
-async function halo(tab: Page) {
+async function orbBox(tab: Page) {
   return tab.evaluate(() => {
     const box = (element: Element) => {
       const { top, right, bottom, left } = element.getBoundingClientRect();
       return { top, right, bottom, left };
     };
-    const pattern = document.querySelector(".orb-pattern");
     const orb = document.querySelector(".bot-orb");
-    if (!pattern || !orb) throw new Error("No orb in the intro");
-    const painted = [box(pattern), box(orb)].reduce((all, one) => ({
-      top: Math.min(all.top, one.top),
-      right: Math.max(all.right, one.right),
-      bottom: Math.max(all.bottom, one.bottom),
-      left: Math.min(all.left, one.left),
-    }));
+    if (!orb) throw new Error("No orb in the intro");
+    const painted = box(orb);
     const visible = {
       top: 0,
       right: window.innerWidth,
       bottom: window.innerHeight,
       left: 0,
     };
-    for (let at = pattern.parentElement; at; at = at.parentElement) {
+    for (let at = orb.parentElement; at; at = at.parentElement) {
       if (at === document.body) break;
       const { overflowX, overflowY, contain } = getComputedStyle(at);
       const paints = /paint|content|strict/.test(contain);
@@ -214,13 +211,12 @@ const inside = (painted: Box, visible: Box) => ({
 });
 const whole = { top: true, right: true, bottom: true, left: true };
 
-/** How the orb is drawn: its outline, the disc's ground, and the halo's pattern against the page. */
+/** How the orb is drawn: its outline, the disc's ground, and whether a halo sits behind it. */
 async function drawn(tab: Page) {
   return tab.evaluate(() => {
     const wrapper = document.querySelector(".bot-orb");
     const ground = wrapper?.querySelector(".bot-orb-ground");
-    const pattern = document.querySelector(".orb-pattern");
-    if (!wrapper || !ground || !pattern) throw new Error("No orb in the intro");
+    if (!wrapper || !ground) throw new Error("No orb in the intro");
     // Resolved to rgb by drawing each color on a canvas, so oklch and rgb compare alike.
     const canvas = document.createElement("canvas").getContext("2d");
     const rgb = (color: string) => {
@@ -230,18 +226,6 @@ async function drawn(tab: Page) {
       canvas.fillRect(0, 0, 1, 1);
       return [...canvas.getImageData(0, 0, 1, 1).data];
     };
-    // Perceived lightness: the cube root of luminance, as OKLab's L is.
-    const lightness = (color: string) => {
-      const [r, g, b] = rgb(color).map((channel) => {
-        const c = channel / 255;
-        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-      });
-      return Math.cbrt(0.2126 * r + 0.7152 * g + 0.0722 * b);
-    };
-    const page = getComputedStyle(
-      document.body.firstElementChild as Element,
-    ).backgroundColor;
-    const shown = getComputedStyle(pattern);
     // Every shadow on the wrapper, less the transparent ones Tailwind keeps in its stack.
     const outlines = getComputedStyle(wrapper)
       .boxShadow.split(/,(?![^(]*\))/)
@@ -263,9 +247,7 @@ async function drawn(tab: Page) {
           return stop ? getComputedStyle(stop).stopColor : fill;
         })(),
       ),
-      halo:
-        Number(shown.opacity) *
-        Math.abs(lightness(shown.backgroundColor) - lightness(page)),
+      halo: document.querySelector(".orb-pattern") !== null,
     };
   });
 }
@@ -279,10 +261,10 @@ const panes = [
 describe.skipIf(!asked)("the Bot's orb at the top of a conversation", () => {
   for (const theme of ["light", "dark"] as const) {
     for (const pane of panes) {
-      test(`${theme}, in ${pane.name} (${pane.width}px): the halo is drawn whole`, async () => {
+      test(`${theme}, in ${pane.name} (${pane.width}px): the orb is drawn whole`, async () => {
         const tab = await open(pane.width, theme);
         try {
-          const { painted, visible } = await halo(tab);
+          const { painted, visible } = await orbBox(tab);
           expect(inside(painted, visible)).toEqual(whole);
         } finally {
           await tab.close();
@@ -319,19 +301,18 @@ describe.skipIf(!asked)("the Bot's orb at the top of a conversation", () => {
     expect(grounds[1]).toEqual(grounds[0]);
   });
 
-  test("the halo's pattern stands out no more on the dark page than on the light one", async () => {
-    const strength: Record<Theme, number> = { light: 0, dark: 0 };
+  test("has no halo behind it in either theme", async () => {
     for (const theme of ["light", "dark"] as const) {
       const tab = await open(650, theme);
       try {
-        strength[theme] = (await drawn(tab)).halo;
+        expect({ theme, halo: (await drawn(tab)).halo }).toEqual({
+          theme,
+          halo: false,
+        });
       } finally {
         await tab.close();
       }
     }
-    expect(strength.light).toBeGreaterThan(0);
-    // Within the rounding of 8-bit color; before the fix the dark one was 1.6 times as strong.
-    expect(strength.dark).toBeLessThanOrEqual(strength.light * 1.05);
   });
 
   /*
