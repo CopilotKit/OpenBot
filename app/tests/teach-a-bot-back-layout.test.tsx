@@ -1,11 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { BrowserApiState } from "@openbot/shared/openbot-browser";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { ownBrowsersAsked } from "./browser-engines";
+import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Teach a Bot has a Back to Skills, on screen above its title, in every shape the page takes.
@@ -18,11 +19,11 @@ import { still } from "./page-still";
  * In a real browser, Chromium and WebKit (the engine OpenBot Desktop's Mac window draws with), in light and in dark,
  * with the app's stylesheet. The server's answers are served as routes.
  *
- *   OPENBOT_APP_BROWSER=1 bun test app/tests/teach-a-bot-back-layout.test.tsx
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/teach-a-bot-back-layout.test.tsx
  *
  * With OPENBOT_APP_SHOTS=<dir> it also saves each as teach-a-bot-<shape>-<scheme>-<engine>.png.
  */
-const asked = ownBrowsersAsked();
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
@@ -137,11 +138,12 @@ let script: string;
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
-  const { chromium, webkit } = await import("playwright-core");
-  // The CI job installs full Chromium without the headless shell.
-  browsers.push(["chromium", await chromium.launch({ channel: "chromium" })]);
-  browsers.push(["webkit", await webkit.launch()]);
-});
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    browsers,
+  );
+}, 120_000);
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
@@ -217,10 +219,12 @@ async function open(
 }
 
 describe.skipIf(!asked)("Teach a Bot's Back to Skills", () => {
-  for (const shape of ["screen", "native", "none"] as const)
-    for (const scheme of ["light", "dark"] as const)
-      test(`is on screen above the title and returns to Skills: ${shape}, ${scheme}, in Chromium and WebKit`, async () => {
-        for (const [engine, browser] of browsers) {
+  for (const engine of selectedEngines(process.env.OPENBOT_APP_ENGINES))
+    for (const shape of ["screen", "native", "none"] as const)
+      for (const scheme of ["light", "dark"] as const)
+        test(`is on screen above the title and returns to Skills: ${shape}, ${scheme}, in ${engine}`, async () => {
+          const browser = browsers.find(([name]) => name === engine)?.[1];
+          if (!browser) throw new Error(`no ${engine}`);
           const page = await open(browser, shape, scheme);
           try {
             if (shots) {
@@ -237,20 +241,17 @@ describe.skipIf(!asked)("Teach a Bot's Back to Skills", () => {
             const titleBox = await page
               .getByRole("heading", { name: "Teach a Bot" })
               .boundingBox();
-            expect(backBox, engine).not.toBeNull();
-            expect(titleBox, engine).not.toBeNull();
+            expect(backBox).not.toBeNull();
+            expect(titleBox).not.toBeNull();
             if (!backBox || !titleBox) return;
             // In the window without scrolling, and above the title it leads away from.
-            expect(backBox.y, engine).toBeGreaterThanOrEqual(0);
-            expect(backBox.y + backBox.height, engine).toBeLessThanOrEqual(
-              titleBox.y,
-            );
+            expect(backBox.y).toBeGreaterThanOrEqual(0);
+            expect(backBox.y + backBox.height).toBeLessThanOrEqual(titleBox.y);
             await back.click();
             await page.getByRole("heading", { name: "Skills" }).waitFor();
-            expect(new URL(page.url()).pathname, engine).toBe("/skills");
+            expect(new URL(page.url()).pathname).toBe("/skills");
           } finally {
             await page.close();
           }
-        }
-      }, 120_000);
+        }, 60_000);
 });
