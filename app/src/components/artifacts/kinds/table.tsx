@@ -122,10 +122,10 @@ export function ArtifactTable({
         containerClassName="min-h-0 flex-1"
       >
         {/*
-          * Unboxed, as a document's table: no strip, a line under the heading as the rows have, and
-          * opaque for the heading that stays in view, in the colour of the page it sits on (the
-          * card, or a theme's own background).
-          */}
+         * Unboxed, as a document's table: no strip, a line under the heading as the rows have, and
+         * opaque for the heading that stays in view, in the colour of the page it sits on (the
+         * card, or a theme's own background).
+         */}
         <TableHeader
           className={
             unboxed
