@@ -1248,7 +1248,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         expect(await xai.textContent()).not.toContain("Default");
         await page
           .getByRole("status")
-          .filter({ hasText: "xAI is connected." })
+          .filter({ hasText: "Grok is connected." })
           .waitFor();
         // Connected beside each other: never the one connection's replace.
         expect(server.connects).toEqual([
@@ -3005,7 +3005,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             expect(
               await page
                 .getByRole("status")
-                .filter({ hasText: "xAI is connected." })
+                .filter({ hasText: "Grok is connected." })
                 .count(),
             ).toBe(1);
             expect(await measured(page)).toEqual(FINE);
@@ -3093,7 +3093,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await signIn.click();
         await alert.waitFor();
         expect(await alert.textContent()).toBe(
-          "xAI didn't approve the sign-in. Sign in again.",
+          "Grok didn't approve the sign-in. Sign in again.",
         );
         // Nothing to connect yet.
         expect(
@@ -3101,7 +3101,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         ).toBe(true);
         await signIn.click();
         await chooser
-          .getByText("The xAI sign-in expired. Sign in again.")
+          .getByText("The Grok sign-in expired. Sign in again.")
           .waitFor();
         await signIn.click();
         // Approved, and connected at once.
