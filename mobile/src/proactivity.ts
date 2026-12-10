@@ -257,7 +257,7 @@ export function offLine(off: ChiefOfStaffOffBy | string): {
 
 /** What a Chief of Staff is, said on its page before it is set up and after, as on the web app. */
 export const WHAT_IT_IS =
-  "One Bot that hears from all your Bots and brings you what needs you, every hour or on the schedule you choose.";
+  "One Bot that hears from all your Bots and brings you what needs you, every 4 hours or on the schedule you choose.";
 export const WHAT_IT_DOES =
   "On its schedule it has the Bots it covers look, drops what doesn't need you, and raises the rest in one place. The Bots that report to it look on its schedule, not their own. A Bot that reaches you directly keeps its own schedule and still tells you itself. It never acts for you: anything it suggests asks you first.";
 
@@ -269,8 +269,28 @@ export const SCHEDULES = [
   { minutes: 1440, label: "Once a day" },
 ] as const;
 
-/** Every hour: what the server does when no schedule is sent. */
-export const EVERY_HOUR = 60;
+/**
+ * Every 4 hours: what the server does when no schedule is sent, as Claude's Duet looks a few times a
+ * day. An OpenBot from before Proactivity 2 makes it every hour instead.
+ */
+export const EVERY_FOUR_HOURS = 240;
+
+/**
+ * The schedule to set once set-up has answered, or undefined to keep what the server made.
+ *
+ * Only a schedule the person picked is ever sent, and only when it differs from the one the server
+ * made: a pick left alone keeps the server's own default, whichever OpenBot version it is, so the
+ * phone never turns the default into a choice the person didn't make. A server from before schedules
+ * says no `intervalMinutes`, and is sent nothing.
+ */
+export function scheduleToSend(
+  picked: number | null,
+  made: number | undefined,
+): number | undefined {
+  if (picked === null || made === undefined || picked === made)
+    return undefined;
+  return picked;
+}
 
 /** A schedule in words: "Every hour", or the minutes for one this app doesn't know. */
 export function scheduleLabel(minutes: number): string {

@@ -19,6 +19,7 @@ import {
   coverageChanges,
   coverageDraft,
   coversLine,
+  EVERY_FOUR_HOURS,
   feedbackLine,
   followsChiefOfStaff,
   itemOutcome,
@@ -31,6 +32,7 @@ import {
   offLine,
   originWords,
   SCHEDULES,
+  scheduleToSend,
   SUGGEST_NEXT_STEP_TOOL,
   showsProactivityOn,
   suggestedItemOf,
@@ -203,9 +205,10 @@ describe("the Chief of Staff's setup", () => {
 });
 
 /*
- * The Chief of Staff looks every hour unless the person picks another schedule, and the Bots that report
+ * The Chief of Staff looks every 4 hours unless the person picks another schedule, and the Bots that report
  * to it look on that schedule, not their own (David, 2026-12-09). The phone talks to OpenBots of many
- * versions: one from before schedules sends no `intervalMinutes` and no `followsChiefOfStaff`.
+ * versions: one from before schedules sends no `intervalMinutes` and no `followsChiefOfStaff`, and one
+ * from before Proactivity 2 makes it every hour when none is sent.
  */
 describe("the Chief of Staff's schedule", () => {
   const web = (...parts: string[]) =>
@@ -229,6 +232,25 @@ describe("the Chief of Staff's schedule", () => {
     expect(web("src", "lib", "routines", "merged.ts")).toContain(
       ON_CHIEF_OF_STAFF_SCHEDULE,
     );
+  });
+
+  test("set-up sends a schedule only when the person picked one other than what the server made", () => {
+    // Left alone: the server's own default stays, whichever version it is, and stays a default.
+    expect(scheduleToSend(null, EVERY_FOUR_HOURS)).toBeUndefined();
+    expect(scheduleToSend(null, 60)).toBeUndefined();
+    // Hourly stays a choice: picked on a server whose default is every 4 hours, it is sent.
+    expect(scheduleToSend(60, EVERY_FOUR_HOURS)).toBe(60);
+    expect(scheduleToSend(EVERY_FOUR_HOURS, 60)).toBe(EVERY_FOUR_HOURS);
+    // Picked what the server made already, or a server from before schedules: nothing to send.
+    expect(scheduleToSend(EVERY_FOUR_HOURS, EVERY_FOUR_HOURS)).toBeUndefined();
+    expect(scheduleToSend(720, undefined)).toBeUndefined();
+    // The screen starts on nothing picked, showing the default, rather than on a schedule of its own.
+    const screen = readFileSync(
+      join(import.meta.dir, "..", "app", "chief-of-staff.tsx"),
+      "utf8",
+    );
+    expect(screen).toContain("useState<number | null>(null)");
+    expect(screen).toContain("minutes={picked ?? EVERY_FOUR_HOURS}");
   });
 
   test("the Notifications row says how often it looks, and nothing of it to a server from before", () => {
@@ -268,8 +290,9 @@ describe("the Chief of Staff's schedule", () => {
   test("the picker shows only where the server has a schedule, and set-up never names one to a server from before", () => {
     const screen = source("app", "chief-of-staff.tsx");
     expect(screen).toContain("schedule === undefined ? null");
-    // Set-up is sent as every server takes it; the schedule follows on its own once the answer has one.
-    expect(screen).toContain("made?.intervalMinutes !== undefined");
+    // Set-up is sent as every server takes it; the schedule follows on its own once the answer has one
+    // (`scheduleToSend` sends nothing when the answer has none).
+    expect(screen).toContain("scheduleToSend(picked, made?.intervalMinutes)");
     expect(screen).toContain("updateChiefOfStaffSchedule(");
     expect(screen).not.toMatch(/setUpChiefOfStaff\([^)]*intervalMinutes/);
     // A covered Bot's Proactivity says whose schedule it looks on, with the way to change it.

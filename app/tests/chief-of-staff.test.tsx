@@ -76,7 +76,7 @@ const SET_UP = {
   lastRun: null,
   // Its next look; null while proactivity is off for the person.
   nextSweepAt: "2026-12-08T15:00:00Z" as string | null,
-  // Every hour unless the person chose otherwise. A server from before schedules sends none.
+  // Every hour, as the person chose (the default is every 4 hours). A server from before schedules sends none.
   intervalMinutes: 60 as number | undefined,
   covered: 2,
 };

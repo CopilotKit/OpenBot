@@ -43,12 +43,13 @@ import {
 import {
   briefLine,
   closedLine,
-  EVERY_HOUR,
+  EVERY_FOUR_HOURS,
   firstLine,
   instructionsTitle,
   lastRunLine,
   NEW_BOTS_JOIN,
   nextLookLine,
+  scheduleToSend,
   WHAT_IT_DOES,
   WHAT_IT_IS,
 } from "../src/proactivity";
@@ -127,7 +128,8 @@ function SetUp({
   const [changes, setChanges] = useState<
     ReadonlyMap<string, ChiefOfStaffCoverageChange>
   >(new Map());
-  const [intervalMinutes, setIntervalMinutes] = useState<number>(EVERY_HOUR);
+  // What the person picked, or null while they leave it on the server's default (every 4 hours).
+  const [picked, setPicked] = useState<number | null>(null);
   const locked = off !== null || Boolean(action.busy);
   const bots = coverage.data ?? [];
 
@@ -162,12 +164,10 @@ function SetUp({
       /*
        * The phone talks to OpenBots of many versions, and one from before schedules refuses a set-up that names one.
        * So the schedule is set on its own, once the answer shows the server has one (`intervalMinutes`), and only
-       * when the person picked other than every hour, which is what set-up gives.
+       * when the person picked one other than what set-up gave (`scheduleToSend`).
        */
-      if (
-        made?.intervalMinutes !== undefined &&
-        intervalMinutes !== made.intervalMinutes
-      )
+      const intervalMinutes = scheduleToSend(picked, made?.intervalMinutes);
+      if (intervalMinutes !== undefined)
         await updateChiefOfStaffSchedule(ORGANIZATION_ID, ME, {
           intervalMinutes,
         });
@@ -187,9 +187,9 @@ function SetUp({
       <Section title="Schedule">
         <Rows iconless>
           <ScheduleRow
-            minutes={intervalMinutes}
+            minutes={picked ?? EVERY_FOUR_HOURS}
             disabled={locked}
-            onPick={setIntervalMinutes}
+            onPick={setPicked}
           />
         </Rows>
       </Section>
