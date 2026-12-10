@@ -198,9 +198,7 @@ export function ChooseBotRow({
   const shown = choose.isPending ? (choose.variables ?? BUILT_IN) : saved;
   const own = (bots.data ?? []).filter(
     (bot) =>
-      bot.mine &&
-      !bot.systemOwned &&
-      !isOpenBotsOwn(chiefOfStaff, bot.id),
+      bot.mine && !bot.systemOwned && !isOpenBotsOwn(chiefOfStaff, bot.id),
   );
   const items = [
     { value: BUILT_IN, label: OPENBOT_OWN },
