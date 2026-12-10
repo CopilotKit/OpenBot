@@ -207,3 +207,18 @@ export function sayScheduleIn(schedule: string, clock?: ScheduleClock): string;
  * a read answered again, and the run guard's "[OpenBot: you are repeating yourself]…" after a step's last result.
  */
 export function withoutOpenBotNotes(text: string): string;
+
+/** Whether a Bot looks for the person now, and when it doesn't, why (shared/bot-looking.ts). */
+export type BotLookingState = "off" | "off-for-all" | "paused" | "on";
+
+/** The one rule every screen, card and row that says whether a Bot looks reads (shared/bot-looking.ts). */
+export function botLookingState(input: {
+  on: boolean;
+  offForAll: boolean;
+  paused: boolean;
+}): BotLookingState;
+
+/** "Proactivity on", "Proactivity paused" or "Proactivity off" beside a Bot's name; null while off for all. */
+export function botLookingBadge(
+  state: BotLookingState,
+): { label: string; tone: "on" | "paused" | "off" } | null;

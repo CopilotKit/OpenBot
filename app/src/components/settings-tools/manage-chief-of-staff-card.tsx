@@ -1,6 +1,8 @@
+import { botLookingState } from "@openbot/shared/bot-looking";
 import { diffLines } from "diff";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { LookingBadge } from "@/components/bot-proactivity/looking-badge";
 import { useBotSeeds } from "@/components/chief-of-staff/coverage-rows";
 import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import { lookWhen } from "@/components/chief-of-staff/page-frame";
@@ -79,6 +81,8 @@ type CoveredBot = {
   covered: boolean;
   route: Route | string;
   proactive?: boolean;
+  /** Its Proactivity paused after 14 days unanswered; missing from a server from before it. */
+  paused?: boolean;
 };
 
 type ClosedItem = {
@@ -349,12 +353,20 @@ function CoverageSection({
           : "Not used yet";
         return (
           <CosRow
-            // As on the page: no Bot says its proactivity is on while proactivity is off for the person.
+            // The one rule its Proactivity tab and the Settings row read too (shared/bot-looking.ts).
             badge={
               <>
-                {bot.proactive && !off ? (
-                  <Badge variant="success">Proactivity on</Badge>
-                ) : null}
+                <LookingBadge
+                  state={
+                    bot.proactive === undefined
+                      ? null
+                      : botLookingState({
+                          on: bot.proactive,
+                          offForAll: Boolean(off),
+                          paused: bot.paused === true,
+                        })
+                  }
+                />
                 {bot.covered ? null : (
                   <Badge variant="muted">Not covered</Badge>
                 )}
