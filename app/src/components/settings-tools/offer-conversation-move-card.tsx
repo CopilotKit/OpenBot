@@ -230,7 +230,12 @@ function ConversationMove({ offer }: { offer: Offer }) {
           botId,
           key: once.keyFor(`${conversationId}\u001f${now}\u001f${botId}`),
         },
-        { onSuccess: () => once.forget(), onSettled: done },
+        {
+          onSettled: (_moved, error) => {
+            once.answered(error);
+            done();
+          },
+        },
       ),
     );
   };

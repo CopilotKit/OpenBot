@@ -1,5 +1,6 @@
 import { useMemo, useRef } from "react";
 import { idempotencyKey } from "@/lib/api/request";
+import { ClientError } from "@/lib/client";
 
 /**
  * ONE PRESS AT A TIME, AND ONE KEY FOR PRESSES OF THE SAME THING.
@@ -29,8 +30,9 @@ export function useOnePress() {
           kept.current = { what, key: idempotencyKey() };
         return kept.current.key;
       },
-      forget(): void {
-        kept.current = null;
+      answered(error?: unknown): void {
+        if (!error || (error instanceof ClientError && error.status < 500))
+          kept.current = null;
       },
       /** Whether a press is still going. */
       get going() {

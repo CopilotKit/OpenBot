@@ -169,11 +169,13 @@ export function BotSwitcher({
                   },
                   {
                     onSuccess: () => {
-                      once.forget();
                       setOpen(false);
                       trigger.current?.focus();
                     },
-                    onSettled: done,
+                    onSettled: (_changed, error) => {
+                      once.answered(error);
+                      done();
+                    },
                   },
                 ),
               );

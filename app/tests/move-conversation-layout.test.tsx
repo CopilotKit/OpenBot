@@ -171,11 +171,21 @@ type Held = {
   botId: string;
   moves: { botId: string; key: string | null }[];
   thread: number;
-  answered: Map<string, { botId: string; reply: object }>;
+  answered: Map<
+    string,
+    { botId: string; status: number; type: string; reply: object }
+  >;
+  refuseNext: boolean;
 };
 
 function held(botId: string): Held {
-  return { botId, moves: [], thread: 0, answered: new Map() };
+  return {
+    botId,
+    moves: [],
+    thread: 0,
+    answered: new Map(),
+    refuseNext: false,
+  };
 }
 
 /**
@@ -236,7 +246,29 @@ async function answer(route: Route, server: Server) {
     const key = (await request.allHeaders())["idempotency-key"] ?? null;
     const first = key ? held.answered.get(key) : undefined;
     if (first && first.botId === body.botId)
-      return route.fulfill({ json: first.reply });
+      return route.fulfill({
+        status: first.status,
+        contentType: first.type,
+        body: JSON.stringify(first.reply),
+      });
+    if (held.refuseNext) {
+      held.refuseNext = false;
+      const reply = {
+        type: "https://open.bot/errors/conflict",
+        title: "This conversation's Bot is still working.",
+        status: 409,
+        detail: "This conversation's Bot is still working.",
+        code: "CONFLICT",
+      };
+      const type = "application/problem+json";
+      if (key)
+        held.answered.set(key, { botId: body.botId, status: 409, type, reply });
+      return route.fulfill({
+        status: 409,
+        contentType: type,
+        body: JSON.stringify(reply),
+      });
+    }
     held.moves.push({ botId: body.botId, key });
     held.botId = body.botId;
     held.thread += 1;
@@ -246,7 +278,13 @@ async function answer(route: Route, server: Server) {
       name: channel.name,
       threadId: channel.threadId,
     };
-    if (key) held.answered.set(key, { botId: body.botId, reply });
+    if (key)
+      held.answered.set(key, {
+        botId: body.botId,
+        status: 200,
+        type: "application/json",
+        reply,
+      });
     return route.fulfill({ json: reply });
   }
   return route.fulfill({
@@ -539,6 +577,25 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
             ]);
             const keys = server.moves.map((move) => move.key);
             expect(new Set(keys).size).toBe(keys.length);
+
+            // 6. A move the server refuses, picked again once it can be made: it is made.
+            server.refuseNext = true;
+            await page
+              .locator('[data-part="sidebar"] a')
+              .first()
+              .click({ button: "right" });
+            await page.getByRole("menuitem", { name: "Move to…" }).click();
+            await dialog.waitFor({ timeout: 15_000 });
+            await styled(page);
+            const inbox = dialog.getByRole("option", {
+              name: "Inbox, email triage",
+            });
+            await inbox.click();
+            await dialog.getByRole("alert").waitFor({ timeout: 15_000 });
+            expect(server.botId).toBe("research");
+            await inbox.click();
+            await dialog.waitFor({ state: "hidden", timeout: 15_000 });
+            expect(server.botId).toBe("inbox");
           } finally {
             await page.close();
           }
