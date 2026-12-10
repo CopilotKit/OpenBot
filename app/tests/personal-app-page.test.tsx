@@ -357,9 +357,11 @@ describe("Gmail's page in the personal edition", () => {
     expect(text).not.toContain("Composio");
   });
 
-  test("team Admin keeps the stored names, and names Gmail's account", async () => {
+  test("team Admin names the tools in words too, and names Gmail's account", async () => {
     const view = draw("team", [gmailServer], "composio-gmail");
-    expect(await view.findByText("GMAIL_ADD_LABEL_TO_EMAIL")).toBeTruthy();
+    // Every list of tools reads in words (dogfooding, 9 Dec 2026); the stored name is on the tool's page.
+    expect(await view.findByText("Add label to email")).toBeTruthy();
+    expect(view.queryByText("GMAIL_ADD_LABEL_TO_EMAIL")).toBeNull();
     expect(
       view.getByText(
         /Setup is complete without it, and it reaches only your own Gmail account\./,
@@ -439,13 +441,18 @@ test("Gmail's page says what each tool does as a person would, not as its descri
   expect(view.getAllByText("changes things")).toHaveLength(6);
 });
 
-test("team Admin keeps the descriptions as the app wrote them", async () => {
+test("team Admin says what each tool does in the same plain sentence, not the text written for a model", async () => {
   const view = draw("team", [gmailToolsForModels], "composio-gmail");
-  expect(
-    await view.findByText(
-      /^Tool to permanently delete a Gmail filter by its ID\./,
-    ),
-  ).toBeTruthy();
+  const said = (name: string) =>
+    (view.getByText(name).closest("[data-slot=item]") as HTMLElement)
+      .textContent;
+  await view.findByText("Delete filter");
+  expect(said("Delete filter")).toContain(
+    "Permanently deletes a Gmail filter.",
+  );
+  expect(view.container.textContent ?? "").not.toMatch(
+    /Tool to|DELETES|by (its )?ID/,
+  );
 });
 
 /**

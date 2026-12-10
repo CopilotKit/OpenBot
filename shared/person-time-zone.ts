@@ -15,14 +15,19 @@
 /** The `forwardedProps` key a browser run carries the person's IANA time zone under. */
 export const PERSON_TIME_ZONE_PROP = "openbotTimeZone";
 
-/** Longer than any zone the IANA database names; anything past it is not one. */
-const MAX_TIME_ZONE_LENGTH = 64;
+/**
+ * Longer than any zone the IANA database names; anything past it is not one. The API's
+ * `TimeZoneName` schema holds the same limit (api/openapi-time-zones.test.ts keeps them one rule).
+ */
+export const MAX_TIME_ZONE_LENGTH = 64;
 
 /**
  * Area/Location names and the bare ones (`UTC`), never an offset such as `+05:00`, which Intl
- * accepts on newer engines but which follows no daylight saving rule and is not a place.
+ * accepts on newer engines but which follows no daylight saving rule and is not a place. The API's
+ * `TimeZoneName` schema holds the same pattern.
  */
-const IANA_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
+export const IANA_TIME_ZONE_NAME =
+  /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
 
 /**
  * The value as a time zone this runtime knows, canonicalised, or undefined for anything else.
@@ -37,7 +42,7 @@ export function personTimeZone(value: unknown): string | undefined {
   if (
     zone.length === 0 ||
     zone.length > MAX_TIME_ZONE_LENGTH ||
-    !IANA_NAME.test(zone)
+    !IANA_TIME_ZONE_NAME.test(zone)
   )
     return undefined;
   try {
@@ -60,6 +65,79 @@ export function runTimeZone(forwardedProps: unknown): string | undefined {
   return personTimeZone(
     (forwardedProps as Record<string, unknown>)[PERSON_TIME_ZONE_PROP],
   );
+}
+
+/** Minutes ahead of UTC in a zone at one moment. */
+function offsetAt(zone: string, at: Date): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(at);
+  const get = (type: string) =>
+    Number(parts.find((part) => part.type === type)?.value);
+  const wall = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+  );
+  return Math.round(
+    (wall - Math.floor(at.getTime() / 60_000) * 60_000) / 60_000,
+  );
+}
+
+/**
+ * Whether a device's zone keeps a different clock from the person's kept one, all year round: two
+ * names for one clock (UTC and Etc/UTC, Tokyo and Seoul) are the same, and a device whose
+ * zone can't be told never differs. Only then is the person asked whether to move their kept zone:
+ * it never moves on its own (the server's people/time-zone.ts), as Google Calendar and Outlook ask
+ * before they change an account's zone.
+ */
+export function deviceZoneDiffers(
+  kept: string | null | undefined,
+  device: string | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  const a = personTimeZone(kept);
+  const b = personTimeZone(device);
+  if (!a || !b || a === b) return false;
+  const year = now.getUTCFullYear();
+  try {
+    return [
+      now,
+      new Date(Date.UTC(year, 0, 15)),
+      new Date(Date.UTC(year, 6, 15)),
+    ].some((at) => offsetAt(a, at) !== offsetAt(b, at));
+  } catch {
+    // A runtime that can't read a zone's clock: never asks.
+    return false;
+  }
+}
+
+/**
+ * A zone as a person reads it: "Pacific Time", "Japan Standard Time", "UTC". The browser's own
+ * name for it, in the person's language; the IANA name when the browser has none.
+ */
+export function zoneName(zone: string, locale?: string): string {
+  if (/^(Etc\/)?(UTC|UCT|GMT|Universal|Zulu)$/.test(zone)) return "UTC";
+  try {
+    const name = new Intl.DateTimeFormat(locale, {
+      timeZone: zone,
+      timeZoneName: "longGeneric",
+    })
+      .formatToParts(new Date())
+      .find((part) => part.type === "timeZoneName")?.value;
+    if (name && !/^GMT[+-]/.test(name)) return name;
+  } catch {
+    // A zone this runtime doesn't know: said by its name.
+  }
+  return zone.replace(/_/g, " ");
 }
 
 /** The time zone this device is set to, as the browser reports it. Undefined when it cannot say. */

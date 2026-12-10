@@ -73,7 +73,9 @@ export function ModelMark({
 }
 
 /**
- * A connection's mark: its provider's, or a cloud for a server of your own.
+ * A connection's mark: its provider's, or a cloud for a server of your own. A named provider whose
+ * owner gives no mark we may use (Google Gemini, Grok, Amazon Bedrock: shared/ai-provider-brands.ts)
+ * is named alone, never drawn with the cloud that means a server of your own.
  */
 export function ConnectionMark({
   connection,
@@ -81,11 +83,12 @@ export function ConnectionMark({
   connection: CatalogueConnection;
 }) {
   const provider = providerById(connection.provider);
-  return provider?.mark && markFor(provider.mark) ? (
-    <HarnessMark className="size-4" id={provider.mark} name={provider.name} />
-  ) : (
-    <IconCloud aria-hidden className="size-4 text-muted-foreground" />
-  );
+  if (provider?.mark && markFor(provider.mark))
+    return (
+      <HarnessMark className="size-4" id={provider.mark} name={provider.name} />
+    );
+  if (provider && provider.id !== "openai-compatible") return null;
+  return <IconCloud aria-hidden className="size-4 text-muted-foreground" />;
 }
 
 /**

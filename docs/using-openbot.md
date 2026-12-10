@@ -66,6 +66,58 @@ To carry on, reply in the conversation: say what to try differently, or ask the 
 reply starts a new turn. A routine or a task that nobody is watching also stops after 100 steps; see
 [Routines, "A run that stops by itself"](routines.md#a-run-that-stops-by-itself).
 
+## When the model declines to answer
+
+A model's safety checks sometimes decline a message, even an ordinary one: Claude's flag some
+cybersecurity and biology work, and OpenAI's and Gemini's have filters of their own. OpenBot handles
+this the same way for every Bot, built in or connected.
+
+- OpenBot drops the part of the answer the model wrote before it declined, so it never stays in the
+  conversation and makes the next turn decline too.
+- It tries your message once more by itself. Where the model's provider recommends another model
+  for that kind of request (Anthropic does for Claude), it tries that model, and a note above the
+  answer says so: "Claude Opus 5.5 couldn't answer this, so Claude Opus 4.8 answered instead."
+- On a Bot whose model OpenBot runs, the conversation then stays on that model, as Claude Code
+  stays on it for the session, and the model picker shows it. To go back, pick a model in the
+  picker, the one that declined included. A Bot you connected runs its own model, so OpenBot tries
+  your message again on that model instead.
+- If the second try declines too, the turn ends with a notice saying why, in the provider's own
+  words where it gave any. Edit or remove your last message and try again, or start a new
+  conversation.
+
+A Bot that ends its turn with nothing at all to say is asked once to carry on. If it says nothing
+again, the turn ends with a notice that says so.
+
+## When your AI can't answer
+
+Your Bots run on an AI connection: your own, or your organization's (Settings, under **AI
+providers**). When the provider says something only you can fix, OpenBot stops starting work on
+that connection until it works again, so you aren't left with one failed answer after another:
+
+- the account is out of credit, or over a spending limit or a daily quota;
+- the key was turned down (wrong, revoked or expired);
+- the model the connection uses, or the address it calls, doesn't exist;
+- no AI is connected at all.
+
+A message you send then is refused before any Bot starts on it, and a card under it says which of
+these it is and what to do: **Add credit** (it opens your provider's billing page), **Fix your key**,
+**Choose a model that exists** or **Connect your AI**. On your organization's AI only an admin can
+fix it, and the card says so.
+
+Once you've fixed it with your provider, press **Check again** on the card. OpenBot makes one small
+call with the connection's own key and model. When it answers, the card says the connection works
+again, and you send your message again. OpenBot also checks by itself about every ten minutes, so a
+connection fixed while you're away starts working again without you. Adding a new model key in the
+Vault clears it at once.
+
+Routines on that connection wait: each run that comes due is refused before it starts, said once in
+its conversation, and never counted toward switching the routine off. They start again by themselves
+once the connection works. A passing rate limit is different: OpenBot waits it out and carries on,
+and nothing is refused.
+
+A Bot you connected at its own address that brings its own model isn't stopped by your connection.
+If it calls its model through OpenBot, those calls are refused in the same words.
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the
@@ -106,10 +158,16 @@ itself, and you can take any sign-in over:
 ### The sites a Bot stays signed in to
 
 A Bot's browser keeps its sign-ins for later conversations: one browser per Bot, for each person. To
-see which sites you signed a Bot in to, open the Bot's page, and under **Settings for this Bot** open
+see which sites you signed a Bot in to, open the Bot's page, and on its **Settings** tab open
 **Computer**. **Signed in** lists each site and the day. **Sign out** signs the Bot out of one site,
 whenever you like. It doesn't sign the Bot out of Google or another account the site signed you in
 with. The list is there where your OpenBot gives Bots computers.
+
+You can also ask a Bot: "Which sites are you signed in to?" or "Sign Scout out of GitHub." It lists
+the sites in the conversation, and a sign-out shows you which sites go and waits for you to allow it,
+every time. A Bot never signs out on its own in a routine, a goal or a hand-off. Signing out of one
+site also signs it out of the other sites on the same domain (admin.example.com and www.example.com
+go together), and the card names each of them.
 
 ## Move around
 
@@ -147,6 +205,42 @@ The report goes to OpenBot by CopilotKit and nowhere else. OpenBot adds its vers
 itself. None of your messages are sent. Whoever runs your OpenBot can turn bug reporting off
 ([Configuration, "Bug reports"](configuration.md#bug-reports)); Report a bug is then not offered.
 
+You can also ask a Bot to report it for you, in the conversation where it went wrong ("report this as
+a bug"). The Bot writes what went wrong and what you expected, and a card shows you exactly what will
+be sent, and what OpenBot adds, before anything goes. It asks you every time, because the report
+leaves your organization. It goes the same way as the screen's report: to OpenBot by CopilotKit
+only, within the same ten reports an hour. A Bot can't send one from a routine or a goal, and where
+bug reporting is turned off it says so and sends nothing.
+
+## Save code changes to GitHub
+
+Any Bot can work on code in a GitHub repository and save what it changed, through your GitHub
+connection. Connect GitHub under **Apps** first; a private repository works if your GitHub account
+can open it. Ask in a conversation, for example "Rebase pull request 214 onto main and point it at
+main". The Bot can:
+
+- **Get a repository or a pull request onto its computer**: a branch, or a pull request with its
+  own commits, as a real git checkout, with the other branches you name beside it (`origin/main`),
+  so it can rebase onto them.
+- **Edit, commit and rebase there**, with git, as it would on any checkout.
+- **Save its commits to a branch on GitHub**, a new branch or one that is already there.
+- **Replace a branch after a rebase.** When the branch on GitHub has commits the Bot's history
+  doesn't, saving overwrites them. The Bot has to ask for this, and the card says how many commits
+  leave the branch and lists them before you answer.
+- **Open a pull request** for the branch, or **change an existing pull request's target branch**,
+  in the same save.
+
+Every save asks you first, on a card that shows the repository, the branch, each commit, the pull
+request change and every file with its lines added and removed. If the branch moved on GitHub after
+you said yes, nothing is saved, and the card says so. Getting code onto the
+Bot's computer is a read and doesn't ask.
+
+The Bot's computer never holds a GitHub sign-in. OpenBot reads the commits from the computer and
+writes them to GitHub as you, the same way GitHub's own tools do. So a Bot never asks you to sign
+it in to GitHub, or to push from a terminal yourself.
+
+It can't yet save to GitLab or Bitbucket.
+
 ## Bring your history from another assistant
 
 Settings → Import brings your conversations, projects and memory over from ChatGPT, Claude or Grok.
@@ -154,6 +248,36 @@ Choose the assistant under **Import from**, follow its steps to ask it for your 
 zip file as it came. In the team edition, an admin can bring everyone's Claude Enterprise or ChatGPT
 Enterprise history in, and keep it up to date every hour, under Admin → Enterprise history. Each
 person sees only their own.
+
+Once a source is connected, an admin can also ask their Bot to sync it now, pause or resume the
+hourly sync, or disconnect it. Each change waits for the admin to approve it on a card, and only
+happens when an admin asked for it in a conversation, never from a routine or a hand-off.
+Disconnecting stops the sync and deletes the key; the conversations already brought in stay with
+their people. Connecting a source, or giving it a new key, is done on the screen, because the key
+never goes through a conversation.
+
+After an import, OpenBot reminds you every 30 days to import a fresh export. To stop it, turn off
+**Remind me to import again** under **Reminder** on Settings → Import, or ask your Bot to stop
+reminding you.
+
+In the team edition you can also bring over what another assistant knows about you. Open **Memory**
+and press **Bring memory from another assistant**: copy the prompt, paste it into a new chat in
+ChatGPT, Claude, Gemini or Grok, paste its whole answer back, and press **Add to memory**. Or ask
+your Bot to bring your memory over: it gives you the prompt to copy, takes the answer you paste,
+and shows you every memory it would add before you approve it. Adding the same answer again adds
+nothing twice.
+
+## See how many tokens your Bots used
+
+Settings → Usage shows the tokens your Bots used for you: the totals, a bar for each day, week or
+month, and which Bots and models used them, over the last 7, 30 or 90 days or 12 months. Days are
+UTC. **Export CSV** downloads the same days as a file. In the team edition an admin sees everyone's
+under Admin → Usage, by person, team, Bot or model.
+
+You can also ask your Bot, for example "How many tokens have I used this month?" or, as an admin,
+"How many tokens did each team use last month?". It shows the same numbers as the Usage page, as a
+card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
+usage, and a Bot shows usage only in a conversation of your own, never one other people read.
 
 ## Delete your account
 

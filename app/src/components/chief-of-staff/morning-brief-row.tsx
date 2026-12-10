@@ -1,0 +1,175 @@
+import {
+  CHIEF_OF_STAFF_DEFAULT,
+  daysWords,
+  type IsoWeekday,
+} from "@openbot/shared/chief-of-staff-schedule";
+import { deviceTimeZone, zoneName } from "@openbot/shared/person-time-zone";
+import { sayDay } from "@openbot/shared/scheduled-time";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useId } from "react";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@/components/ui/item";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { failureSaid } from "@/lib/load-failure";
+import { updateMorningBriefMutationOptions } from "@/lib/tasks-list/mutations";
+import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
+import { queryClient } from "@/query-client";
+import { TimeZoneNotice } from "./time-zone-notice";
+
+/**
+ * The times a person picks from, every half hour from 6:00 to 11:00, always with the default
+ * (`CHIEF_OF_STAFF_DEFAULT.briefTime`, the one default every surface reads).
+ */
+const TIMES = [
+  ...new Set([
+    ...Array.from({ length: 11 }, (_, index) => {
+      const minutes = 6 * 60 + index * 30;
+      return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+    }),
+    CHIEF_OF_STAFF_DEFAULT.briefTime,
+  ]),
+].sort();
+
+/** "8:00 AM", in the person's own way of writing a time. */
+export function clockOf(time: string): string {
+  const [hours, minutes] = time.split(":").map(Number);
+  if (hours === undefined || minutes === undefined) return time;
+  return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * Which day the next brief comes, as a person says it: "today", "tomorrow", "Monday". Its time is
+ * said beside it already, in the zone it is kept in, so the day is counted there too, never on this
+ * device's calendar (shared/scheduled-time.ts).
+ */
+export function nextBrief(
+  iso: string,
+  zone: string,
+  device: string | undefined,
+): string {
+  return sayDay(iso, { zone, device });
+}
+
+/**
+ * THE MORNING BRIEF, ON OR OFF, AND WHEN. The Chief of Staff's first look of the workday: it rebuilds
+ * the Tasks list and posts one summary in its conversation, with a push, as Claude Duet's morning
+ * brief does. On by default, at `CHIEF_OF_STAFF_DEFAULT`'s time and days in the person's own time
+ * zone; the row says the time and days the server saved for them. The switch turns it
+ * off or on; the time moves it. Each is saved as soon as it is changed, as every switch is.
+ */
+export function MorningBriefRow({
+  disabled = false,
+  device = deviceTimeZone(),
+}: {
+  disabled?: boolean;
+  /** This device's time zone: the browser's own unless a test gives one. */
+  device?: string | undefined;
+}) {
+  const id = useId();
+  const settings = useQuery(morningBriefSettingsQueryOptions());
+  const update = useMutation(updateMorningBriefMutationOptions(queryClient));
+  const saved = settings.data;
+  if (!saved) {
+    if (!settings.error) return null;
+    return (
+      <Item size="sm">
+        <ItemContent>
+          <ItemTitle>Morning brief</ItemTitle>
+          <ItemDescription role="alert">
+            {failureSaid(settings.error)}
+          </ItemDescription>
+        </ItemContent>
+      </Item>
+    );
+  }
+  // The change shows while it is saved, and what the server saved after.
+  const shown = update.isPending ? { ...saved, ...update.variables } : saved;
+  const times = TIMES.includes(shown.time) ? TIMES : [...TIMES, shown.time];
+  return (
+    <>
+      {/*
+       * Marked by an attribute of its own, never its `data-slot`: PageRows lays out its rows by
+       * `data-slot="item"`, and a row renamed there was drawn indented from the rows around it.
+       */}
+      <Item data-morning-brief-row="" size="sm">
+        <ItemContent>
+          <ItemTitle>
+            <label htmlFor={`${id}-on`}>Morning brief</label>
+          </ItemTitle>
+          {/* Wrapped, never clamped: at a phone's width the time and switch leave it two lines. */}
+          <ItemDescription className="line-clamp-none">
+            {shown.enabled
+              ? `At ${clockOf(shown.time)} ${zoneName(shown.timeZone)}, ${daysWords(
+                  shown.weekdays as IsoWeekday[],
+                )}.${saved.nextAt ? ` Next: ${nextBrief(saved.nextAt, saved.timeZone, device)}.` : ""}`
+              : "Off. Your Chief of Staff doesn't brief you in the morning."}
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          {shown.enabled ? (
+            <Select
+              disabled={disabled || update.isPending}
+              items={times.map((time) => ({
+                value: time,
+                label: clockOf(time),
+              }))}
+              onValueChange={(time) => {
+                if (time !== null && time !== shown.time)
+                  update.mutate({ time });
+              }}
+              value={shown.time}
+            >
+              <SelectTrigger
+                aria-label="Morning brief time"
+                className="w-28"
+                size="sm"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {times.map((time) => (
+                  <SelectItem key={time} value={time}>
+                    {clockOf(time)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
+          <Switch
+            aria-label="Morning brief"
+            checked={shown.enabled}
+            disabled={disabled || update.isPending}
+            id={`${id}-on`}
+            onCheckedChange={(enabled) => update.mutate({ enabled })}
+          />
+        </ItemActions>
+      </Item>
+      <TimeZoneNotice
+        device={device}
+        disabled={update.isPending}
+        kept={saved.timeZone}
+        onUpdate={(timeZone) => update.mutate({ timeZone })}
+      />
+      {update.error ? (
+        <p className="px-2 pb-2 text-destructive text-sm" role="alert">
+          {failureSaid(update.error)}
+        </p>
+      ) : null}
+    </>
+  );
+}

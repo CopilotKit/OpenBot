@@ -32,11 +32,8 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import { SidebarContent } from "@/components/ui/sidebar";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
@@ -153,6 +150,7 @@ function BotConversations({ botId }: { botId: string }) {
           busy={isWorking(channel, delegating)}
           status={workStatus(channel, delegating) ?? undefined}
           canRename={channel.canRename ?? false}
+          task={channel.task === true}
           channelId={channel.id}
           data-slot="bot-conversation-row"
           emphasis={emphasis}
@@ -518,21 +516,21 @@ export function BotsPanel({
       title="Bots"
     >
       <SidebarContent className="scroll-fade-b px-2 pb-2">
-        <InputGroup className="bg-background text-sm">
-          <InputGroupInput
-            aria-label="Search Bots"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={
-              searchesConversations
-                ? "Search Bots and conversations…"
-                : "Search Bots…"
-            }
-            value={search}
-          />
+        <SearchInput
+          aria-label="Search Bots"
+          className="bg-background text-sm"
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder={
+            searchesConversations
+              ? "Search Bots and conversations…"
+              : "Search Bots…"
+          }
+          value={search}
+        >
           <InputGroupAddon>
             <IconSearch />
           </InputGroupAddon>
-        </InputGroup>
+        </SearchInput>
         <div className="h-2 shrink-0" />
         <TemplatesRow />
         {bots.isPending ? (

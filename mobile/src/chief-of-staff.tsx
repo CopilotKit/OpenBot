@@ -1,9 +1,10 @@
 import { router } from "expo-router";
 import { Button } from "heroui-native/button";
-
+import { useState } from "react";
 import { View } from "react-native";
 import type { ChiefOfStaffCoveredBot } from "./api/generated/model";
 import { BotOrb, Row, Rows, Section, Text, Toggle } from "./components";
+import { statusFill } from "./components/status-tint";
 import { Badge } from "./gallery/frame";
 import { IconHierarchy2, IconRoute } from "./icons";
 import { MenuRow } from "./menu-row";
@@ -20,6 +21,12 @@ import {
   WHAT_IT_IS,
 } from "./proactivity";
 import { queries } from "./queries";
+import {
+  deviceTimeZone,
+  deviceZoneDiffers,
+  scheduleChoiceLabel,
+  zoneName,
+} from "./shared-copy/tool-name";
 import { useLoad } from "./use-load";
 
 /**
@@ -78,9 +85,10 @@ export function ScheduleRow({
       disabled={disabled}
       groups={[
         {
+          // The menu marks the default ("Every 4 hours (default)"), as the web app's list does.
           choices: SCHEDULES.map((schedule) => ({
             id: String(schedule.minutes),
-            title: schedule.label,
+            title: scheduleChoiceLabel(schedule.minutes),
             on: schedule.minutes === minutes,
           })),
         },
@@ -103,7 +111,7 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
   return (
     <View
       accessibilityRole="alert"
-      className="gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5"
+      className={`gap-2 rounded-lg border border-warning/30 px-3 py-2.5 ${statusFill.warning}`}
     >
       <Text variant="label" className="text-sm">
         {said.title}
@@ -121,6 +129,57 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
           Notifications
         </Button>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * A phone on another zone asks; it never moves the person's zone. The server keeps the first device's zone and
+ * changes it only when the person does (as the web app's Morning brief row asks, and as Google Calendar and Outlook
+ * ask before changing an account's zone). Keep hides it while this screen is open.
+ */
+export function TimeZoneNotice({
+  kept,
+  disabled,
+  onUpdate,
+}: {
+  kept: string;
+  disabled: boolean;
+  onUpdate: (zone: string) => void;
+}) {
+  const [hidden, setHidden] = useState(false);
+  const device = deviceTimeZone();
+  if (!device || hidden || !deviceZoneDiffers(kept, device)) return null;
+  const here = zoneName(device);
+  return (
+    <View
+      accessibilityRole="alert"
+      className="gap-2 rounded-lg border border-border bg-card px-3 py-2.5"
+    >
+      <Text variant="label" className="text-sm">
+        {`This device is on ${here}.`}
+      </Text>
+      <Text tone="muted" className="text-sm leading-5">
+        {`Your morning brief and your Bots use ${zoneName(kept)}. Update them to ${here}?`}
+      </Text>
+      <View className="flex-row gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          isDisabled={disabled}
+          onPress={() => onUpdate(device)}
+        >
+          Update
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          isDisabled={disabled}
+          onPress={() => setHidden(true)}
+        >
+          Keep
+        </Button>
+      </View>
     </View>
   );
 }

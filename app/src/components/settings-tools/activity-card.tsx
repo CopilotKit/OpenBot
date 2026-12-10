@@ -17,6 +17,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { statusWash } from "@/components/ui/status-tint";
 import {
   firstLine,
   reportDate,
@@ -63,8 +64,8 @@ const OUTCOME_BADGE: Record<
 /** The faint tint on rows worth stopping at, as Activity tints them. */
 const OUTCOME_ROW: Record<ActivityEventRow["outcome"], string> = {
   done: "",
-  blocked: "bg-destructive/5",
-  failed: "bg-warning/5",
+  blocked: statusWash.destructive,
+  failed: statusWash.warning,
   other: "",
 };
 

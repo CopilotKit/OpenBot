@@ -150,11 +150,19 @@ export function botAppBody(access: AppAccess) {
     connect: access.connect,
     state: access.state,
     unavailable: access.unavailable,
+    // Sent only where set, as an OpenBot from before the field answers without it.
+    ...(access.cannotConnect !== null
+      ? { cannotConnect: access.cannotConnect }
+      : {}),
     accountHolder: access.accountHolder,
     asksFirst: access.asksFirst,
     granted: access.granted,
     ownerGrants: access.ownerGrants,
     givenByOwner: access.givenByOwner,
+    // Left out where the test plays an OpenBot from before the field.
+    ...(access.teammatesUse !== undefined
+      ? { teammatesUse: access.teammatesUse }
+      : {}),
     needsConnect: access.needsConnect,
     connectedAt: access.connectedAt,
     requestKind: access.requestKind,

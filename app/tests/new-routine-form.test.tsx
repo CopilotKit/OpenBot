@@ -100,7 +100,10 @@ function serving({
   goalDeletes = true,
   edition = "team",
   chiefOfStaff,
+  goalEventSources,
 }: {
+  /** The sources `deployment` says are matched to a goal's subscriptions; unsaid when left out. */
+  goalEventSources?: string[];
   /** The person's Chief of Staff and the Bots it covers; none set up when left out. */
   chiefOfStaff?: { coverage: unknown[] };
   /** What the API's `deployment` says this deployment is. */
@@ -175,7 +178,11 @@ function serving({
     // The routines and goals the page's lists read: none.
     const schedules = answerScheduleLists(input, init);
     if (schedules) return schedules;
-    if (url === DEPLOYMENT_PATH) return Response.json({ edition });
+    if (url === DEPLOYMENT_PATH)
+      return Response.json({
+        edition,
+        ...(goalEventSources ? { goalEventSources } : {}),
+      });
     if (chiefOfStaff && url === CHIEF_OF_STAFF_PATH)
       return Response.json({ chiefOfStaff: CHIEF_OF_STAFF, off: null });
     if (chiefOfStaff && url.split("?")[0] === `${CHIEF_OF_STAFF_PATH}/coverage`)
@@ -338,9 +345,30 @@ test("When something happens asks for a source and an event", async () => {
   expect(writes()).toEqual([]);
 });
 
-test("the personal edition, which has no Slack, offers no Slack event", async () => {
-  for (const edition of ["team", "personal"] as const) {
-    serving({ edition });
+/*
+ * FOUND 9 DECEMBER 2026: Slack and Connected app were offered in every team edition, and a goal saved
+ * with either never started: Slack's events reach a goal only through a Slack trigger, and nothing
+ * ever sent a connected app's. Only a source the server matches to subscriptions is offered.
+ */
+test("When something happens offers only the sources the server sends a goal events from", async () => {
+  const cases = [
+    // Today's server, in both editions: GitHub alone.
+    { edition: "team", goalEventSources: ["github"], offered: ["GitHub"] },
+    { edition: "personal", goalEventSources: ["github"], offered: ["GitHub"] },
+    // A server too old to say matches GitHub alone, as every server before it did.
+    { edition: "team", goalEventSources: undefined, offered: ["GitHub"] },
+    // A server that one day sends a connected app's events offers them.
+    {
+      edition: "team",
+      goalEventSources: ["github", "connector"],
+      offered: ["GitHub", "Connected app"],
+    },
+  ] as const;
+  for (const { edition, goalEventSources, offered } of cases) {
+    serving({
+      edition,
+      ...(goalEventSources ? { goalEventSources: [...goalEventSources] } : {}),
+    });
     const view = draw();
     const user = userEvent.setup({ document });
     await choose(view, user, "Starts", "When something happens");
@@ -351,10 +379,12 @@ test("the personal edition, which has no Slack, offers no Slack event", async ()
       ).toBe("success"),
     );
     await user.click(await view.findByLabelText("Source"));
-    expect(await view.findByRole("option", { name: "GitHub" })).toBeTruthy();
-    expect(view.queryByRole("option", { name: "Slack" }) !== null).toBe(
-      edition === "team",
-    );
+    await view.findByRole("option", { name: "GitHub" });
+    expect(
+      view.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual([...offered]);
+    // Where the rest come from, on the page itself.
+    expect(view.getByText(/start a goal through a trigger/)).toBeTruthy();
     view.unmount();
     queryClient.clear();
   }
@@ -490,7 +520,7 @@ test("Only tell you for a Bot that reports to the Chief of Staff looks on its sc
   await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
   await choose(view, user, "It should", "Only tell you");
   const change = await view.findByRole("button", { name: "Change" });
-  expect(change.getAttribute("href")).toBe("/settings/chief-of-staff");
+  expect(change.getAttribute("href")).toBe("/chief-of-staff/settings/schedule");
   expect(view.queryByRole("combobox", { name: "How often" })).toBeNull();
   await user.click(view.getByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));

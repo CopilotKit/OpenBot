@@ -279,3 +279,53 @@ test("a refused login is said once, not over the form and again under it", async
   expect(within(dialog).getAllByText(refused.outcome)).toHaveLength(1);
   expect(within(dialog).getAllByRole("alert")).toHaveLength(1);
 });
+
+/*
+ * W.build (9 December): the dialog said a refusal over the form and again under it. The two were
+ * kept apart by comparing their words, so whenever the request's outcome and the press's refusal
+ * were not the very same string, both were drawn. Here the request still carries an earlier
+ * attempt's outcome when the press is refused: one notice, the press's own, and nothing else.
+ */
+test("a press refused while the request still says an earlier attempt's outcome is one notice, the press's", async () => {
+  const earlier = {
+    ...base,
+    outcome: "The last sign-in attempt did not finish. Try again.",
+  };
+  const REFUSAL =
+    "The site still shows a password field, so the login was probably not accepted.";
+  serving([earlier], earlier, {
+    status: 409,
+    body: {
+      type: "https://open.bot/errors/conflict",
+      title: "Conflict",
+      status: 409,
+      detail: REFUSAL,
+      code: "CONFLICT",
+    },
+  });
+  const kept = new Registry();
+  const { view } = open(kept);
+  await drawn(kept, view);
+  fireEvent.click(
+    await view.findByRole(
+      "button",
+      { name: /Open private sign-in/ },
+      { timeout: 4000 },
+    ),
+  );
+  const dialog = await view.findByRole("dialog");
+  // Before any press, the request's own outcome is the notice.
+  await within(dialog).findByText(earlier.outcome);
+  expect(within(dialog).getAllByRole("alert")).toHaveLength(1);
+  const user = userEvent.setup({ document });
+  await user.type(
+    await within(dialog).findByLabelText("Password"),
+    "wrong-password",
+  );
+  await user.click(within(dialog).getByRole("button", { name: /^Sign in$/ }));
+  await within(dialog).findByText(REFUSAL);
+  await within(dialog).findByRole("button", { name: "Sign in" });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(within(dialog).getAllByRole("alert")).toHaveLength(1);
+  expect(within(dialog).queryByText(earlier.outcome)).toBeNull();
+});

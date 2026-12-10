@@ -26,7 +26,7 @@ import {
 import { useState } from "react";
 import { BotRoster } from "@/components/bots/bot-roster";
 import { takeFirstMessage } from "@/components/channels/transcript-messages";
-import { BotNeedsYou } from "@/components/needs-you/board";
+import { BotNeedsYou, NeedsYouBoard } from "@/components/needs-you/board";
 import { taskKeys } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
 import {
@@ -388,6 +388,13 @@ async function drawAll(duet: TasksView = "up_next") {
           <section aria-label="Bots page">
             <BotRoster />
           </section>
+          {/*
+           * The board for every Bot: what the Bots page drew before its short Needs you strip
+           * (decision 11, Proactivity 2), and the same rows the Chief of Staff's Tasks tab lists.
+           */}
+          <section aria-label="Every Bot">
+            <NeedsYouBoard />
+          </section>
           <section aria-label="Bot page">
             <BotNeedsYou agentId="inbox" />
           </section>
@@ -466,7 +473,7 @@ test("an item says what it is, why, which Bot found it and where, with Work on i
   serving();
   const { view, region } = await drawAll();
   await view.findAllByText("Send Dana the Q3 numbers");
-  const bots = region("Bots page");
+  const bots = region("Every Bot");
   expect(bots.getByRole("heading", { name: "Needs you" })).toBeTruthy();
   expect(
     bots.getByText("Dana asked for the Q3 numbers by Friday."),
@@ -536,7 +543,7 @@ test("a Bot's header says what its check-ins watch, never its own name again; th
   serving();
   const { view, region } = await drawAll();
   await view.findAllByText("Send Dana the Q3 numbers");
-  const bots = region("Bots page");
+  const bots = region("Every Bot");
   await bots.findByText("· looking across your Bots");
   expect(bots.queryByText(/watching Chief of Staff/)).toBeNull();
   // A subject that is only the Bot's own name says nothing more.
@@ -559,7 +566,7 @@ test("Open names the site its link goes to, never the app the Bot read it with",
   serving();
   const { view, region } = await drawAll();
   await view.findAllByText("Review Bun 1.4.4 release notes");
-  const bots = region("Bots page");
+  const bots = region("Every Bot");
   expect(bots.getByText("Exa Search")).toBeTruthy();
   expect(bots.queryByRole("link", { name: /Exa Search/ })).toBeNull();
   const open = bots.getByRole("link", { name: "Open bun.com" });
@@ -674,7 +681,7 @@ test("with task threads off, Work on it opens the person's own conversation with
   serving();
   const { view, region, router } = await drawAll();
   fireEvent.click(
-    await region("Bots page").findByRole("button", { name: "Work on it" }),
+    await region("Every Bot").findByRole("button", { name: "Work on it" }),
   );
   const opened = await view.findByRole("region", {
     name: "Conversation own-inbox",
@@ -700,7 +707,7 @@ test("Work on it on a server that starts the Bot itself opens the conversation w
   serving();
   const { view, region, router } = await drawAll();
   fireEvent.click(
-    await region("Bots page").findByRole("button", { name: "Work on it" }),
+    await region("Every Bot").findByRole("button", { name: "Work on it" }),
   );
   const opened = await view.findByRole("region", {
     name: "Conversation own-inbox",
@@ -715,7 +722,7 @@ test("with task threads on, Work on it takes the item off and shows its task, Wo
   items = [item({ id: "s1", title: "Send Dana the Q3 numbers" })];
   serving();
   const { view, region, router } = await drawAll();
-  const bots = region("Bots page");
+  const bots = region("Every Bot");
   fireEvent.click(await bots.findByRole("button", { name: "Work on it" }));
   await waitFor(() => expect(bots.getByText("Working")).toBeTruthy());
   expect(sent).toEqual([
@@ -755,7 +762,7 @@ test("tasks list what to read, answer and retry first, and each acts from its ro
   ];
   serving();
   const { region } = await drawAll();
-  const bots = region("Bots page");
+  const bots = region("Every Bot");
   await bots.findByText("Reply to the landlord");
   const titles = () =>
     [
@@ -795,8 +802,10 @@ test("tasks list what to read, answer and retry first, and each acts from its ro
     .getByText("Reply to the landlord")
     .closest("[data-slot=item]") as HTMLElement;
   fireEvent.click(within(ready).getByRole("button", { name: "Mark done" }));
-  // Marked done, it leaves Needs you for the folded Done list, where it can be reopened.
-  const done = await bots.findByRole("heading", { name: "Done" });
+  // Marked done, it leaves Needs you for the Bots page's folded Done list, where it can be reopened.
+  const done = await region("Bots page").findByRole("heading", {
+    name: "Done",
+  });
   const section = within(done.closest("section") as HTMLElement);
   expect(section.getByText("1 task you marked done this week.")).toBeTruthy();
   fireEvent.click(section.getByRole("button", { name: "Show done tasks" }));
@@ -808,7 +817,9 @@ test("tasks list what to read, answer and retry first, and each acts from its ro
     }),
   );
   await waitFor(() =>
-    expect(bots.queryByRole("heading", { name: "Done" })).toBeNull(),
+    expect(
+      region("Bots page").queryByRole("heading", { name: "Done" }),
+    ).toBeNull(),
   );
 });
 
@@ -843,7 +854,7 @@ test("a task the person stopped reads Stopped on the board, in its card's words,
     await region("Bots page").findByText("1 failed task, 1 stopped task"),
   ).toBeTruthy();
   // The Bots page and the Bot's own page draw the same board.
-  for (const name of ["Bots page", "Bot page"]) {
+  for (const name of ["Every Bot", "Bot page"]) {
     const surface = region(name);
     const stopped = within(
       (await surface.findByText("Chase the supplier")).closest(
@@ -863,8 +874,9 @@ test("a task the person stopped reads Stopped on the board, in its card's words,
     const row = (title: string) =>
       surface.getByText(title).closest("[data-slot=item]") as HTMLElement;
     expect(row("Chase the supplier").dataset.taskState).toBe("stopped");
+    // A stop in a circle: the plain stop square read as an empty checkbox.
     expect(
-      row("Chase the supplier").querySelector(".icon-player-stop"),
+      row("Chase the supplier").querySelector(".icon-player-stop-circle"),
     ).not.toBeNull();
     expect(
       row("Chase the supplier").querySelector(".bg-warning\\/10"),
@@ -907,7 +919,7 @@ test("a task refused for good reads Couldn't finish, as its card does, and is of
   ];
   serving();
   const { region } = await drawAll();
-  for (const name of ["Bots page", "Bot page"]) {
+  for (const name of ["Every Bot", "Bot page"]) {
     const row = within(
       (await region(name).findByText("Deals closing this week")).closest(
         "[data-slot=item]",
@@ -942,7 +954,7 @@ test("the board says a task's line as plain text, and a working task is not offe
   ];
   serving();
   const { region } = await drawAll();
-  for (const name of ["Bots page", "Bot page"]) {
+  for (const name of ["Every Bot", "Bot page"]) {
     const surface = region(name);
     const row = async (title: string) =>
       (await surface.findByText(title)).closest(
@@ -1009,7 +1021,7 @@ test("one wait inside a task is one row and one count, and rows that wait on nob
   ];
   serving();
   const { region } = await drawAll();
-  for (const name of ["Bots page", "Bot page"]) {
+  for (const name of ["Every Bot", "Bot page"]) {
     const surface = region(name);
     await surface.findByText("Order Fernhill seeds");
     expect(surface.getByText("1 waiting")).toBeTruthy();
@@ -1033,11 +1045,11 @@ test("one wait inside a task is one row and one count, and rows that wait on nob
     expect(surface.queryByText("Check the venue's doors time")).toBeNull();
   }
   // The Bot's own badge on the Bots page says the same number.
-  const bots = region("Bots page");
-  const botRow = (await bots.findByText("1 task waiting on you")).closest(
-    "[data-slot=item]",
-  ) as HTMLElement;
+  const botRow = (
+    await region("Bots page").findByText("1 task waiting on you")
+  ).closest("[data-slot=item]") as HTMLElement;
   expect(within(botRow).getByText("1")).toBeTruthy();
+  const bots = region("Every Bot");
   // Answered from the board, without opening the thread: the whole question, and a box to answer in.
   fireEvent.click(bots.getByRole("button", { name: "Answer" }));
   const dialog = await within(document.body).findByRole("dialog");
@@ -1087,7 +1099,7 @@ test("a working task and a task waiting on the person each offer Stop on the boa
   ];
   serving();
   const { region } = await drawAll();
-  const surface = region("Bots page");
+  const surface = region("Every Bot");
   const row = async (title: string) =>
     (await surface.findByText(title)).closest(
       "[data-slot=item]",
@@ -1149,7 +1161,7 @@ test("the board says the badge's count: a task under a Bot no longer shared is l
   ];
   serving();
   const { region } = await drawAll();
-  const surface = region("Bots page");
+  const surface = region("Every Bot");
   await surface.findByText("History of freight forwarding");
   await surface.findByText("Order Fernhill seeds");
   await waitFor(() => expect(surface.getByText("1 waiting")).toBeTruthy());
@@ -1203,7 +1215,7 @@ test("a task waiting on an approval is answered from its row on the board: Allow
   ];
   serving();
   const { region } = await drawAll();
-  const surface = region("Bots page");
+  const surface = region("Every Bot");
   const row = (await surface.findByText("Order the basil seeds")).closest(
     "[data-slot=item]",
   ) as HTMLElement;
@@ -1244,7 +1256,7 @@ test("a stalled hand-off is a row on the board and in its count, as in the badge
   waitingBots = [attentionOf("inbox", "Inbox Bot", { handoffs: 1 })];
   serving();
   const { region } = await drawAll();
-  for (const name of ["Bots page", "Bot page"]) {
+  for (const name of ["Every Bot", "Bot page"]) {
     const surface = region(name);
     const row = (await surface.findByText("Book the venue for Friday")).closest(
       "[data-slot=item]",
@@ -1278,7 +1290,7 @@ test("a Bot's header never says nothing is waiting above a row that waits", asyn
   waitingBots = [];
   serving();
   const { region } = await drawAll();
-  const surface = region("Bots page");
+  const surface = region("Every Bot");
   const group = (await surface.findByText("Order Fernhill seeds")).closest(
     "[data-needs-you-bot]",
   ) as HTMLElement;
@@ -1297,7 +1309,7 @@ test("a board with nothing waiting on the person never says it is waiting", asyn
   ];
   serving();
   const { region } = await drawAll();
-  for (const name of ["Bots page", "Bot page"]) {
+  for (const name of ["Every Bot", "Bot page"]) {
     const surface = region(name);
     await surface.findByText("Draft the board update");
     expect(surface.queryByText("Check the venue's doors time")).toBeNull();
@@ -1339,7 +1351,7 @@ test("a finished delegated task leaves the board, OpenDuet's Tasks and the bell;
   ];
   serving();
   const { region, view } = await drawAll("active");
-  for (const name of ["Bots page", "Bot page", "OpenDuet"]) {
+  for (const name of ["Every Bot", "Bot page", "OpenDuet"]) {
     const surface = region(name);
     await surface.findByText("Order Fernhill seeds");
     expect(surface.queryByText("Check the venue's doors time")).toBeNull();
@@ -1374,7 +1386,7 @@ test("a Bot whose only task has finished has nothing on the board", async () => 
   await waitFor(() =>
     expect(queryClient.getQueryState(taskKeys.list)?.status).toBe("success"),
   );
-  for (const name of ["Bots page", "Bot page", "OpenDuet"]) {
+  for (const name of ["Every Bot", "Bot page", "OpenDuet"]) {
     const surface = region(name);
     expect(surface.queryByText("Check the venue's doors time")).toBeNull();
     expect(surface.queryByRole("heading", { name: "Needs you" })).toBeNull();
@@ -1390,7 +1402,7 @@ test("a task whose conversation is running a turn reads Working, whatever the se
   busy = ["c-r"];
   serving();
   const { region } = await drawAll();
-  const bots = region("Bots page");
+  const bots = region("Every Bot");
   await waitFor(() => expect(bots.getByText("Working")).toBeTruthy());
 });
 
@@ -1501,7 +1513,7 @@ test("a board with well over a hundred waiting items draws a few rows per Bot, a
   };
 
   // The Bots page: three Bots waiting, three rows each, and the Inbox Bot's three newest finds.
-  const bots = board("Bots page");
+  const bots = board("Every Bot");
   await bots.surface.findByText("inbox question 1?");
   await waitFor(() =>
     expect(

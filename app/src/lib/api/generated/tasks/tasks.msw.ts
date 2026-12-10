@@ -4,7 +4,16 @@
 import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
-import type { TaskPage, TaskResponse, TaskTurnPage } from "../model";
+import type {
+  MorningBrief,
+  MorningBriefSettings,
+  TaskListEntry,
+  TaskListPage,
+  TaskPage,
+  TaskResponse,
+  TaskTurnPage,
+  UpdateMorningBriefSettingsRequest,
+} from "../model";
 
 export const getListTasksResponseMock = (): TaskPage => ({
   tasks: [
@@ -177,6 +186,164 @@ export const getStopTaskResponseMock = (): TaskResponse => ({
     createdAt: "2026-11-14T09:00:00.000Z",
     updatedAt: "2026-11-14T09:05:00.000Z",
   },
+});
+
+export const getListTaskListEntriesResponseMock = (): TaskListPage => ({
+  entries: [
+    {
+      id: "item:c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f",
+      kind: "item",
+      sourceId: "c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f",
+      state: "needs_you",
+      speed: "now",
+      rank: 1,
+      title: "Approve the revised Acme contract before their 11:00 deadline",
+      detail:
+        "Decision: Legal sent the redline at 08:52; Acme signs today or the price lapses.",
+      ask: "decision",
+      bots: [
+        {
+          id: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+          name: "Chief of Staff",
+          avatarSeed: null,
+          role: "holder",
+        },
+        {
+          id: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+          name: "Sales Bot",
+          avatarSeed: null,
+          role: "origin",
+        },
+      ],
+      taskId: null,
+      conversationId: null,
+      link: "https://mail.google.com/mail/u/0/#inbox/18c2f",
+      sourceApp: "Gmail",
+      waitingOn: null,
+      looksDone: null,
+      returnedAt: null,
+      raisedAt: "2026-12-09T09:01:00Z",
+      updatedAt: "2026-12-09T09:01:00Z",
+      doneAt: null,
+    },
+    {
+      id: "approval:appr_5d1c2b3a",
+      kind: "approval",
+      sourceId: "appr_5d1c2b3a",
+      state: "needs_you",
+      speed: "now",
+      rank: 2,
+      title: "Send the follow-up to dana@acme.com",
+      detail: "Gmail · Send email",
+      ask: "approval",
+      bots: [
+        {
+          id: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+          name: "Sales Bot",
+          avatarSeed: null,
+          role: "holder",
+        },
+      ],
+      taskId: "7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a",
+      conversationId: "2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31",
+      link: null,
+      sourceApp: "Gmail",
+      waitingOn: null,
+      looksDone: null,
+      returnedAt: "2026-12-09T09:30:00Z",
+      raisedAt: "2026-12-09T09:10:00Z",
+      updatedAt: "2026-12-09T09:30:00Z",
+      doneAt: null,
+    },
+  ],
+  counts: { needsYou: 2, beingHandled: 0, done: 0, now: 2 },
+  nextCursor: null,
+});
+
+export const getKeepTaskOpenResponseMock = (): TaskListEntry => ({
+  id: "task:7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a",
+  kind: "task",
+  sourceId: "7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a",
+  state: "needs_you",
+  speed: "today",
+  rank: 2,
+  title: "Draft the Q1 renewal reply to Acme",
+  detail: "The draft is in the conversation, ready to send.",
+  ask: "review",
+  bots: [
+    {
+      id: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      name: "Sales Bot",
+      avatarSeed: null,
+      role: "holder",
+    },
+  ],
+  taskId: "7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a",
+  conversationId: "2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31",
+  link: null,
+  sourceApp: null,
+  waitingOn: null,
+  looksDone: {
+    botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    note: "The reply is drafted and the pricing is checked.",
+    at: "2026-12-09T10:12:00Z",
+  },
+  returnedAt: null,
+  raisedAt: "2026-12-09T09:40:00Z",
+  updatedAt: "2026-12-09T10:12:00Z",
+  doneAt: null,
+});
+
+export const getGetMorningBriefSettingsResponseMock =
+  (): MorningBriefSettings => ({
+    enabled: true,
+    time: "08:00",
+    timeZone: "Europe/London",
+    weekdays: [1, 2, 3, 4, 5],
+    nextAt: "2026-12-10T08:00:00Z",
+    lastAt: "2026-12-09T08:00:41Z",
+    lastBriefId: "brief_0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87",
+  });
+
+export const getUpdateMorningBriefSettingsResponseMock =
+  (): MorningBriefSettings => ({
+    enabled: true,
+    time: "08:00",
+    timeZone: "Europe/London",
+    weekdays: [1, 2, 3, 4, 5],
+    nextAt: "2026-12-10T08:00:00Z",
+    lastAt: "2026-12-09T08:00:41Z",
+    lastBriefId: "brief_0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87",
+  });
+
+export const getGetMorningBriefResponseMock = (): MorningBrief => ({
+  id: "brief_0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87",
+  botId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+  conversationId: "5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73",
+  localDate: "2026-12-09",
+  summary:
+    "One decision can't wait (the Acme contract, by 11:00). Sales Bot is drafting the renewal reply.",
+  counts: { needsYou: 1, beingHandled: 1, done: 0, now: 1 },
+  needsYou: [
+    {
+      entryId: "item:c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f",
+      title: "Approve the revised Acme contract before their 11:00 deadline",
+      speed: "now",
+      bots: [
+        {
+          id: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+          name: "Chief of Staff",
+          avatarSeed: null,
+          role: "holder",
+        },
+      ],
+      firstStep:
+        'Reply to Legal: "Approved as redlined, please send to Acme for signature."',
+      current: null,
+    },
+  ],
+  beingHandled: [],
+  createdAt: "2026-12-09T08:00:41Z",
 });
 
 export const getListTasksMockHandler = (
@@ -384,6 +551,177 @@ export const getStopTaskMockHandler = (
     options,
   );
 };
+
+export const getListTaskListEntriesMockHandler = (
+  overrideResponse?:
+    | TaskListPage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<TaskListPage> | TaskListPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/task-list",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListTaskListEntriesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getKeepTaskOpenMockHandler = (
+  overrideResponse?:
+    | TaskListEntry
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; taskId: string }>
+        >[0],
+      ) => Promise<TaskListEntry> | TaskListEntry),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; taskId: string }>(
+    "*/api/v2/organizations/:organizationId/tasks/:taskId/keep-open",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; taskId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getKeepTaskOpenResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetMorningBriefSettingsMockHandler = (
+  overrideResponse?:
+    | MorningBriefSettings
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<MorningBriefSettings> | MorningBriefSettings),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/morning-brief",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetMorningBriefSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateMorningBriefSettingsMockHandler = (
+  overrideResponse?:
+    | MorningBriefSettings
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string },
+            UpdateMorningBriefSettingsRequest
+          >
+        >[0],
+      ) => Promise<MorningBriefSettings> | MorningBriefSettings),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; personId: string },
+    UpdateMorningBriefSettingsRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/morning-brief",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string },
+          UpdateMorningBriefSettingsRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateMorningBriefSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetMorningBriefMockHandler = (
+  overrideResponse?:
+    | MorningBrief
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            personId: string;
+            morningBriefId: string;
+          }>
+        >[0],
+      ) => Promise<MorningBrief> | MorningBrief),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{
+    organizationId: string;
+    personId: string;
+    morningBriefId: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/morning-briefs/:morningBriefId",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          personId: string;
+          morningBriefId: string;
+        }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetMorningBriefResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getTasksMock = () => [
   getListTasksMockHandler(),
   getGetTaskMockHandler(),
@@ -392,4 +730,9 @@ export const getTasksMock = () => [
   getReopenTaskMockHandler(),
   getRetryTaskMockHandler(),
   getStopTaskMockHandler(),
+  getListTaskListEntriesMockHandler(),
+  getKeepTaskOpenMockHandler(),
+  getGetMorningBriefSettingsMockHandler(),
+  getUpdateMorningBriefSettingsMockHandler(),
+  getGetMorningBriefMockHandler(),
 ];

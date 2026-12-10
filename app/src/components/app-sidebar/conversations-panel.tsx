@@ -15,11 +15,8 @@ import {
 import { IconMessagePlus, IconSearch } from "@/components/icons";
 import { PageEmpty, PageRows } from "@/components/layout/page-shell";
 import { SectionPanel } from "@/components/layout/section-panel";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   SidebarContent,
   SidebarGroup,
@@ -269,6 +266,7 @@ export function ChannelRow({
         }
         pinned={channel.pinned}
         canRename={channel.canRename ?? false}
+        task={channel.task === true}
         unread={unread}
         routine={routineSpokeLast(channel)}
         importedFrom={channel.importedFrom?.sourceName}
@@ -585,20 +583,20 @@ export function ConversationsPanel({
         <SidebarMenu>
           <SidebarGroup className="gap-px pt-0">
             <SidebarMenuItem>
-              <InputGroup className="bg-background text-sm rounded-lg h-9">
-                <InputGroupInput
-                  aria-label="Search conversations"
-                  aria-describedby={
-                    searching ? "conversation-search-scope" : undefined
-                  }
-                  onChange={(event) => changeSearch(event.target.value)}
-                  placeholder="Search…"
-                  value={search}
-                />
+              <SearchInput
+                aria-label="Search conversations"
+                aria-describedby={
+                  searching ? "conversation-search-scope" : undefined
+                }
+                className="bg-background text-sm rounded-lg h-9"
+                onChange={(event) => changeSearch(event.target.value)}
+                placeholder="Search…"
+                value={search}
+              >
                 <InputGroupAddon>
                   <IconSearch />
                 </InputGroupAddon>
-              </InputGroup>
+              </SearchInput>
             </SidebarMenuItem>
             {/*
              * What is searched, said while somebody types: names and the recent lines the rows

@@ -13,6 +13,7 @@ import {
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { forgetHandedCaret } from "@/components/channels/composer/composer";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -668,6 +669,12 @@ test("opening a conversation focuses its message box, except inside the phone ap
   });
   cleanup();
   (document.activeElement as HTMLElement | null)?.blur();
+  /*
+   * The box above went with the caret in it, which a box hands on to the next one to open. In the
+   * phone app a box never goes that way: moving to another page takes the caret off it first
+   * (`lib/native-shell/keyboard.ts`). So the shell's half starts as a page just opened does.
+   */
+  forgetHandedCaret();
 
   const page = window as { __OPENBOT_NATIVE_SHELL__?: unknown };
   page.__OPENBOT_NATIVE_SHELL__ = {

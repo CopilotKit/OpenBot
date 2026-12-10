@@ -253,6 +253,17 @@ function retries(_run: RunModel): number {
   return 0;
 }
 
+/**
+ * Every call to OpenBot's model gateway says this engine retries its own (`x-openbot-retries: own`),
+ * so the gateway passes the provider's answer through rather than asking it again too: one owner of
+ * retries, `retry.ts`. The gateway asks again for an engine that doesn't say so.
+ */
+const ownRetriesFetch: typeof fetch = (input, init) => {
+  const headers = new Headers(init?.headers);
+  headers.set("x-openbot-retries", "own");
+  return fetch(input, { ...init, headers });
+};
+
 function openAIModel(
   model: string,
   run: RunModel,
@@ -492,6 +503,7 @@ function routedModel(run: RunModel, env: Env): BaseChatModel | undefined {
       route.refresh ?? "",
       env.MANAGED_AGENT_TOKEN ?? "",
     ),
+    ownRetriesFetch,
   );
   if (route.via === "anthropic")
     return anthropicModel(

@@ -45,6 +45,10 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  OFF_FOR_ALL_LABEL,
+  type ProactivityOff,
+} from "@/lib/bot-proactivity/looking";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { failureSaid } from "@/lib/load-failure";
@@ -58,6 +62,7 @@ import {
   watchedSubject,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
+import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
 import {
   CHECK_IN_INTERVALS,
   intervalLabel,
@@ -158,8 +163,7 @@ export function useCheckInsBlocked(): string | null {
   return blockedLabel(useProactivityOff());
 }
 
-/** Who turned proactivity off for a person: their admin, or they themselves; null while it is on. */
-export type ProactivityOff = "admin" | "self" | null;
+export type { ProactivityOff };
 
 /**
  * Who turned proactivity off for this person, whatever each Bot's own setting says, or null while it
@@ -175,9 +179,7 @@ export function useProactivityOff(): ProactivityOff {
 
 /** What a proactive check's row says in place of when it runs next, while proactivity is off. */
 export function blockedLabel(off: ProactivityOff): string | null {
-  if (off === "admin") return "Turned off by your admin";
-  if (off === "self") return "Off for all your Bots";
-  return null;
+  return off ? OFF_FOR_ALL_LABEL[off] : null;
 }
 
 /**
@@ -494,6 +496,12 @@ const sinceThen = (iso: string) =>
 export function lastCheckInLine(run: LastCheckIn | null | undefined) {
   if (!run) return null;
   const when = sinceThen(run.startedAt);
+  /*
+   * OpenBot stopped it before the Bot finished looking. Its outcome is failed, since the outcome is a
+   * closed list, but it is a stop, said as one, with the server's sentence on why.
+   */
+  if (checkStopped(run))
+    return run.why ? `Stopped ${when}. ${run.why}` : `Stopped ${when}.`;
   switch (run.outcome) {
     case "running":
       return `Started ${when}.`;
@@ -506,6 +514,29 @@ export function lastCheckInLine(run: LastCheckIn | null | undefined) {
     case "skipped":
       return run.why ? `Skipped ${when}. ${run.why}` : `Skipped ${when}.`;
   }
+}
+
+/**
+ * Where the last check stands, for finding its line: the outcome, or "stopped" for one OpenBot
+ * stopped, which the server sends as failed with a `stopReason`.
+ */
+export function lastCheckInState(
+  run: LastCheckIn | null | undefined,
+): string | undefined {
+  if (!run) return undefined;
+  return checkStopped(run) ? STOPPED_STATUS : run.outcome;
+}
+
+/**
+ * The last check's line in its tone: a failure in destructive, a stop in the tone of what needs the
+ * person (never a failure's red), and anything else as the row's own quiet line.
+ */
+export function lastCheckInTone(
+  run: LastCheckIn | null | undefined,
+): string | undefined {
+  const state = lastCheckInState(run);
+  if (state === STOPPED_STATUS) return "text-warning";
+  return state === "failed" ? "text-destructive" : undefined;
 }
 
 /**
@@ -570,7 +601,8 @@ export function SettingRow({
         </ItemDescription>
         {last && (outcome === "skipped" || outcome === "failed") ? (
           <ItemDescription
-            className={outcome === "failed" ? "text-destructive" : undefined}
+            className={lastCheckInTone(setting.lastRun)}
+            data-last-check={lastCheckInState(setting.lastRun)}
           >
             {last}
           </ItemDescription>

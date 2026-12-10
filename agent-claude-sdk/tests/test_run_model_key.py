@@ -41,17 +41,19 @@ TOKEN = "valid-test-token"
 LATER_KEY = "obgw_contract-later-run-token"
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+def _listener() -> socket.socket:
+    """A socket on 127.0.0.1, port 0, kept bound until the server takes it, so the port is never
+    free for another process."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    return listener
 
 
-def _serve(app, port):
+def _serve(app, listener):
     # As the image runs it (Dockerfile): uvicorn's defaults, which write an access log line for
     # every request, its path included.
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port))
-    thread = threading.Thread(target=server.run, daemon=True)
+    server = uvicorn.Server(uvicorn.Config(app))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
@@ -105,16 +107,18 @@ def harness(monkeypatch, tmp_path, gate):
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / ".claude"))
         monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
-        port = _free_port()
+        listener = _listener()
+        port = listener.getsockname()[1]
         monkeypatch.setenv("PORT", str(port))
         from src import main
 
-        server, thread = _serve(importlib.reload(main).app, port)
+        server, thread = _serve(importlib.reload(main).app, listener)
         try:
             yield port, keys, bodies
         finally:
             server.should_exit = True
             thread.join(timeout=10)
+            listener.close()
 
 
 class _Lines(logging.Handler):

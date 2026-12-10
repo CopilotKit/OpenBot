@@ -1,8 +1,11 @@
 /**
  * The types of ./tool-name.js, the phone's copy of `readToolName` in shared/tool-name.ts, of
  * `researchRoleOfToolName` in shared/research.ts, and of `readConnectPrompt`, `readAnotherAccountPrompt` and
- * `SHOW_APP_ACCESS_TOOL` in shared/connect-prompt.ts, and of `readLiveCheckIn` in shared/live-check-in.ts
- * (scripts/generate-mobile-shared.ts).
+ * `SHOW_APP_ACCESS_TOOL` in shared/connect-prompt.ts, of `readLiveCheckIn` in shared/live-check-in.ts, and of
+ * the Chief of Staff's default timing in shared/chief-of-staff-schedule.ts, and of `appName` and `eventName` in
+ * shared/app-name.ts and shared/event-name.ts, and of the look sentences, clocks and zones in
+ * shared/proactivity-look-words.ts, shared/scheduled-time.ts and shared/person-time-zone.ts, and of
+ * `withoutOpenBotNotes` in shared/openbot-notes.ts (scripts/generate-mobile-shared.ts).
  */
 
 /** A tool call's name in words. */
@@ -86,3 +89,121 @@ export function readAnotherAccountPrompt(
  * the turn is drawn as that check-in, not as something they typed.
  */
 export function readLiveCheckIn(text: string): string | null;
+
+/** The Chief of Staff's default timing (shared/chief-of-staff-schedule.ts). */
+export const CHIEF_OF_STAFF_DEFAULT: {
+  readonly briefTime: string;
+  readonly briefWeekdays: readonly (1 | 2 | 3 | 4 | 5 | 6 | 7)[];
+  readonly intervalMinutes: number;
+};
+
+/** "a morning brief at 8:00 your time on weekdays, then every 4 hours". */
+export const CHIEF_OF_STAFF_DEFAULT_WORDS: string;
+
+/** The four schedules a person can pick, with their words. */
+export const CHIEF_OF_STAFF_SCHEDULES: readonly {
+  readonly minutes: number;
+  readonly label: string;
+}[];
+
+/** What a Chief of Staff is, with its default timing. */
+export const CHIEF_OF_STAFF_WHAT_IT_IS: string;
+
+/** A schedule's words in a picker's list, with the default marked: "Every 4 hours (default)". */
+export function scheduleChoiceLabel(minutes: number): string;
+
+/** An app by its key, as a person says it: "composio-googlesheets" as "Google Sheets" (shared/app-name.ts). */
+export function appName(key: string, title?: string | null): string;
+
+/** An event in plain words that name its app: "A new email arrives in Gmail" (shared/event-name.ts). */
+export function eventName(
+  from: string | null | undefined,
+  eventType: string,
+  published?: string | null,
+): string;
+
+/** A stored event in plain words; a row already holding words keeps them (shared/event-name.ts). */
+export function eventWords(
+  from: string | null | undefined,
+  stored: string,
+): string;
+
+/** A look, as its sentences need it (shared/proactivity-look-words.ts). */
+export type LookForWords = {
+  kind?: string;
+  wake: {
+    source: string;
+    event?: { app: string; name: string } | null;
+    fromBots?: readonly { name: string }[] | null;
+    inFlight?: { title?: string | null } | null;
+  };
+  reads: { total: number; apps: readonly { app: string; count: number }[] };
+  looks: number;
+  runNow?: boolean;
+  round?: { lead: boolean } | null;
+  chiefOfStaff?: boolean;
+};
+
+/** "Looked because you pressed Look now.": what woke a look, in one sentence. */
+export function lookWakeSentence(
+  look: Pick<LookForWords, "kind" | "wake" | "chiefOfStaff">,
+): string;
+
+/** What woke a look, what it read and what it cost, each a whole sentence. */
+export function lookSentences(look: LookForWords): string;
+
+/** The time zone this device is set to; undefined when it can't say (shared/person-time-zone.ts). */
+export function deviceTimeZone(): string | undefined;
+
+/** Whether this device keeps a different clock from the person's kept zone, all year round. */
+export function deviceZoneDiffers(
+  kept: string | null | undefined,
+  device: string | null | undefined,
+  now?: Date,
+): boolean;
+
+/** A zone as a person reads it: "Pacific Time", "UTC". */
+export function zoneName(zone: string, locale?: string): string;
+
+/**
+ * Which clock a scheduled time is said on (shared/scheduled-time.ts): the zone its schedule is kept in (the person's
+ * kept zone, or a routine's own), this device's, the moment "today" is counted from, and the language.
+ */
+export type ScheduleClock = {
+  zone?: string | null | undefined;
+  device?: string | null | undefined;
+  now?: Date | undefined;
+  locale?: string | undefined;
+};
+
+/** The zone's name when this device keeps a different clock from the schedule's, else null. */
+export function scheduleZoneNamed(clock?: ScheduleClock): string | null;
+
+/** "Today at 3:00 PM", "Tomorrow at 9:00 AM Pacific Time", or "Due now" for a time already past. */
+export function sayNext(iso: string, clock?: ScheduleClock): string;
+
+/** "10:02 AM" today, "Tue 2:00 PM" another day, with the zone named when the device keeps another clock. */
+export function sayClock(iso: string, clock?: ScheduleClock): string;
+
+/** Only the time of day, "9:48 PM", with the zone named when the device keeps another clock. */
+export function sayTimeOfDay(
+  iso: string | null | undefined,
+  clock?: ScheduleClock,
+): string;
+
+/** "Today, 8:42 AM", "Yesterday, 5:42 PM", "Monday, 5:42 PM", "Dec 1, 5:42 PM", zone named when it differs. */
+export function sayMoment(
+  iso: string | null | undefined,
+  clock?: ScheduleClock,
+): string;
+
+/** "today", "tomorrow", "Monday": the day, counted on the schedule's clock. */
+export function sayDay(iso: string, clock?: ScheduleClock): string;
+
+/** A schedule's own words with its zone named when the device keeps another clock: "Weekdays at 09:00 · Eastern Time". */
+export function sayScheduleIn(schedule: string, clock?: ScheduleClock): string;
+/**
+ * A tool's result without the notes OpenBot wrote onto it for the model: "Already fetched earlier in this run…" above
+ * a read answered again, and the run guard's "[OpenBot: you are repeating yourself]…" after a step's last result.
+ */
+export function withoutOpenBotNotes(text: string): string;

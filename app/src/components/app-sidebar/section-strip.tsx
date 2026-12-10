@@ -43,6 +43,7 @@ import {
 import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
 import { BotsNavBadge } from "../bot-profile/attention";
 import { RecordingDot, useLiveRecording } from "../browser/browser-nav-item";
+import { ChiefOfStaffNavBadge } from "../chief-of-staff/needs-you-count";
 import { navigationRender } from "../edition/team-features-dialog";
 import {
   AccountMenu,
@@ -150,7 +151,14 @@ function PageItem({ item }: { item: NavigationLink }) {
       active={section === item.id}
       // Kept open for a page no section owns, it is not that page: shown open, not said current.
       aria-current={page === item.id ? "page" : undefined}
-      end={recordingHere ? <RecordingDot {...recordingHere} /> : null}
+      end={
+        // The Chief of Staff carries the count of what is under its Needs you, as Bots does.
+        item.id === "chief-of-staff" ? (
+          <ChiefOfStaffNavBadge onIcon />
+        ) : recordingHere ? (
+          <RecordingDot {...recordingHere} />
+        ) : null
+      }
       icon={item.icon}
       label={STRIP_NAMES[item.id] ?? item.label}
       /*

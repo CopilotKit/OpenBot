@@ -581,7 +581,10 @@ export type BrokeredAccountRecord = {
   id: string;
   /** What the app says the account is: an email address or a login. Null where it said none. */
   identity: string | null;
-  /** What the person and their Bots call it: the identity, or "account 2" where there is none. */
+  /**
+   * What the person and their Bots call it, never a number or an id: the identity, or where the app
+   * named nobody, the app and the day it was connected. Unique among their accounts at the app.
+   */
   label: string;
   /** The account a Bot uses when it doesn't name one. */
   isDefault: boolean;

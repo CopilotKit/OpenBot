@@ -6,7 +6,11 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { uploadHeldFiles } from "@/components/channels/composer/attachments";
-import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
+import {
+  followUpDraftKey,
+  forgetSavedDraft,
+  handDraftOn,
+} from "@/components/channels/composer/saved-draft";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
@@ -23,7 +27,11 @@ import {
   createChannelMutationOptions,
   deleteChannelMutationOptions,
 } from "./mutations";
-import { pendingStartPath, settlePendingStart } from "./pending-start";
+import {
+  pendingStartPath,
+  settlePendingStart,
+  startDraftKey,
+} from "./pending-start";
 import { channelKeys } from "./queries";
 import { CoworkerRoutingRefusedError, routeMessage } from "./route";
 import { noteStartedOpening } from "./started-openings";
@@ -159,6 +167,22 @@ export async function startWithModel(input: {
 }
 
 /**
+ * What the person typed or attached while their first message was making this conversation, handed
+ * on to the conversation's box (`handDraftOn`): typed after Send in the box it was sent from, and
+ * typed in the placeholder's box while the Bot was being picked. The conversation's box takes it as
+ * it opens, now or whenever they open it, and nothing of it is sent until they press Send there.
+ */
+function handOnWhatWasTyped(
+  channelId: string,
+  sentFrom?: string,
+  pendingId?: string,
+) {
+  const to = `conversation:${channelId}`;
+  if (sentFrom) handDraftOn(followUpDraftKey(sentFrom), to);
+  if (pendingId !== undefined) handDraftOn(startDraftKey(pendingId), to);
+}
+
+/**
  * Start a channel from a just-submitted first message, then navigate there.
  *
  * Ordering matters: create, seed the channel cache, stash the first message, then navigate. That
@@ -229,6 +253,7 @@ export function useStartChannel(
         // Its row in the lists says these words until the server's own line for it arrives.
         noteStartedOpening(channelId, text);
         if (sentFrom) forgetSavedDraft(sentFrom);
+        handOnWhatWasTyped(channelId, sentFrom, pendingId);
         if (pendingId !== undefined) {
           // Remembered whether or not they are looking, so coming back to the placeholder opens it.
           settlePendingStart(pendingId, channelId);
@@ -271,6 +296,7 @@ export function useStartChannel(
       open: async (channelId) => {
         // The server has the group's first message: the box it was typed in lets it go.
         if (sentFrom) forgetSavedDraft(sentFrom);
+        handOnWhatWasTyped(channelId, sentFrom);
         /*
          * Read before it opens, so the group opens on its transcript with the message in it and
          * "Thinking" under it, as the new conversation showed them until now, and not on the

@@ -7,19 +7,23 @@ the same way any other message from that Bot does.
 
 ## One list
 
-Routines, goals and proactive checks are one list, on each Bot's Routines page (`/bots/<id>/routines`)
-and, for every Bot at once, on Routines in the main menu (`/routines`). A goal is a routine with an
-outcome to reach. A proactive check is a routine that only tells you: it is how a Bot's
-**Proactivity** watches one thing. The API still calls one a check-in (`checkIn`). They stay three
-stores on the server (routines, goals in `responsibilities`, proactive checks in `proactive`
-settings), and the page reads all
-three and draws them together (`app/src/lib/routines/merged.ts`).
+Routines and goals are one list, on each Bot's Routines page (`/bots/<id>/routines`) and, for every
+Bot at once, on Routines in the main menu (`/routines`). A goal is a routine with an outcome to reach.
+
+Proactive checks are not in the list. Proactivity is what tells you and Routines is what does work,
+so a Bot's proactive checks (what it watches, each a check-in in the API, `checkIn`) are on the Bot's
+**Proactivity** tab (`/bots/<id>/proactivity`, [Proactivity](proactivity.md)). A Bot's Routines page
+keeps a row pointing to that tab, and Routines in the main menu has a **Proactivity** section with a
+row for each proactive Bot (`ProactivityPointer`). Making one from **New routine** with **Only tell
+you** opens the Bot's Proactivity tab once it is made. The server keeps routines, goals (in
+`responsibilities`) and proactive checks (in `proactive` settings) apart, and the lists draw routines
+and goals together (`app/src/lib/routines/merged.ts`, given no check-ins).
 
 **Routines in the main menu is a box and the routines grouped by Bot.** Under its heading sits one
 box (`RoutineBox`): say what a Bot should do and when in a sentence, and press Send or Enter. It is
 a taller rectangle, a few lines high, and it is Home's message box with only its `@` menu. Name the
 Bot with **@**; with no @, OpenBot picks the Bot as Home does (see [The box](#the-box)). Below the
-box are the person's routines, goals and proactive checks in one group per Bot (`BotGroupSection`). A page
+box are the person's routines and goals in one group per Bot (`BotGroupSection`), then the Proactivity rows. A page
 with no routine on it also offers three example sentences; pressing one only types it into the box.
 The page has the usual heading ("Give your Bots some work" while it is empty) and no New routine
 button: the box is how a routine is made. If one of
@@ -32,9 +36,10 @@ drawn as "A Bot", without a link. A Bot that is in both lists for a moment after
 unhidden is one group, in the shown position (`routinesByBot`, `app/src/lib/routines/by-bot.ts`).
 A Bot with nothing to show has no group.
 
-Each row is one line: an icon (a clock for a routine, a target for a goal, an eye for a proactive check,
-marked **Proactive**; a spinner while it is running, a pause mark while it is off), its name, and **one fact** about it. The
-fact is the first of these that applies (`rowFact`):
+Each row is one line: an icon (a clock for a routine, a target for a goal; a spinner while it is
+running, a pause mark while it is off), its name, and **one fact** about it. The rows below still
+describe a proactive check, which `mergeRoutines` can draw, though the Routines lists no longer
+pass it any. The fact is the first of these that applies (`rowFact`):
 
 1. **Running now**, while it is working: a run that has started and not finished, or for a goal, one
    of the routines that run it; for a proactive check, while it is checking.
@@ -59,7 +64,8 @@ A Bot's own Routines page keeps its rows, every one the same sentence in four pa
 
 - **What** it is: the routine's instruction, the goal's title, or what the Bot's proactive check watches.
 - **Starts**: a routine's schedule; for a goal, the routines that run it and the events that wake
-  it, or when you ask; for a proactive check, at most once an hour.
+  it, or when you ask; for a proactive check, its **How often**, or its Chief of Staff's schedule
+  when it reports to one.
 - **Does**: whether it acts, or only tells you.
 - **Until**: until you stop it, or, for a goal, the outcome that completes it.
 
@@ -252,9 +258,22 @@ OpenAI Agents SDK's `max_turns`, and GitHub Copilot's session limit, whose last 
 no more tool calls.
 
 When a run reaches the ceiling, the Bot writes its answer from what it has, with no more steps, and
-OpenBot adds a note under it in the routine's conversation saying it stopped and why. Nothing is
-lost: to finish the rest, reply in that conversation and the Bot carries on from where it stopped, or
-press **Run now** on the routine to start a fresh run. A conversation you are in has no ceiling.
+OpenBot adds a note under it in the routine's conversation saying it stopped and why. The routine's
+**Runs** list shows the run as stopped, not as succeeded, with the reason under it, and so do a
+goal's runs, a task, and a Bot asked how its routine went. Nothing is lost: to finish the rest, reply
+in that conversation and the Bot carries on from where it stopped, or press **Run now** on the
+routine to start a fresh run. A conversation you are in has no ceiling.
+
+The 100 steps are the same for every run, and are not a setting. A routine whose work needs more
+than one run every time is better split into smaller routines, each of which fits in one.
+
+A proactive check runs in a conversation of its own that you don't see, so a check that stops says
+so on its line in **Routines** and on its own page, and on the Chief of Staff's page for its run.
+What it raised before it stopped is in **Needs you**; **Run now** looks again.
+
+A stopped run is reported the way the leading agents report one: as its own outcome, never as a
+success. Claude Code's result is `error_max_turns`, and the OpenAI Agents SDK raises
+`MaxTurnsExceeded`.
 
 Any run, watched or not, also stops when the Bot goes round in circles: OpenBot tells it once that it
 is repeating itself, and stops the turn if it goes on. See
@@ -335,6 +354,11 @@ connector its creator never connected, or post into a channel they are not in. I
 into the channel as an ordinary message from that Bot: it lights the recipients' unread dot the same
 way any other Bot message does, and it appears in the conversation transcript rather than anywhere
 separate, because as far as the channel is concerned, that is exactly what it is.
+
+When its creator moves that conversation to another Bot, the routine goes with it and runs as the
+new Bot from then on, as a scheduled task in ChatGPT belongs to its chat. A goal or a proactive check
+stays with its Bot, and reports into the person's conversation with that Bot instead. See
+[Moving a conversation to another Bot](how-openbot-works.md#moving-a-conversation-to-another-bot).
 
 ## Scope
 

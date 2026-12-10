@@ -13,6 +13,7 @@ import type {
   TeamBotPublication,
   UpdateBotRequest,
 } from "./api/generated/model";
+import { PROVIDER_BRANDS } from "./shared-copy/ai-provider-brands";
 
 /* Who may change what. */
 
@@ -561,13 +562,15 @@ export type ModelChoice = { key: string; label: string; saved: SavedModel };
 /** The models to pick from, by connection where there are several. */
 export type ModelGroup = { title?: string; choices: ModelChoice[] };
 
+/**
+ * Each provider's name as its owner writes it (shared/ai-provider-brands.ts, through the phone's copy). A group of
+ * models is one connection, so an address of the person's own is named for what it is, not for the picker's row that
+ * stands for every such address ("Any OpenAI-compatible endpoint").
+ */
 const PROVIDER_NAMES: Record<string, string> = {
-  openai: "OpenAI",
-  anthropic: "Anthropic",
-  google: "Google Gemini",
-  xai: "xAI",
-  trustedrouter: "TrustedRouter",
-  privatemode: "Privatemode AI",
+  ...Object.fromEntries(
+    Object.entries(PROVIDER_BRANDS).map(([id, brand]) => [id, brand.name]),
+  ),
   "openai-compatible": "OpenAI-compatible",
 };
 

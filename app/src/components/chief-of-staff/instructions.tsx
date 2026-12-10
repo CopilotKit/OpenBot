@@ -5,6 +5,7 @@ import {
   PageRows,
   PageSection,
   PageShell,
+  WHOLE_ROWS,
 } from "@/components/layout/page-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -81,9 +82,10 @@ export function ChiefOfStaffInstructionsPage() {
 
   return (
     <PageShell
+      className={WHOLE_ROWS}
       backButton={{
-        label: "Chief of Staff",
-        linkProps: { to: "/settings/chief-of-staff" },
+        label: "Chief of Staff settings",
+        linkProps: { to: "/chief-of-staff/settings" },
       }}
       description="How your Chief of Staff decides what needs you, and how it tells you."
       learnMore="Every save is kept as a version. Reset to default puts back OpenBot's current instructions, as a new version, so you can always go back."
@@ -125,6 +127,7 @@ export function ChiefOfStaffInstructionsPage() {
           >
             <Textarea
               aria-label="Instructions"
+              data-proactivity-setting="chief-of-staff-instructions"
               className="min-h-80"
               disabled={busy}
               onChange={(event) => {
@@ -203,7 +206,7 @@ function VersionRow({
   onUse: () => void;
 }) {
   return (
-    <Item data-slot="instructions-version" size="sm">
+    <Item data-row="instructions-version" size="sm">
       <ItemContent>
         <ItemTitle>
           Version {version.version}

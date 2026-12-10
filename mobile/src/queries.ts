@@ -31,6 +31,7 @@ import {
 import {
   getChiefOfStaff,
   getChiefOfStaffInstructions,
+  listChiefOfStaffApps,
   listChiefOfStaffClosedItems,
   listChiefOfStaffCoverage,
   listChiefOfStaffInstructionVersions,
@@ -39,16 +40,23 @@ import {
   getConversation,
   listConversations,
 } from "./api/generated/conversations/conversations";
+import { listEventWakeUps } from "./api/generated/event-wake-ups/event-wake-ups";
 import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
 import { getPerson } from "./api/generated/people/people";
+import { listProactivityActivity } from "./api/generated/proactivity-activity/proactivity-activity";
 import { getRoutine, listRoutines } from "./api/generated/routines/routines";
-import { getTask, listTasks } from "./api/generated/tasks/tasks";
+import {
+  getMorningBriefSettings,
+  getTask,
+  listTaskListEntries,
+  listTasks,
+} from "./api/generated/tasks/tasks";
 import { loadDestinations, loadPublished } from "./bot-context";
 import { SEARCH_PAGE, searchText } from "./conversation-search";
 import { type LoadPages, PAGE_SIZE } from "./load-pages";
 import type { NewestLoad } from "./newest-pages";
-import { WAITS_ON_YOU, waitingTasks } from "./tasks";
+import { ASKED_WAITING, STOPPED, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
 export const KINDS = {
@@ -79,6 +87,15 @@ export function notOffered(error: unknown, known: readonly string[] = []) {
     !(error.code && known.includes(error.code))
   );
 }
+
+/**
+ * How much of the server's Tasks list the phone reads: the API's most in one page. Past it, an entry is placed by the
+ * phone's own rule, and the badge still says the server's count of the whole list.
+ */
+const TASK_LIST_PAGE = 100;
+
+/** How many of a Bot's looks its Proactivity screen lists, newest first, in one page. */
+const RECENT_LOOKS = 20;
 
 /** How long the Bots' list is shown as it is when a screen opens on it: the socket says when it changes. */
 const BOTS_FRESH_MS = 10 * 60_000;
@@ -222,14 +239,35 @@ export const queries = {
    */
   waitingTasks: () => ({
     queryKey: [...KINDS.needsYou, "tasks", "waiting"],
-    queryFn: async () =>
-      waitingTasks(
-        await everyPage(
+    queryFn: async () => {
+      /*
+       * `stopped` ON ITS OWN. A server from before it refuses a `status` it doesn't know with a 400,
+       * for the whole list: asked together, Needs you showed nothing on any older OpenBot. Its
+       * refusal of the second request alone means it has no stopped task to show.
+       */
+      const [waiting, stopped] = await Promise.all([
+        everyPage(
           (page) =>
-            listTasks(ORGANIZATION_ID, { ...page, status: [...WAITS_ON_YOU] }),
+            listTasks(ORGANIZATION_ID, {
+              ...page,
+              status: [...ASKED_WAITING],
+            }),
           (page) => page.tasks,
         ),
-      ),
+        everyPage(
+          (page) => listTasks(ORGANIZATION_ID, { ...page, status: [STOPPED] }),
+          (page) => page.tasks,
+        ).catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 400) return [];
+          throw error;
+        }),
+      ]);
+      const seen = new Set(waiting.map((task) => task.id));
+      return waitingTasks([
+        ...waiting,
+        ...stopped.filter((task) => !seen.has(task.id)),
+      ]);
+    },
   }),
   /**
    * The person's tasks, every page, for a Bot's activity, which shows them all (working, waiting, done). The server
@@ -294,6 +332,45 @@ export const queries = {
         (page) => listChiefOfStaffCoverage(ORGANIZATION_ID, ME, page),
         (page) => page.coverage,
       ),
+  }),
+  /**
+   * The apps the person connected, each with whether the Chief of Staff reads it (listChiefOfStaffApps), every page.
+   * Null on an OpenBot from before it reads apps, which doesn't have the address: its section is left off there.
+   */
+  chiefOfStaffApps: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "apps"],
+    queryFn: async () => {
+      try {
+        return await everyPage(
+          (page) => listChiefOfStaffApps(ORGANIZATION_ID, ME, page),
+          (page) => page.apps,
+        );
+      } catch (error) {
+        if (
+          notOffered(error, [
+            "ORGANIZATION_NOT_FOUND",
+            "CHIEF_OF_STAFF_NOT_FOUND",
+          ])
+        )
+          return null;
+        throw error;
+      }
+    },
+  }),
+  /**
+   * The person's morning brief (getMorningBriefSettings): on or off, its time and days. Null on an OpenBot from before
+   * the brief, which doesn't have the address: its section is left off there.
+   */
+  morningBrief: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "morningBrief"],
+    queryFn: async () => {
+      try {
+        return await getMorningBriefSettings(ORGANIZATION_ID, ME);
+      } catch (error) {
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
   }),
   /** The instructions the Chief of Staff works to now. */
   chiefOfStaffInstructions: () => ({
@@ -362,6 +439,54 @@ export const queries = {
       } catch (error) {
         if (notOffered(error, ["BOT_NOT_FOUND", "ORGANIZATION_NOT_FOUND"]))
           return null;
+        throw error;
+      }
+    },
+  }),
+  /**
+   * The server's merged Tasks list (listTaskListEntries): its first page, by rank, with its counts of the whole list,
+   * for each entry's part, speed and place. Null on an OpenBot from before the list, which doesn't have the address:
+   * the Tasks tab then places the same records itself (./task-list.ts). Under `needsYou`, with what it orders.
+   */
+  serverTaskList: () => ({
+    queryKey: [...KINDS.needsYou, "taskList"],
+    queryFn: async () => {
+      try {
+        const page = await listTaskListEntries(ORGANIZATION_ID, ME, {
+          limit: TASK_LIST_PAGE,
+        });
+        return { entries: page.entries, counts: page.counts };
+      } catch (error) {
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
+  }),
+  /**
+   * The app events one check wakes on (listEventWakeUps), oldest first: one page holds a check's at most 20. Asked only
+   * where `deployment.eventWakeUps` is true, as an OpenBot from before them has no such address.
+   */
+  eventWakeUps: (checkInId: string) => ({
+    queryKey: [...KINDS.needsYou, "eventWakeUps", checkInId],
+    queryFn: async () =>
+      (await listEventWakeUps(ORGANIZATION_ID, checkInId)).eventWakeUps,
+  }),
+  /**
+   * One Bot's recent looks (listProactivityActivity), newest first. Null on an OpenBot from before the activity log,
+   * which doesn't have the address: its screen then leaves Recent looks off.
+   */
+  looks: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "looks", botId],
+    queryFn: async () => {
+      try {
+        return (
+          await listProactivityActivity(ORGANIZATION_ID, ME, {
+            botId,
+            limit: RECENT_LOOKS,
+          })
+        ).looks;
+      } catch (error) {
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
         throw error;
       }
     },

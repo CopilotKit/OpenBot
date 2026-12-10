@@ -8,7 +8,12 @@ import type * as React from "react";
 import { createContext, useContext } from "react";
 import { IconChevronLeft, IconPlus } from "@/components/icons";
 import { useConversationBackLabel } from "@/lib/channels/conversation-name";
-import { isOutsideApp, useBackTo, useOpenedFrom } from "@/lib/history-trail";
+import {
+  isOutsideApp,
+  tabCameFrom,
+  useBackTo,
+  useOpenedFrom,
+} from "@/lib/history-trail";
 import { nativeShell } from "@/lib/native-shell/shell";
 import { rootTabOf } from "@/lib/native-shell/tab-stacks";
 import {
@@ -84,7 +89,7 @@ export function PageShell({
 }) {
   // `wide` is the prose column made wider: its class comes after the column's own, and wins.
   const className = width === "wide" ? cn(WIDE_COLUMN, given) : given;
-  const backButton = useBackToOpener(ownBackButton);
+  const backButton = useBackToOpener(useBackToTab(ownBackButton));
   const fallbackBack = useContext(DefaultPageBack);
   /*
    * In the phone app's native shell every page under a tab's root has Back, even one that names
@@ -238,6 +243,22 @@ type BackButton = {
 };
 
 /**
+ * A Back to one tab of a page drawn as tabs (a Bot's, the Chief of Staff's) goes to the tab the
+ * screen was opened from, keeping its own label: from a Bot's Settings tab, a Bot's Skills goes back
+ * to Settings, not to Overview, the tab its Back names. See `tabCameFrom` in lib/history-trail.ts,
+ * which says why. Through the history when that tab is the step before, as every Back here does
+ * (`useBackTo`), so it comes back as it was left; opened from anywhere else, the tab it names.
+ */
+function useBackToTab(own: BackButton | undefined): BackButton | undefined {
+  const router = useRouter({ warn: false });
+  if (!router || !own || own.disabled) return own;
+  const ownPath = router.buildLocation(own.linkProps as never).pathname;
+  const cameFrom = tabCameFrom(router, ownPath);
+  if (!cameFrom || cameFrom === ownPath) return own;
+  return { ...own, linkProps: { to: cameFrom } as unknown as LinkProps };
+}
+
+/**
  * A page opened from inside a conversation goes back to it: its Back bar names the conversation
  * and returns there, in place of the page's own parent (Apps, Skills, Setup) or of no Back at all
  * (a Bot's page, Memory). See `useOpenedFrom` in lib/history-trail.ts, which says why. A page whose
@@ -294,4 +315,5 @@ export {
   PageIntro,
   PageRows,
   PageSection,
+  WHOLE_ROWS,
 } from "./page-parts";

@@ -295,7 +295,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
             const [scout, inbox, ledger] = bots?.links ?? [];
             for (const words of [
               "Scout",
-              "Public",
+              "Everyone in the organization",
               "Research lead",
               "Claude Sonnet 4.5 · High",
             ])
@@ -345,8 +345,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Require SSO": "Off",
               "Action recording": "On",
               "Skill sharing": "On",
-              "Proactivity daily limit":
-                "Up to 48 a day per Bot for each person",
+              "Proactivity daily limit": "Up to 48 looks a day for each person",
               "Stop inactive computers": "After 7 days without use",
               "Only allowed models":
                 "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3-pro",

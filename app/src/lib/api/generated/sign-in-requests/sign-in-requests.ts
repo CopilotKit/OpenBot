@@ -19,6 +19,8 @@ import type {
 
 import type {
   CancelSignInHeaders,
+  CheckSignInHeaders,
+  CheckSignInRequest,
   CreateSignInRequestHeaders,
   CreateSignInRequestRequest,
   FinishSignInHeaders,
@@ -94,7 +96,7 @@ export const getListSignInRequestsUrl = (
 };
 
 /**
- * Return one page of the sign-in requests a person's Bots are waiting on: the ones still open (pending, code_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the sign-in requests a person's Bots are waiting on: the ones still open (pending, code_required, approval_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's open sign-in requests
  */
 export const listSignInRequests = async (
@@ -1091,6 +1093,172 @@ export const useSubmitSignInCode = <
 > => {
   return useMutation(getSubmitSignInCodeMutationOptions(options), queryClient);
 };
+export const getCheckSignInUrl = (
+  organizationId: string,
+  personId: string,
+  signInRequestId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/sign-in-requests/${encodeURIComponent(String(signInRequestId))}/check`;
+};
+
+/**
+ * Once the request is approval_required, read the Bot's page again: after the person approved the sign-in on their phone or opened the link the site emailed, the request moves on to signed_in, or to code_required if the site now asks for a code. With link, that link is opened in the Bot's browser first, only when it is on the site being signed in to. Still waiting leaves the request as it is.
+ * @summary Look again at a sign-in waiting on the person
+ */
+export const checkSignIn = async (
+  organizationId: string,
+  personId: string,
+  signInRequestId: string,
+  headers: CheckSignInHeaders,
+  checkSignInRequest?: CheckSignInRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SignInRequestEnvelope> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<SignInRequestEnvelope>(
+    getCheckSignInUrl(organizationId, personId, signInRequestId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(checkSignInRequest),
+    },
+  );
+};
+
+export const getCheckSignInMutationKey = () => ["checkSignIn"] as const;
+
+export const getCheckSignInMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SignInForbiddenResponse
+    | SignInRequestNotFoundResponse
+    | SignInRequestConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof checkSignIn>>,
+    TError,
+    CheckSignInMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof checkSignIn>>,
+  TError,
+  CheckSignInMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCheckSignInMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof checkSignIn>>,
+    CheckSignInMutationVariables
+  > = (props) => {
+    const { organizationId, personId, signInRequestId, headers, data } =
+      props ?? {};
+
+    return checkSignIn(
+      organizationId,
+      personId,
+      signInRequestId,
+      headers,
+      data,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CheckSignInMutationResult = NonNullable<
+  Awaited<ReturnType<typeof checkSignIn>>
+>;
+export type CheckSignInMutationBody = CheckSignInRequest | undefined;
+export type CheckSignInMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SignInForbiddenResponse
+  | SignInRequestNotFoundResponse
+  | SignInRequestConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type CheckSignInMutationVariables = {
+  organizationId: string;
+  personId: string;
+  signInRequestId: string;
+  headers: CheckSignInHeaders;
+  data?: CheckSignInRequest;
+};
+
+/**
+ * @summary Look again at a sign-in waiting on the person
+ */
+export const useCheckSignIn = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SignInForbiddenResponse
+    | SignInRequestNotFoundResponse
+    | SignInRequestConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof checkSignIn>>,
+      TError,
+      CheckSignInMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof checkSignIn>>,
+  TError,
+  CheckSignInMutationVariables,
+  TContext
+> => {
+  return useMutation(getCheckSignInMutationOptions(options), queryClient);
+};
 export const getUseSavedLoginUrl = (
   organizationId: string,
   personId: string,
@@ -1266,7 +1434,7 @@ export const getTakeOverSignInUrl = (
 };
 
 /**
- * Hand the person the Bot's browser so they sign in themselves, from a request that is pending or waiting on a verification code. The request becomes taken_over and names the control request that hands the browser over.
+ * Hand the person the Bot's browser so they sign in themselves, from a request that is pending, waiting on a verification code, or waiting on the person's approval. The request becomes taken_over and names the control request that hands the browser over.
  * @summary Sign in by hand instead
  */
 export const takeOverSignIn = async (

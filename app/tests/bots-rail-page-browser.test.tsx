@@ -6,8 +6,8 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
-import { marksPlugin } from "./marks-plugin";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
+import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
@@ -545,7 +545,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           await botsPageSection(page, "Shared with you").waitFor();
           await shot(page, `search-before-${width}`, engine, width);
           await main
-            .getByRole("textbox", { name: "Search Bots" })
+            .getByRole("searchbox", { name: "Search Bots" })
             .fill("finance");
           await botsPageSection(page, "Conversations").waitFor();
           const q3 = main.getByRole("link", { name: /Q3 hardware refresh/ });
@@ -576,7 +576,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
             }),
           });
           await panel
-            .getByRole("textbox", { name: "Search Bots" })
+            .getByRole("searchbox", { name: "Search Bots" })
             .fill("invoice");
           await panel
             .getByRole("heading", { name: "Conversations", exact: true })
@@ -609,6 +609,12 @@ describe.skipIf(!asked)("Bots on the strip", () => {
         await page.getByRole("button", { name: "Show sidebar" }).click();
         const sheet = page.getByRole("dialog");
         await stripSection(sheet, "Bots").waitFor();
+        /*
+         * Styled again for the sheet, as the search above is: the page's stylesheet holds only the
+         * classes drawn when it opened, so the sheet had no `fixed` and sat in the page's flow, its
+         * Bots wherever the page above left it and, under CI's load, past the window's foot.
+         */
+        await style(page);
         await shot(page, "narrow-before", engine, NARROW);
         await stripSection(sheet, "Bots").click();
         await shot(page, "narrow-pressed", engine, NARROW);

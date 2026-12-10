@@ -732,6 +732,16 @@ paths:
           description: Only the catalogue, or only the wider directory.
           schema:
             $ref: '#/components/schemas/AppDirectorySource'
+        - name: unavailable
+          in: query
+          description: >-
+            Also list the directory's apps this OpenBot can't connect, after
+            every other entry, each with cannotConnect saying why, so a screen
+            can show them as not available here with no way to add them.
+            Left out, they aren't listed, as before.
+          schema:
+            type: boolean
+            default: false
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -1605,6 +1615,14 @@ components:
         appId:
           type: [string, 'null']
           description: The app it was added as, or null.
+        cannotConnect:
+          type: [string, 'null']
+          description: >-
+            Why this OpenBot can't connect the app, in words to show the
+            person, or null where it can. Set only when the list was asked for
+            with unavailable=true. Such an app can't be added: show it as not
+            available here, with this sentence and no button. Absent means
+            null.
         logo:
           type: [string, 'null']
           description: The address of the app's logo, where it has one.

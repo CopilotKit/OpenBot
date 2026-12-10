@@ -13,6 +13,10 @@ import { cn } from "@/lib/utils";
  * of it are drawn outside, 4px in all. Outside, it is measured against what the button stands on,
  * which tokens/tests/contrast.test.ts holds at 3:1. Half strength (`ring-ring/50`) was 1.75:1 on the
  * page in light, and a ring drawn inside would sit on the fill, 2.3:1 on the dark theme's primary.
+ *
+ * `destructive` is a 20% fill in dark, as shadcn's is, and 25% under the pointer: a 10% red over the
+ * dark blue-gray surfaces comes out gray, and 30% would take its words under 4.5:1
+ * (docs/design-system.md, "Status fills").
  */
 const buttonVariants = cva(
   "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-sm font-semibold whitespace-nowrap transition-[color,background-color,border-color,box-shadow,scale,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring active:not-aria-[haspopup]:scale-[0.97] motion-reduce:active:not-aria-[haspopup]:scale-none disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -27,7 +31,7 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
         destructive:
-          "bg-destructive/10 text-destructive hover:bg-destructive/20",
+          "bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/25",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {

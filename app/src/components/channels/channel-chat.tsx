@@ -32,13 +32,13 @@ import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
 import {
-  forgetFirstMessage,
-  putBackFirstMessage,
-} from "@/components/channels/composer/kept-first-message";
-import {
   BotSwitcher,
   useMayChangeBot,
 } from "@/components/channels/composer/bot-switcher";
+import {
+  forgetFirstMessage,
+  putBackFirstMessage,
+} from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
@@ -140,6 +140,8 @@ import {
   keptTranscript,
   transcriptEra,
 } from "@/lib/copilot/kept-transcripts";
+import { holdLiveWindow } from "@/lib/copilot/live-window";
+import { useModelFallbacks } from "@/lib/copilot/model-fallback";
 import {
   askRunEnding,
   askRunGoing,
@@ -210,7 +212,10 @@ import {
 } from "@/lib/desktop/connection-lost";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
+import {
+  conversationModelQueryOptions,
+  modelCatalogueQueryOptions,
+} from "@/lib/models/queries";
 import { useConversationModel } from "@/lib/models/run-model";
 import { nativeShell } from "@/lib/native-shell/shell";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -875,6 +880,15 @@ export function ChannelChat({
   }, [runtimeAgentId, queries]);
   // The Bot waiting to try its model again, said on the turn's live line (`reconnecting.ts`).
   const reconnecting = useReconnecting(agent);
+  // A turn the model declined that the Bot answered on another model, said above that answer.
+  // Subscribed here, before the join below starts, so a reload's replay draws it again. A move that
+  // holds for the conversation is read again by the picker, so it shows the model the next message
+  // runs on, and picking any other puts the conversation back on it.
+  const modelFallbacks = useModelFallbacks(agent, () => {
+    void queryClient.invalidateQueries({
+      queryKey: conversationModelQueryOptions(channel.id).queryKey,
+    });
+  });
 
   /**
    * First-message seed from the compose screen. It is taken once per mount and retained until the
@@ -1027,6 +1041,21 @@ export function ChannelChat({
   useEffect(
     () => () => holdPartOfHistory(channel.threadId, false, historyHolder),
     [channel.threadId, historyHolder],
+  );
+  /*
+   * A CONVERSATION FOLLOWED LIVE KEEPS ITS OLDER STEPS' RESULTS SHORT: a long result a page of
+   * messages back is cut to what its line reads of it, and read back whole when its step is opened
+   * (`live-window.ts`). Where the server puts a run's left-out history back. A turn of 1,712 steps
+   * crashed the tab that followed it (the nightly soak).
+   */
+  useEffect(
+    () =>
+      holdLiveWindow(agent, {
+        allowed: () => pageSizeRef.current !== undefined,
+        threadId: channel.threadId,
+        agentId: runtimeAgentId,
+      }),
+    [agent, channel.threadId, runtimeAgentId],
   );
   /** How many messages of the older pages read so far could not be read: said with the newest's. */
   const olderUnreadable = useRef(0);
@@ -4279,12 +4308,12 @@ export function ChannelChat({
             /*
              * A run on a connection that stopped working is refused, so this is drawn under the
              * latest refusal as well as under `stopped`; it draws nothing unless the server says
-             * the conversation's connection stopped.
+             * the conversation's connection stopped. A Bot that takes no model pick (an agent
+             * connected over AG-UI) gets the same card when its run ended in the server's very
+             * sentence: OpenBot's gateway refuses its model calls in those words.
              */
             stoppedNotice={
-              runError?.code === BOT_KEY_REFUSED ||
-              ((runError !== null || refused.refusals.size > 0) &&
-                picksModel) ? (
+              runError !== null || refused.refusals.size > 0 ? (
                 <>
                   {/*
                    * The Bot's agent refused its key: the way to the key, under the turn, for
@@ -4293,17 +4322,17 @@ export function ChannelChat({
                   {runError?.code === BOT_KEY_REFUSED ? (
                     <BotKeyRefusedNotice botId={runtimeAgentId} />
                   ) : null}
-                  {(runError !== null || refused.refusals.size > 0) &&
-                  picksModel ? (
-                    <StoppedConnectionNotice
-                      channelId={channel.id}
-                      onChooseModel={() => openComposerModelPicker()}
-                      said={[
-                        ...(runError !== null ? [runError.message] : []),
-                        ...refused.refusals.values(),
-                      ]}
-                    />
-                  ) : null}
+                  <StoppedConnectionNotice
+                    channelId={channel.id}
+                    onChooseModel={
+                      picksModel ? () => openComposerModelPicker() : undefined
+                    }
+                    onlyWhenSaid={!picksModel}
+                    said={[
+                      ...(runError !== null ? [runError.message] : []),
+                      ...refused.refusals.values(),
+                    ]}
+                  />
                 </>
               ) : undefined
             }
@@ -4323,6 +4352,7 @@ export function ChannelChat({
             stoppedDismissed={stoppedDismissal.dismissed}
             onDismissStopped={stoppedDismissal.dismiss}
             reconnecting={reconnecting}
+            modelFallbacks={modelFallbacks}
             /*
              * What the server says this conversation waits on: a Bot its Bot asked, a routine.
              * Hidden while this tab's own turn is going, which already shows itself and would

@@ -1,3 +1,4 @@
+import { appName, brokeredApp } from "./app-name";
 import {
   ARTIFACT_COMMENT_REPLY_TOOL,
   ARTIFACT_COMMENT_RESOLVE_TOOL,
@@ -118,8 +119,35 @@ export function readToolName(given: string, running = false): ToolName {
       : undefined;
     if (words) return { label: running ? words.running : words.done };
   }
+  // OpenBot settings' tools that act on another service, named for what they do there.
+  if (rawServer === SETTINGS_APP) {
+    const tool = rest.join("__");
+    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool)
+      ? SETTINGS_ELSEWHERE_TOOLS[tool]
+      : undefined;
+    if (words) return { label: running ? words.running : words.done };
+  }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+
+/**
+ * OpenBot settings' tools that work on another service through the person's own connection to it,
+ * named for the moment and for afterwards: "Saving code to GitHub", "Saved code to GitHub". Read as
+ * any app's tool they said "Save code to github" beside "OpenBot settings", which names neither
+ * GitHub nor the settings they don't change.
+ */
+const SETTINGS_ELSEWHERE_TOOLS: Readonly<
+  Record<string, { running: string; done: string }>
+> = {
+  get_code_from_github: {
+    running: "Getting code from GitHub",
+    done: "Got code from GitHub",
+  },
+  save_code_to_github: {
+    running: "Saving code to GitHub",
+    done: "Saved code to GitHub",
+  },
+};
 
 /** The key of OpenBot's own Routines app (`ALWAYS_ON_APP` on the server). */
 const ROUTINES_APP = "routines";
@@ -143,14 +171,8 @@ const ROUTINES_SCREEN_TOOLS: Readonly<
     running: "Removing a check-in",
     done: "Removed a check-in",
   },
-};
-
-/**
- * OpenBot's own apps whose names are not their keys in words: `openbot-settings` would read
- * "Openbot Settings". Named as the catalogue names them.
- */
-const OWN_APP_NAMES: Readonly<Record<string, string>> = {
-  "openbot-settings": "OpenBot settings",
+  // Look now on the Chief of Staff's page, or Run now on any proactive check.
+  run_check_in: { running: "Starting a look", done: "Started a look" },
 };
 
 /**
@@ -229,19 +251,16 @@ export function appToolName(server: string, tool: string): ToolName {
   const said = nameInWords(label);
   return named
     ? { label: said }
-    : { label: said, detail: OWN_APP_NAMES[server] ?? server };
+    : { label: said, detail: connectorName(server) };
 }
 
 /**
  * The connector a server key names, the way a person would say it: "google-drive" as "Google
- * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone.
+ * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone. The one naming
+ * rule, `appName` in `./app-name`, from the key alone.
  */
 export function connectorName(server: string): string {
-  const own = OWN_APP_NAMES[server];
-  if (own) return own;
-  return wordsOf(brokeredApp(server) ?? server)
-    .map((word) => word[0]?.toUpperCase() + word.slice(1))
-    .join(" ");
+  return appName(server);
 }
 
 /**
@@ -355,8 +374,14 @@ function settingsAsk(
       return createBotAsk(args, target);
     case "write_skill":
       return writeSkillAsk(target);
+    case "save_code_to_github":
+      return saveCodeAsk(args, target);
+    case "get_code_from_github":
+      return "get code from GitHub";
     case "manage_bot":
-      return manageBotAsk(asked, botNamed(target));
+      return manageBotAsk(asked, botNamed(target), templateNamed(target));
+    case "report_a_bug":
+      return "send a bug report to OpenBot by CopilotKit";
     case "share_bot":
       return shareBotAsk(asked, botNamed(target));
     case "update_organization_settings":
@@ -434,6 +459,7 @@ function settingsAsk(
           add_source: `let ${bot || "a Bot"} learn from an app`,
           sync_source: "read a memory source now",
           remove_source: "remove a memory source",
+          bring_over: "bring your memory over from another assistant",
         }[String(asked)] ?? "change your memory"
       );
     }
@@ -475,13 +501,17 @@ function settingsAsk(
     }
     case "manage_my_connections": {
       // A Bot's browser by the name its preview gives (`change.bot`).
-      if (asked === "reset_bot_browser") {
+      if (asked === "reset_bot_browser" || asked === "sign_out_of_site") {
         const change =
           target && typeof target === "object"
             ? (target as { change?: { bot?: { name?: unknown } } }).change
             : undefined;
         const name =
           typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+        if (asked === "sign_out_of_site")
+          return name
+            ? `sign ${name} out of a site`
+            : "sign a Bot out of a site";
         return name ? `reset ${name}'s browser` : "reset a Bot's browser";
       }
       return (
@@ -509,6 +539,33 @@ function settingsAsk(
           leave_organization: "leave this organization",
           create_organization: "make a new organization",
         }[String(asked)] ?? "change which organizations you're in"
+      );
+    case "manage_chief_of_staff":
+      return (
+        {
+          set_up: "set up your Chief of Staff",
+          change_coverage: "change which Bots your Chief of Staff hears from",
+          change_instructions: "change your Chief of Staff's instructions",
+          reset_instructions: "reset your Chief of Staff's instructions",
+        }[String(asked)] ?? "change your Chief of Staff"
+      );
+    case "manage_tasks_list":
+      return (
+        {
+          mark_done: "mark a task done",
+          keep_open: "keep a task open",
+        }[String(asked)] ?? "change your Tasks list"
+      );
+    case "manage_morning_brief":
+      return "change your morning brief";
+    case "manage_enterprise_history":
+      return (
+        {
+          sync_now: "sync enterprise history now",
+          pause: "pause the hourly enterprise history sync",
+          resume: "resume the hourly enterprise history sync",
+          disconnect: "disconnect enterprise history",
+        }[String(asked)] ?? "change your organization's enterprise history"
       );
     case "manage_app_for_org":
       return (
@@ -567,6 +624,8 @@ function routinesAsk(tool: string, target: unknown): string | undefined {
       return name ? `change the check-in ${name}` : "change a check-in";
     case "delete_check_in":
       return name ? `remove the check-in ${name}` : "remove a check-in";
+    case "run_check_in":
+      return name ? `have ${name} look now` : "have a check-in look now";
     default:
       return undefined;
   }
@@ -582,12 +641,31 @@ function botNamed(target: unknown): string {
 }
 
 /**
- * What `manage_bot` asks to do, as the Bot page's Manage section says it: "delete Scout", "pin
- * Scout to your list". A preview with no Bot's name says "a Bot".
+ * The template a new Bot is made from, by the name its preview gives (`change.after.template`), or
+ * "" for none.
  */
-function manageBotAsk(action: unknown, name: string): string {
+function templateNamed(target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { after?: { template?: { name?: unknown } } } })
+          .change
+      : undefined;
+  const name = change?.after?.template?.name;
+  return typeof name === "string" ? name.trim() : "";
+}
+
+/**
+ * What `manage_bot` asks to do, as the Bot page's Manage section says it: "delete Scout", "pin
+ * Scout to your list". A preview with no Bot's name says "a Bot". A new Bot from a template, as the
+ * Templates tab says it: "make a new Bot from the Plan my day template".
+ */
+function manageBotAsk(action: unknown, name: string, template = ""): string {
   const bot = name || "a Bot";
   switch (action) {
+    case "from_template":
+      return template
+        ? `make a new Bot from the ${template} template`
+        : "make a new Bot from a template";
     case "pause":
       return `pause ${bot} for you`;
     case "resume":
@@ -610,6 +688,15 @@ function manageBotAsk(action: unknown, name: string): string {
       return `let ${bot} hand work to another Bot`;
     case "stop_handoff":
       return `stop ${bot} handing work to another Bot`;
+    // A Bot's Proactivity page, as it says it: what it has learned, Useful and Not useful, Turn back on.
+    case "read_proactivity":
+      return `read ${name ? `${name}'s` : "a Bot's"} proactivity`;
+    case "teach_proactivity":
+      return `teach ${bot} what's worth raising`;
+    case "rate_raised":
+      return `tell ${bot} whether what it raised was useful`;
+    case "turn_proactivity_back_on":
+      return `turn ${name ? `${name}'s` : "a Bot's"} proactivity back on`;
     default:
       return `change ${bot}`;
   }
@@ -664,6 +751,43 @@ function writeSkillAsk(target: unknown): string {
   return change.before.skill
     ? `change your skill /${slug}`
     : `write a new skill, /${slug}`;
+}
+
+/**
+ * What `save_code_to_github` asks to do: "save code to fix/login on GitHub", by the branch its plan
+ * names (`change.after.branch`) or the one asked for. A save that moves the branch off commits on
+ * GitHub says so in the title too, since those commits leave the branch: "…, replacing its history".
+ * The plan says it (`change.after.replaces`); before there is one, asking for it (`replaceHistory`)
+ * does. A saved rule names no branch: "save code to GitHub".
+ */
+function saveCodeAsk(args: unknown, target: unknown): string {
+  const plan =
+    target && typeof target === "object"
+      ? (
+          target as {
+            change?: { after?: { branch?: unknown; replaces?: unknown } };
+          }
+        ).change?.after
+      : undefined;
+  const asked =
+    args && typeof args === "object"
+      ? (args as { branch?: unknown; replaceHistory?: unknown })
+      : {};
+  const branch =
+    typeof plan?.branch === "string" && plan.branch.trim()
+      ? plan.branch.trim()
+      : typeof asked.branch === "string"
+        ? asked.branch.trim()
+        : "";
+  const replaces = plan
+    ? Boolean(plan.replaces)
+    : asked.replaceHistory === true;
+  const where = branch
+    ? `save code to ${branch} on GitHub`
+    : "save code to GitHub";
+  return replaces
+    ? `${where}, replacing ${branch ? "its" : "a branch's"} history`
+    : where;
 }
 
 /** What `share_bot` asks to do, as the Bot's Sharing page says it: "publish Scout". */
@@ -1553,6 +1677,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     running: "Reading what your Bots found",
     done: "Read what your Bots found",
   },
+  // What is under way for the person: tasks finished, failed or stalled, approvals waiting, failed runs
+  // and broken app connections (`openbot_read_in_flight`, offered where the tool above is).
+  openbot_read_in_flight: {
+    running: "Reading what's under way",
+    done: "Read what's under way",
+  },
   [DELEGATE_TOOL]: { running: "Starting a task", done: "Started a task" },
   [FOLLOW_UP_TOOL]: {
     running: "Telling a task more",
@@ -1755,6 +1885,25 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   clear_next_step: {
     running: "Clearing a next step",
     done: "Cleared a next step",
+  },
+  // A Chief of Staff keeping back something its Bots raised, with the reason Activity shows.
+  openbot_hold_back_next_step: {
+    running: "Holding back a next step",
+    done: "Held back a next step",
+  },
+  // The morning brief: the Chief of Staff writing it, and its card, which OpenBot says.
+  openbot_post_morning_brief: {
+    running: "Writing the morning brief",
+    done: "Wrote the morning brief",
+  },
+  openbot_morning_brief: {
+    running: "Posting the morning brief",
+    done: "Morning brief",
+  },
+  // A look that raised something: its card, which OpenBot says in the Chief of Staff's conversation.
+  openbot_look_raised: {
+    running: "Posting what the look found",
+    done: "What the look found",
   },
 
   // Goals. The `*_responsibility` names are what a goal's tools were called before they said goal,
@@ -2010,18 +2159,8 @@ export function answersTheModel(name: string): boolean {
  * broker a deployment buys through is an administrator's fact, on the Bot's access page.
  *
  * Only the prefix is removed, never the app. "Gmail" is what was acted upon and stays legible.
+ * `brokeredApp` lives with the one naming rule, in `./app-name`.
  */
-function brokeredApp(server: string): string | null {
-  for (const prefix of BROKER_PREFIXES) {
-    if (!server.startsWith(prefix)) continue;
-    const app = server.slice(prefix.length);
-    return app.length > 0 ? app : null;
-  }
-  return null;
-}
-
-/** The brokers whose apps this deployment keys `<broker>-<app>`. See `server/src/plugins/access.ts`. */
-const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
 
 /**
  * `routines` and `routine` are the same word for this purpose.

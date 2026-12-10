@@ -77,6 +77,12 @@ export type DeploymentCapabilities = {
    */
   midTurnMessages?: boolean;
   /**
+   * Whether an event from an app can wake a Bot's proactive check (the Event wake-ups operations).
+   * Absent from a server older than it, where a check looks only on its schedule, and a Bot's
+   * Proactivity tab offers no Wakes when.
+   */
+  eventWakeUps?: boolean;
+  /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
    * older than it, which ignores `search`: there the box narrows only the rows already loaded.
@@ -189,7 +195,17 @@ export type DeploymentCapabilities = {
    * beside the Bots. False from a server that doesn't say: there the Bots search finds Bots alone.
    */
   conversationSearchWords?: boolean;
+  /**
+   * The event sources whose events this OpenBot matches to a goal's subscriptions
+   * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
+   * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
+   * before it did.
+   */
+  goalEventSources?: readonly string[];
 };
+
+/** What a server too old to say `goalEventSources` matches to a goal's subscriptions: GitHub's events. */
+export const GOAL_EVENT_SOURCES_BEFORE: readonly string[] = ["github"];
 
 /**
  * Whether this page shows the OpenBot on this computer inside OpenBot Desktop. There a request is admitted by the
@@ -510,6 +526,7 @@ export function deploymentCapabilitiesQueryOptions() {
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
+        eventWakeUps: body.eventWakeUps === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
@@ -517,6 +534,11 @@ export function deploymentCapabilitiesQueryOptions() {
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
         conversationSearchWords: body.conversationSearchWords === true,
+        goalEventSources: Array.isArray(body.goalEventSources)
+          ? body.goalEventSources.filter(
+              (source): source is string => typeof source === "string",
+            )
+          : GOAL_EVENT_SOURCES_BEFORE,
         ...originOf(body.artifactsUrl),
       };
     },
@@ -618,6 +640,18 @@ export function useOffersBugReports(
 }
 
 /**
+ * The event sources this OpenBot matches to a goal's subscriptions (`goalEventSources`). Undefined
+ * while the answer is on its way, so nothing is offered, or called broken, before it is known.
+ */
+export function useGoalEventSources(): readonly string[] | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isError) return GOAL_EVENT_SOURCES_BEFORE;
+  return capabilities.data
+    ? (capabilities.data.goalEventSources ?? GOAL_EVENT_SOURCES_BEFORE)
+    : undefined;
+}
+
+/**
  * Whether a conversation's Bot can be changed here: true only once the server has said so. False
  * while the answer is on its way and from a server that doesn't say, which refuses it.
  */
@@ -643,6 +677,15 @@ export function useConversationSearchWords(): boolean {
 export function useMidTurnMessages(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.midTurnMessages === true;
+}
+
+/**
+ * Whether app events can wake a Bot's proactive check here: true only once the server has said so,
+ * so an older server is never asked for wake-ups it doesn't have.
+ */
+export function useEventWakeUps(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.eventWakeUps === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

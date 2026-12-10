@@ -31,6 +31,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -170,7 +171,7 @@ export function SentInvitationsSection({
         the first page. Shown once there is an invitation to search, or something typed.
       */}
       {search || query || rows.length > 0 ? (
-        <Input
+        <SearchInput
           aria-label="Search invitations"
           className="mt-4"
           maxLength={SEARCH_MAX}

@@ -417,7 +417,7 @@ describe("the Conversations page", () => {
       view.container.querySelectorAll('[data-slot="unread-dot"]'),
     ).toHaveLength(1);
     expect(
-      view.getByRole("textbox", { name: "Search conversations" }),
+      view.getByRole("searchbox", { name: "Search conversations" }),
     ).toBeTruthy();
     expect(newConversationLinks(view.container)).toEqual(["/channel/new"]);
   });
@@ -1138,7 +1138,7 @@ describe("the Bots tab in the shell", () => {
     expect(
       within(header).getByRole("button", { name: "Account" }),
     ).toBeTruthy();
-    expect(view.getByRole("textbox", { name: "Search Bots" })).toBeTruthy();
+    expect(view.getByRole("searchbox", { name: "Search Bots" })).toBeTruthy();
   });
 
   // The tab has no page of its own to hold New Bot's sheet, so it holds the one the Bots page uses.
@@ -1297,7 +1297,7 @@ describe("searching the Chats tab", () => {
     ]);
     const { view } = renderApp("/conversations");
     await view.findByText("Trip to Lisbon");
-    const field = view.getByRole("textbox", { name: "Search conversations" });
+    const field = view.getByRole("searchbox", { name: "Search conversations" });
     // The keyboard does not come up by itself as the tab opens.
     expect(document.activeElement).not.toBe(field);
     await searchesInPlace(view, field, "No conversations match your search");

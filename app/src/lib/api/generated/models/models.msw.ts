@@ -265,6 +265,18 @@ export const getMakeAiConnectionDefaultResponseMock =
     connectedAt: "2026-11-23T09:00:00.000Z",
   });
 
+export const getCheckAiConnectionResponseMock = (): AiConnectionEntry => ({
+  id: "openai",
+  provider: "openai",
+  login: "api-key",
+  model: null,
+  endpointHost: null,
+  isDefault: false,
+  ready: true,
+  problem: null,
+  connectedAt: "2026-11-23T09:00:00.000Z",
+});
+
 export const getStartAiSignInResponseMock = (): AiSignIn => ({
   id: "Y2xhdWRlLXNpZ24taW4",
   provider: "anthropic",
@@ -353,6 +365,19 @@ export const getConnectPersonalAiConnectionResponseMock =
   });
 
 export const getMakePersonalAiConnectionDefaultResponseMock =
+  (): AiConnectionEntry => ({
+    id: "openai",
+    provider: "openai",
+    login: "api-key",
+    model: null,
+    endpointHost: null,
+    isDefault: false,
+    ready: true,
+    problem: null,
+    connectedAt: "2026-11-23T09:00:00.000Z",
+  });
+
+export const getCheckPersonalAiConnectionResponseMock =
   (): AiConnectionEntry => ({
     id: "openai",
     provider: "openai",
@@ -887,6 +912,36 @@ export const getMakeAiConnectionDefaultMockHandler = (
   );
 };
 
+export const getCheckAiConnectionMockHandler = (
+  overrideResponse?:
+    | AiConnectionEntry
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; connectionId: string }>
+        >[0],
+      ) => Promise<AiConnectionEntry> | AiConnectionEntry),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; connectionId: string }>(
+    "*/api/v2/organizations/:organizationId/ai-connections/:connectionId/check",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; connectionId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getCheckAiConnectionResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getStartAiSignInMockHandler = (
   overrideResponse?:
     | AiSignIn
@@ -1135,6 +1190,48 @@ export const getMakePersonalAiConnectionDefaultMockHandler = (
     options,
   );
 };
+
+export const getCheckPersonalAiConnectionMockHandler = (
+  overrideResponse?:
+    | AiConnectionEntry
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            personId: string;
+            connectionId: string;
+          }>
+        >[0],
+      ) => Promise<AiConnectionEntry> | AiConnectionEntry),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{
+    organizationId: string;
+    personId: string;
+    connectionId: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/ai-connections/:connectionId/check",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          personId: string;
+          connectionId: string;
+        }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getCheckPersonalAiConnectionResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getModelsMock = () => [
   getGetModelCatalogueMockHandler(),
   getGetModelChoiceMockHandler(),
@@ -1152,6 +1249,7 @@ export const getModelsMock = () => [
   getConnectAiConnectionMockHandler(),
   getRemoveAiConnectionMockHandler(),
   getMakeAiConnectionDefaultMockHandler(),
+  getCheckAiConnectionMockHandler(),
   getStartAiSignInMockHandler(),
   getGetAiSignInMockHandler(),
   getFinishAiSignInMockHandler(),
@@ -1159,4 +1257,5 @@ export const getModelsMock = () => [
   getConnectPersonalAiConnectionMockHandler(),
   getRemovePersonalAiConnectionMockHandler(),
   getMakePersonalAiConnectionDefaultMockHandler(),
+  getCheckPersonalAiConnectionMockHandler(),
 ];

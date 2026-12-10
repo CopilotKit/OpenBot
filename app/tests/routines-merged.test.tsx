@@ -217,6 +217,11 @@ function draw(scope: string | null = "expenses") {
         path: "/bots/$agentId/routines",
         component: () => <RoutinesList agentId={agentId} />,
       }),
+      createRoute({
+        getParentRoute: () => root,
+        path: "/bots/$agentId/proactivity",
+        component: () => null,
+      }),
     ]),
   });
   return render(
@@ -238,7 +243,7 @@ test("only this Bot's goals are listed, each as a goal with its outcome", async 
   expect(view.queryByText("Keep the wiki fresh")).toBeNull();
 });
 
-test("a routine, a goal and a check-in are one list, each in four parts", async () => {
+test("a routine and a goal are one list, and the Bot's proactive checks are one row to its Proactivity tab", async () => {
   serving({
     routines: [routine("r1", "expenses")],
     checkIns: [checkIn("c1", "expenses", "The launch brief")],
@@ -253,12 +258,13 @@ test("a routine, a goal and a check-in are one list, each in four parts", async 
   ).toBeTruthy();
   // A goal, as above.
   expect(view.getByText("Reconcile receipts")).toBeTruthy();
-  // A check-in: what it watches, how often, and that it only tells you.
-  const checkInRow = view
-    .getByText("The launch brief")
-    .closest("a, button") as HTMLElement;
-  expect(within(checkInRow).getByText("Proactive")).toBeTruthy();
-  expect(checkInRow.textContent).toContain("Once a day · Tells you");
+  // A proactive check is not a routine: it lives on the Bot's Proactivity tab, one row away.
+  expect(view.queryByText("The launch brief")).toBeNull();
+  const pointer = (await view.findByText("Proactivity")).closest(
+    "a",
+  ) as HTMLElement;
+  expect(pointer.getAttribute("href")).toBe("/bots/expenses/proactivity");
+  expect(pointer.textContent).toContain("Proactive. Once a day.");
   // One list: no heading names a kind.
   expect(view.queryByRole("heading", { name: /Goals|Check-ins/ })).toBeNull();
 });
@@ -529,10 +535,11 @@ test("every kind of row is one link or button with a chevron, with no control in
   });
   const view = draw();
   await view.findByText("Post the standup summary.");
+  await view.findByText("Proactivity");
   for (const text of [
     "Post the standup summary.",
     "Reconcile receipts",
-    "The launch brief",
+    "Proactivity",
   ]) {
     const row = view.getByText(text).closest("a, button") as HTMLElement;
     expect(row).not.toBeNull();

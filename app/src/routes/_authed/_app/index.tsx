@@ -16,6 +16,10 @@ import {
   toAgentOptions,
 } from "@/components/channels/composer";
 import { heldFileOf } from "@/components/channels/composer/attachments";
+import {
+  handDraftOn,
+  takeDraft,
+} from "@/components/channels/composer/saved-draft";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
@@ -27,13 +31,14 @@ import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
-import { firstConversationGreeting } from "@/lib/auth/greeting";
+import { firstConversationGreeting, wroteInAny } from "@/lib/auth/greeting";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   beginPendingStart,
   endPendingStart,
   onFailedStart,
   pendingStartPath,
+  startDraftKey,
   stashFailedStart,
   takeFailedStart,
 } from "@/lib/channels/pending-start";
@@ -87,7 +92,7 @@ function Greeting() {
   const choose = () =>
     firstConversationGreeting(
       user,
-      channels.isSuccess && channels.data.length === 0,
+      channels.isSuccess && !wroteInAny(channels.data),
     );
   // Whether the list was still on its way when the page drew, so the line has to be kept for it.
   const [waits] = useState(() => channels.isPending);
@@ -222,6 +227,8 @@ function RouteComponent() {
   const typed = useRef(false);
   /* The message box's area, which the orb's field behind the page follows. */
   const area = useRef<HTMLDivElement>(null);
+  /* All of Home, where a file let go anywhere goes to the box. */
+  const page = useRef<HTMLDivElement>(null);
   const intro = useHomeIntro();
   /*
    * The placeholder's code, fetched while home is open, so Send draws it at once. It is split into
@@ -314,6 +321,15 @@ function RouteComponent() {
         pickFor,
       });
     } catch (caught) {
+      /*
+       * What was typed in the placeholder's box while the Bot was picked comes back too: after the
+       * message it followed, or, for a starter task (whose words were never in the box), into the
+       * box's own draft, after whatever the person had written there.
+       */
+      if (starter) handDraftOn(startDraftKey(pendingId), draftKey);
+      const after = starter
+        ? { text: "", files: [] }
+        : await takeDraft(startDraftKey(pendingId));
       stashFailedStart(
         starter
           ? {
@@ -321,14 +337,17 @@ function RouteComponent() {
               error: failureOf(caught, "Couldn't start that task. Try again."),
             }
           : {
-              text: draft.text,
+              text: [draft.text, after.text].filter(Boolean).join("\n\n"),
               error: failureOf(
                 caught,
                 "Couldn't start the conversation. Try again.",
               ),
-              files: draft.attachments
-                .map(heldFileOf)
-                .filter((file) => file !== undefined),
+              files: [
+                ...draft.attachments
+                  .map(heldFileOf)
+                  .filter((file) => file !== undefined),
+                ...after.files,
+              ],
             },
       );
       if (router.state.location.pathname === pendingStartPath(pendingId))
@@ -358,7 +377,8 @@ function RouteComponent() {
   };
 
   return (
-    <div className="relative flex flex-1 min-h-0 w-full flex-col">
+    // All of Home takes a dropped file, as the box does (`dropArea`).
+    <div className="relative flex flex-1 min-h-0 w-full flex-col" ref={page}>
       {/*
        * The toggle bar floats over the top of the scrolling area rather than above it, so the
        * orb's field runs to the pane's top edge. Drawn above it, the field stopped 80px down
@@ -469,6 +489,7 @@ function RouteComponent() {
                 key={`${restores}:${lockedBot?.id ?? ""}`}
                 // Files wait in the box until the message has a conversation to go to; see `startBehind`.
                 holdsFilesUntilSent
+                dropArea={page}
                 // An unsent first message stays in the box when somebody looks elsewhere: each Bot's
                 // box keeps its own.
                 draftKey={draftKey}

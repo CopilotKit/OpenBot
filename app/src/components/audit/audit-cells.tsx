@@ -21,6 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { statusWash, statusWashHover } from "@/components/ui/status-tint";
 import {
   type AuditOutcome,
   changeOutcomeOf,
@@ -742,6 +743,10 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
     notConnectedText(event) ??
     (heldForReview(event) ? "Waiting for a person" : undefined) ??
     CHANGE_OUTCOME_WORDS[changeOutcomeOf(payload) ?? ""] ??
+    // A subtask its turn's stop ended is stopped, as its row in the conversation says: not a failure.
+    (event.eventType === "agent.subagent_failed" && payload.reason === "stopped"
+      ? "Stopped"
+      : undefined) ??
     (legacy ? undefined : DECISIONS[event.eventType]) ??
     (outcome === "refused"
       ? "Blocked"
@@ -760,7 +765,8 @@ const NOT_CARRIED_OUT_WORDS: Readonly<Record<string, string>> = {
 /** The checks just before an allowed action ran, in a person's words. The server's are the Bot's. */
 const RECHECK_WORDS: readonly (readonly [RegExp, string])[] = [
   [
-    /has not been given the tool/i,
+    // The tool by its stored name ("the tool notes/create_note"), or in words since Dec 2026 ("“Create note” on Notes").
+    /has not been given (?:the tool |“)/i,
     "The Bot no longer had this action when it came to run.",
   ],
   [
@@ -1689,8 +1695,8 @@ export const OUTCOME_MARK: Record<AuditOutcome, string> = {
 
 /** The faint tint on rows worth stopping at. Allowed rows stay plain. */
 export const OUTCOME_ROW: Record<AuditOutcome, string> = {
-  refused: "bg-destructive/5 hover:bg-destructive/10",
-  "did-not-happen": "bg-warning/5 hover:bg-warning/10",
+  refused: `${statusWash.destructive} ${statusWashHover.destructive}`,
+  "did-not-happen": `${statusWash.warning} ${statusWashHover.warning}`,
   allowed: "",
 };
 
