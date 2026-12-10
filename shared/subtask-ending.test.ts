@@ -25,8 +25,7 @@ import { type SubtaskEndingKind, subtaskEnding } from "./subtask-ending";
  * walked the answers the real producers give. This one does, and no answer here may fall through to
  * `unrecognised`, the kind kept for an answer nobody is known to give.
  *
- * Strings that live outside this repository are copied verbatim from their producer, named beside
- * each. The server's own test imports `subtaskEnding` and checks the server's producers against it
+ * The server's and the runtime's strings are copied verbatim from their producer, named beside each. The server's own test imports `subtaskEnding` and checks the server's producers against it
  * directly, so a producer that changes its words goes red there.
  */
 const THREAD = "55569917-dab5-85b7-81b6-84d597211f6e";
