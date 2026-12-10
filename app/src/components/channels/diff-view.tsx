@@ -339,7 +339,7 @@ export function DiffBody({
  * THE CODE BLOCK'S OWN FRAME, NAMED AS STREAMDOWN NAMES ITS PARTS. Drawn as `CodingFrame` draws one
  * (Streamdown's sidebar-coloured block, its header, and the body on the page's background), and
  * marked with Streamdown's `data-streamdown` names, so the one rule that draws a reply's code block
- * on a single surface (styles.css, `[data-reply-prose]`) draws this one the same: a diff in a reply
+ * on a single surface (bot-markdown.css, `[data-streamdown="code-block"]`) draws this one the same: a diff in a reply
  * sits beside the Python block above it as one of the same family.
  */
 export function DiffFrame({

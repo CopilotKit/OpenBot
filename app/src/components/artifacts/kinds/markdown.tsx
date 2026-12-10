@@ -36,7 +36,7 @@ const STORED_IMAGE =
 
 /**
  * A document's words, set as a page: the typeset rules a Bot's reply is set by (`typeset.css`, tuned
- * for a document by `.typeset-document` in styles.css), with headings and lists drawn bare so those
+ * for a document by `.typeset-document` in bot-markdown.css), with headings and lists drawn bare so those
  * rules reach them, and tables and code as a reply draws them.
  */
 export const DOCUMENT_TYPESET_CLASS = "typeset typeset-reply typeset-document";
