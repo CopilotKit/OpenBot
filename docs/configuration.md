@@ -329,7 +329,7 @@ provider and model each Bot runs:
   },
   "bots": {
     "agent-agno": { "provider": "openai", "model": "gpt-5.5" },
-    "agent-adk": { "provider": "openai", "model": "gpt-4o-mini" }
+    "agent-adk": { "provider": "openai", "model": "gpt-6-luna" }
   }
 }
 ```
@@ -341,7 +341,7 @@ of it:
 2. the Bot's row in this file — what the repository decided;
 3. the provider's `default_model` — what is left when neither says.
 
-Each Bot retains its existing default: for example, `agent-mastra` uses `gpt-4o-mini`, while
+Each Bot retains its existing default: for example, `agent-mastra` uses `gpt-6-luna`, while
 `agent-agno` uses `gpt-5.5`. Editing a Bot's row changes that Bot's default without changing
 another Bot's choice. The Python LangGraph harness also accepts `BOT_PROVIDER=google_genai` as an
 alias for the spec's `google` provider.

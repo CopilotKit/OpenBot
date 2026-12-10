@@ -151,7 +151,7 @@ const organization = answered({
       models: [
         "anthropic/claude-sonnet-4-5",
         "openai/gpt-5.5",
-        "google/gemini-3-pro",
+        "google/gemini-3.1-pro-preview",
       ],
     },
     appAllowlist: { enabled: false, apps: [] },

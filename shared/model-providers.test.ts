@@ -193,7 +193,7 @@ describe("whether a model has to be driven through the Responses API", () => {
 
   test("other providers' models are not OpenAI's problem", () => {
     expect(requiresResponsesApi("claude-sonnet-4-5")).toBe(false);
-    expect(requiresResponsesApi("gemini-2.5-flash")).toBe(false);
+    expect(requiresResponsesApi("gemini-3.8-flash")).toBe(false);
   });
 
   /*
@@ -267,7 +267,7 @@ describe("what a Bot runs from the spec file", () => {
   test("a Bot with an environment that names nothing runs its file row", () => {
     expect(botSettings("agent-langgraph-agui", {})).toEqual({
       provider: "openai",
-      model: "gpt-4o-mini",
+      model: "gpt-6-luna",
     });
     // The engine new Bots run on replaces the built-in agent, which runs the provider's current
     // default, so it starts there too rather than on an older model.
@@ -281,12 +281,12 @@ describe("what a Bot runs from the spec file", () => {
     });
     expect(botSettings("agent-mastra", {})).toEqual({
       provider: "openai",
-      model: "gpt-4o-mini",
+      model: "gpt-6-luna",
     });
     // A Bot the file pairs with a different model than the provider's own default:
     expect(botSettings("agent-adk", {})).toEqual({
       provider: "openai",
-      model: "gpt-4o-mini",
+      model: "gpt-6-luna",
     });
     expect(botSettings("agent-crewai", {})).toEqual({
       provider: "openai",
@@ -320,10 +320,10 @@ describe("what a Bot runs from the spec file", () => {
   test("a blank environment value falls through to the file", () => {
     expect(
       botSettings("agent-adk", { BOT_PROVIDER: "", BOT_MODEL: "" }),
-    ).toEqual({ provider: "openai", model: "gpt-4o-mini" });
+    ).toEqual({ provider: "openai", model: "gpt-6-luna" });
     expect(botSettings("agent-adk", { BOT_MODEL: "   " })).toEqual({
       provider: "openai",
-      model: "gpt-4o-mini",
+      model: "gpt-6-luna",
     });
   });
 
@@ -354,10 +354,10 @@ describe("what a Bot runs from the spec file", () => {
     expect(
       botSettings(
         "agent-antigravity",
-        { BOT_MODEL: " gemini-2.5-pro " },
+        { BOT_MODEL: " gemini-3.1-pro-preview " },
         "google",
       ),
-    ).toEqual({ provider: "google", model: "gemini-2.5-pro" });
+    ).toEqual({ provider: "google", model: "gemini-3.1-pro-preview" });
   });
 
   /** A name nobody has heard of is kept, so the Bot's own refusal can put it in the message. */

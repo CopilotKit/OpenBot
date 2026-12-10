@@ -529,7 +529,7 @@ mod tests {
                     provider: "google".into(),
                     path: "/openbot/model-oauth.json".into(),
                     proxy_token: "proxy".into(),
-                    model: "gemini-3-pro".into(),
+                    model: "gemini-3.1-pro-preview".into(),
                 },
                 ts,
             ),

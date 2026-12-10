@@ -602,7 +602,7 @@ async def test_openai_takes_a_chat_completions_model_with_reasoning_effort(monke
 @pytest.mark.asyncio
 @pytest.mark.parametrize("effort", ["high", None])
 async def test_a_compatible_endpoint_gets_reasoning_effort_on_chat_completions(monkeypatch, effort):
-    choice = {"model": "gemini-3.1-pro", **({"reasoningEffort": effort} if effort else {})}
+    choice = {"model": "gemini-3.1-pro-preview", **({"reasoningEffort": effort} if effort else {})}
     with fake_provider() as (base, bodies):
         monkeypatch.setenv("OPENAI_API_KEY", "synthetic-compatible-key")
         monkeypatch.setenv("OPENAI_BASE_URL", f"{base}/v1")
@@ -611,7 +611,7 @@ async def test_a_compatible_endpoint_gets_reasoning_effort_on_chat_completions(m
 
     [body] = bodies
     assert "messages" in body, "Chat Completions, which every compatible endpoint serves"
-    assert body["model"] == "gemini-3.1-pro"
+    assert body["model"] == "gemini-3.1-pro-preview"
     assert body.get("reasoning_effort") == effort
 
 
@@ -679,7 +679,7 @@ async def test_google_gets_its_thinking_level(monkeypatch, effort):
             {"content": {"parts": [{"text": "google proof"}], "role": "model"}, "finishReason": "STOP", "index": 0}
         ],
         "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2},
-        "modelVersion": "gemini-3.1-pro",
+        "modelVersion": "gemini-3.1-pro-preview",
     }
 
     class Gemini(BaseHTTPRequestHandler):
@@ -704,7 +704,7 @@ async def test_google_gets_its_thinking_level(monkeypatch, effort):
     monkeypatch.setenv("BOT_PROVIDER", "google")
     monkeypatch.setenv("GOOGLE_API_KEY", "synthetic-google")
     monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", f"http://127.0.0.1:{server.server_port}")
-    choice = {"model": "gemini-3.1-pro", **({"reasoningEffort": effort} if effort else {})}
+    choice = {"model": "gemini-3.1-pro-preview", **({"reasoningEffort": effort} if effort else {})}
     try:
         finished(await run(run_body(model=choice)))
     finally:
@@ -713,7 +713,7 @@ async def test_google_gets_its_thinking_level(monkeypatch, effort):
         thread.join()
 
     [request] = captured
-    assert "/models/gemini-3.1-pro:" in request["path"]
+    assert "/models/gemini-3.1-pro-preview:" in request["path"]
     thinking = request["body"].get("generationConfig", {}).get("thinkingConfig")
     if effort is None:
         assert thinking is None
@@ -810,7 +810,7 @@ async def test_without_a_server_choice_the_deployment_model_answers(monkeypatch)
         (" gpt-5.6-terra", True),
         ("\tgpt-6 ", True),
         ("claude-sonnet-4-5", False),
-        ("gemini-2.5-flash", False),
+        ("gemini-3.8-flash", False),
         ("gpt-5.6-luna", True),
         ("gpt-6-astra", True),
         ("gpt-6.1-sol", True),

@@ -3205,7 +3205,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
     test(`a named provider's key asks for no model name, in ${engine}`, async () => {
       const server = new FakeServer("none", true);
       server.list = [
-        connectedEntry("google", "endpoint", "gemini-2.5-pro", true),
+        connectedEntry("google", "endpoint", "gemini-3.1-pro-preview", true),
       ];
       const page = await open(
         "/onboarding?step=ai",
@@ -3246,7 +3246,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             login: "endpoint",
             baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
             // Replaced: the model it already named stays its default.
-            model: "gemini-2.5-pro",
+            model: "gemini-3.1-pro-preview",
             apiKey: "sk-typed-key",
           },
           {
