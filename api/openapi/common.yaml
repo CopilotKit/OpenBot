@@ -696,6 +696,9 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/proactivity/activity: { $ref: './proactivity-activity.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1proactivity~1activity' }
   /api/v2/organizations/{organizationId}/people/{personId}/proactivity/usage: { $ref: './proactivity-activity.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1proactivity~1usage' }
   /api/v2/organizations/{organizationId}/people/{personId}/proactivity/held-back/{itemId}/raise: { $ref: './proactivity-activity.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1proactivity~1held-back~1{itemId}~1raise' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/bot: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1bot' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/apps: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1apps' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/in-flight: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1in-flight' }
   /api/v2/organizations/{organizationId}/assistant-imports: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports' }
   /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}' }
   /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/parts/{partNumber}: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}~1parts~1{partNumber}' }
