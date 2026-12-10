@@ -560,6 +560,32 @@ console.log(JSON.stringify(process.argv.includes("--slurp") ? [response] : respo
         `bun test --changed=${base} ran 1 files; 1 more are named: lib/named.test.ts.`,
       );
       expect(log).not.toContain("ran other.test.ts");
+
+      // A change Bun's graph reaches no test from: its `--changed` runs nothing, which is no
+      // failure, and the named test still runs.
+      const next = write({ "lib/data.json": '{ "answer": 43 }\n' });
+      expect(next).not.toBe(head);
+      const dataOnly = Bun.spawnSync(
+        [process.execPath, join(ROOT, "scripts/ci-run-tests.ts")],
+        {
+          cwd: directory,
+          env: {
+            ...process.env,
+            TESTS: JSON.stringify(["lib/named.test.ts"]),
+            BROWSER_TESTS: "[]",
+            WEBKIT_TESTS: "[]",
+            DESKTOP_BROWSER_TESTS: "[]",
+            CHANGED_BASE: head,
+          },
+        },
+      );
+      const dataLog = `${dataOnly.stdout.toString()}\n${dataOnly.stderr.toString()}`;
+      expect({ exit: dataOnly.exitCode, log: dataLog }).toMatchObject({
+        exit: 0,
+      });
+      expect(dataLog).toContain(
+        `bun test --changed=${head} ran 0 files; 1 more are named: lib/named.test.ts.`,
+      );
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

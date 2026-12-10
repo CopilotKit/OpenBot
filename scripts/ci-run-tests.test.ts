@@ -97,6 +97,8 @@ if (process.env.FAIL_WEBKIT === "1" && process.env.OPENBOT_APP_ENGINE === "webki
           BROWSER_TESTS: "[]",
           WEBKIT_TESTS: "[]",
           DESKTOP_BROWSER_TESTS: JSON.stringify(files),
+          // Not a narrowed suite, whatever the job running this test was given.
+          CHANGED_BASE: "",
           OPENBOT_APP_ENGINE: "",
         },
       },
