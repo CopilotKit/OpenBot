@@ -226,7 +226,7 @@ describe.skipIf(!asked)("enterprise history in a browser", () => {
           const page = await open("/list");
           try {
             await page
-              .getByText(/^Synced \d+ minutes ago$/)
+              .getByText(/^Synced \d+\sminutes\sago$/)
               .waitFor({ timeout: 15_000 });
             expect(await page.getByText("Not connected").count()).toBe(1);
             // Each source beside its own mark: Claude's, and OpenAI's for ChatGPT.
