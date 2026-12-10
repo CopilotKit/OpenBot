@@ -40,8 +40,8 @@ const WINDOW = "has-data-[variant=inset]:bg-window window-pattern";
 /**
  * A sidebar laid on the window as a slab of its own, for each shell's `Sidebar` (`variant="inset"`):
  * the window's 8px at its edges, none beside the page, which it touches, and the slab's own corners,
- * which round the panel inside it too. Where it meets the page, `.window-pattern` in styles.css cuts
- * the design's corners into both.
+ * which round the panel inside it too. Where it meets the page, `.window-pattern` in styles.css
+ * squares both slabs' corners, so the two read as one with the page's edge the line between them.
  */
 export const SIDEBAR_SLAB =
   "sidebar-slab pr-0 *:data-[slot=sidebar-inner]:overflow-hidden *:data-[slot=sidebar-inner]:rounded-lg";

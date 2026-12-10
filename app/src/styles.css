@@ -787,11 +787,10 @@
 }
 
 /*
- * Where the sidebar meets the page the two slabs touch, the page's edge the line between them, and
- * the window dips between their corners at the top and the bottom: the design's window decoration,
- * a gentle curve 30 by 16 on each side while the sidebar is open, a sharper one 30 by 12 while it
- * is folded down to the strip. Each slab's corners there are cut by a mask, so the window shows in
- * the cut as it does everywhere else, dots and all. Only a sidebar laid on the window as a slab
+ * Where the sidebar meets the page the two slabs touch and read as one: the page's edge is the line
+ * between them, and the corners there are square, as the design's Sidebar draws them (the window no
+ * longer dips between the two). Each slab keeps its rounded corners on the window's side only: the
+ * sidebar's on the left, the page's on the right. Only a sidebar laid on the window as a slab
  * (`SIDEBAR_SLAB`, which marks its container `sidebar-slab`) meets the page so; one folded away
  * (Settings, Admin) leaves the page its own corners. On a narrow window the sidebar is a sheet, and
  * none of this applies.
@@ -800,44 +799,6 @@
   border-width: 0;
 }
 @media (width >= 48rem) {
-  .window-pattern {
-    --ear-gentle-tl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 16'%3E%3Cpath d='M30 0C18.9418 0 9.259 5.86532 3.9089 14.5665C3.32283 15.5196 1.66142 15.9961 0 15.9961V16H30Z'/%3E%3C/svg%3E");
-    --ear-gentle-bl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 16'%3E%3Cpath transform='matrix%281 0 0 -1 0 16%29' d='M30 0C18.9418 0 9.259 5.86532 3.9089 14.5665C3.32283 15.5196 1.66142 15.9961 0 15.9961V16H30Z'/%3E%3C/svg%3E");
-    --ear-gentle-tr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 16'%3E%3Cpath transform='matrix%28-1 0 0 1 30 0%29' d='M30 0C18.9418 0 9.259 5.86532 3.9089 14.5665C3.32283 15.5196 1.66142 15.9961 0 15.9961V16H30Z'/%3E%3C/svg%3E");
-    --ear-gentle-br: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 16'%3E%3Cpath transform='matrix%28-1 0 0 -1 30 16%29' d='M30 0C18.9418 0 9.259 5.86532 3.9089 14.5665C3.32283 15.5196 1.66142 15.9961 0 15.9961V16H30Z'/%3E%3C/svg%3E");
-    --ear-sharp-tl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 29.9401 11.6037'%3E%3Cpath d='M19.7194 0C11.9735 0 5.2571 4.40363 1.93518 10.8438C1.67755 11.3432 0.843084 11.5965 0 11.6037H29.9401V0Z'/%3E%3C/svg%3E");
-    --ear-sharp-bl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 29.9401 11.6037'%3E%3Cpath transform='matrix%281 0 0 -1 0 11.6037%29' d='M19.7194 0C11.9735 0 5.2571 4.40363 1.93518 10.8438C1.67755 11.3432 0.843084 11.5965 0 11.6037H29.9401V0Z'/%3E%3C/svg%3E");
-    --ear-sharp-tr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 29.9401 11.6037'%3E%3Cpath transform='matrix%28-1 0 0 1 29.9401 0%29' d='M19.7194 0C11.9735 0 5.2571 4.40363 1.93518 10.8438C1.67755 11.3432 0.843084 11.5965 0 11.6037H29.9401V0Z'/%3E%3C/svg%3E");
-    --ear-sharp-br: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 29.9401 11.6037'%3E%3Cpath transform='matrix%28-1 0 0 -1 29.9401 11.6037%29' d='M19.7194 0C11.9735 0 5.2571 4.40363 1.93518 10.8438C1.67755 11.3432 0.843084 11.5965 0 11.6037H29.9401V0Z'/%3E%3C/svg%3E");
-  }
-  .window-pattern
-    > .peer[data-state="expanded"]:has(> .sidebar-slab)
-    ~ [data-slot="sidebar-inset"],
-  .window-pattern
-    > .peer[data-state="expanded"]
-    > .sidebar-slab
-    > [data-slot="sidebar-inner"] {
-    --ear-w: 30px;
-    --ear-h: 16px;
-    --ear-tl: var(--ear-gentle-tl);
-    --ear-bl: var(--ear-gentle-bl);
-    --ear-tr: var(--ear-gentle-tr);
-    --ear-br: var(--ear-gentle-br);
-  }
-  .window-pattern
-    > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
-    ~ [data-slot="sidebar-inset"],
-  .window-pattern
-    > .peer[data-collapsible="icon"]
-    > .sidebar-slab
-    > [data-slot="sidebar-inner"] {
-    --ear-w: 29.94px;
-    --ear-h: 11.6px;
-    --ear-tl: var(--ear-sharp-tl);
-    --ear-bl: var(--ear-sharp-bl);
-    --ear-tr: var(--ear-sharp-tr);
-    --ear-br: var(--ear-sharp-br);
-  }
   /*
    * Folded down to the strip, the slab is the strip's width and the page meets it, as it does the
    * open sidebar: the primitive leaves room for a margin on both sides of an inset strip.
@@ -853,13 +814,6 @@
     ~ [data-slot="sidebar-inset"] {
     margin-left: 0;
   }
-  /*
-   * Each mask is the two ears, the column between them and the rest of the slab. The rest reaches
-   * 1px into the ears' column: laid edge to edge, the two met on a fraction of a pixel wherever the
-   * ear's width did (the folded ear is 29.94px, and any width does at 125% or 150%), each covered
-   * part of that pixel, and the window showed through as a faint line down the slab. The ears are
-   * solid along that edge, so the overlap changes nothing else.
-   */
   .window-pattern
     > .peer[data-state="expanded"]:has(> .sidebar-slab)
     ~ [data-slot="sidebar-inset"],
@@ -867,20 +821,8 @@
     > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
     ~ [data-slot="sidebar-inset"] {
     border-left-width: 1px;
-    mask-image:
-      var(--ear-tl), var(--ear-bl), linear-gradient(#000 0 0),
-      linear-gradient(#000 0 0);
-    mask-position:
-      0 0,
-      0 100%,
-      100% 0,
-      0 var(--ear-h);
-    mask-size:
-      var(--ear-w) var(--ear-h),
-      var(--ear-w) var(--ear-h),
-      calc(100% - var(--ear-w) + 1px) 100%,
-      var(--ear-w) calc(100% - 2 * var(--ear-h));
-    mask-repeat: no-repeat;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
   }
   .window-pattern
     > .peer[data-state="expanded"]
@@ -890,20 +832,8 @@
     > .peer[data-collapsible="icon"]
     > .sidebar-slab
     > [data-slot="sidebar-inner"] {
-    mask-image:
-      var(--ear-tr), var(--ear-br), linear-gradient(#000 0 0),
-      linear-gradient(#000 0 0);
-    mask-position:
-      100% 0,
-      100% 100%,
-      0 0,
-      100% var(--ear-h);
-    mask-size:
-      var(--ear-w) var(--ear-h),
-      var(--ear-w) var(--ear-h),
-      calc(100% - var(--ear-w) + 1px) 100%,
-      var(--ear-w) calc(100% - 2 * var(--ear-h));
-    mask-repeat: no-repeat;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
   }
 }
 

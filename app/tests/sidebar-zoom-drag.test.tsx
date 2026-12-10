@@ -536,6 +536,88 @@ describe.skipIf(!asked)("the sidebar's edge at any zoom", () => {
         }
       }
     }, 120_000);
+
+    /*
+     * THE SIDEBAR AND THE PAGE MEET AS ONE SLAB. The design drew the window dipping between their
+     * corners where the two touch, cut into both by masks; it no longer does (Figma's Sidebar,
+     * 2026-12-10). Where they touch the corners are square, with nothing of the window between them
+     * and the page's edge the line between the two, and each keeps its rounded corners on the
+     * window's side: the sidebar's on the left, the page's on the right. Read from the shells' own
+     * sidebar and page, open and, for the app's, folded down to the strip.
+     */
+    test(`${shape.name}: the sidebar and the page meet with square corners, nothing of the window between them`, async () => {
+      for (const [engine, browser] of engines) {
+        const page = await open(browser, shape, WIDE);
+        try {
+          const states = shape.strip
+            ? (["expanded", "collapsed"] as const)
+            : (["expanded"] as const);
+          for (const state of states) {
+            if (state === "collapsed") {
+              await page.keyboard.press("ControlOrMeta+b");
+              await page
+                .locator('[data-slot="sidebar"][data-state="collapsed"]')
+                .waitFor();
+            }
+            const seen = await page.evaluate(() => {
+              const corners = (element: HTMLElement) => {
+                const style = getComputedStyle(element);
+                return {
+                  topLeft: style.borderTopLeftRadius,
+                  topRight: style.borderTopRightRadius,
+                  bottomRight: style.borderBottomRightRadius,
+                  bottomLeft: style.borderBottomLeftRadius,
+                  mask:
+                    style.maskImage ||
+                    style.getPropertyValue("-webkit-mask-image") ||
+                    "none",
+                };
+              };
+              const slab = document.querySelector(
+                '[data-slot="sidebar-inner"]',
+              ) as HTMLElement;
+              const inset = document.querySelector(
+                '[data-slot="sidebar-inset"]',
+              ) as HTMLElement;
+              const touch =
+                inset.getBoundingClientRect().left -
+                slab.getBoundingClientRect().right;
+              return {
+                sidebar: corners(slab),
+                page: {
+                  ...corners(inset),
+                  line: getComputedStyle(inset).borderLeftWidth,
+                },
+                gap: Math.round(touch * 2) / 2,
+              };
+            });
+            await shot(page, `${engine}-${shape.name}-slabs-${state}`);
+            expect({ engine, state, ...seen }).toEqual({
+              engine,
+              state,
+              sidebar: {
+                topLeft: "12px",
+                topRight: "0px",
+                bottomRight: "0px",
+                bottomLeft: "12px",
+                mask: "none",
+              },
+              page: {
+                topLeft: "0px",
+                topRight: "12px",
+                bottomRight: "12px",
+                bottomLeft: "0px",
+                mask: "none",
+                line: "1px",
+              },
+              gap: 0,
+            });
+          }
+        } finally {
+          await page.close();
+        }
+      }
+    }, 120_000);
   }
 
   /*
