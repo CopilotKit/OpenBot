@@ -980,7 +980,10 @@ async function summaryFor(
                 .join("")
             : "";
       },
-      run.room.trigger,
+      // The summarizer is sent its instructions and the earlier part alone: the model's window is
+      // its room, where a refusal or the server said it.
+      startingFor(run.at, undefined).window ??
+        Math.max(run.room.trigger, 25_000),
     );
   } catch (error) {
     if (run.signal?.aborted) throw error;

@@ -77,6 +77,12 @@ describe("a provider saying the request is too big", () => {
       limit: 4000,
       requested: 66212,
     });
+    // OpenAI's own answer to gpt-4o-mini on 9 Dec 2026, with the tools counted apart.
+    expect(
+      readOverflow(
+        "This model's maximum context length is 128000 tokens. However, your messages resulted in 149770 tokens (149627 in the messages, 143 in the functions). Please reduce the length of the messages or functions.",
+      ),
+    ).toMatchObject({ part: "input", limit: 128000, requested: 149770 });
     expect(
       readOverflow(
         "This model's maximum context length is 128000 tokens. However, you requested 140000 tokens (125000 in the messages, 5000 in the functions, 10000 in the completion). Please reduce the length of the messages, functions, or completion.",

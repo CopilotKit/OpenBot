@@ -159,8 +159,16 @@ const MOST_SUMMARIES = 200;
 const summaryCache = new Map<string, Promise<string>>();
 
 /**
+ * How long a summary that could not be made stays refused before a step asks for it again: every
+ * step of a long turn sends the same earlier part, and asking a model that refused it on every step
+ * would add a failing request to each.
+ */
+export const FAILED_SUMMARY_MS = 10 * 60 * 1000;
+
+/**
  * The summary of `transcript`, made once and then the same words for every step that sends the same
- * earlier part. A summary that failed is forgotten, so a later step can try again.
+ * earlier part. A summary that failed fails the same way for {@link FAILED_SUMMARY_MS}, and the
+ * engine cuts instead; then a step may ask again.
  */
 export function cachedSummary(
   transcript: string,
@@ -172,7 +180,12 @@ export function cachedSummary(
   if (kept) return kept;
   const made = summarize(transcript, ask, roomTokens);
   summaryCache.set(key, made);
-  made.catch(() => summaryCache.delete(key));
+  made.catch(() => {
+    const timer = setTimeout(() => {
+      if (summaryCache.get(key) === made) summaryCache.delete(key);
+    }, FAILED_SUMMARY_MS);
+    (timer as { unref?: () => void }).unref?.();
+  });
   while (summaryCache.size > MOST_SUMMARIES) {
     const oldest = summaryCache.keys().next().value;
     if (oldest === undefined) break;
