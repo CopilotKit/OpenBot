@@ -113,15 +113,18 @@ export const getTestEventWakeUpResponseMock = (): EventWakeUpTest => ({
       receivedAt: "2026-12-09T16:12:00Z",
       wouldWake: true,
       reason: "A customer says their order arrived broken.",
+      origin: "read",
     },
     {
       summary: "From Weekly Digest: This week in design",
       receivedAt: "2026-12-09T15:40:00Z",
       wouldWake: false,
       reason: "A newsletter, not a customer complaint.",
+      origin: "read",
     },
   ],
   note: null,
+  readFrom: "Gmail",
 });
 
 export const getListEventWakeUpSourcesResponseMock =

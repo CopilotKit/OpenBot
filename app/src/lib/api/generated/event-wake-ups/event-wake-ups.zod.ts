@@ -876,7 +876,7 @@ export const DeleteEventWakeUpHeader = zod.object({
 export const DeleteEventWakeUpResponse = zod.void();
 
 /**
- * Try a draft event and condition against the last few real events of that kind that reached OpenBot for the caller, up to five, newest first, and say which of them would have woken the Bot and why. The same check runs as for a saved wake-up, so each event with a condition costs one small model call and no look. With no condition, every event of the type would wake it. Saves nothing. When none has arrived yet, `events` is empty and `note` says so.
+ * Try a draft event and condition against the last few real events of that kind that reached OpenBot for the caller, up to five, newest first, and say which of them would have woken the Bot and why. When none has reached OpenBot yet, the last few real items of that kind are read just now from the caller's own connected account instead (their latest mail, Slack messages, calendar events, issues or pull requests), with reads only, and `readFrom` names the app. The same check runs as for a saved wake-up, so each event with a condition costs one small model call and no look. With no condition, every event of the type would wake it. Saves nothing and keeps nothing it read. When there is nothing to test against, such as for a plain webhook, `events` is empty and `note` says why and how to send a test event.
  * @summary Test an event wake-up before saving it
  */
 
@@ -964,7 +964,9 @@ export const TestEventWakeUpResponse = zod.object({
           ),
         receivedAt: zod.iso
           .datetime({ offset: true })
-          .describe("When it reached OpenBot."),
+          .describe(
+            "When it reached OpenBot, or for one read from the caller's app, when it happened there.",
+          ),
         wouldWake: zod
           .boolean()
           .describe("Whether it would have woken the Bot."),
@@ -972,6 +974,12 @@ export const TestEventWakeUpResponse = zod.object({
           .string()
           .nullable()
           .describe("The check's one line on why, or null with no condition."),
+        origin: zod
+          .string()
+          .optional()
+          .describe(
+            "Where the event came from: `received`, it reached OpenBot; `read`, it was read just now from the caller's own connected account because none had reached OpenBot yet. Absent from older servers, which only test events that reached OpenBot.",
+          ),
       }),
     )
     .max(testEventWakeUpResponseEventsMax)
@@ -980,7 +988,13 @@ export const TestEventWakeUpResponse = zod.object({
     .string()
     .nullable()
     .describe(
-      "One sentence when there is nothing to test against yet, or null.",
+      "One sentence when there is nothing to test against, saying why and how to send a test event, or null.",
+    ),
+  readFrom: zod
+    .string()
+    .nullish()
+    .describe(
+      'The app the events were read from, by the name the caller knows it by ("Gmail"), when they were read from the caller\'s own account. Null when they reached OpenBot, or there are none.',
     ),
 });
 

@@ -196,7 +196,7 @@ export const getTestEventWakeUpUrl = (
 };
 
 /**
- * Try a draft event and condition against the last few real events of that kind that reached OpenBot for the caller, up to five, newest first, and say which of them would have woken the Bot and why. The same check runs as for a saved wake-up, so each event with a condition costs one small model call and no look. With no condition, every event of the type would wake it. Saves nothing. When none has arrived yet, `events` is empty and `note` says so.
+ * Try a draft event and condition against the last few real events of that kind that reached OpenBot for the caller, up to five, newest first, and say which of them would have woken the Bot and why. When none has reached OpenBot yet, the last few real items of that kind are read just now from the caller's own connected account instead (their latest mail, Slack messages, calendar events, issues or pull requests), with reads only, and `readFrom` names the app. The same check runs as for a saved wake-up, so each event with a condition costs one small model call and no look. With no condition, every event of the type would wake it. Saves nothing and keeps nothing it read. When there is nothing to test against, such as for a plain webhook, `events` is empty and `note` says why and how to send a test event.
  * @summary Test an event wake-up before saving it
  */
 export const testEventWakeUp = async (

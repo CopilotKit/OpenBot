@@ -10,8 +10,13 @@ export interface EventWakeUpTest {
    */
   events: EventWakeUpTestResult[];
   /**
-   * One sentence when there is nothing to test against yet, or null.
+   * One sentence when there is nothing to test against, saying why and how to send a test event, or null.
    * @nullable
    */
   note: string | null;
+  /**
+   * The app the events were read from, by the name the caller knows it by ("Gmail"), when they were read from the caller's own account. Null when they reached OpenBot, or there are none.
+   * @nullable
+   */
+  readFrom?: string | null;
 }

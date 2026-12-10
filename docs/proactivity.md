@@ -47,7 +47,10 @@ has:
   that reports to it), and the app events that wake it between looks, such as "A new email arrives in
   Gmail · only if it's a customer complaint". **Add event** picks the app and the event, takes a
   condition in your words, and **Test** tries it on the last few real events of that kind, saying
-  which would have woken it and why, before you save it. An event that doesn't match costs nothing.
+  which would have woken it and why, before you save it. When none has reached OpenBot yet, Test
+  reads a few recent items from your own account (your latest mail, Slack messages, calendar events,
+  issues and pull requests) and changes nothing there. A plain webhook has no past events to read, so
+  Test says how to send one. An event that doesn't match costs nothing.
 - **What it raised**: what it raised for you, with **Work on it**, **Useful**, **Not useful** and
   dismiss. Say Useful or Not useful and it learns what is worth raising. What your Chief of Staff held
   back of it is listed after.

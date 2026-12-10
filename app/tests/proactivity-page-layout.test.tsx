@@ -12,7 +12,7 @@ import { cutRowWords } from "./row-words";
  * window, light and dark: nothing runs past the window; each thing the Bot raised keeps Work on it,
  * Useful, Not useful and Hide whole inside its row; the Not useful popover stays on screen; the
  * paused notice's Turn back on shows whole; and Add event's Test lists the recent events it checked,
- * each saying whether it would have woken the Bot.
+ * each saying whether it would wake the Bot.
  *
  * Rendered in real browsers, one at a time, with the app's stylesheet and the real components.
  *
