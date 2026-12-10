@@ -61,6 +61,7 @@ import {
   auditEventsQueryOptions,
   auditVocabularyBotPagesQueryOptions,
   auditVocabularyQueryOptions,
+  everyAuditVocabularyBotQueryOptions,
   exportAuditTrail,
 } from "@/lib/audit/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -465,6 +466,10 @@ export function AuditPage({
   const botScope = useBotListScope();
   const shownBots = useQuery(agentListQueryOptions(false, botScope)).data;
   const hiddenBots = useQuery(agentListQueryOptions(true, botScope)).data;
+  const trailBots = useQuery({
+    ...everyAuditVocabularyBotQueryOptions(),
+    enabled: serverFacets && !bot,
+  }).data;
   const facetButtons = useMemo((): Record<FacetId, ServerFacet> | undefined => {
     if (!serverFacets) return undefined;
     // Each name the Bot column says, with the Bots it stands for: every Bot gone reads as one name.
@@ -477,7 +482,11 @@ export function AuditPage({
     };
     if (bot) add(bot);
     else {
-      for (const each of [...(shownBots ?? []), ...(hiddenBots ?? [])])
+      for (const each of [
+        ...(shownBots ?? []),
+        ...(hiddenBots ?? []),
+        ...(trailBots ?? []),
+      ])
         add(each.id);
       for (const row of rows) {
         const id = botIdOf(row);
@@ -534,6 +543,7 @@ export function AuditPage({
     bot,
     shownBots,
     hiddenBots,
+    trailBots,
     rows,
     ticked,
     paths.deploymentName,
