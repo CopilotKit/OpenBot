@@ -1,9 +1,9 @@
-import { asText, withoutUntrustedEnvelope } from "@/lib/plugins/tool-result";
 import {
   type SlackNames,
   slackMentionsAsNames,
   slackNamesFrom,
 } from "@openbot/shared/slack-mentions";
+import { asText, withoutUntrustedEnvelope } from "@/lib/plugins/tool-result";
 
 /*
  * Slack's mention markup in a Bot's text, shown as names. What a mention is, how a name is found for
@@ -17,6 +17,9 @@ export {
   slackMentionsAsNames,
 } from "@openbot/shared/slack-mentions";
 
+/** A Slack step, by its tool's name, as `slackNamesFrom` tells one. */
+const SLACK = /slack/i;
+
 /** Every id this conversation's Slack steps named. Steps of any other app are not read. */
 export function slackNamesIn(
   steps: readonly {
@@ -24,13 +27,16 @@ export function slackNamesIn(
     result?: string;
   }[],
 ): Map<string, string> {
+  // Only Slack's steps are read: every draw comes here, with every step of a long turn.
   return slackNamesFrom(
-    steps.map((step) => ({
-      name: step.toolCall.function.name,
-      ...(step.result
-        ? { answer: withoutUntrustedEnvelope(asText(step.result)) }
-        : {}),
-    })),
+    steps
+      .filter((step) => SLACK.test(step.toolCall.function.name))
+      .map((step) => ({
+        name: step.toolCall.function.name,
+        ...(step.result
+          ? { answer: withoutUntrustedEnvelope(asText(step.result)) }
+          : {}),
+      })),
   );
 }
 
