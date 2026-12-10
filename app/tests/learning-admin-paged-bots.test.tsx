@@ -144,7 +144,7 @@ test("Bots with a setting come first, the rest a page at a time, and a search fi
   ).toHaveLength(1);
 
   const user = userEvent.setup({ document });
-  await user.type(view.getByRole("textbox", { name: "Search Bots" }), "zephyr");
+  await user.type(view.getByRole("searchbox", { name: "Search Bots" }), "zephyr");
   const zephyr = await view.findByRole("combobox", {
     name: "Zephyr Ledger participation",
   });
