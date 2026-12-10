@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { ME, ORGANIZATION_ID } from "../src/api";
 import {
   setUpChiefOfStaff,
+  updateChiefOfStaffApps,
   updateChiefOfStaffCoverage,
   updateChiefOfStaffSchedule,
 } from "../src/api/generated/chief-of-staff/chief-of-staff";
@@ -12,6 +13,7 @@ import type {
   ChiefOfStaffCoverageChange,
   ChiefOfStaffCoveredBot,
 } from "../src/api/generated/model";
+import { updateMorningBriefSettings } from "../src/api/generated/tasks/tasks";
 import { authClient } from "../src/auth";
 import {
   CoverageRows,
@@ -27,15 +29,19 @@ import {
   ScrollScreen,
   Section,
   Text,
+  Toggle,
 } from "../src/components";
 import {
   IconCheck,
   IconEyeOff,
   IconFileText,
+  IconPlug,
   IconRadar,
+  IconSunrise,
   IconUsersGroup,
 } from "../src/icons";
 import {
+  briefLine,
   closedLine,
   EVERY_HOUR,
   firstLine,
@@ -220,6 +226,119 @@ function SetUp({
 }
 
 /**
+ * The morning brief (getMorningBriefSettings) and the person's apps the Chief of Staff reads (listChiefOfStaffApps),
+ * each where the server has it: the brief's switch with its time and days, and a switch for each app, read-only to it
+ * whatever is switched. An OpenBot from before either answers null for it, and its section is left off.
+ */
+function BriefAndApps({ off }: { off: string | null }) {
+  const action = useAction();
+  const briefLoad = useLoad(queries.morningBrief());
+  const appsLoad = useLoad(queries.chiefOfStaffApps());
+  // A switch follows the press while it saves, and what the server saved after.
+  const [pressed, setPressed] = useState<Record<string, boolean>>({});
+  const brief = briefLoad.data;
+  const apps = appsLoad.data;
+  const locked = off === "admin" || Boolean(action.busy);
+  const save = (
+    key: string,
+    on: boolean,
+    work: () => Promise<unknown>,
+    reread: () => Promise<void>,
+  ) =>
+    void action.run(key, async () => {
+      setPressed((all) => ({ ...all, [key]: on }));
+      try {
+        await work();
+        await reread();
+        readAgain(KINDS.needsYou);
+      } finally {
+        setPressed(({ [key]: _, ...rest }) => rest);
+      }
+    });
+  return (
+    <>
+      <Notice message={briefLoad.error ?? appsLoad.error} />
+      {brief ? (
+        <Section title="Morning brief">
+          <Rows>
+            <Row
+              icon={IconSunrise}
+              title="Morning brief"
+              description={`${briefLine(brief)}, in its chat, with a notification.`}
+              trailing={
+                <Toggle
+                  label="Morning brief"
+                  value={pressed.brief ?? brief.enabled}
+                  disabled={locked}
+                  onValueChange={(on) =>
+                    save(
+                      "brief",
+                      on,
+                      () =>
+                        updateMorningBriefSettings(ORGANIZATION_ID, ME, {
+                          enabled: on,
+                        }),
+                      briefLoad.refresh,
+                    )
+                  }
+                />
+              }
+            />
+          </Rows>
+        </Section>
+      ) : null}
+      {apps ? (
+        <Section title="Your apps it reads">
+          <Text tone="muted" className="px-1 text-sm">
+            It only reads them, to catch what no one Bot is watching. Anything
+            it suggests asks you first.
+          </Text>
+          {apps.length ? (
+            <Rows>
+              {apps.map((app) => (
+                <Row
+                  key={app.appId}
+                  icon={IconPlug}
+                  title={app.name}
+                  description={
+                    app.needsReconnect
+                      ? "Connect it again in Connections for it to read it."
+                      : undefined
+                  }
+                  trailing={
+                    <Toggle
+                      label={`Read ${app.name}`}
+                      value={pressed[`app:${app.appId}`] ?? app.enabled}
+                      disabled={locked}
+                      onValueChange={(on) =>
+                        save(
+                          `app:${app.appId}`,
+                          on,
+                          () =>
+                            updateChiefOfStaffApps(ORGANIZATION_ID, ME, {
+                              apps: [{ appId: app.appId, enabled: on }],
+                            }),
+                          appsLoad.refresh,
+                        )
+                      }
+                    />
+                  }
+                />
+              ))}
+            </Rows>
+          ) : (
+            <Text tone="muted" className="px-1 text-sm">
+              Connect an app in Connections and it can read it here.
+            </Text>
+          )}
+        </Section>
+      ) : null}
+      <Notice message={action.error} />
+    </>
+  );
+}
+
+/**
  * Its page once set up: its conversation, when it last looked and looks next, its instructions, the Bots it covers
  * (each change saved at once, as a switch is), what it has learned, and what it closed of what the Bots reported.
  */
@@ -343,13 +462,14 @@ function Overview({
             description="What is and isn't worth raising for you"
             onPress={() =>
               router.push({
-                pathname: "/bot-proactivity",
+                pathname: "/learned-note",
                 params: { botId: chiefOfStaff.botId },
               })
             }
           />
         </Rows>
       </Section>
+      <BriefAndApps off={off} />
       <Section
         title={
           coverage.data
