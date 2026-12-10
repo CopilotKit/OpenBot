@@ -3672,7 +3672,11 @@ components:
     GoalSubscription:
       type: object
       additionalProperties: false
-      description: A kind of event that wakes the goal.
+      description: >-
+        A kind of event that wakes the goal. Only a source getDeployment lists
+        in goalEventSources is matched to a subscription; events from any other
+        source reach a goal through a trigger (createGoalTrigger), so a
+        subscription to one is kept but never wakes the goal.
       required:
         - source
         - eventType

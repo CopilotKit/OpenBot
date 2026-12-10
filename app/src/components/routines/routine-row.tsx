@@ -25,6 +25,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
+import { useGoalEventSources } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { changeProactiveSettingMutationOptions } from "@/lib/proactive";
 import { responsibilityActionMutationOptions } from "@/lib/responsibilities";
@@ -36,7 +37,7 @@ import {
   rowFact,
   rowName,
 } from "@/lib/routines/by-bot";
-import { describeEvent } from "@/lib/routines/events";
+import { describeEvent, subscriptionStarts } from "@/lib/routines/events";
 import {
   checkInWhen,
   goalStarts,
@@ -315,13 +316,21 @@ function GoalBody({ row }: { row: Extract<MergedRoutine, { kind: "goal" }> }) {
   const triggers = useGoalTriggers(row.goal.id, {
     enabled: row.goal.status === "active",
   });
+  const enabled = triggers.data?.filter((trigger) => trigger.enabled);
+  const matched = useGoalEventSources();
   const starts = goalStarts(
     row.goal,
-    triggers.data
-      ?.filter((trigger) => trigger.enabled)
-      .map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
+    enabled?.map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
     row.routines,
     describeEvent,
+    // Until the server says which sources it matches, every subscription is named, as before.
+    (subscription) =>
+      !matched ||
+      subscriptionStarts(
+        subscription,
+        matched,
+        (enabled ?? []).map((trigger) => trigger.kind),
+      ),
   );
   return <RowBody row={row} starts={starts} />;
 }

@@ -191,15 +191,22 @@ export function goalStarts(
   sourceLabel: (
     source: ResponsibilityRecord["subscriptions"][number],
   ) => string,
+  /**
+   * Whether a subscription starts it here (`subscriptionStarts` in events.ts). One that never does
+   * is not named as a start: nothing sends its events.
+   */
+  starts: (
+    subscription: ResponsibilityRecord["subscriptions"][number],
+  ) => boolean = () => true,
 ): string | null {
-  const starts = [
+  const said = [
     ...(routines ?? [])
       .filter((routine) => routine.enabled)
       .map((routine) => routine.schedule),
-    ...goal.subscriptions.map(sourceLabel),
+    ...goal.subscriptions.filter(starts).map(sourceLabel),
     ...(triggerWords ?? []),
   ];
-  if (starts.length) return starts.join(", ");
+  if (said.length) return said.join(", ");
   if (!triggerWords || !routines) return null;
   return routines.length > 0 ? "Schedule off" : "When you ask";
 }
