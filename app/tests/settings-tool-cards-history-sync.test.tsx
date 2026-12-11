@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { tileOf } from "@/components/settings-tools/manage-enterprise-history-card";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import {
@@ -132,6 +133,12 @@ const waitingCard = async (view: ReturnType<typeof draw>) =>
   within(
     await view.findByRole("region", { name: "Waiting for your approval" }),
   );
+
+test("a source's tile is the same component on every render, so the card keeps its mark instead of remounting it", () => {
+  expect(tileOf("claude-enterprise")).toBe(tileOf("claude-enterprise"));
+  expect(tileOf("chatgpt-enterprise")).toBe(tileOf("chatgpt-enterprise"));
+  expect(tileOf("claude-enterprise")).not.toBe(tileOf("chatgpt-enterprise"));
+});
 
 test("the list reads as Enterprise history lists it, and a sync now says what the last one brought", async () => {
   const view = draw("history-read");

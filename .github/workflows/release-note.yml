@@ -11,8 +11,9 @@ name: Release note
 # description starts this workflow alone and re-reads the note in seconds, and never re-runs or
 # cancels CI's run. A newer edit or push replaces a check still running, in this group only.
 #
-# A pull request a workflow opens with GITHUB_TOKEN starts no pull_request run, so that workflow
-# dispatches this one on its branch with the pull request's number (scripts/bot-pr-checks.ts).
+# It can be dispatched by hand on a branch with its pull request's number. A ruleset never counts a
+# dispatched run: a bot's pull request gets this check by being opened with the CI App's token
+# (scripts/bot-prs.test.ts).
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
