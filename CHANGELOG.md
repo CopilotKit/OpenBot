@@ -8,10 +8,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-**Bots.**
-
-- **Fixed: a long run on a model with a large context window sent a quarter of a million tokens and more on every step.** Bots now clear old tool results once a step passes 150,000 input tokens, Anthropic's default for compaction, on every model, instead of following the window up to about 367,000 on a 1M model. Smaller windows clear earlier, as before. A Bot reads a cleared result back when it needs it. Bots you connect that declare their model's window get the same.
-
 ## 1.2.17
 
 **Before upgrading.**
