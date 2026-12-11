@@ -177,6 +177,11 @@ When it runs:
   finishes. The tag alone would not start it, because GitHub starts no workflow from a push made
   with `GITHUB_TOKEN`; a `workflow_dispatch` is the exception. The run still waits for a required
   reviewer of the `macos-signing` environment to approve it.
+- off a pull request, the regressions do not run again on a tree they already passed on by
+  themselves, in a run of this workflow (the release PR's, for a release):
+  [`scripts/job-passed-on-tree.ts`](../scripts/job-passed-on-tree.ts) looks first, and signing
+  goes straight on. On a tree nobody tested, or anything it cannot read, they run as before.
+  `desktop-signing.yml` does the same for **Signing regressions (no Azure access)**.
 - **Actions → Desktop macOS signing → Run workflow** with `signing-mode: developer-id` signs any
   ref and keeps the results as Actions artifacts for 14 days. Set `release-tag` to an existing
   release, e.g. `v0.2.1`, to also attach the `.dmg` files, the updater archives and their `.sig`
