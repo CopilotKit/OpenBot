@@ -1,4 +1,5 @@
 import { useCopilotKit, useFrontendTool } from "@copilotkit/react-core/v2";
+import { runPausedAnswer, runPausedArgsOf } from "@openbot/shared/run-paused";
 import { useCallback, useRef, useState } from "react";
 import {
   RunPausedArriving,
@@ -11,7 +12,7 @@ import {
   type PauseChoice,
   type PauseVerdict,
   RUN_PAUSED_TOOL,
-  RunPausedArgs,
+  RunPausedSchema,
   readPauseChoice,
 } from "@/lib/copilot/run-paused";
 
@@ -80,7 +81,7 @@ export function RunPausedTool() {
     name: RUN_PAUSED_TOOL,
     description:
       "OpenBot paused this run at its limit and is asking the person whether to keep going.",
-    parameters: RunPausedArgs,
+    parameters: RunPausedSchema,
     available: false,
     type: "human-in-the-loop",
     handler,
@@ -101,12 +102,15 @@ export function makeRunPausedRender(
     const answer = useCallback(
       (choice: PauseChoice) => {
         setSent(choice);
-        void respond({ choice }, toolCallId);
+        // The contract's own answer, as every surface sends it.
+        void respond(runPausedAnswer(choice), toolCallId);
       },
       [toolCallId],
     );
-    const parsed = RunPausedArgs.safeParse(props.args ?? {});
-    if (!parsed.success) {
+    // Read with the contract's reader; while its arguments are still arriving it is not yet asked.
+    const args =
+      props.status === "inProgress" ? null : runPausedArgsOf(props.args);
+    if (!args) {
       const verdict = (props.args as { verdict?: unknown } | undefined)
         ?.verdict;
       return (
@@ -126,7 +130,7 @@ export function makeRunPausedRender(
     return (
       <RunPausedCard
         answered={answered}
-        args={parsed.data}
+        args={args}
         onAnswer={props.status === "executing" ? answer : undefined}
         sending={sent !== null}
       />

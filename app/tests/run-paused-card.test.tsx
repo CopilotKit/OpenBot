@@ -110,7 +110,11 @@ function frames(events: unknown[]) {
   return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
 }
 
-/** The run that pauses: its call streams and the run ends on it, waiting on the person. */
+/**
+ * The run that pauses, as the server's step loop ends it (toolkit `HeadlessToolsMiddleware`, its
+ * `run-pause-agui` test): the guard's call streams, and the run finishes successfully with that call
+ * left pending, waiting on whoever answers it.
+ */
 function pausingRun(
   threadId: string,
   runId: string,
@@ -130,7 +134,12 @@ function pausingRun(
       delta: JSON.stringify(args),
     },
     { type: "TOOL_CALL_END", toolCallId: CALL_ID },
-    { type: "RUN_FINISHED", threadId, runId },
+    {
+      type: "RUN_FINISHED",
+      threadId,
+      runId,
+      outcome: { type: "success", pendingToolCallIds: [CALL_ID] },
+    },
   ];
 }
 
