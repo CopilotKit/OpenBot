@@ -140,6 +140,11 @@ const itemMediaVariants = cva(
         icon: "size-8 rounded-md bg-background text-muted-foreground ring-1 ring-border group-data-[size=xs]/item:size-6 [&_svg:not([class*='size-'])]:size-4 group-data-[variant=card]/item:size-11 group-data-[variant=card]/item:rounded-lg group-data-[variant=card]/item:bg-secondary group-data-[variant=card]/item:text-secondary-foreground group-data-[variant=card]/item:ring-0 group-data-[variant=card]/item:[&_svg:not([class*='size-'])]:size-5",
         image:
           "size-10 overflow-hidden rounded-md group-data-[size=sm]/item:size-8 group-data-[size=xs]/item:size-6 [&_img]:size-full [&_img]:object-cover",
+        /*
+         * The card row's tile anywhere: 44px of `secondary` behind a 20px glyph, for a page that is
+         * about one thing and wears its mark beside its title (a template's page).
+         */
+        tile: "size-11 rounded-lg bg-secondary text-secondary-foreground [&_svg:not([class*='size-'])]:size-5",
       },
     },
     defaultVariants: {

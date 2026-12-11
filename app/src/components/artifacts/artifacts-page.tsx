@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   type ArtifactKind,
   type ArtifactListView,
@@ -134,21 +135,25 @@ export function ArtifactsPage({
       title="Artifacts"
       width="wide"
     >
-      <nav aria-label="Which artifacts" className="flex flex-wrap gap-1">
-        {VIEWS.map(({ view, label }) => (
-          <Button
-            aria-current={filter.view === view ? "page" : undefined}
-            className={cn(filter.view === view && "bg-muted text-foreground")}
-            key={view}
-            onClick={() => onFilterChange({ view })}
-            size="sm"
-            variant="ghost"
-          >
-            {label}
-          </Button>
-        ))}
-      </nav>
-      <div className="flex flex-wrap items-center gap-2">
+      {/*
+       * Which artifacts, as the design draws it: the tabs' segmented look, the chosen one raised on
+       * the muted track, as on the Bots page.
+       */}
+      <Tabs
+        onValueChange={(view) =>
+          onFilterChange({ view: view as ArtifactListView })
+        }
+        value={filter.view}
+      >
+        <TabsList aria-label="Which artifacts">
+          {VIEWS.map(({ view, label }) => (
+            <TabsTrigger key={view} value={view}>
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      <div className="mt-6 flex flex-wrap items-center gap-2">
         <SearchInput
           aria-label="Search artifacts"
           className="min-w-0 flex-1 basis-56"
@@ -184,33 +189,22 @@ export function ArtifactsPage({
             ))}
           </SelectContent>
         </Select>
-        <fieldset className="m-0 flex min-w-0 items-center gap-0.5 border-0 p-0">
-          <legend className="sr-only">Show as</legend>
-          <Button
-            aria-label="Grid"
-            aria-pressed={filter.layout === "grid"}
-            className={cn(
-              filter.layout === "grid" && "bg-muted text-foreground",
-            )}
-            onClick={() => onFilterChange({ layout: "grid" })}
-            size="icon"
-            variant="ghost"
-          >
-            <IconLayoutGrid />
-          </Button>
-          <Button
-            aria-label="List"
-            aria-pressed={filter.layout === "list"}
-            className={cn(
-              filter.layout === "list" && "bg-muted text-foreground",
-            )}
-            onClick={() => onFilterChange({ layout: "list" })}
-            size="icon"
-            variant="ghost"
-          >
-            <IconList />
-          </Button>
-        </fieldset>
+        {/* Grid or list, the same segmented tabs, one glyph each. */}
+        <Tabs
+          onValueChange={(layout) =>
+            onFilterChange({ layout: layout as ArtifactsLayout })
+          }
+          value={filter.layout}
+        >
+          <TabsList aria-label="Show as">
+            <TabsTrigger aria-label="Grid" value="grid">
+              <IconLayoutGrid />
+            </TabsTrigger>
+            <TabsTrigger aria-label="List" value="list">
+              <IconList />
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
       {list.isPending ? null : list.error && !artifacts ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
@@ -235,7 +229,7 @@ export function ArtifactsPage({
       ) : filter.layout === "grid" ? (
         // The columns follow the column's own width, not the window's: the sidebar takes a share of
         // the window that a breakpoint can't see.
-        <div className="@container mt-4">
+        <div className="@container mt-8">
           <ul
             aria-label="Artifacts"
             className="grid grid-cols-1 gap-2 @md:grid-cols-2 @3xl:grid-cols-3"
@@ -295,10 +289,10 @@ function metaLine(artifact: ArtifactSummary, me: string | undefined): string {
 }
 
 /**
- * One artifact in the grid, as the Settings gallery draws a component: its name 16px semibold and
- * the line under it at 12px over a glimpse of it, on a card 20px in from its edges. The kind's icon
- * stands before the name, bare, as a file's kind does (docs/app-guidelines.md, "The look", rule 7).
- * The whole card opens it, and keyboard focus is the card's solid ring.
+ * One artifact in the grid, as the design draws it: the kind's mark on the card's 44px tile
+ * (`ItemMedia variant="tile"`), its name 16px semibold over the line under it at 12px beside the
+ * tile, and a glimpse of it under them, on a card 20px in from its edges. The whole card opens it,
+ * and keyboard focus is the card's solid ring.
  */
 function ArtifactTile({
   artifact,
@@ -320,12 +314,11 @@ function ArtifactTile({
       data-artifact-id={artifact.id}
       data-slot="artifact-tile"
     >
-      <div className="flex min-w-0 items-start gap-2">
-        <KindIcon
-          className="mt-1 size-4 shrink-0 text-muted-foreground"
-          kind={artifact.kind}
-        />
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
+      <div className="flex min-w-0 items-center gap-3">
+        <ItemMedia variant="tile">
+          <KindIcon kind={artifact.kind} />
+        </ItemMedia>
+        <div className="flex min-w-0 flex-1 flex-col">
           {/* The whole tile opens it: the button's box covers the card. */}
           <button
             aria-current={open || undefined}
@@ -342,7 +335,7 @@ function ArtifactTile({
         {artifact.pinned ? (
           <IconPinFilled
             aria-label="Pinned"
-            className="mt-1 size-4 shrink-0 text-muted-foreground"
+            className="size-4 shrink-0 self-start text-muted-foreground"
           />
         ) : null}
       </div>

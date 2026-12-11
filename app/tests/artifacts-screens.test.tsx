@@ -524,7 +524,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       // The sidebar's Artifacts row is the current page, under Conversations.
       await page.getByRole("link", { name: "Artifacts" }).first().waitFor();
 
-      await page.getByRole("button", { name: "Shared with me" }).click();
+      await page.getByRole("tab", { name: "Shared with me" }).click();
       await page.waitForFunction(
         () =>
           document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
@@ -533,7 +533,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
         .getByRole("button", { name: "EMEA renewals review" })
         .waitFor();
 
-      await page.getByRole("button", { name: "All", exact: true }).click();
+      await page.getByRole("tab", { name: "All", exact: true }).click();
       await page
         .getByRole("searchbox", { name: "Search artifacts" })
         .fill("plan");
@@ -559,7 +559,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
         () =>
           document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
       );
-      await page.getByRole("button", { name: "List" }).click();
+      await page.getByRole("tab", { name: "List" }).click();
       await page.getByRole("button", { name: /Pipeline dashboard/ }).click();
       await page.getByRole("tab", { name: "Preview" }).waitFor();
       // The viewer's classes came after the page's stylesheet was made: make it again.
@@ -579,7 +579,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       );
       await page.getByRole("combobox", { name: "Kind" }).click();
       await page.getByRole("option", { name: "Every kind" }).click();
-      await page.getByRole("button", { name: "Pinned", exact: true }).click();
+      await page.getByRole("tab", { name: "Pinned", exact: true }).click();
       await page.getByRole("button", { name: /Pipeline dashboard/ }).waitFor();
       await page.getByRole("button", { name: /Q3 launch plan/ }).waitFor();
       expect(await unanswered(page)).toEqual([]);

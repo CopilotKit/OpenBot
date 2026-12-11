@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { BotOrb } from "@/components/agents/bot-orb";
-import { IconPointer, IconQuote } from "@/components/icons";
+import { IconPointer } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type {
@@ -23,14 +23,15 @@ export function CommentAuthorAvatar({
   size = "sm",
 }: {
   author: CommentAuthor;
-  size?: "sm" | "xs";
+  /** `md` is a comment's own row, as the design draws it (32px); `sm` and `xs` the chat cards'. */
+  size?: "md" | "sm" | "xs";
 }) {
   const { data: bot } = useQuery({
     ...agentListQueryOptions(),
     enabled: author.kind === "bot" && Boolean(author.botId),
     select: (bots) => bots.find((one) => one.id === author.botId),
   });
-  const pixels = size === "sm" ? 24 : 20;
+  const pixels = size === "md" ? 32 : size === "sm" ? 24 : 20;
   if (author.kind === "bot" && author.botId)
     return (
       <BotOrb
@@ -41,7 +42,10 @@ export function CommentAuthorAvatar({
     );
   return (
     <PersonAvatar
-      className={cn(size === "sm" ? "size-6" : "size-5", "text-xs")}
+      className={cn(
+        size === "md" ? "size-8" : size === "sm" ? "size-6" : "size-5",
+        "text-xs",
+      )}
       person={{ name: author.name, email: "", image: author.image }}
     />
   );
@@ -73,27 +77,27 @@ export function AnchorQuote({
     anchor?.kind === "element"
       ? anchor.label?.trim() || "An element on the page"
       : anchor?.exact?.trim();
+  // Words left on are quoted, as the design draws them; an element of a page keeps its pointer.
   const body = (
     <>
-      {anchor ? (
-        anchor.kind === "element" ? (
-          <IconPointer
-            aria-hidden
-            className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-          />
-        ) : (
-          <IconQuote
-            aria-hidden
-            className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-          />
-        )
+      {anchor?.kind === "element" ? (
+        <IconPointer
+          aria-hidden
+          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+        />
       ) : null}
       {words ? (
-        <span className="line-clamp-2 min-w-0 flex-1 text-muted-foreground text-xs">
+        <span
+          className={cn(
+            "line-clamp-2 min-w-0 flex-1 text-muted-foreground text-sm",
+            anchor?.kind !== "element" &&
+              "before:content-['“'] after:content-['”']",
+          )}
+        >
           {words}
         </span>
       ) : (
-        <span className="min-w-0 flex-1 text-muted-foreground text-xs">
+        <span className="min-w-0 flex-1 text-muted-foreground text-sm">
           The whole artifact
         </span>
       )}
@@ -110,7 +114,7 @@ export function AnchorQuote({
   // On the muted fill, as the design draws a quote; one that can be pressed darkens under the
   // pointer as a filled button does, by a twentieth of the text's color.
   const shape = cn(
-    "flex w-full items-start gap-1.5 rounded-md bg-muted px-3 py-2 text-left",
+    "flex w-full items-start gap-1.5 rounded-md bg-muted p-3 text-left",
     className,
   );
   return anchor && onSelect ? (

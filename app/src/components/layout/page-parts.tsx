@@ -151,12 +151,18 @@ export function PageHeader({
   media,
   title,
   titleAside,
+  introBesideMedia = false,
 }: {
   action?: React.ReactNode;
   description?: React.ReactNode;
   learnMore?: React.ReactNode;
   /** A mark before the title, such as an app's logo tile. */
   media?: React.ReactNode;
+  /**
+   * The description under the title, beside the mark, at 16px: a page about one thing, as the
+   * design draws a template's page. Otherwise it runs under the whole row, at the intro's 14px.
+   */
+  introBesideMedia?: boolean;
   title: string;
   /**
    * A word after the title, on its line, in `muted-foreground`: what kind of thing the page is about
@@ -184,6 +190,24 @@ export function PageHeader({
   ) : (
     heading
   );
+  if (media && introBesideMedia)
+    return (
+      <header
+        className="flex flex-row items-start justify-between gap-4"
+        data-slot="page-header"
+      >
+        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+          {media}
+          {named}
+          {description ? (
+            <PageIntro className="col-start-2 text-base" learnMore={learnMore}>
+              {description}
+            </PageIntro>
+          ) : null}
+        </div>
+        {action ? <div className="shrink-0">{action}</div> : null}
+      </header>
+    );
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
       <div className="flex flex-row items-center justify-between gap-4">

@@ -4,12 +4,14 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   IconAlertTriangle,
+  IconArrowBackUp,
   IconCircleCheck,
   IconDots,
   IconMessageCircle,
   IconSparkles,
   IconTrash,
 } from "@/components/icons";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -37,7 +39,6 @@ import {
 } from "@/lib/artifacts/comments/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { relativeTime, relativeTimeShort } from "@/lib/relative-time";
-import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { CommentComposer } from "./comment-composer";
 import { AnchorQuote, CommentAuthorAvatar } from "./comment-parts";
@@ -78,11 +79,20 @@ export function CommentThreadCard({
   const failure = reply.error ?? resolve.error ?? send.error ?? remove.error;
   const busy = resolve.isPending || send.isPending;
   const waiting = thread.botRequest?.state === "waiting";
+  // Who resolved it and when, as the design's green badge at the end of the thread's actions.
+  const resolvedBadge =
+    resolved && thread.resolvedBy ? (
+      <Badge variant="success">
+        <IconCircleCheck data-icon="inline-start" />
+        Resolved by {authorName(thread.resolvedBy)}
+        {thread.resolvedAt ? ` ${relativeTime(thread.resolvedAt)}` : ""}
+      </Badge>
+    ) : null;
 
   return (
     <Card
       aria-label={`Comment thread by ${authorName(thread.createdBy)}`}
-      className={cn("flex flex-col gap-3 p-3", resolved && "bg-muted")}
+      className="flex flex-col gap-3 p-2"
       data-thread={thread.id}
       role="article"
     >
@@ -92,7 +102,7 @@ export function CommentThreadCard({
         onSelect={onSelectAnchor}
         version={thread.version}
       />
-      <ol className="flex flex-col gap-3">
+      <ol className="flex flex-col gap-3 px-1">
         {thread.comments.map((comment) => (
           <CommentRow
             comment={comment}
@@ -109,18 +119,12 @@ export function CommentThreadCard({
         ))}
       </ol>
       <BotRequestLine thread={thread} />
-      {resolved && thread.resolvedBy ? (
-        <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
-          <IconCircleCheck aria-hidden className="size-3.5 text-success" />
-          Resolved by {authorName(thread.resolvedBy)}
-          {thread.resolvedAt ? ` ${relativeTime(thread.resolvedAt)}` : ""}
-        </p>
-      ) : null}
       {failure ? (
         <p className="text-destructive text-xs" role="alert">
           {failureSaid(failure)}
         </p>
       ) : null}
+      {replying && resolvedBadge ? <div>{resolvedBadge}</div> : null}
       {replying ? (
         <CommentComposer
           autoFocus
@@ -166,9 +170,16 @@ export function CommentThreadCard({
               size="sm"
               variant="ghost"
             >
-              {resolved ? null : <IconCircleCheck data-icon="inline-start" />}
+              {resolved ? (
+                <IconArrowBackUp data-icon="inline-start" />
+              ) : (
+                <IconCircleCheck data-icon="inline-start" />
+              )}
               {resolved ? "Reopen" : "Resolve"}
             </Button>
+          ) : null}
+          {resolvedBadge ? (
+            <div className="ml-auto">{resolvedBadge}</div>
           ) : null}
           {resolved ? null : (
             <div className="ml-auto">
@@ -204,12 +215,14 @@ function CommentRow({
   const name = authorName(comment.author);
   return (
     <li className="flex gap-2" data-comment={comment.id}>
-      <span className="pt-0.5">
-        <CommentAuthorAvatar author={comment.author} />
-      </span>
+      <CommentAuthorAvatar author={comment.author} size="md" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {/* The name 14px semibold, when at the row's far edge, the menu after it: as the design. */}
         <div className="flex min-w-0 items-baseline gap-1.5">
-          <span className="truncate font-medium text-sm" title={name}>
+          <span
+            className="min-w-0 flex-1 truncate font-semibold text-sm"
+            title={name}
+          >
             {name}
           </span>
           <time
@@ -223,7 +236,7 @@ function CommentRow({
             <DropdownMenu>
               <DropdownMenuTrigger
                 aria-label="More for this comment"
-                className="ml-auto"
+                className="self-center"
                 render={<Button size="icon-xs" variant="ghost" />}
               >
                 <IconDots />
@@ -241,7 +254,7 @@ function CommentRow({
             </DropdownMenu>
           ) : null}
         </div>
-        <p className="whitespace-pre-wrap break-words text-sm">
+        <p className="whitespace-pre-wrap break-words text-muted-foreground text-xs">
           {comment.body}
         </p>
       </div>

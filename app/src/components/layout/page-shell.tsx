@@ -48,6 +48,7 @@ export function PageShell({
   media,
   title,
   titleAside,
+  introBesideMedia,
   width = "prose",
   backButton: ownBackButton,
 }: {
@@ -57,6 +58,8 @@ export function PageShell({
   media?: React.ReactNode;
   /** A word after the title, outside it: what kind of thing the page is about (`PageHeader`). */
   titleAside?: React.ReactNode;
+  /** The description under the title, beside the mark, at 16px (`PageHeader`). */
+  introBesideMedia?: boolean;
   children: React.ReactNode;
   className?: string;
   /** One short sentence under the title. */
@@ -108,6 +111,7 @@ export function PageShell({
       learnMore={learnMore}
       media={media}
       titleAside={titleAside}
+      introBesideMedia={introBesideMedia}
     />
   );
 
