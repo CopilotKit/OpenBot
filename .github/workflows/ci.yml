@@ -60,11 +60,11 @@ jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
   # files alone run just those tests (removing one reruns the suite's count floor), docs alone run
-  # only the tests that name them, and a release PR
-  # of only the release files runs the checks publishing re-runs on it. A push to main, the release's
-  # own call of these checks and a pull request labelled `full-ci` run everything. CHANGELOG.md is
-  # never a reason to run anything: the release writes it, so a pull request leaves its change out of
-  # every decision.
+  # only the tests that name them, and code runs only the tests its own diff reaches by the import
+  # graph. A push to main, the release's own call of these checks, a pull request labelled `full-ci`
+  # or `release`, and one changing a file on .github/ci-run-everything.json run everything; a red
+  # main is reverted (main-red-revert.yml). CHANGELOG.md is never a reason to run anything: the
+  # release writes it, so a pull request leaves its change out of every decision.
   changes:
     name: changes
     # Depot's 4 cores, as GitHub's standard runner had: it reads the API for a few seconds, and every other job waits on it.
@@ -1340,17 +1340,19 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
-  # The test files `changes` picked when the suite itself was not needed: the ones changed since the
-  # suite last passed and every test that names a changed file, or for a release PR the tests that
-  # read the release files. A browser test runs in a real browser, as `app (real browser)` runs it.
+  # A pull request's tests, as Google's TAP and Meta run them before a change lands: the files its own
+  # diff reaches by the import graph (scripts/ci-changes.ts, narrowPullRequest; scripts/ci-affected.ts),
+  # and every test that names a changed file. main's push runs everything, and a red main is reverted
+  # (main-red-revert.yml). A browser test runs in a real browser, as `app (real browser)` runs it.
   # Not a shard, so passing here never stands in for the suite: the next push is still compared with
   # the commit where every shard last passed.
   changed-tests:
     name: tests (changed files)
     needs: changes
     if: needs.changes.outputs.partial == 'true'
-    # 4 Depot cores: a few files, as a fork's standard runner runs them (scripts/ci-runners.test.ts).
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    # Depot's 16 cores, as a shard: the suite's files run side by side, a worker per core, and a
+    # narrowed pull request can reach up to one shard's share of the suite (scripts/ci-runners.test.ts).
+    runs-on: *pool-linux
     timeout-minutes: 25 # pulls Playwright's image when a browser test changed, then runs a few files
     permissions:
       contents: read
