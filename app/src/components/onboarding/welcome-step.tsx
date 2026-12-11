@@ -23,7 +23,7 @@ export function WelcomeStep({ next }: StepProps) {
       <div className="flex flex-col items-start gap-6">
         <TextEffect
           as="h1"
-          className="text-3xl font-semibold tracking-tight sm:text-4xl"
+          className="text-xl font-medium"
           onStarted={then}
           text={`Welcome to ${appConfig.brand.productName}`}
         />

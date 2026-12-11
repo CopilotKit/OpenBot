@@ -223,16 +223,14 @@ function TermsScreen() {
       <Stage>
         {changed ? (
           <div className="flex flex-col gap-6">
-            <h1 className="text-3xl font-semibold tracking-tight">
-              The terms have changed
-            </h1>
+            <h1 className="text-xl font-medium">The terms have changed</h1>
             {card}
           </div>
         ) : (
           <div className="flex flex-col gap-6">
             <TextEffect
               as="h1"
-              className="text-3xl font-semibold tracking-tight sm:text-4xl"
+              className="text-xl font-medium"
               onStarted={then}
               text={`Welcome to ${PRODUCT}`}
             />

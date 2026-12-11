@@ -93,7 +93,7 @@ export function AboutStep({ next }: StepProps) {
       <div className="flex flex-col gap-8">
         <TextEffect
           as="h1"
-          className="text-3xl font-semibold tracking-tight"
+          className="text-xl font-medium"
           onStarted={then}
           text="Tell us about yourself"
         />

@@ -72,10 +72,13 @@ const continueButton = (view: OnboardingView) =>
 test("the heading, and the name filled in from the person", async () => {
   serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=about");
-  await view.findByRole("heading", {
+  const title = await view.findByRole("heading", {
     level: 1,
     name: "Tell us about yourself",
   });
+  // The prototype's size for every step's heading: a line of text, not a page title.
+  expect(title.className).toContain("text-xl");
+  expect(title.className).not.toMatch(/text-[34]xl/);
   expect((await nameField(view)).value).toBe("Maya Lopez");
 });
 

@@ -428,8 +428,11 @@ function OnboardingSteps({
         {/*
          * ONE STEP AT A TIME, AS IN THE PROTOTYPE: the step on screen fades out, then the next
          * comes in. Never a cut, and never two at once. With "reduce motion" the change is at once.
+         *
+         * The first step comes in too. Not `initial={false}`: that would stop every animation
+         * inside the first step as well, and its heading would be drawn whole, not word by word.
          */}
-        <AnimatePresence initial={false} mode="wait">
+        <AnimatePresence mode="wait">
           <motion.div
             animate={{
               ...STEP_HERE,

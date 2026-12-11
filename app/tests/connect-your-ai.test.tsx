@@ -1306,11 +1306,28 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await page.addStyleTag({
           content: await stylesheet([...new Set(classes)]),
         });
+        // Measured from the step's own top, in layout: the step as a whole rises in as it
+        // arrives, which is its entrance, not a part making room.
         const tops: number[] = [];
         const until = Date.now() + 4000;
         while (Date.now() < until) {
-          const box = await title.boundingBox();
-          if (box) tops.push(Math.round(box.y));
+          // Layout positions (`offsetTop`), which a transform leaves alone.
+          const top = await title.evaluate((element) => {
+            const step = element.closest<HTMLElement>("[data-onboarding-step]");
+            if (!step) return null;
+            const layoutTop = (node: HTMLElement) => {
+              let y = 0;
+              for (
+                let at: HTMLElement | null = node;
+                at;
+                at = at.offsetParent as HTMLElement | null
+              )
+                y += at.offsetTop;
+              return y;
+            };
+            return layoutTop(element as HTMLElement) - layoutTop(step);
+          });
+          if (top !== null) tops.push(Math.round(top));
           await page.waitForTimeout(50);
         }
         await page.getByRole("button", { name: "Continue" }).waitFor();
@@ -1453,6 +1470,55 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await page.close();
       }
     }, 60_000);
+
+  /*
+   * A step's heading comes in word by word, as every heading does: never drawn whole the moment
+   * the step arrives. After the step before it, and as the first step on the page too, which is
+   * where Cloud starts onboarding after the terms.
+   */
+  for (const engine of engines)
+    for (const from of ["the step before", "the page's start"] as const)
+      test(`a step's heading comes in word by word, after ${from}, in ${engine}`, async () => {
+        const server = new FakeServer("organization");
+        const page = await open(
+          from === "the step before"
+            ? "/onboarding?step=welcome"
+            : "/onboarding?step=about",
+          server,
+          engine,
+          "light",
+          WIDE,
+          false,
+          "no-preference",
+        );
+        try {
+          if (from === "the step before") {
+            const go = page.getByRole("button", { name: "Continue" });
+            await go.waitFor();
+            await go.click();
+          }
+          const seen: (number | null)[] = [];
+          const start = Date.now();
+          while (Date.now() - start < 3000) {
+            seen.push(
+              await page.evaluate(() => {
+                const word = document.querySelector(
+                  '[data-onboarding-step="about"] h1 [data-word]',
+                );
+                return word ? Number(getComputedStyle(word).opacity) : null;
+              }),
+            );
+            await page.waitForTimeout(20);
+          }
+          const drawn = seen.filter((one): one is number => one !== null);
+          expect(drawn.length).toBeGreaterThan(0);
+          // Its first word starts hidden and comes in.
+          expect(drawn[0]).toBeLessThan(0.5);
+          expect(drawn.at(-1)).toBe(1);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
   for (const engine of engines)
     test(`somebody who finished onboarding before has the step alone, in ${engine}`, async () => {
