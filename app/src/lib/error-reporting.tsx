@@ -273,9 +273,118 @@ function fromCloudflare(
   return cloudflareLoaderInPage();
 }
 
+/*
+ * A BROWSER EXTENSION'S OWN ERRORS, AND SCRIPTS THE BROWSER PUTS IN THE PAGE, ARE NOT OPENBOT'S.
+ *
+ * An extension runs its scripts in the page (a "main world" content script), and some browsers add
+ * their own: Firefox on iOS for its reader view (`window.__firefox__`), Chrome on iOS (`_gCrWeb`), a
+ * Safari web extension calling its app (`runtime.sendNativeMessage`). Whatever they throw reached
+ * this window as an error nobody caught and was told to OpenBot as the app's own, which set off the
+ * alert for a new kind of error (OpenBot Cloud, 11 December 2026: a Chrome extension's
+ * `/scripts/main-world.js` making lit-html's Trusted Types policy, Firefox on iOS's reader view, and
+ * a Safari extension's `sendNativeMessage`).
+ *
+ * Left out as Sentry's inbound filter for browser extensions leaves them out (its `browser_extensions`
+ * filter in Relay): by where the error was thrown, an extension's address or a third party's, and by
+ * the words extensions and injected scripts are known to throw. Narrowed so that no error of
+ * OpenBot's own is lost:
+ *
+ * - an error with a line in one of OpenBot's own files (this page's origin, not the page itself) is
+ *   always told, whatever its words;
+ * - an error with no line in one: left out when its words are a known injected script's, or when a
+ *   line is in a file of another origin (an extension's, a third party's). A line in the page itself
+ *   could be OpenBot's own markup or a script the browser put there, so on its own it decides nothing.
+ * - an error with no lines at all is told, unless its words are a known injected script's.
+ */
+
+/** Addresses no OpenBot file has: an extension's, and WebKit's for a script it hides the address of. */
+const EXTENSION_SOURCES =
+  /^(?:chrome(?:-extension)?|moz-extension|safari(?:-web)?-extension|webkit-masked-url):/i;
+
+/**
+ * Words extensions and scripts the browser injects are known to throw. Sentry's list (Relay,
+ * `relay-filter/src/browser_extensions.rs`, read 11 December 2026), and those found on OpenBot Cloud.
+ */
+const INJECTED_SCRIPT_WORDS = new RegExp(
+  [
+    // Sentry's.
+    "top\\.GLOBALS",
+    "originalCreateNotification",
+    "canvas\\.contentDocument",
+    "MyApp_RemoveAllHighlights",
+    "http://tt\\.epicplay\\.com",
+    "Can't find variable: ZiteReader",
+    "jigsaw is not defined",
+    "ComboSearch is not defined",
+    "http://loading\\.retry\\.widdit\\.com/",
+    "atomicFindClose",
+    "fb_xd_fragment",
+    "bmi_SafeAddOnload",
+    "EBCallBackMessageReceived",
+    "_gCrWeb",
+    "conduitPage",
+    "null is not an object \\(evaluating 'elt\\.parentNode'\\)",
+    "plugin\\.setSuspendState is not a function",
+    "Extension context invalidated",
+    "webkit-masked-url:",
+    "can't access dead object",
+    "Cannot redefine property: (?:solana|ethereum|googletag)",
+    "undefined is not an object \\(evaluating 'a\\..'\\)",
+    "Permission denied to access property ",
+    "Can't find variable: gmo",
+    // Found on OpenBot Cloud: Firefox on iOS's reader view, and a Safari web extension calling its app.
+    "__firefox__",
+    "runtime\\.sendNativeMessage",
+  ].join("|"),
+  "i",
+);
+
+/** Whether an address is one of OpenBot's own files: this page's origin, and not the page itself. */
+function ownFile(address: string, page: string[]): boolean {
+  if (EXTENSION_SOURCES.test(address)) return false;
+  try {
+    const url = new URL(address, window.location.href);
+    return (
+      url.origin === window.location.origin &&
+      !page.includes(withoutQuery(url.href))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Whether an address is the page itself, where its own markup and an injected script both run. */
+function inPage(address: string, page: string[]): boolean {
+  try {
+    return page.includes(
+      withoutQuery(new URL(address, window.location.href).href),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this error is a browser extension's, or a script's the browser put in the page. */
+export function fromExtension(
+  report: { message: string; stack?: string },
+  where: string | undefined,
+): boolean {
+  if (typeof window === "undefined") return false;
+  const thrownIn = where?.replace(/:\d+(?::\d+)?$/, "");
+  const lines = [
+    ...(thrownIn ? [thrownIn] : []),
+    ...stackFiles(report.stack),
+  ];
+  const page = pageAddresses();
+  if (lines.some((line) => ownFile(line, page))) return false;
+  if (INJECTED_SCRIPT_WORDS.test(report.message)) return true;
+  return lines.some((line) => !inPage(line, page));
+}
+
 /**
  * Tell OpenBot about an error the app did not handle. Never throws, never waits. `where` is where it
- * was thrown, when known (`thrownAt`). Cloudflare's own errors are left out (`fromCloudflare`).
+ * was thrown, when known (`thrownAt`). Cloudflare's own errors are left out (`fromCloudflare`), and
+ * so are browser extensions' and injected scripts' (`fromExtension`).
  */
 export function reportAppError(
   source: AppErrorSource,
@@ -283,7 +392,9 @@ export function reportAppError(
   where?: string,
 ): void {
   try {
-    if (fromCloudflare(error, described(error), where)) return;
+    const report = described(error);
+    if (fromCloudflare(error, report, where) || fromExtension(report, where))
+      return;
   } catch {
     // Reading the page went wrong: the error is told, as any other.
   }
