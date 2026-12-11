@@ -7,8 +7,9 @@
  * the last tick, and for each one, once:
  *
  * - CI WATCH (scripts/ci-watch.ts), exactly as the `workflow_run` event ran it: the run is handed
- *   to it as the event's `workflow_run`, and a pull request's run from this repository has its own
- *   .github read as data (`--tree`), never run. Runs from forks are left alone.
+ *   to it as the event's `workflow_run`, and a run from this repository has its own commit's
+ *   .github read as data (`--tree`), never run: a pull request's job count is held to it, and each
+ *   budget counts only the runs held to what it holds them to today. Runs from forks are left alone.
  * - FLAKY TESTS (scripts/flaky-tests-watch.ts) on a run of a push (main): the notes its test steps
  *   left.
  *
@@ -35,15 +36,13 @@
  */
 import {
   appendFileSync,
-  existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ciRoot, type Run } from "./ci-budget";
+import { ciRoot, type Run, treeAt } from "./ci-budget";
 import { fetchWithRetry } from "./fetch-retry";
 import {
   type FinishedRun,
@@ -147,11 +146,16 @@ export function flakyWatched(run: SweptRun): boolean {
   return run.event === "push";
 }
 
-/** One line per workflow over its run-level budget: the newest run's verdict for each. */
+/**
+ * One line per workflow over its run-level budget: the newest run's verdict for each, read oldest
+ * first. A later run within budget (an empty verdict) clears an earlier one's: on 11 December 2026
+ * one tick read a run over (median 133.7, budget 125), then runs that brought the median back under
+ * and closed the issue, and still failed on the first run's word.
+ */
 export function verdicts(found: { workflow: string; verdict: string }[]) {
   const by = new Map<string, string>();
   for (const { workflow, verdict } of found) by.set(workflow, verdict);
-  return [...by.values()];
+  return [...by.values()].filter(Boolean);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -228,51 +232,6 @@ async function completedSince(
     }
   }
   return runs;
-}
-
-/**
- * A pull request's own .github, as data, for CI watch's job count: the commit fetched without its
- * files, and only .github's files read. When it is main's own .github, main's checkout is used.
- */
-function treeOf(root: string, work: string, sha: string, token: string) {
-  const auth = Buffer.from(`x-access-token:${token}`).toString("base64");
-  // As actions/checkout passes its token: a header, never in the command line or the remote.
-  const env = {
-    ...process.env,
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
-    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${auth}`,
-  };
-  const git = (args: string[]) =>
-    Bun.spawnSync(["git", "-C", root, ...args], {
-      env,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-  const dir = join(work, sha);
-  if (existsSync(dir)) return dir;
-  const fetched = git([
-    "fetch",
-    "--quiet",
-    "--no-tags",
-    "--depth=1",
-    "--filter=blob:none",
-    "origin",
-    sha,
-  ]);
-  if (fetched.exitCode !== 0) return undefined;
-  const tree = (ref: string) =>
-    git(["rev-parse", `${ref}:.github`])
-      .stdout.toString()
-      .trim();
-  if (tree(sha) && tree(sha) === tree("HEAD")) return root;
-  const archive = git(["archive", "--format=tar", sha, ".github"]);
-  if (archive.exitCode !== 0) return undefined;
-  mkdirSync(dir, { recursive: true });
-  const untar = Bun.spawnSync(["tar", "-x", "-C", dir], {
-    stdin: archive.stdout,
-  });
-  return untar.exitCode === 0 ? dir : undefined;
 }
 
 async function main() {
@@ -355,15 +314,14 @@ async function main() {
     writeFileSync(output, "");
     const args = [join(import.meta.dir, "ci-watch.ts")];
     if (dryRun) args.push("--dry-run");
-    if (
-      run.event === "pull_request" &&
-      run.head_repository?.full_name === repository
-    ) {
-      const tree = treeOf(root, work, run.head_sha, token);
+    // The run's own .github, as data: a pull request's job count is held to it, and every run's
+    // times are stamped with what it was held to (scripts/ci-budget.ts, configOf).
+    if (run.head_repository?.full_name === repository) {
+      const tree = treeAt(root, run.head_sha, token, work);
       if (tree) args.push("--tree", tree);
       else
         say(
-          `Run ${run.id}: its pull request's .github could not be fetched; held to main's.`,
+          `Run ${run.id}: its commit's .github could not be fetched; its job count is held to main's, and its times are not counted.`,
         );
     }
     const watched = Bun.spawnSync(["bun", ...args], {
@@ -380,7 +338,8 @@ async function main() {
     const verdict = /^over_budget=(.*)$/m.exec(
       readFileSync(output, "utf8"),
     )?.[1];
-    if (verdict) overRun.push({ workflow: run.name, verdict });
+    // Empty: measured and within budget. Kept, so a later run's word replaces an earlier one's.
+    if (verdict !== undefined) overRun.push({ workflow: run.name, verdict });
 
     // Flaky tests, on a push's run: its own GitHub client, so its own cap of requests.
     if (flakyWatched(run)) {

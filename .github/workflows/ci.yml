@@ -14,10 +14,9 @@ on:
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
-  # A pull request a workflow opens with GITHUB_TOKEN (the release, the model lock refresh, the
-  # main-red revert) starts no pull_request run, so that workflow dispatches this one on its branch
-  # instead, and the run's `verify` reports on the pull request's head (scripts/bot-pr-checks.ts).
-  # A dispatched run runs everything, as a push to main does.
+  # By hand, to run everything on a branch, as a push to main does. A ruleset never counts a
+  # dispatched run's `verify`: a bot's pull request gets its checks by being pushed and opened with
+  # the CI App's token (scripts/bot-prs.test.ts).
   workflow_dispatch:
 
 # Least privilege by default. Jobs that need more must declare it locally.
@@ -139,7 +138,7 @@ jobs:
           overwrite: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       # A change to the database merges only once it is up to date with main: its line in
       # .github/database-guard conflicts with any other that merged first (scripts/database-guard.ts).
       - name: A database change carries its guard line
@@ -184,7 +183,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run format:check
       - run: bun run lint
@@ -268,7 +267,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - name: The bundled spec matches its sources
         run: |
@@ -503,7 +502,7 @@ jobs:
       # modules); the root's `bun test` runs the rest without them (mobile/tests/with-packages/run.ts).
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: npm run --prefix mobile test:packages
       # Expo's own checks of the project: its config, its lockfile, and one version of each native
       # module. The comparison against Expo's live list of versions is left out: a patch Expo
@@ -559,13 +558,21 @@ jobs:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
+      # In a file that marks its groups `describe.concurrent` (its tests each open their own page
+      # and server), four of its tests at a time: a long file run one test after another ended its
+      # job minutes after the rest.
+      TEST_CONCURRENCY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '1' || '4' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Playwright's image pulls while Bun and the installs set up: the test step's own pull of it
+      # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
+      # pulls of it, rather than starting it then.
+      - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       # The tests set aside, as `changes` read them for the run, written where the test steps read
       # them; they hold no token (.github/actions/flaky-tests-quarantine). As in every test job.
@@ -609,7 +616,8 @@ jobs:
       # its files staying with their conversation across a switch and a reload, and a picture a Bot
       # made drawn as the sent file's card is, in every state, opening full size. And a component
       # published in the Playground drawn in a conversation for a Bot holding it, and refused for
-      # one held back from it, with its grants arriving after the page opened. And the Recorder,
+      # one held back from it, with its grants arriving after the page opened. A paused run's card
+      # in every state, beside the approval card, read whole in a chat's column. And the Recorder,
       # built as it ships and loaded in Chromium: a tab it followed lets its service worker stay
       # stopped once nothing records, and its recording mark asks what lies under it only when the
       # page changes. The
@@ -657,6 +665,7 @@ jobs:
             app/tests/opendots-rail-badge.test.tsx
             app/tests/organization-menu-names.test.tsx
             app/tests/playground-component-in-chat.test.tsx
+            app/tests/run-paused-card-layout.test.tsx
             app/tests/skins-window-buttons.test.tsx
             app/tests/status-fill-paint.test.tsx
             app/tests/task-report-chip.test.tsx
@@ -679,7 +688,7 @@ jobs:
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
+            bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -825,7 +834,7 @@ jobs:
   # take more than a few minutes in one engine: artifacts-screens took 11 and set every run's length
   # until its layout cases were dealt over four files of their own.
   app-browser-webkit:
-    name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 6)
+    name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 8)
     needs: changes
     strategy:
       # Each engine and shard has its own runner and result, so a failed leg can be re-run on its
@@ -833,11 +842,13 @@ jobs:
       fail-fast: false
       matrix:
         engine: [Chromium, WebKit]
-        # WEBKIT_SHARDS (scripts/ci-changes.ts). Six, because with three Chromium's shards took 9 to
-        # 10 minutes of tests each and the job is held to 8; a shard's own setup is half a minute,
-        # so the three more per engine add about 3 runner-minutes a push. scripts/browser-timings.test.ts
-        # fails when a shard's share of the recorded durations would run past 8 minutes.
-        shard: [1, 2, 3, 4, 5, 6]
+        # WEBKIT_SHARDS (scripts/ci-changes.ts). Eight: with six, a shard's files took 2 to 3
+        # minutes, and up to 4 on a busy day, past the 3 a pull request's browser job is held to;
+        # eight bring each shard down to about its longest file. A shard's own setup is under a
+        # minute, so the two more per engine add about 4 runner-minutes a push.
+        # scripts/browser-timings.test.ts fails when a shard's share of the recorded durations would
+        # run past its budget.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit). A merge group and main run it every time.
     if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
@@ -851,18 +862,23 @@ jobs:
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
+      TEST_CONCURRENCY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '1' || '4' }}
       # A browser test's default time, on every runner (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
-      # Six shards per engine; strategy.job-total counts all twelve engine/shard jobs.
-      TEST_SHARD: ${{ matrix.shard }}/6
+      # Eight shards per engine; strategy.job-total counts all sixteen engine/shard jobs.
+      TEST_SHARD: ${{ matrix.shard }}/8
       BROWSER_ENGINE: ${{ matrix.engine == 'WebKit' && 'webkit' || 'chromium' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Playwright's image pulls while Bun and the installs set up: the test step's own pull of it
+      # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
+      # pulls of it, rather than starting it then.
+      - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
       - uses: $/.github/actions/flaky-tests-quarantine
@@ -940,6 +956,7 @@ jobs:
             app/tests/bug-reports-layout.test.tsx
             app/tests/canvas-colour-read.test.tsx
             app/tests/card-after-steps-layout.test.tsx
+            app/tests/cards-fit-the-chat.test.tsx
             app/tests/carry-on-carried-turn-browser.test.tsx
             app/tests/chief-of-staff-layout.test.tsx
             app/tests/chunk-recovery.test.tsx
@@ -989,7 +1006,6 @@ jobs:
             app/tests/import-repeat-presses-browser.test.tsx
             app/tests/import-screens-browser.test.tsx
             app/tests/live-screen-phone-keyboard-browser.test.tsx
-            app/tests/live-turn-memory.test.tsx
             app/tests/long-conversation-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
@@ -1117,6 +1133,8 @@ jobs:
             app/tests/web-push-browser.test.tsx
             app/tests/wedged-run-socket-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
+            app/tests/whole-load-copy.test.ts
+            app/tests/window-drag-over-overlays.test.tsx
             app/tests/work-folded-layout.test.tsx
             app/tests/workspace-snapshots-layout.test.tsx
             app/tests/writes-answer-at-once-browser.test.tsx
@@ -1128,7 +1146,7 @@ jobs:
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" --retry=1 --shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings "${files[@]}"
+            bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 --shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings "${files[@]}"
       # This shard's own durations, which the run wrote over the engine's record: download every
       # shard's and merge them to refresh it (scripts/browser-timings.ts).
       - if: ${{ !cancelled() }}
@@ -1178,13 +1196,21 @@ jobs:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
+      # Three files, each with a hundred tests or so, their groups marked `describe.concurrent`:
+      # eight of a file's tests at a time (two on a fork's 4 cores). One after another, each file
+      # took over three minutes.
+      TEST_CONCURRENCY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Playwright's image pulls while Bun and the installs set up: the test step's own pull of it
+      # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
+      # pulls of it, rather than starting it then.
+      - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: desktop
@@ -1207,7 +1233,7 @@ jobs:
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
+            bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
       - run: |
@@ -1219,6 +1245,58 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINE=webkit \
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 src/setupLayout.browser.test.ts -t "the key field and the tab row"
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
+
+  # The renderer's memory over a long turn followed live: one test, a 31-run turn, about four
+  # minutes by design, in Chromium (the only engine that reports a page's heap). In a cross-browser
+  # shard it set that shard's length on its own, a minute and more past the rest, so it runs here,
+  # beside the shards and never after them. The same list form as the jobs above, so
+  # scripts/ci-changes.ts can tell this job covers the file.
+  app-browser-soak:
+    name: app (real browser, memory soak)
+    needs: changes
+    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
+    runs-on: *pool-linux
+    timeout-minutes: 20 # usually about 5 minutes
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
+    env:
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      # A browser test's default time (scripts/browser-test-timeout.ts).
+      TEST_TIMEOUT_MS: '15000'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Playwright's image pulls while Bun and the installs set up, as in the jobs above.
+      - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run generate:app-config
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
+      # Under scripts/flaky-tests.ts, as the lists above.
+      - run: |
+          files=(
+            app/tests/live-turn-memory.test.tsx
+          )
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
+          bun scripts/flaky-tests.ts run -- \
+          docker run --rm --pull=never --ipc=host \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
+            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=chromium \
+            "$PLAYWRIGHT_IMAGE" \
+            bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -1261,7 +1339,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - uses: $/.github/actions/test-shard
         with:
           shard: ${{ matrix.shard }}/${{ strategy.job-total }}
@@ -1312,6 +1390,8 @@ jobs:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
+      # Cancelled shards: to name the check that cancelled them (scripts/cancelled-by.ts).
+      checks: read
     # Also when a shard failed, so this reports the failure rather than being skipped, which a
     # required check would read as a pass. Not when the suite was not needed: then no shard ran.
     if: always() && needs.changes.outputs.suite == 'true'
@@ -1322,7 +1402,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: test-shard-*
@@ -1331,6 +1411,8 @@ jobs:
       - name: The shards passed and add up to the floor
         env:
           SHARDS_RESULT: ${{ needs.test.result }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bun scripts/test-ci-aggregate.ts "$RUNNER_TEMP/test-counts" "$RUNNER_TEMP/test-timings.json"
       # This run's per-file durations, to download over scripts/test-timings.json when the shards
       # drift out of balance.
@@ -1373,7 +1455,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       # The same installs as a shard, since a picked file can be anywhere the suite looks.
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
@@ -1439,14 +1521,16 @@ jobs:
       # ("Unable to locate executable file") instead of downloading Bun.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: ${{ runner.os == 'Windows' }}
-      - run: bun install --frozen-lockfile
+      # No `bun install`: the test imports only Bun and Node, so it runs without the root bunfig's
+      # preloads (a DOM and Base UI, which need the packages). The install was 1.8 to 2.0 of the
+      # Windows leg's 4 minutes, over its budget (tests/support/no-preload.toml).
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
-      - run: bun scripts/flaky-tests.ts run -- bun test --retry=1 app/tests/build-cache.test.ts
+      - run: bun scripts/flaky-tests.ts run -- bun --config=tests/support/no-preload.toml test --retry=1 app/tests/build-cache.test.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -1534,7 +1618,7 @@ jobs:
       # Bun runs scripts/flaky-tests.ts, which wraps the harness's tests as every test step is.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # The tests set aside, as `changes` read them for the run.
       - uses: $/.github/actions/flaky-tests-quarantine
@@ -1579,7 +1663,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
@@ -1630,7 +1714,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run build
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
@@ -1776,11 +1860,22 @@ jobs:
     env:
       CLIENT_ID: ${{ vars.SERVER_CHECK_APP_CLIENT_ID }}
     steps:
-      # Only the action its last step uses.
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          optional: |
+            SERVER_CHECK_APP_PRIVATE_KEY: off by decision (no GitHub App is set up), so the server check is not started
+            SERVER_CHECK_REPOSITORY: off by decision (no GitHub App is set up), so the server check is not started
+        env:
+          SERVER_CHECK_APP_PRIVATE_KEY: ${{ secrets.SERVER_CHECK_APP_PRIVATE_KEY != '' }}
+          SERVER_CHECK_REPOSITORY: ${{ secrets.SERVER_CHECK_REPOSITORY != '' }}
+      # Only the actions its steps use.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: |
+            .github/actions/secrets-preflight
             .github/actions/stop-on-failure
             scripts/gh.sh
           sparse-checkout-cone-mode: false
@@ -1878,7 +1973,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions.
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun scripts/ci-budget.ts
@@ -1913,12 +2008,14 @@ jobs:
     # minutes for the release's tag (below).
     timeout-minutes: 15
     if: always()
-    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
+    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, app-browser-soak, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
       # as cancelled (.github/actions/stop-on-failure), so the results above do not say which.
       actions: read
+      # To read the commit's other checks and their annotations: what cancelled a cancelled run.
+      checks: read
       # To read the release PR a pull request sits behind (the wait for its tag, below).
       pull-requests: read
     steps:
@@ -1958,7 +2055,7 @@ jobs:
               elif ($failed | length) > 0 then
                 $failed[] | "Failed: \(line)."
               elif any($jobs[]; .conclusion == "cancelled") then
-                "No job failed: the run was cancelled from outside it, by a failure in another of the pull request's checks, a newer push or a person."
+                "No job of this run failed: something outside it cancelled it, named by the step \"What cancelled this run\"."
               else empty end
         run: |
           set -euo pipefail
@@ -2015,6 +2112,32 @@ jobs:
                 echo "::error::A required check reported $result"; exit 1 ;;
             esac
           done
+      # A run with cancelled jobs names what cancelled it, from the commit's other checks: the one
+      # whose stop-on-failure stopped it, or the newer run that replaced it (scripts/cancelled-by.ts).
+      # Without it a run another workflow stopped read as a failure of its own shards.
+      - if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/cancelled-by.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - name: What cancelled this run
+        if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # A red run waits on this only briefly: GitHub's answer, tried again twice.
+          GH_ATTEMPTS: 3
+          GH_RATE_LIMIT_DELAY: 10
+        run: bun scripts/cancelled-by.ts
       # The wait for a release's tag. Not the release freeze, which holds main from a release's cut
       # until it is Latest (.github/workflows/release-freeze.yml); this covers what may still merge
       # then, a release's own pull requests, and a run without the freeze set up. A release's refs
@@ -2035,7 +2158,7 @@ jobs:
       - if: github.event_name == 'pull_request'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: The base branch's tip now
         id: main-tip

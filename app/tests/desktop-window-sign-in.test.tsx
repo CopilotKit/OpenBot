@@ -12,6 +12,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import handOff from "./fixtures/desktop-window-signed-in-address.json";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * OPENBOT DESKTOP'S WINDOW SIGNS IN AS A BROWSER DOES, on the OpenBot's own address with its own
@@ -507,9 +508,7 @@ async function shoot(page: Page, name: string) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   mkdirSync(shots, { recursive: true });
@@ -542,7 +541,7 @@ const home = (page: Page) => page.locator("[data-app-home]").waitFor();
 const fragment = (next: string) =>
   `/desktop/signed-in#code=one-time-code&code_verifier=the-verifier&next=${encodeURIComponent(next)}`;
 
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "/desktop/signed-in swaps the code for the window's cookie",
   () => {
     for (const engine of engines) {
@@ -735,277 +734,292 @@ describe.skipIf(!asked)(
   },
 );
 
-describe.skipIf(!asked)("Signing in inside Desktop in cookie mode", () => {
-  for (const engine of engines) {
-    test(`OpenBot Cloud's Sign in asks Desktop to sign in in the browser, with where to come back, in ${engine}`, async () => {
-      await inWindow(
-        { engine, way: "hosted", path: "/channel/c_1" },
-        async (page, openbot, calls) => {
-          // Refused, the window goes to the sign-in screen as a browser does.
-          await page.waitForURL(`${ORIGIN}/sign?next=%2Fchannel%2Fc_1`);
-          const button = page.getByRole("link", {
-            name: "Sign in or start a free trial",
-          });
-          await button.waitFor();
-          await shoot(page, `desktop-window-sign-screen-hosted-${engine}`);
-          await button.click();
-          await until(() => named(calls, "sign_in_with_browser").length > 0);
-          expect(named(calls, "sign_in_with_browser")).toEqual([
-            { name: "sign_in_with_browser", args: { next: "/channel/c_1" } },
-          ]);
-          // The window stayed: the hosted sign-in is the browser's, not this window's.
-          expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
-          expect(landed(page)).toBe("/sign?next=%2Fchannel%2Fc_1");
-          await expect(button.textContent()).resolves.toBe(
-            "Sign in or start a free trial",
-          );
-        },
-      );
-    }, 240_000);
+describe.concurrent.skipIf(!asked)(
+  "Signing in inside Desktop in cookie mode",
+  () => {
+    for (const engine of engines) {
+      test(`OpenBot Cloud's Sign in asks Desktop to sign in in the browser, with where to come back, in ${engine}`, async () => {
+        await inWindow(
+          { engine, way: "hosted", path: "/channel/c_1" },
+          async (page, openbot, calls) => {
+            // Refused, the window goes to the sign-in screen as a browser does.
+            await page.waitForURL(`${ORIGIN}/sign?next=%2Fchannel%2Fc_1`);
+            const button = page.getByRole("link", {
+              name: "Sign in or start a free trial",
+            });
+            await button.waitFor();
+            await shoot(page, `desktop-window-sign-screen-hosted-${engine}`);
+            await button.click();
+            await until(() => named(calls, "sign_in_with_browser").length > 0);
+            expect(named(calls, "sign_in_with_browser")).toEqual([
+              { name: "sign_in_with_browser", args: { next: "/channel/c_1" } },
+            ]);
+            // The window stayed: the hosted sign-in is the browser's, not this window's.
+            expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
+            expect(landed(page)).toBe("/sign?next=%2Fchannel%2Fc_1");
+            await expect(button.textContent()).resolves.toBe(
+              "Sign in or start a free trial",
+            );
+          },
+        );
+      }, 240_000);
 
-    test(`a provider's button asks Desktop to sign in in the browser, in ${engine}`, async () => {
-      await inWindow(
-        { engine, way: "better-auth", path: "/sign" },
-        async (page, openbot, calls) => {
-          await page
-            .getByRole("button", { name: "Continue with Google" })
-            .click();
-          await until(() => named(calls, "sign_in_with_browser").length > 0);
-          expect(named(calls, "sign_in_with_browser")).toEqual([
-            { name: "sign_in_with_browser", args: {} },
-          ]);
-          expect(openbot.asked("/api/auth/sign-in/social")).toEqual([]);
-        },
-      );
-    }, 240_000);
+      test(`a provider's button asks Desktop to sign in in the browser, in ${engine}`, async () => {
+        await inWindow(
+          { engine, way: "better-auth", path: "/sign" },
+          async (page, openbot, calls) => {
+            await page
+              .getByRole("button", { name: "Continue with Google" })
+              .click();
+            await until(() => named(calls, "sign_in_with_browser").length > 0);
+            expect(named(calls, "sign_in_with_browser")).toEqual([
+              { name: "sign_in_with_browser", args: {} },
+            ]);
+            expect(openbot.asked("/api/auth/sign-in/social")).toEqual([]);
+          },
+        );
+      }, 240_000);
 
-    test(`an older Desktop without the command signs in as before, in ${engine}`, async () => {
-      await inWindow(
-        {
-          engine,
-          way: "hosted",
-          path: "/sign?next=%2Fchannel%2Fc_1",
-          commands: OLDER_DESKTOP,
-        },
-        async (page, openbot, calls) => {
-          await page
-            .getByRole("link", { name: "Sign in or start a free trial" })
-            .click();
-          await page
-            .getByRole("heading", { name: "Sign in to CopilotKit" })
-            .waitFor();
-          expect(named(calls, "sign_in_with_browser")).toHaveLength(1);
-          expect(openbot.asked("/api/auth/hosted/sign-in")).toHaveLength(1);
-        },
-      );
-      await inWindow(
-        {
-          engine,
-          way: "better-auth",
-          path: "/sign",
-          commands: OLDER_DESKTOP,
-        },
-        async (page, openbot) => {
-          await page
-            .getByRole("button", { name: "Continue with Google" })
-            .click();
-          await until(
-            () => openbot.asked("/api/auth/sign-in/social").length > 0,
-          );
-          expect(openbot.asked("/api/auth/sign-in/social")).toHaveLength(1);
-        },
-      );
-    }, 240_000);
+      test(`an older Desktop without the command signs in as before, in ${engine}`, async () => {
+        await inWindow(
+          {
+            engine,
+            way: "hosted",
+            path: "/sign?next=%2Fchannel%2Fc_1",
+            commands: OLDER_DESKTOP,
+          },
+          async (page, openbot, calls) => {
+            await page
+              .getByRole("link", { name: "Sign in or start a free trial" })
+              .click();
+            await page
+              .getByRole("heading", { name: "Sign in to CopilotKit" })
+              .waitFor();
+            expect(named(calls, "sign_in_with_browser")).toHaveLength(1);
+            expect(openbot.asked("/api/auth/hosted/sign-in")).toHaveLength(1);
+          },
+        );
+        await inWindow(
+          {
+            engine,
+            way: "better-auth",
+            path: "/sign",
+            commands: OLDER_DESKTOP,
+          },
+          async (page, openbot) => {
+            await page
+              .getByRole("button", { name: "Continue with Google" })
+              .click();
+            await until(
+              () => openbot.asked("/api/auth/sign-in/social").length > 0,
+            );
+            expect(openbot.asked("/api/auth/sign-in/social")).toHaveLength(1);
+          },
+        );
+      }, 240_000);
 
-    test(`Desktop's reason a sign-in didn't go through shows where the screen says why, in ${engine}`, async () => {
-      const refusals = {
-        sign_in_with_browser:
-          "sign-in-cancelled: The sign-in was closed before it finished. Sign in again to keep going.",
-      };
-      await inWindow(
-        { engine, way: "hosted", path: "/sign", refusals },
-        async (page, openbot) => {
-          const button = page.getByRole("link", {
-            name: "Sign in or start a free trial",
-          });
-          await button.click();
-          await page
-            .getByRole("alert")
-            .getByText(
-              "The sign-in was closed before it finished. Sign in again to keep going.",
-            )
-            .waitFor();
-          // Only the sentence: never Desktop's kind, and never the window leaving.
-          await expect(
-            page.getByRole("alert").first().textContent(),
-          ).resolves.not.toContain("sign-in-cancelled");
-          expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
-          await expect(button.textContent()).resolves.toBe(
-            "Sign in or start a free trial",
-          );
-          await shoot(page, `desktop-window-sign-in-refused-hosted-${engine}`);
-        },
-      );
-      await inWindow(
-        { engine, way: "better-auth", path: "/sign", refusals },
-        async (page, openbot) => {
-          await page
-            .getByRole("button", { name: "Continue with Google" })
-            .click();
-          await page
-            .getByRole("alert")
-            .getByText(
-              "The sign-in was closed before it finished. Sign in again to keep going.",
-            )
-            .waitFor();
-          expect(openbot.asked("/api/auth/sign-in/social")).toEqual([]);
-          await shoot(page, `desktop-window-sign-in-refused-google-${engine}`);
-        },
-      );
-    }, 240_000);
-  }
-});
+      test(`Desktop's reason a sign-in didn't go through shows where the screen says why, in ${engine}`, async () => {
+        const refusals = {
+          sign_in_with_browser:
+            "sign-in-cancelled: The sign-in was closed before it finished. Sign in again to keep going.",
+        };
+        await inWindow(
+          { engine, way: "hosted", path: "/sign", refusals },
+          async (page, openbot) => {
+            const button = page.getByRole("link", {
+              name: "Sign in or start a free trial",
+            });
+            await button.click();
+            await page
+              .getByRole("alert")
+              .getByText(
+                "The sign-in was closed before it finished. Sign in again to keep going.",
+              )
+              .waitFor();
+            // Only the sentence: never Desktop's kind, and never the window leaving.
+            await expect(
+              page.getByRole("alert").first().textContent(),
+            ).resolves.not.toContain("sign-in-cancelled");
+            expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
+            await expect(button.textContent()).resolves.toBe(
+              "Sign in or start a free trial",
+            );
+            await shoot(
+              page,
+              `desktop-window-sign-in-refused-hosted-${engine}`,
+            );
+          },
+        );
+        await inWindow(
+          { engine, way: "better-auth", path: "/sign", refusals },
+          async (page, openbot) => {
+            await page
+              .getByRole("button", { name: "Continue with Google" })
+              .click();
+            await page
+              .getByRole("alert")
+              .getByText(
+                "The sign-in was closed before it finished. Sign in again to keep going.",
+              )
+              .waitFor();
+            expect(openbot.asked("/api/auth/sign-in/social")).toEqual([]);
+            await shoot(
+              page,
+              `desktop-window-sign-in-refused-google-${engine}`,
+            );
+          },
+        );
+      }, 240_000);
+    }
+  },
+);
 
-describe.skipIf(!asked)("OpenBot ending the window's session", () => {
-  for (const engine of engines) {
-    test(`a 401 in cookie mode goes to the sign-in screen and never asks Desktop to sign out, in ${engine}`, async () => {
-      await inWindow(
-        { engine, path: "/channel/c_1" },
-        async (page, _openbot, calls) => {
-          await page.waitForURL(`${ORIGIN}/sign?next=%2Fchannel%2Fc_1`);
-          await page
-            .getByRole("heading", {
-              level: 1,
-              name: "Sign in to OpenBot",
-            })
-            .waitFor();
-          expect(named(calls, "sign_out")).toEqual([]);
-          expect(named(calls, "sign_in_refused")).toEqual([]);
-          // Still asked at boot: Desktop tells a real OpenBot page from the webview's error page by it.
-          expect(named(calls, "connection").length).toBeGreaterThan(0);
-        },
-      );
-    }, 240_000);
+describe.concurrent.skipIf(!asked)(
+  "OpenBot ending the window's session",
+  () => {
+    for (const engine of engines) {
+      test(`a 401 in cookie mode goes to the sign-in screen and never asks Desktop to sign out, in ${engine}`, async () => {
+        await inWindow(
+          { engine, path: "/channel/c_1" },
+          async (page, _openbot, calls) => {
+            await page.waitForURL(`${ORIGIN}/sign?next=%2Fchannel%2Fc_1`);
+            await page
+              .getByRole("heading", {
+                level: 1,
+                name: "Sign in to OpenBot",
+              })
+              .waitFor();
+            expect(named(calls, "sign_out")).toEqual([]);
+            expect(named(calls, "sign_in_refused")).toEqual([]);
+            // Still asked at boot: Desktop tells a real OpenBot page from the webview's error page by it.
+            expect(named(calls, "connection").length).toBeGreaterThan(0);
+          },
+        );
+      }, 240_000);
 
-    test(`on the relay a 401 still asks Desktop about the refused sign-in, as before, in ${engine}`, async () => {
-      await inWindow(
-        { engine, origin: RELAY, path: "/channel/c_1" },
-        async (page, _openbot, calls) => {
-          await page.waitForURL(`${RELAY}/sign?next=%2Fchannel%2Fc_1`);
-          // Desktop holds the relay's sign-in, so it is the one asked (`sign_in_refused`), which ended it.
-          expect(named(calls, "sign_in_refused")).toHaveLength(1);
-        },
-      );
-    }, 240_000);
+      test(`on the relay a 401 still asks Desktop about the refused sign-in, as before, in ${engine}`, async () => {
+        await inWindow(
+          { engine, origin: RELAY, path: "/channel/c_1" },
+          async (page, _openbot, calls) => {
+            await page.waitForURL(`${RELAY}/sign?next=%2Fchannel%2Fc_1`);
+            // Desktop holds the relay's sign-in, so it is the one asked (`sign_in_refused`), which ended it.
+            expect(named(calls, "sign_in_refused")).toHaveLength(1);
+          },
+        );
+      }, 240_000);
 
-    test(`a captive portal in OpenBot's place shows the connection line and never signs out, in ${engine}`, async () => {
-      let portal = true;
-      await inWindow(
-        {
-          engine,
-          path: "/channel/c_1",
-          signedIn: true,
-          between: (page) =>
-            page.route(`${ORIGIN}/api/**`, (route) =>
-              portal
-                ? route.fulfill({
-                    status: 200,
-                    contentType: "text/html",
-                    body: "<!doctype html><title>Wi-Fi</title><h1>Accept the terms to connect</h1>",
-                  })
-                : route.fallback(),
-            ),
-        },
-        async (page, _openbot, calls) => {
-          await page
-            .getByRole("complementary", { name: "Connection" })
-            .waitFor();
-          await shoot(page, `desktop-window-captive-portal-${engine}`);
-          // Never the sign-in screen, and Desktop is never asked to end anything.
-          expect(landed(page)).toBe("/channel/c_1");
-          expect(named(calls, "sign_out")).toEqual([]);
-          expect(named(calls, "sign_in_refused")).toEqual([]);
+      test(`a captive portal in OpenBot's place shows the connection line and never signs out, in ${engine}`, async () => {
+        let portal = true;
+        await inWindow(
+          {
+            engine,
+            path: "/channel/c_1",
+            signedIn: true,
+            between: (page) =>
+              page.route(`${ORIGIN}/api/**`, (route) =>
+                portal
+                  ? route.fulfill({
+                      status: 200,
+                      contentType: "text/html",
+                      body: "<!doctype html><title>Wi-Fi</title><h1>Accept the terms to connect</h1>",
+                    })
+                  : route.fallback(),
+              ),
+          },
+          async (page, _openbot, calls) => {
+            await page
+              .getByRole("complementary", { name: "Connection" })
+              .waitFor();
+            await shoot(page, `desktop-window-captive-portal-${engine}`);
+            // Never the sign-in screen, and Desktop is never asked to end anything.
+            expect(landed(page)).toBe("/channel/c_1");
+            expect(named(calls, "sign_out")).toEqual([]);
+            expect(named(calls, "sign_in_refused")).toEqual([]);
 
-          // OpenBot answers again: in by itself, still signed in.
-          portal = false;
-          await conversation(page);
-          expect(landed(page)).toBe("/channel/c_1");
-        },
-      );
-    }, 240_000);
+            // OpenBot answers again: in by itself, still signed in.
+            portal = false;
+            await conversation(page);
+            expect(landed(page)).toBe("/channel/c_1");
+          },
+        );
+      }, 240_000);
 
-    test(`signing out signs out here, then asks Desktop to forget the address, in ${engine}`, async () => {
-      await inWindow(
-        { engine, path: "/settings", signedIn: true },
-        async (page, openbot, calls) => {
-          await page.getByRole("button", { name: "Sign out" }).click();
-          await until(() => named(calls, "sign_out").length > 0);
-          expect(named(calls, "sign_out")).toHaveLength(1);
-          expect(openbot.asked("/api/auth/sign-out")).toHaveLength(1);
-          // Signed out here first, then Desktop forgets the address.
-          expect(
-            openbot.order.indexOf("/api/auth/sign-out"),
-          ).toBeGreaterThanOrEqual(0);
-          expect(openbot.order.indexOf("/api/auth/sign-out")).toBeLessThan(
-            openbot.order.indexOf("desktop:sign_out"),
-          );
-          // Never the hosted sign-out, which would leave the window for another site.
-          expect(openbot.asked("/api/auth/hosted/sign-out")).toEqual([]);
-        },
-      );
-    }, 240_000);
-  }
-});
+      test(`signing out signs out here, then asks Desktop to forget the address, in ${engine}`, async () => {
+        await inWindow(
+          { engine, path: "/settings", signedIn: true },
+          async (page, openbot, calls) => {
+            await page.getByRole("button", { name: "Sign out" }).click();
+            await until(() => named(calls, "sign_out").length > 0);
+            expect(named(calls, "sign_out")).toHaveLength(1);
+            expect(openbot.asked("/api/auth/sign-out")).toHaveLength(1);
+            // Signed out here first, then Desktop forgets the address.
+            expect(
+              openbot.order.indexOf("/api/auth/sign-out"),
+            ).toBeGreaterThanOrEqual(0);
+            expect(openbot.order.indexOf("/api/auth/sign-out")).toBeLessThan(
+              openbot.order.indexOf("desktop:sign_out"),
+            );
+            // Never the hosted sign-out, which would leave the window for another site.
+            expect(openbot.asked("/api/auth/hosted/sign-out")).toEqual([]);
+          },
+        );
+      }, 240_000);
+    }
+  },
+);
 
 /** Where Desktop's sign-in starts in the person's browser, as the server sends a signed-out one to sign in first. */
 const WINDOW_SIGN_IN_START =
   "/api/auth/window/sign-in?code_challenge=abc&code_challenge_method=S256&state=s1&redirect_uri=http%3A%2F%2F127.0.0.1%3A5123%2Fcallback";
 
-describe.skipIf(!asked)("Desktop's sign-in in the person's own browser", () => {
-  for (const engine of engines) {
-    test(`signed in already, the sign-in screen opens the server's window sign-in as a page, in ${engine}`, async () => {
-      await inWindow(
-        {
-          engine,
-          commands: null,
-          signedIn: true,
-          path: `/sign?next=${encodeURIComponent(WINDOW_SIGN_IN_START)}`,
-        },
-        async (page, openbot) => {
-          await page
-            .getByRole("heading", { name: "Back to OpenBot Desktop" })
-            .waitFor();
-          expect(landed(page)).toBe(WINDOW_SIGN_IN_START);
-          expect(openbot.asked("/api/auth/window/sign-in")).toHaveLength(1);
-        },
-      );
-    }, 240_000);
+describe.concurrent.skipIf(!asked)(
+  "Desktop's sign-in in the person's own browser",
+  () => {
+    for (const engine of engines) {
+      test(`signed in already, the sign-in screen opens the server's window sign-in as a page, in ${engine}`, async () => {
+        await inWindow(
+          {
+            engine,
+            commands: null,
+            signedIn: true,
+            path: `/sign?next=${encodeURIComponent(WINDOW_SIGN_IN_START)}`,
+          },
+          async (page, openbot) => {
+            await page
+              .getByRole("heading", { name: "Back to OpenBot Desktop" })
+              .waitFor();
+            expect(landed(page)).toBe(WINDOW_SIGN_IN_START);
+            expect(openbot.asked("/api/auth/window/sign-in")).toHaveLength(1);
+          },
+        );
+      }, 240_000);
 
-    test(`signed out, signing in comes back to the server's window sign-in, in ${engine}`, async () => {
-      await inWindow(
-        {
-          engine,
-          way: "better-auth",
-          commands: null,
-          path: `/sign?next=${encodeURIComponent(WINDOW_SIGN_IN_START)}`,
-        },
-        async (page, openbot) => {
-          await page
-            .getByRole("button", { name: "Continue with Google" })
-            .click();
-          await until(
-            () => openbot.asked("/api/auth/sign-in/social").length > 0,
-          );
-          expect(openbot.asked("/api/auth/sign-in/social")[0]?.body).toEqual(
-            expect.objectContaining({
-              callbackURL: `${ORIGIN}${WINDOW_SIGN_IN_START}`,
-            }),
-          );
-        },
-      );
-    }, 240_000);
-  }
-});
+      test(`signed out, signing in comes back to the server's window sign-in, in ${engine}`, async () => {
+        await inWindow(
+          {
+            engine,
+            way: "better-auth",
+            commands: null,
+            path: `/sign?next=${encodeURIComponent(WINDOW_SIGN_IN_START)}`,
+          },
+          async (page, openbot) => {
+            await page
+              .getByRole("button", { name: "Continue with Google" })
+              .click();
+            await until(
+              () => openbot.asked("/api/auth/sign-in/social").length > 0,
+            );
+            expect(openbot.asked("/api/auth/sign-in/social")[0]?.body).toEqual(
+              expect.objectContaining({
+                callbackURL: `${ORIGIN}${WINDOW_SIGN_IN_START}`,
+              }),
+            );
+          },
+        );
+      }, 240_000);
+    }
+  },
+);
 
 /**
  * The offer's Try again, by the toast's own action slot. Not by role: Base UI keeps a high-priority
@@ -1021,7 +1035,7 @@ const offer = (page: Page) =>
 /** The success notice once the renewal finished the held write, whatever its words. */
 const renewedAndDone = (page: Page) =>
   page.locator('[data-slot="toast"][data-type="success"]');
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "A hosted sign-in renewal inside Desktop in cookie mode",
   () => {
     for (const engine of engines) {

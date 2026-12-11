@@ -1,0 +1,35 @@
+name: Commit images
+
+# The Bot images of every commit on main, under `sha-<commit>` and no other name, so a release tags
+# the images main already built instead of building them while people wait (build once, promote by
+# digest). Most pushes change no Bot, and then nothing is built: each image's earlier build is tagged
+# for this commit after its provenance and inputs check out (scripts/image-reuse.ts).
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One at a time, never cancelled: a run that finishes is what the next one reuses. A push that lands
+# while one runs waits, and a newer push replaces it in the queue.
+concurrency:
+  group: commit-images
+  cancel-in-progress: false
+
+jobs:
+  images:
+    name: images
+    uses: $/.github/workflows/images.yml
+    with:
+      ref: ${{ github.sha }}
+      tags: ""
+      latest: false
+      manifest_version: main
+    permissions:
+      contents: read
+      packages: write
+      # Build provenance, signed with the workflow's own identity: what a release checks before it
+      # takes one of these images.
+      id-token: write
+      attestations: write

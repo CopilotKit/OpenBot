@@ -38,6 +38,7 @@ import { answerAppsApi } from "./apps-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * Importing a ChatGPT export, on the app's real route tree in a real browser.
@@ -877,7 +878,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await still(page);
 }
 
@@ -953,7 +954,7 @@ function arrivedWhole(server: FakeServer, importId: string, whole: Buffer) {
   expect(together.equals(whole)).toBe(true);
 }
 
-describe.skipIf(!asked)("importing a ChatGPT export", () => {
+describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
   for (const engine of engines)
     test(`the export goes up in parts, imports, and says what came in, in ${engine}`, async () => {
       const server = new FakeServer();

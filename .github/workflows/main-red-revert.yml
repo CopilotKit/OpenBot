@@ -61,13 +61,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/main-red-revert.ts
-            scripts/bot-pr-checks.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Rerun the failed jobs, and warn the culprit
         env:
@@ -85,14 +84,17 @@ jobs:
        github.event.workflow_run.conclusion == 'startup_failure')
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key. The revert is pushed and opened with the App's
+    # token, so its checks start at once: a push or pull request GITHUB_TOKEN makes starts none, and
+    # a revert that waits for a person keeps main red. Only the jobs that open a bot's pull request
+    # name this environment (scripts/bot-prs.test.ts).
+    environment: ci-app
     permissions:
-      # To push the revert's branch.
+      # To switch on the revert's auto-merge, when AUTO_MERGE is on.
       contents: write
-      # To read main's runs and the red run's jobs, and to start the revert's required checks
-      # (scripts/bot-pr-checks.ts).
-      actions: write
-      # To open the revert pull request.
       pull-requests: write
+      # To read main's runs and the red run's jobs.
+      actions: read
       # To open the issue and comment on the culprit's pull request.
       issues: write
     steps:
@@ -103,16 +105,26 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
+      # Workflows write: a revert of a change to .github/workflows pushes that file back.
+      - id: ci-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
       - name: Find the culprit, open its revert and the issue
         env:
           GH_TOKEN: ${{ github.token }}
+          BOT_PR_TOKEN: ${{ steps.ci-app.outputs.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
-          # The token for the revert's push, for this step only (the checkout keeps none).
-          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          # The App's token for the revert's push, for this step only (the checkout keeps none).
+          auth=$(printf 'x-access-token:%s' "$BOT_PR_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
           bun scripts/main-red-revert.ts --phase act

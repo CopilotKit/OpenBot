@@ -541,7 +541,7 @@ async function drawn(
   expect(text).toContain(shows);
 }
 
-describe.skipIf(!asked)("the built app in Safari 16.0", () => {
+describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
   test("no regular expression in the build needs an engine newer than Safari 16.0's", () => {
     expect(refusedInBuild(dist)).toEqual([]);
   }, 120_000);

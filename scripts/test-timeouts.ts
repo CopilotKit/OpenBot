@@ -2,8 +2,11 @@
  * A test file that starts real processes (a CLI, git, docker, a server) or launches a browser says
  * how long its tests may take. bun's default of 5 seconds a test (https://bun.com/docs/test,
  * `--timeout`) is sized for work in one process, and a busy runner tips a test that starts
- * processes over it. The same file is kept byte for byte in every repository that uses it, so the
- * rule cannot drift between them.
+ * processes over it. Another repository uses this file at its pinned commit of OpenBot (a git
+ * submodule), never a copy: it hands `allTimeoutProblems` its own test files by path. So a change
+ * here reaches it only when it moves its pin, where its own checks run the new rule on its own tests,
+ * and the rule cannot drift between them. A copy kept byte for byte against this repository's main
+ * turned that repository's checks red the moment a change here merged (11 December 2026).
  *
  * The rule, after what the test runners themselves ship (read 2026-12-10):
  * - A file that starts a process sets `setDefaultTimeout(<ms>)` at its top level, or gives every
@@ -15,6 +18,14 @@
  *   (https://vitest.dev/config/hooktimeout). A cold runner starts a browser slowly.
  * - No launch passes a `timeout` below Playwright's own default for a browser to start, 180
  *   seconds (https://playwright.dev/docs/api/class-browsertype).
+ * - A file that reads a directory tree (`readdirSync`, `readdir`, `opendir`, `glob` from node:fs,
+ *   or `Bun.Glob`) sets its time the same way. A guard that reads every file in the repository
+ *   grows with the repository, and work that took one second on the day it was written takes five
+ *   a year later. On 11 December 2026 two such guards in another repository, each reading all of
+ *   its ~1,850 server test files, went past bun's 5 seconds once its CI ran test files side by
+ *   side, and failed every pull request's shard that held them. Only test code counts here: a
+ *   module under a `src` folder is the product, and a test that imports product code which lists
+ *   a folder at run time is not reading the repository.
  *
  * Where several tests share one browser, server or other process, start it once at the test file's
  * top level and stop it in `afterAll`, not in `beforeAll` (read 2026-12-11). Playwright's
@@ -27,8 +38,8 @@
  * browser, and every later test in the file fails on it. A process started at the file's top level
  * is left alone, unless the run uses `--parallel` or `--isolate`.
  *
- * A process or a browser started in a module of this repository the test imports counts as the
- * test's own. Files are read with TypeScript's parser, so a regular expression's `.exec()` or a
+ * A process or a browser started, or a tree read, in a module of this repository the test imports
+ * counts as the test's own. Files are read with TypeScript's parser, so a regular expression's `.exec()` or a
  * `setTimeout(..., 100)` is never mistaken for a process or a timeout. Tests of other runners, and
  * `.skip` and `.todo` tests, are left alone.
  *
@@ -71,6 +82,20 @@ const LAUNCHES = new Set([
   "connect",
   "connectOverCDP",
 ]);
+const FS = new Set(["fs", "node:fs", "fs/promises", "node:fs/promises"]);
+/** The node:fs calls that list a directory, the first step of reading a tree. */
+const LISTS = new Set([
+  "readdirSync",
+  "readdir",
+  "opendirSync",
+  "opendir",
+  "globSync",
+  "glob",
+]);
+
+/** A module of the product, under a `src` folder: what it lists at run time is not a test's read. */
+const productSource = (path: string) =>
+  relative(ROOT, path).split(/[\\/]/).includes("src");
 
 /** The identifier an expression like `a.b.c` starts from. */
 const rootName = (node: ts.Expression): string | undefined =>
@@ -171,6 +196,8 @@ interface Module {
   browser: boolean;
   /** Launches of its own, or of a module it imports, given less than BROWSER_LAUNCH_MS to start. */
   shortLaunches: string[];
+  /** It reads a directory tree, itself or through a module it imports; product code never counts. */
+  scans: boolean;
 }
 
 const modules = new Map<string, Module>();
@@ -180,13 +207,18 @@ export function startsOf(path: string, seen = new Set<string>()): Module {
   const known = modules.get(path);
   if (known) return known;
   if (seen.has(path))
-    return { process: false, browser: false, shortLaunches: [] };
+    return { process: false, browser: false, shortLaunches: [], scans: false };
   seen.add(path);
   const source = parse(path);
   const named = new Set<string>();
   const namespaces = new Set<string>();
   const shells = new Set<string>();
   const launchers = new Set<string>();
+  /** node:fs's listing calls imported by name, and the names node:fs itself is imported as. */
+  const listers = new Set<string>();
+  const fsNames = new Set<string>();
+  /** Bun's Glob, imported by name from "bun". */
+  const globs = new Set<string>();
   const locals: string[] = [];
   for (const statement of source.statements) {
     if (
@@ -217,25 +249,61 @@ export function startsOf(path: string, seen = new Set<string>()): Module {
             )
           )
             launchers.add(element.name.text);
+    } else if (FS.has(from)) {
+      if (clause?.name) fsNames.add(clause.name.text);
+      if (bindings && ts.isNamespaceImport(bindings))
+        fsNames.add(bindings.name.text);
+      if (bindings && ts.isNamedImports(bindings))
+        for (const element of bindings.elements) {
+          const imported = (element.propertyName ?? element.name).text;
+          if (LISTS.has(imported)) listers.add(element.name.text);
+          // import { promises } from "node:fs": promises.readdir(...)
+          if (imported === "promises") fsNames.add(element.name.text);
+        }
     } else if (from === "bun") {
       if (bindings && ts.isNamedImports(bindings))
-        for (const element of bindings.elements)
-          if ((element.propertyName ?? element.name).text === "$")
-            shells.add(element.name.text);
+        for (const element of bindings.elements) {
+          const imported = (element.propertyName ?? element.name).text;
+          if (imported === "$") shells.add(element.name.text);
+          if (imported === "Glob") globs.add(element.name.text);
+        }
     } else if (!clause?.isTypeOnly) {
       const local = resolveLocal(path, from);
       if (local) locals.push(local);
     }
   }
-  const own: Module = { process: false, browser: false, shortLaunches: [] };
+  const own: Module = {
+    process: false,
+    browser: false,
+    shortLaunches: [],
+    scans: false,
+  };
   const isBun = (node: ts.Expression, member: RegExp) =>
     ts.isPropertyAccessExpression(node) &&
     ts.isIdentifier(node.expression) &&
     node.expression.text === "Bun" &&
     member.test(node.name.text);
+  const product = productSource(path);
   const visit = (node: ts.Node): void => {
+    // new Bun.Glob("**/*.ts"), or new Glob(...) with Glob from "bun".
+    if (
+      !product &&
+      ts.isNewExpression(node) &&
+      (isBun(node.expression, /^Glob$/) ||
+        (ts.isIdentifier(node.expression) && globs.has(node.expression.text)))
+    )
+      own.scans = true;
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
+      // readdirSync(dir), fs.readdirSync(dir), fs.promises.readdir(dir), and the like.
+      if (
+        !product &&
+        ((ts.isIdentifier(callee) && listers.has(callee.text)) ||
+          (ts.isPropertyAccessExpression(callee) &&
+            LISTS.has(callee.name.text) &&
+            fsNames.has(rootName(callee.expression) ?? "")))
+      )
+        own.scans = true;
       if (
         isBun(callee, /^spawn(Sync)?$/) ||
         (ts.isIdentifier(callee) && named.has(callee.text)) ||
@@ -286,6 +354,7 @@ export function startsOf(path: string, seen = new Set<string>()): Module {
     const imported = startsOf(local, seen);
     own.process ||= imported.process;
     own.browser ||= imported.browser;
+    own.scans ||= imported.scans;
     for (const short of imported.shortLaunches)
       if (!own.shortLaunches.includes(short)) own.shortLaunches.push(short);
   }
@@ -357,7 +426,7 @@ export function timeoutProblems(path: string): string[] {
   );
   if (!bunTest) return [];
   const starts = startsOf(path);
-  if (!starts.process) return [];
+  if (!starts.process && !starts.scans) return [];
   const problems = [...starts.shortLaunches];
   const file = relative(ROOT, path);
   let fileDefault: number | null = null;
@@ -394,8 +463,13 @@ export function timeoutProblems(path: string): string[] {
     `line ${at.slice(0, 5).join(", ")}${at.length > 5 ? ", ..." : ""}`;
   if (bare.length) {
     const ms = starts.browser ? "30_000" : "15_000";
+    const does = starts.browser
+      ? "starts a browser"
+      : starts.process
+        ? "starts a process"
+        : "reads a directory tree";
     problems.push(
-      `${file}: starts a ${starts.browser ? "browser" : "process"}, and ${bare.length} test(s) (${lines(bare)}) run on bun's default of 5 seconds. Add setDefaultTimeout to its import from "bun:test", and this line after its imports: setDefaultTimeout(${ms}); (raise it to 5x its slowest test${starts.browser ? "; never under 30_000 for a browser" : ""}). Or give every test its own: test(name, fn, ${ms}).`,
+      `${file}: ${does}, and ${bare.length} test(s) (${lines(bare)}) run on bun's default of 5 seconds. Add setDefaultTimeout to its import from "bun:test", and this line after its imports: setDefaultTimeout(${ms}); (raise it to 5x its slowest test${starts.browser ? "; never under 30_000 for a browser" : ""}). Or give every test its own: test(name, fn, ${ms}).`,
     );
   }
   if (tooShort.length)

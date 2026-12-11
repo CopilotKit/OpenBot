@@ -16,7 +16,10 @@
  * .github/ci-budgets.json, well under its `timeout-minutes` (which fails the job), and every
  * workflow has one for the whole run. After a run on main, where timings are steady, each job's
  * median over its last five such runs is held to its budget: one slow run moves
- * that median by nothing, a job that has crept moves it over. The last runs' times live in the
+ * that median by nothing, a job that has crept moves it over. Only runs held to what the budget holds
+ * them to today count: a run whose own commit predates the last change to the budget's entry, or to
+ * the job it covers (for the whole run, any job's shape), is left out, and with fewer than three
+ * runs since, that budget says nothing yet (scripts/ci-budget.ts, counted). The last runs' times live in the
  * workflow's `CI budget record` issue, which each run adds its own to, so a run reads only its own
  * jobs (the Actions token has 1,000 API requests an hour for the whole repository). A job or a run
  * over budget opens a `ci-budget` issue, until it is back under, when its issue is closed. The whole
@@ -70,10 +73,14 @@ import {
   type Run,
   readBudgets,
   readLedger,
+  readTree,
   readWindow,
+  runLevel,
   started,
+  type Tree,
   timed,
   total,
+  treeAt,
   WINDOW,
   warm,
   watchedBudgets,
@@ -89,6 +96,7 @@ export {
   type Job,
   jobKey,
   type Run,
+  runLevel,
   wildcard,
 } from "./ci-budget";
 
@@ -475,11 +483,6 @@ function commentOnPullRequest(
     .join("; ");
 }
 
-/** Whether a ledger key is the whole run's (its minutes or its runner minutes), not one job's. */
-export function runLevel(key: string): boolean {
-  return key.startsWith("(whole run") || key.startsWith("(runner minutes");
-}
-
 /** One line for the `ci budget` check: each run-level median over its budget. */
 export function overRunText(workflow: string, over: Measured[]): string {
   return quiet(
@@ -530,6 +533,13 @@ export function budgetsWithLimits(root: string): BudgetFile | undefined {
   if (!existsSync(join(root, ".github/ci-budgets.json"))) return undefined;
   const file = readBudgets(root);
   return file.limits && typeof file.limits === "object" ? file : undefined;
+}
+
+/** The run's own .github, where the caller handed it over: `--tree <dir>`. */
+function treeArgumentDir(): string | undefined {
+  const at = process.argv.indexOf("--tree");
+  const dir = at > 0 ? process.argv[at + 1] : undefined;
+  return dir && existsSync(dir) ? dir : undefined;
 }
 
 /** At most this many stale issues closed in one run, two requests each. */
@@ -589,6 +599,8 @@ async function main() {
   let failed = false;
   /** The whole run over its minutes or its runner minutes, by its median: fails `ci budget`. */
   const overRun: Measured[] = [];
+  /** Whether this run's workflow was measured against its budgets, so its verdict is current. */
+  let measuredBudgets = false;
 
   if (run.head_repository && run.head_repository.full_name !== repository) {
     say("A run from a fork: left alone.");
@@ -662,11 +674,31 @@ async function main() {
       timed(run) &&
       (run.event !== "pull_request" || held["pull requests"] !== undefined)
     ) {
+      // What this run was held to, from its own commit's .github (a pull request's, as the sweep
+      // hands it over; else fetched by commit, as data), and what main holds it to today. Each
+      // budget counts only the runs held to what it holds them to now: never a run from before its
+      // last change, or its job's (scripts/ci-budget.ts counted). On 11 December 2026 #3545 halved
+      // the test shards and lowered their budget from 7 to 3, and the sweep failed on the four runs
+      // from before it (6.3 to 6.9 minutes a shard) while the first run after took 2.1.
+      const ownRoot = treeArgumentDir() ?? treeAt(ROOT, run.head_sha);
+      const own: Tree | undefined = ownRoot ? readTree(ownRoot) : undefined;
+      if (!own)
+        say(
+          `Commit ${run.head_sha.slice(0, 10)}'s .github could not be read: this run's times are not counted.`,
+        );
+      const current = readTree(ROOT);
       const open = labelled(repository, "ci-budget", "open");
       const recordTitle = `CI budget record: ${run.name}`;
       const record = keeperOf(open, recordTitle);
-      const ledger: Ledger = fold(readLedger(record?.body), run, jobs);
-      const measured = measureLedger(run.name, ledger, budgets);
+      const ledger: Ledger = fold(
+        readLedger(record?.body),
+        run,
+        jobs,
+        own,
+        current,
+      );
+      const measured = measureLedger(run.name, ledger, budgets, current);
+      measuredBudgets = true;
       const body = recordBody(ledger, measured, budgets[run.name]);
       if (dryRun) say(`would update the record: ${recordTitle}`);
       else if (record)
@@ -752,17 +784,13 @@ async function main() {
       }
       if (!over.length)
         say(
-          `Every job and the whole run within budget, over their last ${WINDOW} runs on main.`,
+          `Every job and the whole run within budget, over their last ${WINDOW} runs since their budget or their job last changed.`,
         );
     }
 
     // The job count, on a pull request's run: no more than its workflow files allow a push.
     if (run.event === "pull_request") {
-      const treeArgument = process.argv.indexOf("--tree");
-      const tree =
-        treeArgument > 0 && existsSync(process.argv[treeArgument + 1] ?? "")
-          ? (process.argv[treeArgument + 1] as string)
-          : ROOT;
+      const tree = treeArgumentDir() ?? ROOT;
       const treeBudgets = budgetsWithLimits(tree);
       const { window, note } = treeBudgets
         ? await runWindow(repository, jobs, treeBudgets)
@@ -819,14 +847,13 @@ async function main() {
       }
     }
   }
-  if (overRun.length) {
-    const verdict = overRunText(run.name, overRun);
-    say(verdict);
-    // Read by the CI sweep, which fails with it (scripts/ci-sweep.ts), and by another repository's
-    // `ci budget` job (.github/actions/ci-watch).
-    if (process.env.GITHUB_OUTPUT)
-      appendFileSync(process.env.GITHUB_OUTPUT, `over_budget=${verdict}\n`);
-  }
+  // Read by the CI sweep, which fails with it (scripts/ci-sweep.ts), and by another repository's
+  // `ci budget` job (.github/actions/ci-watch). Empty once measured and within budget, so a sweep
+  // that read an earlier run over budget and then this one takes this one's word: the newest.
+  const verdict = overRun.length ? overRunText(run.name, overRun) : "";
+  if (verdict) say(verdict);
+  if ((verdict || measuredBudgets) && process.env.GITHUB_OUTPUT)
+    appendFileSync(process.env.GITHUB_OUTPUT, `over_budget=${verdict}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary.join("\n")}\n`);
   }
