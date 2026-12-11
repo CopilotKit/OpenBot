@@ -1119,6 +1119,7 @@ jobs:
             app/tests/web-push-browser.test.tsx
             app/tests/wedged-run-socket-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
+            app/tests/window-drag-over-overlays.test.tsx
             app/tests/work-folded-layout.test.tsx
             app/tests/workspace-snapshots-layout.test.tsx
             app/tests/writes-answer-at-once-browser.test.tsx
