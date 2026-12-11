@@ -7,9 +7,12 @@
     "ci-budget",
     "flaky-tests-quarantine",
     "flaky-tests-list",
-    "stop-on-failure"
+    "stop-on-failure",
+    "date-bomb",
+    "date-bomb-file"
   ],
   "scripts": [
+    "scripts/date-bomb.ts",
     "scripts/flaky-tests-watch.ts",
     "scripts/ci-watch.ts",
     "scripts/ci-budget.ts"
