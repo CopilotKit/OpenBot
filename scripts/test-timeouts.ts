@@ -362,7 +362,7 @@ export function timeoutProblems(path: string): string[] {
     }
   if (fileDefault !== null && starts.browser && short(fileDefault))
     problems.push(
-      `${file}: launches a browser on setDefaultTimeout(${fileDefault}); give it at least ${BROWSER_TEST_MS} ms, Playwright's own test default.`,
+      `${file}: launches a browser on setDefaultTimeout(${fileDefault}). Change it to setDefaultTimeout(30_000); or more: ${BROWSER_TEST_MS} ms is Playwright's own test default.`,
     );
   const bare: number[] = [];
   const tooShort: number[] = [];
@@ -381,13 +381,15 @@ export function timeoutProblems(path: string): string[] {
   visit(source);
   const lines = (at: number[]) =>
     `line ${at.slice(0, 5).join(", ")}${at.length > 5 ? ", ..." : ""}`;
-  if (bare.length)
+  if (bare.length) {
+    const ms = starts.browser ? "30_000" : "15_000";
     problems.push(
-      `${file}: starts a ${starts.browser ? "browser" : "process"}, and ${bare.length} test(s) (${lines(bare)}) run on bun's default of 5 seconds. Call setDefaultTimeout(<ms>) at its top, sized to its work${starts.browser ? `, at least ${BROWSER_TEST_MS}` : ""}, or give each test its own.`,
+      `${file}: starts a ${starts.browser ? "browser" : "process"}, and ${bare.length} test(s) (${lines(bare)}) run on bun's default of 5 seconds. Add setDefaultTimeout to its import from "bun:test", and this line after its imports: setDefaultTimeout(${ms}); (raise it to 5x its slowest test${starts.browser ? "; never under 30_000 for a browser" : ""}). Or give every test its own: test(name, fn, ${ms}).`,
     );
+  }
   if (tooShort.length)
     problems.push(
-      `${file}: launches a browser, and ${tooShort.length} test(s) (${lines(tooShort)}) are given less than ${BROWSER_TEST_MS} ms, Playwright's own test default.`,
+      `${file}: launches a browser, and ${tooShort.length} test(s) (${lines(tooShort)}) are given less than ${BROWSER_TEST_MS} ms, Playwright's own test default. Give each at least 30_000.`,
     );
   return problems;
 }

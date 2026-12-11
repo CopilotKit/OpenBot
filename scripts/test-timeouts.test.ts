@@ -36,7 +36,9 @@ test("lists", () => {
   expect(Bun.spawnSync(["git", "ls-files"]).exitCode).toBe(0);
 });`);
     expect(why).toContain("1 test(s) (line 2)");
-    expect(why).toContain("setDefaultTimeout");
+    // It says exactly what to add.
+    expect(why).toContain("setDefaultTimeout(15_000);");
+    expect(why).toContain('import from "bun:test"');
   });
 
   test("setDefaultTimeout at its top, or a timeout on every test, passes", () => {
@@ -96,7 +98,7 @@ test("opens", async () => { const b = await chromium.launch(); await b.close(); 
       check(`import { setDefaultTimeout, test } from "bun:test";
 setDefaultTimeout(15_000);
 ${launches});`),
-    ).toContain("at least 30000");
+    ).toContain("Change it to setDefaultTimeout(30_000);");
     expect(
       check(`import { test } from "bun:test";
 const SHORT = 10 * 1000;
