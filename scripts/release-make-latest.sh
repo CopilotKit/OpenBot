@@ -119,6 +119,10 @@ if [ "$make_latest" = true ]; then
       # here rather than by the release changing. It also runs every six hours in case this fails.
       gh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai."
+      # The release is Latest, so the freeze its cut put on main ends (scripts/release-freeze.ts
+      # sync, which lifts it only once this version or a newer one is Latest).
+      gh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync
+      echo "Started the release freeze's sync, which lets main take every pull request again."
       # A fresh install from an older installer lays out this release's server stack, which an
       # older app may not set up as it needs, so the installers of every older release go
       # (scripts/release-older-installers.sh). Their feeds, updater archives, image lists and
