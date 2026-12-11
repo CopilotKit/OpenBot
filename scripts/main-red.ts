@@ -5,9 +5,10 @@
  * start (`startup_failure`: GitHub refused the workflow file, or a required input or secret).
  *
  * FOUND 11 DECEMBER 2026. Nightlies went red, and only a person reading the Actions tab saw it: a red
- * push on main reaches its culprit (scripts/main-red-revert.ts), a red schedule reached nobody. Each
- * tick of the CI sweep (.github/workflows/ci-sweep.yml) runs this, for two requests: the open issue,
- * and the newest scheduled runs of every workflow on main in one listing. It reconciles the issue:
+ * push on main reaches its culprit (scripts/main-red-revert.ts), a red schedule reached nobody. The
+ * CI sweep (.github/workflows/ci-sweep.yml) runs this every tick, for a few requests: the open
+ * issue, and every scheduled run on main of the last LOOKBACK_HOURS, a page of 100 at a time. It
+ * reconciles the issue:
  *
  * - a workflow red now and not before opens the issue, or is added to it with a comment naming the
  *   jobs that failed;
@@ -24,6 +25,11 @@ import { GH } from "./gh";
 
 export const LABEL = "main-red";
 const TITLE = "Main is red: a scheduled run on main failed";
+
+/** How far back the scheduled runs are read: a day's nightlies, with room for a late one. */
+export const LOOKBACK_HOURS = 26;
+/** At most this many pages of 100 (about 300 scheduled runs a day today). */
+export const MAX_PAGES = 6;
 
 /** A finished run's conclusions that mean it failed. A cancel says nothing. */
 export const RED = new Set(["failure", "timed_out", "startup_failure"]);
@@ -131,17 +137,31 @@ const realGh: Gh = (args, input) => {
 };
 
 /** One tick: what it did, for the log. */
-export function watch(repository: string, gh: Gh = realGh, dryRun = false) {
+export function watch(
+  repository: string,
+  gh: Gh = realGh,
+  dryRun = false,
+  now = new Date(),
+) {
   const repo = `repos/${repository}`;
   const api = <T>(path: string): T => JSON.parse(gh(["api", path])) as T;
   const open = api<{ number: number; body: string | null }[]>(
     `${repo}/issues?labels=${LABEL}&state=open&per_page=1`,
   )[0];
-  const latest = verdicts(
-    api<{ workflow_runs: Run[] }>(
-      `${repo}/actions/runs?branch=main&event=schedule&status=completed&per_page=100`,
-    ).workflow_runs,
-  );
+  // The last day and a bit, every page: the sweep and the freeze check run every few minutes, so
+  // one page of 100 held only the last few hours and missed the morning's nightlies.
+  const since = new Date(now.getTime() - LOOKBACK_HOURS * 3_600_000)
+    .toISOString()
+    .slice(0, 19);
+  const runs: Run[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const batch = api<{ workflow_runs: Run[] }>(
+      `${repo}/actions/runs?branch=main&event=schedule&status=completed&created=${encodeURIComponent(`>=${since}Z`)}&per_page=100&page=${page}`,
+    ).workflow_runs;
+    runs.push(...batch);
+    if (batch.length < 100) break;
+  }
+  const latest = verdicts(runs);
   const change = reconcile(readState(open?.body), latest);
   const red = Object.keys(change.state.red);
   const said = {

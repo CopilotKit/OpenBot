@@ -28,14 +28,19 @@ function github(runs: Partial<Run>[], issues: Issue[] = []) {
       const url = new URL(args[1] as string, "https://api.github.com/");
       if (url.pathname.endsWith("/issues"))
         return JSON.stringify(issues.filter((issue) => issue.state === "open"));
-      if (url.pathname.endsWith("/actions/runs"))
+      if (url.pathname.endsWith("/actions/runs")) {
+        const page = Number(url.searchParams.get("page") ?? 1);
+        const size = Number(url.searchParams.get("per_page") ?? 30);
         return JSON.stringify({
-          workflow_runs: runs.filter(
-            (run) =>
-              run.event === url.searchParams.get("event") &&
-              run.status === url.searchParams.get("status"),
-          ),
+          workflow_runs: runs
+            .filter(
+              (run) =>
+                run.event === url.searchParams.get("event") &&
+                run.status === url.searchParams.get("status"),
+            )
+            .slice((page - 1) * size, page * size),
         });
+      }
       const id = /\/runs\/(\d+)\/jobs$/.exec(url.pathname)?.[1];
       if (id) return JSON.stringify({ jobs: jobs[id] ?? [] });
       throw new Error(`HTTP 404 ${url.pathname}`);
@@ -99,10 +104,10 @@ describe("a red scheduled run on main is on the main-red issue until it is green
 
     // Still red: nothing is said again.
     const again = github([failed, unstarted], world.issues);
-    watch("o/r", again.gh);
+    watch("o/r", again.gh, false, new Date("2026-12-11T20:00:00Z"));
     expect(again.calls.map((args) => args.slice(0, 2).join(" "))).toEqual([
       "api repos/o/r/issues?labels=main-red&state=open&per_page=1",
-      "api repos/o/r/actions/runs?branch=main&event=schedule&status=completed&per_page=100",
+      "api repos/o/r/actions/runs?branch=main&event=schedule&status=completed&created=%3E%3D2026-12-10T18%3A00%3A00Z&per_page=100&page=1",
     ]);
 
     // Both green again: closed.
@@ -115,6 +120,15 @@ describe("a red scheduled run on main is on the main-red issue until it is green
     );
     watch("o/r", green.gh);
     expect(issue.state).toBe("closed");
+  });
+
+  test("a morning nightly is seen behind a day of the sweep's own runs, past the first page", () => {
+    const busy = Array.from({ length: 250 }, () =>
+      run("ci-sweep.yml", "success"),
+    );
+    const world = github([...busy, run("model-compat.yml", "failure")]);
+    watch("o/r", world.gh);
+    expect(world.issues[0]?.body).toContain("**model-compat.yml**");
   });
 
   test("a red one whose newest run has left the listing stays on the issue", () => {

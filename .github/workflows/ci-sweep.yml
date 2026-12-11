@@ -85,7 +85,8 @@ jobs:
           if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
           bun scripts/ci-sweep.ts "${args[@]}"
       # Every tick, whatever the sweep found: a scheduled run on main that failed, or failed to start,
-      # is on the one `main-red` issue until it is green (scripts/main-red.ts). Two requests.
+      # is on the one `main-red` issue until it is green (scripts/main-red.ts). Three or four requests:
+      # the issue, and the last day's scheduled runs a page of 100 at a time.
       - name: Scheduled runs on main
         if: ${{ !cancelled() && !inputs.run }}
         env:
