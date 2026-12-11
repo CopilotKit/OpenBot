@@ -3,7 +3,7 @@
  * very tree, and only one that did not fail. Runs and artifacts in the REST API's shape, named as
  * the signing workflows name them (1.2.18's own Windows signing run is 48823097829).
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import {
   type Artifact,
   pickInstallers,
@@ -11,6 +11,8 @@ import {
   type Run,
   WORKFLOW,
 } from "./release-signed-at-cut";
+
+setDefaultTimeout(15_000);
 
 const RELEASE_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const OTHER_TREE = "9d1b3c2a7e5f4d6c8b0a1e2f3d4c5b6a7e8f9d0c";

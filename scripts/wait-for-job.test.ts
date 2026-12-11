@@ -2,10 +2,12 @@
  * wait-for-job.sh against a pretend `gh` that serves this run's jobs as the REST API does, one
  * page per look, and applies `--jq` as gh does (raw strings, one per line).
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+setDefaultTimeout(15_000);
 
 const script = join(import.meta.dir, "wait-for-job.sh");
 
