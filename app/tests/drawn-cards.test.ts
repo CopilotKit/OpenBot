@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "@ag-ui/core";
@@ -11,6 +11,9 @@ import {
   drawnCards,
 } from "@/lib/copilot/drawn-cards";
 import { runProperties } from "@/lib/copilot/provider";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * THE APP SAYS WHICH CARDS IT DRAWS, AND EVERY ONE IT NAMES IS IN VIEW.

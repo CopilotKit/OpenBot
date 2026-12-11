@@ -2,6 +2,7 @@ import { formatDate } from "@openbot/shared/time-text";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
+import { CHAT_CARD, ChatFold } from "@/components/gallery/fold";
 import { IconCheck, IconPencil, IconSun } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -76,38 +77,45 @@ export function MorningBriefCard({ briefId }: { briefId: string }) {
   return (
     <Frame briefId={briefId} state="posted">
       <Header day={dayOf(localDate)} />
-      {summary.trim() ? (
-        <p className="whitespace-pre-wrap px-4 pb-3.5 text-sm [overflow-wrap:anywhere]">
-          {summary.trim()}
-        </p>
-      ) : null}
-      {needsYou.length ? (
-        <Part count={needsYou.length} title="Needs you">
-          {needsYou.map((entry) => (
-            <NeedsYouEntry entry={entry} key={entry.entryId} />
-          ))}
-        </Part>
-      ) : (
-        <p className="px-4 pb-3.5 text-muted-foreground text-sm">
-          {brief.data.needsYou.length
-            ? "Nothing from this brief needs you now."
-            : "Nothing needs you this morning."}
-        </p>
-      )}
-      {beingHandled.length ? (
-        <Part count={beingHandled.length} title="Being handled">
-          {beingHandled.map((entry) => (
-            <HandledEntry entry={entry} key={entry.entryId} />
-          ))}
-        </Part>
-      ) : null}
-      {done.length ? (
-        <Part count={done.length} title="Done">
-          {done.map((entry) => (
-            <DoneEntry entry={entry} key={entry.entryId} />
-          ))}
-        </Part>
-      ) : null}
+      {/*
+       * The read of the day and its parts, folded to fit the chat it is drawn in (`ChatFold`): a
+       * brief of a dozen things stood taller than the Chief of Staff's Chat tab, and the tab opened
+       * on its last rows. Open Tasks stays under the fold.
+       */}
+      <ChatFold controlsClassName="px-4 pb-2">
+        {summary.trim() ? (
+          <p className="whitespace-pre-wrap px-4 pb-3.5 text-sm [overflow-wrap:anywhere]">
+            {summary.trim()}
+          </p>
+        ) : null}
+        {needsYou.length ? (
+          <Part count={needsYou.length} title="Needs you">
+            {needsYou.map((entry) => (
+              <NeedsYouEntry entry={entry} key={entry.entryId} />
+            ))}
+          </Part>
+        ) : (
+          <p className="px-4 pb-3.5 text-muted-foreground text-sm">
+            {brief.data.needsYou.length
+              ? "Nothing from this brief needs you now."
+              : "Nothing needs you this morning."}
+          </p>
+        )}
+        {beingHandled.length ? (
+          <Part count={beingHandled.length} title="Being handled">
+            {beingHandled.map((entry) => (
+              <HandledEntry entry={entry} key={entry.entryId} />
+            ))}
+          </Part>
+        ) : null}
+        {done.length ? (
+          <Part count={done.length} title="Done">
+            {done.map((entry) => (
+              <DoneEntry entry={entry} key={entry.entryId} />
+            ))}
+          </Part>
+        ) : null}
+      </ChatFold>
       <div className="flex items-center justify-end gap-3 border-border border-t px-4 py-2.5">
         {more > 0 ? (
           <p
@@ -134,6 +142,7 @@ function Frame({
 }) {
   return (
     <Card
+      {...CHAT_CARD}
       className="my-2 w-full max-w-2xl overflow-hidden"
       data-morning-brief={briefId}
       data-slot="morning-brief-card"
@@ -217,6 +226,7 @@ export function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
   return (
     <div
       className="flex flex-col gap-1.5 px-4 py-3"
+      data-current={entry.current?.id}
       data-entry={entry.entryId}
       data-state="needs_you"
     >
@@ -267,6 +277,7 @@ export function HandledEntry({ entry }: { entry: MorningBriefEntry }) {
   return (
     <div
       className="flex flex-col gap-1 px-4 py-2.5"
+      data-current={entry.current?.id}
       data-entry={entry.entryId}
       data-state="being_handled"
     >
@@ -284,6 +295,7 @@ export function DoneEntry({ entry }: { entry: MorningBriefEntry }) {
   return (
     <div
       className="flex flex-col gap-1 px-4 py-2.5"
+      data-current={entry.current?.id}
       data-entry={entry.entryId}
       data-state={now ? "done" : "cleared"}
     >

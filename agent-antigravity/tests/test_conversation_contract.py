@@ -544,3 +544,69 @@ def test_a_run_that_arrives_while_another_streams_does_not_end_it(monkeypatch, t
             "RUN_STARTED",
             "RUN_FINISHED",
         ], (name, results[name])
+
+
+def _says_and_calls_lookup() -> dict:
+    """Gemini saying something and calling a tool in one response, as it often does."""
+    return _answer(
+        {"text": "Let me look that up."},
+        {"functionCall": {"name": "lookup", "args": {"q": "x"}}},
+    )
+
+
+def test_a_thread_with_no_question_ends_the_run_with_an_error_not_in_silence(
+    monkeypatch, tmp_path
+):
+    """Issue 3627: the continuation after a call that started inside the Bot's open text.
+
+    The Bot says something and calls a tool in one response, which the integration can stream as
+    the call inside its open text message. The run carried on with the tool's result was sent only the
+    system rows, the call and the result: the person's message and the Bot's words were gone. The
+    session no longer matched the thread and was rebuilt from it, found nothing to answer, and the
+    run ended with nothing in it and no error. It must end with an error the person reads.
+    """
+    first = conversation()
+    first["tools"] = [LOOKUP]
+    with fresh_bot(monkeypatch, tmp_path, replies=[_says_and_calls_lookup()]) as run:
+        run(first)
+        events = run.events[0]
+        order = [e["type"] for e in events if e["type"].startswith(("TEXT_MESSAGE_", "TOOL_CALL_"))]
+        call_id = next(e["toolCallId"] for e in events if e["type"] == "TOOL_CALL_START")
+        lost = _with_result(first, call_id)
+        lost["messages"] = [
+            m for m in lost["messages"] if m["role"] not in ("user", "assistant") or m.get("toolCalls")
+        ]
+        before = len(run.bodies)
+        ended = run.post(lost)
+    # Whether the call streams inside the open text depends on when the harness reports its steps
+    # (inside it on macOS, after it on Linux CI); the lost thread is the same either way.
+    assert set(order) >= {"TEXT_MESSAGE_START", "TOOL_CALL_START"}, order
+    assert [m["role"] for m in lost["messages"]] == ["system", "system", "assistant", "tool"]
+    assert [e["type"] for e in ended if e["type"].startswith("RUN_")] == [
+        "RUN_STARTED",
+        "RUN_ERROR",
+    ], ended
+    error = next(e for e in ended if e["type"] == "RUN_ERROR")
+    assert error["code"] == "THREAD_HAS_NO_QUESTION"
+    assert "without your message" in error["message"]
+    assert error["metadata"] == {"failureReason": "internal_error"}
+    assert len(run.bodies) == before, "the model was sent a thread with no question in it"
+
+
+def test_a_call_inside_the_bots_text_carries_on_from_the_whole_thread(monkeypatch, tmp_path):
+    """The same turn, carried on with the whole thread: the result is answered in the same turn."""
+    first = conversation()
+    first["tools"] = [LOOKUP]
+    with fresh_bot(monkeypatch, tmp_path, replies=[_says_and_calls_lookup()]) as run:
+        run(first)
+        events = run.events[0]
+        call_id = next(e["toolCallId"] for e in events if e["type"] == "TOOL_CALL_START")
+        following = _with_result(first, call_id)
+        # The words and the call as one message, filed under the text, as the server now keeps it.
+        said = _said(events)
+        following["messages"][-2].update(id=said, content="Let me look that up.")
+        body = run(following)
+    sent = json.dumps(body)
+    assert "functionResponse" in sent and TOOL_RESULT in sent, sent
+    assert sent.count(LATEST_QUESTION) == 1, sent
+    assert len(run.bodies) == 2, "the turn was resumed, not started again"
