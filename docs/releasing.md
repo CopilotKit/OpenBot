@@ -14,14 +14,27 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    for the person deciding whether to upgrade. Anything the API deprecated since the last release
    must be in the notes, under "Before upgrading", with its sunset; the release refuses to write a
    changelog that doesn't list one ([api/README.md](../api/README.md#deprecating)).
-3. Run it again without `dry_run`. Leave `kind` as `stable`.
+3. Cut it with one command, as yourself: `bash scripts/release-cut.sh patch` (or `minor`, `major`).
+   It runs Create release PR without `dry_run` (`kind` stays `stable`), starts the release PR's
+   checks as you by closing and reopening it (a pull request a workflow opens starts none), turns
+   on auto-merge as you, and stays until the release PR has merged. It has to be you, not a
+   workflow: a merge made with a workflow's token starts no workflow, and the publish runs on that
+   merge. By hand it is the same four steps: run Create release PR, close and reopen the pull
+   request it opens, `gh pr merge <number> --auto --squash`, and wait.
 4. Review the pull request it opens. It updates `package.json`, writes the notes into
    [CHANGELOG.md](../CHANGELOG.md) under `## X.Y.Z`, below an empty `## Unreleased`, moves the
    desktop Cargo package/lockfile to the same version, and pins `backend-images.env` to `vX.Y.Z`, so a checkout of the release runs the
    OpenBot server, computer and supervisor images of that release. Those images must be published
    at `vX.Y.Z` before it merges, with their release files (`ghcr.io/copilotkit/openbot:charts-vX.Y.Z`),
    which carry the two Helm charts and the name of the last migration. Tauri reads its version directly from the root `package.json`.
-5. Merge it. That is the publish. After a stable release, the publish workflow opens a PR that puts
+   Its `release freeze` check waits for them, read the way the publish reads them
+   (`scripts/release-images.ts`, and the signature through `scripts/release-files.sh --check`), and
+   passes the moment they are there; if they take longer than it waits, Release freeze runs it again
+   once they are, and the release PR's Desktop upgrade too. Nobody can merge it before them, admins
+   included.
+5. It merges itself once every required check passes. That is the publish. Auto-merge does not
+   wait for the smoke journey on the pull request's checklist: run it while the images are being
+   published. After a stable release, the publish workflow opens a PR that puts
    `main` back in `backend-images.env`, so main runs the images built from main again. A PR opened
    by a workflow starts no CI, so push an empty commit to its `main-images/vX.Y.Z` branch, or close
    and reopen it, and merge it once its checks pass.
