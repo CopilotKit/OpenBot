@@ -8,6 +8,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse, questionResponsePath } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -327,7 +328,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page, and still. */
 async function settle(page: Page) {

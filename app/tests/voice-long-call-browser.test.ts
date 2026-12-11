@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -97,7 +98,7 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await providerBrowser?.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * The provider's side, in its own page: one peer per session the app opens, each answering the

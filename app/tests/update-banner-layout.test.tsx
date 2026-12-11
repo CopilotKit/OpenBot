@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * The page under the update banner holds still while the new version gets ready.
@@ -176,7 +177,7 @@ if (asked) ({ script, browser } = await ready());
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The banner's page at `width`, styled, showing nothing yet. */
 async function open(

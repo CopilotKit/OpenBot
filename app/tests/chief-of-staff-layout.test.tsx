@@ -8,6 +8,7 @@ import {
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
@@ -227,6 +228,18 @@ const SCREENS: Record<string, Screen> = {
         "/chief-of-staff/settings/apps",
       );
       expect(await apps.textContent()).toContain("Gmail, Google Drive, Slack");
+      // Each Bot's row says whether it looks, as its own Proactivity tab does, beside its covered
+      // switch: Support is covered with its own switch off, Recruiting paused (the fixture's server).
+      const looking = async (bot: string) => {
+        const badge = page.locator(
+          `[data-row="coverage-row"][data-bot-id="${bot}"] [data-looking]`,
+        );
+        await badge.waitFor();
+        return badge.getAttribute("data-looking");
+      };
+      expect(await looking("sales")).toBe("on");
+      expect(await looking("support")).toBe("off");
+      expect(await looking("recruiting")).toBe("paused");
     },
   },
   apps: {
@@ -421,7 +434,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** `view` drawn and styled, in a window `windowWidth` wide; `ready` is text that says it has loaded. */
 async function open(

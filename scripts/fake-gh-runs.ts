@@ -15,6 +15,8 @@
  *   A run with `ignores_cancel` answers the cancel and stays as it is, as a run waiting for a runner
  *   did on 10 Dec 2026; `api -X POST .../force-cancel` cancels it.
  * - `workflow run FILE -f k=v` records the dispatch.
+ * - `api repos/R/contents/PATH` is "Get repository content" with the raw media type: the file the
+ *   test gave (`files`), or a 404.
  * --jq is applied with jq, as gh does.
  * https://docs.github.com/en/rest/actions/workflow-runs, https://docs.github.com/en/rest/actions/workflow-jobs
  */
@@ -76,7 +78,7 @@ let jq = ".";
 const params = {};
 for (let i = 1; i < args.length; i++) {
   const arg = args[i];
-  if (arg === "-X") { i++; continue; }
+  if (arg === "-X" || arg === "-H") { i++; continue; }
   if (arg === "--paginate") continue;
   if (arg === "-f" || arg === "-F") { const [k, ...v] = args[++i].split("="); params[k] = v.join("="); continue; }
   if (arg === "--jq") { jq = args[++i]; continue; }
@@ -84,6 +86,15 @@ for (let i = 1; i < args.length; i++) {
 }
 const parsed = new URL("https://api.github.com/" + url);
 parsed.searchParams.forEach((value, key) => { params[key] = value; });
+// "Get repository content" with the raw media type: the file as it is, or 404 (exit 1).
+const content = /^\\/repos\\/[^/]+\\/[^/]+\\/contents\\/(.+)$/.exec(parsed.pathname);
+if (content) {
+  const text = (state.files ?? {})[decodeURIComponent(content[1])];
+  save();
+  if (text === undefined) process.exit(1);
+  process.stdout.write(text);
+  process.exit(0);
+}
 let body;
 const one = /\\/actions\\/runs\\/(\\d+)(\\/jobs)?$/.exec(parsed.pathname);
 if (one) {
@@ -137,6 +148,8 @@ export type FakeState = {
   cancelled: string[];
   forceCancelled: string[];
   dispatched: { workflow: string; inputs: Record<string, string> }[];
+  /** The repository's files the contents API serves, by path. */
+  files?: Record<string, string>;
   /** What the script printed (its annotations). */
   out?: string;
 };
@@ -201,6 +214,7 @@ export function fakeGitHub(repository: string) {
     script: string,
     env: Record<string, string>,
     runs: FakeRun[],
+    files: Record<string, string> = {},
   ): FakeState => {
     const stateFile = join(work, `state-${Math.random()}.json`);
     const start: FakeState = {
@@ -211,6 +225,7 @@ export function fakeGitHub(repository: string) {
       cancelled: [],
       forceCancelled: [],
       dispatched: [],
+      files,
     };
     writeFileSync(stateFile, JSON.stringify(start));
     const result = Bun.spawnSync(["bash", "-c", script], {
@@ -277,7 +292,7 @@ export function ownRun(
 }
 
 type Recorded = {
-  jobs: (FakeJob & {
+  jobs: (Omit<FakeJob, "steps"> & {
     status: string;
     started_at?: string;
     steps: {

@@ -21,6 +21,7 @@ import {
 } from "@/lib/api/generated/people/people.zod";
 import { movedElsewhereNoticeId } from "@/lib/moves/moved-elsewhere";
 import { personBody } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -567,7 +568,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,

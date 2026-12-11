@@ -5,6 +5,7 @@
  * Percent takes a fraction: 0.12 is 12%. Formatting never throws: a value that does not fit its
  * format is written as it is.
  */
+import { formatDateTime } from "../time-text";
 import type { CellValue, ColumnType, ValueFormat } from "./kinds";
 
 export type FormatOptions = {
@@ -107,12 +108,16 @@ function formatDate(value: string, withTime: boolean, locale?: string) {
     ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]))
     : new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(locale, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
-  }).format(date);
+  return formatDateTime(
+    date,
+    {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
+    },
+    locale,
+  );
 }
 
 /** The value a cell sorts by: numbers as numbers, dates as times, text case-insensitively. */

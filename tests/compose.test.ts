@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
@@ -10,6 +10,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 function composeFile() {
   return readFileSync(
@@ -1200,8 +1203,8 @@ test("starts the server once PostgreSQL is healthy, because it migrates as it st
  * Per-Bot egress reaches the processes that read it.
  *
  * `EGRESS_PROXY_<BOT>` and `EGRESS_PROXY_DEFAULT` are resolved from `process.env` by the computer
- * itself (`agent-computer/src/egress.ts`), and the supervisor forwards every `EGRESS_PROXY` key out
- * of its own environment into each computer it creates (`supervisor/src/index.ts`). Compose gives a
+ * itself (the computer), and the supervisor forwards every `EGRESS_PROXY` key out
+ * of its own environment into each computer it creates (the supervisor). Compose gives a
  * container only what its `environment:` and `env_file:` blocks name, and for a long time neither
  * named these, so an operator who configured a proxy per the documentation got a browser that went
  * out directly and no error saying so.
@@ -2104,45 +2107,69 @@ describe("the shell the server runs in", () => {
         services: { server: { entrypoint: string[] } };
       }
     ).services.server.entrypoint;
-    return asTheContainerSeesIt(entrypoint[2] ?? "")
-      .replace("/app/bin/openbot server", `${stub} server`)
-      .replace("sleep 300", "sleep 20");
+    // The five-minute wait is kept as it is: it outlasts each test here, so a shell that waited
+    // where it should not, or a stop that did not end the wait, meets the test's own timeout.
+    return asTheContainerSeesIt(entrypoint[2] ?? "").replace(
+      "/app/bin/openbot server",
+      `${stub} server`,
+    );
   };
   const start = (server: string) => {
     writeFileSync(stub, `#!/bin/sh\n${server}\n`, { mode: 0o755 });
-    return Bun.spawn(["sh", "-c", script()], { stderr: "pipe" });
+    const shell = Bun.spawn(["sh", "-c", script()], { stderr: "pipe" });
+    const reader = shell.stderr.getReader();
+    const decoder = new TextDecoder();
+    let said = "";
+    return {
+      shell,
+      /** Reads what the shell writes to stderr until it has said `words`. */
+      async until(words: string) {
+        while (!said.includes(words)) {
+          const { value, done } = await reader.read();
+          if (done) throw new Error(`stderr ended without "${words}": ${said}`);
+          said += decoder.decode(value, { stream: true });
+        }
+      },
+      /** Everything the shell wrote to stderr, once it has closed it. */
+      async all() {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) return said;
+          said += decoder.decode(value, { stream: true });
+        }
+      },
+    };
+  };
+  /** Polls until `parent` has a running `sleep` of its own: the pause it starts in the background. */
+  const pausing = async (parent: number) => {
+    while (Bun.spawnSync(["pgrep", "-P", String(parent), "sleep"]).exitCode)
+      await Bun.sleep(20);
   };
 
   test("after a refusal it says so and waits, and a stop ends the wait with 78", async () => {
-    const shell = start('echo "No licence." >&2; exit 78');
-    await Bun.sleep(1_500);
-    expect(shell.exitCode).toBeNull();
-    const began = Date.now();
-    shell.kill("SIGTERM");
-    expect(await shell.exited).toBe(78);
-    expect(Date.now() - began).toBeLessThan(5_000);
-    const said = await new Response(shell.stderr).text();
-    expect(said).toContain("No licence.");
-    expect(said).toContain("The server refused to start (exit 78)");
+    const run = start('echo "No licence." >&2; exit 78');
+    // It says it waits, then starts its five-minute pause: from there it is waiting, not done.
+    await run.until("The server refused to start (exit 78)");
+    await pausing(run.shell.pid);
+    expect(run.shell.exitCode).toBeNull();
+    run.shell.kill("SIGTERM");
+    expect(await run.shell.exited).toBe(78);
+    expect(await run.all()).toContain("No licence.");
   }, 20_000);
 
   test("passes any other exit straight on, at once", async () => {
-    const began = Date.now();
-    expect(await start("exit 3").exited).toBe(3);
-    expect(await start("exit 0").exited).toBe(0);
-    expect(Date.now() - began).toBeLessThan(5_000);
+    expect(await start("exit 3").shell.exited).toBe(3);
+    expect(await start("exit 0").shell.exited).toBe(0);
   }, 20_000);
 
   test("hands a stop to the server, which shuts down as it would on its own", async () => {
-    const shell = start(
-      'sleep 30 & pause=$!; trap \'kill "$pause"; echo "stopping cleanly" >&2; exit 0\' TERM; wait "$pause"',
+    const run = start(
+      'trap \'kill "$pause"; echo "stopping cleanly" >&2; exit 0\' TERM; sleep 30 & pause=$!; echo "server up" >&2; wait "$pause"',
     );
-    await Bun.sleep(1_000);
-    shell.kill("SIGTERM");
-    expect(await shell.exited).toBe(0);
-    expect(await new Response(shell.stderr).text()).toContain(
-      "stopping cleanly",
-    );
+    await run.until("server up");
+    run.shell.kill("SIGTERM");
+    expect(await run.shell.exited).toBe(0);
+    expect(await run.all()).toContain("stopping cleanly");
     rmSync(directory, { recursive: true, force: true });
   }, 20_000);
 });

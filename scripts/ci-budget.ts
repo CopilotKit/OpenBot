@@ -33,8 +33,8 @@
  * - On every pull request, from the workflow files alone (scripts/ci-budget.test.ts): the jobs a
  *   push can start, counted as GitHub would start them on a pull request from this repository, and
  *   each one's time limit.
- * - After each run on main or in the merge queue (scripts/ci-watch.ts): each job's median time over
- *   its recent runs on main and in the merge queue, where timings are steady, against its budget.
+ * - After each run on main (scripts/ci-watch.ts): each job's median time over its recent runs on
+ *   main, where timings are steady, against its budget.
  *   One slow run moves a median of five by nothing. And after each run on a pull request, the jobs
  *   it started against the count above, which a matrix known only at run time could outgrow.
  */
@@ -1029,11 +1029,11 @@ export const WINDOW = 5;
 export const FEWEST = 3;
 
 /**
- * A run whose times are steady: main's own runs and the merge queue's, on the runners and caches
- * main uses. A pull request's runs are not: a cold cache, a fork's runner, a partial plan.
+ * A run whose times are steady: main's own runs, on the runners and caches main uses, each the full
+ * suite now that there is no merge queue. A pull request's runs are not: a cold cache, a fork's
+ * runner, a partial plan.
  */
 export function steady(run: Run): boolean {
-  if (run.event === "merge_group") return true;
   return (
     (run.event === "push" || run.event === "schedule") &&
     run.head_branch === "main"
@@ -1087,7 +1087,13 @@ export function readLedger(body: string | null | undefined): Ledger {
   if (!found) return { jobs: {} };
   try {
     const parsed = JSON.parse(found) as Ledger;
-    return parsed && typeof parsed.jobs === "object" ? parsed : { jobs: {} };
+    if (!parsed || typeof parsed.jobs !== "object") return { jobs: {} };
+    // The merge queue is gone: its whole-run times would never move again, and would hold the run
+    // over (or under) its budget for good. Each job's samples from it stay: the same jobs, the
+    // same full suite main runs now.
+    for (const key of Object.keys(parsed.jobs))
+      if (key.endsWith(` ${IN["merge queue"]})`)) delete parsed.jobs[key];
+    return parsed;
   } catch {
     return { jobs: {} };
   }
@@ -1111,11 +1117,7 @@ const IN: Record<Sample["where"], string> = {
  */
 export function samplesOf(run: Run, jobs: Job[]): Map<string, Sample> {
   const where: Sample["where"] =
-    run.event === "merge_group"
-      ? "merge queue"
-      : run.event === "pull_request"
-        ? "pull requests"
-        : "main";
+    run.event === "pull_request" ? "pull requests" : "main";
   const sample = (took: number): Sample => ({
     run: run.id,
     minutes: Math.round(took * 100) / 100,

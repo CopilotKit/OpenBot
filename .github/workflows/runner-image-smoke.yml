@@ -38,12 +38,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Depot's runners, which this repository's own runs use, and GitHub's standard runners,
+        # which pull requests from forks use.
         runner:
-          - openbot-windows-16core
-          - openbot-windows-16core-priority
+          - depot-windows-2025-16
+          - depot-windows-2025-4
+          - depot-ubuntu-24.04-16
+          - depot-ubuntu-24.04-4
+          - depot-macos-26
+          - depot-macos-15
           - windows-2025
-          - openbot-ubuntu-16core
-          - openbot-ubuntu-16core-priority
           - ubuntu-latest
           - macos-latest
           - macos-15
@@ -129,7 +133,7 @@ jobs:
     name: report
     needs: smoke
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 5 # usually seconds
     permissions:
       contents: read

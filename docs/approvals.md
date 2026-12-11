@@ -32,13 +32,13 @@ card show as they happen, with no reload, for any Bot.
 | --- | --- |
 | **Allow once** | The Bot does it this time. The next one asks again. |
 | **Allow for this conversation** | The Bot does it now, and does the same action again in this conversation without asking: the same Bot, the same tool, the same place and the same account. It doesn't reach another conversation, another Bot or another tool. It ends when you turn it off (the line above the message box says what is allowed, with **Turn off**) or delete the conversation. |
-| **Always allow here** | The Bot does it now, and the same action anywhere from now on. It is saved as one of your rules in Settings → Approvals, where you can remove it. |
+| **Always allow for this Bot** | The Bot does it now, and does the same action again in any conversation from now on without asking: the same Bot, the same tool (in your own browser, the same site) and the same account. Another Bot still asks. It is saved as one of your rules in Settings → Approvals, which names the Bot, and you can remove it there. The answered card says **Always allowed for** and the Bot's name. |
 | **Deny** | The Bot doesn't do it, and is told you said no. |
 
 Every action run under one of these answers is still on the audit trail. A conversation answer's
 row says **Allowed for this conversation**.
 
-An allow reaches a kind of action only when it was given on that kind's card. "Always allow here" on
+An allow reaches a kind of action only when it was given on that kind's card. "Always allow for this Bot" on
 an ordinary click on a site does not let the Bot press that site's Send or Place your order button,
 and a rule you type in Settings, or a team rule, doesn't open a kind either. A rule that asks or hands
 off always applies.
@@ -54,7 +54,7 @@ off always applies.
 | Share something with other people | Share, sharing, a shared link, permissions, collaborators or granting access in an app's tool name. A button labelled Share, Invite or Add people. |
 | Post or publish something | Publish, tweet, repost or a release in an app's tool name, posting something (a comment, a photo, a thread) or creating a post. A button labelled Post, Publish, Tweet, Repost or Go live. |
 
-Each asks with Allow once, Allow for this conversation, Always allow here and Deny.
+Each asks with Allow once, Allow for this conversation, Always allow for this Bot and Deny.
 
 **One exception: changing a password or other credential on a website.** The Bot would type it into
 a form, and only you have it, so no answer of yours can stand in for it. It is handed to you: the
@@ -71,7 +71,7 @@ In the team edition, **Admin → Approvals → Actions that ask first** sets eac
 
 | Setting | What members see |
 | --- | --- |
-| **Members choose** (the default) | Allow once, Allow for this conversation, Always allow here, Deny. |
+| **Members choose** (the default) | Allow once, Allow for this conversation, Always allow for this Bot, Deny. |
 | **Ask every time** | Allow once and Deny only. What members allowed before for that kind stops applying. |
 | **Members do it themselves** | The card says it is theirs to do, with **I did it myself** and **Don't do it**. The Bot never does it. |
 

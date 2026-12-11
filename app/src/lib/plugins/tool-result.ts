@@ -13,7 +13,7 @@ export { withoutOpenBotNotes };
  *
  * Written out here rather than imported, because this crosses a network: the server's copy travels
  * in a tool result and this one reads it, the same way a status code is declared at both ends. It
- * must match `REFUSAL_MARKER` in `server/src/plugins/tools.ts`.
+ * must match `REFUSAL_MARKER` in the server.
  *
  * The alternative is guessing a refusal from its wording, which breaks the first time an
  * administrator rephrases a policy message, and fails silently by drawing a refusal as a result.
@@ -156,7 +156,7 @@ const DECODED_KEPT = 256;
  * The content inside the untrusted-content envelope, without the notice in front of it.
  *
  * The server marks every connector result as outside data before the model reads it
- * (`server/src/untrusted-content.ts`). The notice is for the model; a person reading the transcript
+ * (the server). The notice is for the model; a person reading the transcript
  * wants the vendor's answer, drawn the way it always was. Declared at both ends like
  * {@link REFUSAL_MARKER}. Text with no envelope is returned unchanged.
  */

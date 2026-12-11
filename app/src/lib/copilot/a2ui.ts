@@ -216,7 +216,7 @@ const GENERATIVE_UI = {
 
 /**
  * Prop presence is what makes the browser send the catalog, so an unresolved or disabled capability
- * must omit it. The server refuses the tool on its own as well; see server/src/copilot.ts.
+ * must omit it. The server refuses the tool on its own as well; see the server.
  */
 export function generativeUiProviderOptions(enabled: boolean | undefined) {
   return enabled ? { generativeUI: GENERATIVE_UI } : {};

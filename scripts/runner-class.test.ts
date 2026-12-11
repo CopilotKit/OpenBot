@@ -1,20 +1,15 @@
 /**
- * Release and blocking runs get runner priority; drafts run the fast set.
+ * Every job runs on Depot or GitHub's own runners; drafts run the fast set.
  *
- * Every job on the 16-core pool (openbot-ubuntu-16core, openbot-windows-16core) shares it with
- * every pull request, draft and throwaway run of both repositories, and GitHub has no job priority:
- * a queued job takes the next free runner that matches its labels, whatever started it. A release
- * waited 15 minutes behind experiments (1.2.15, 10 December 2026). So each job has a class:
+ * Every 16-core job runs on Depot's depot-ubuntu-24.04-16 (depot-windows-2025-16), by its label. A
+ * repository variable once sent releases, main and release-blocking pull requests to a self-hosted
+ * "priority" pool instead; on 11 December 2026 that pool jammed and work queued on it while Depot
+ * had room. So no job reads a variable for its runner, and none names a self-hosted pool:
  *
- * - priority: a push (main, a tag), the merge queue, a run by hand on main or a release branch,
- *   the release's own call of a workflow (it sees its caller's context), and a pull request that
- *   is a release (`release`), blocks one (`release-blocker`), or targets a release branch. These run
- *   on the reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER
- *   (OPENBOT_PRIORITY_RUNNER_WINDOWS for Windows). Unset, they stay on the shared pool, as today.
- * - standard: a pull request from this repository, a schedule, a run by hand from a branch. Never
- *   the reserved runner.
+ * - every run's runner, with the variables set as they once were, is a Depot or GitHub-hosted label;
+ * - no workflow or action names OPENBOT_PRIORITY_RUNNER or a self-hosted `openbot-*` pool.
  * - draft: a draft pull request runs only the fast set; the rest runs when it is marked ready
- *   (`ready_for_review`) and in the merge queue.
+ *   (`ready_for_review`).
  *
  * Each workflow's `runs-on`, `if` and `strategy` are evaluated here with GitHub's own expression
  * evaluator (@actions/expressions) against the contexts each kind of run gets.
@@ -29,14 +24,16 @@ const directory = join(import.meta.dir, "..", ".github/workflows");
 
 /** The shared 16-core pool, and the platform of each label. */
 const SHARED: Record<string, "linux" | "windows"> = {
-  "openbot-ubuntu-16core": "linux",
-  "openbot-windows-16core": "windows",
+  "depot-ubuntu-24.04-16": "linux",
+  "depot-windows-2025-16": "windows",
 };
-/** Stand-ins for the reserved runners' labels, as the repository variables would give them. */
-const RESERVED = { linux: "reserved-linux", windows: "reserved-windows" };
+/**
+ * The variables that once sent a release to a self-hosted pool, set again as someone might: no job
+ * may read them (the self-hosted labels they held are what they would say).
+ */
 const VARIABLES = {
-  OPENBOT_PRIORITY_RUNNER: RESERVED.linux,
-  OPENBOT_PRIORITY_RUNNER_WINDOWS: RESERVED.windows,
+  OPENBOT_PRIORITY_RUNNER: "openbot-ubuntu-16core-priority",
+  OPENBOT_PRIORITY_RUNNER_WINDOWS: "openbot-windows-16core-priority",
 };
 /** The jobs a draft still runs on the 16-core pool: the unit tests, the build, the lock checks. */
 const DRAFT_FAST_SET: Record<string, string[]> = {
@@ -46,14 +43,6 @@ const DRAFT_FAST_SET: Record<string, string[]> = {
 /** Inputs a call can pass that reach a runner the defaults do not (the Linux installer). */
 const CALL_INPUTS: Record<string, Record<string, unknown>> = {
   "desktop-build.yml": { platforms: '["macos","windows","linux"]' },
-};
-/**
- * Jobs that name their runner on purpose and so keep it on a priority run, each with the reason.
- * Every other job on the 16-core pool moves to the reserved runner.
- */
-const NAMES_ITS_RUNNER: Record<string, string> = {
-  "runner-image-smoke.yml:smoke":
-    "it checks each runner image by its own label, the shared pool's included: moved to the reserved runner it would stop checking the shared one",
 };
 /** The most legs of one matrix a pull request may hold on the 16-core pool at once. */
 const PULL_REQUEST_CAP = 16;
@@ -151,11 +140,6 @@ const pullRequest = (
 const PRIORITY_RUNS: Run[] = [
   { label: "a push to main", event_name: "push", ref: "refs/heads/main" },
   { label: "a release tag", event_name: "push", ref: "refs/tags/v1.2.15" },
-  {
-    label: "the merge queue",
-    event_name: "merge_group",
-    ref: "refs/heads/gh-readonly-queue/main/pr-101-abc",
-  },
   {
     label: "a run by hand on main (the release)",
     event_name: "workflow_dispatch",
@@ -411,65 +395,69 @@ describe("the jobs on the 16-core pool are found", () => {
   });
 });
 
-describe("release and blocking runs take the reserved runner", () => {
-  test("a job that keeps the runner it names is still one on the pool", () => {
-    const onPool = new Set(poolJobs.map(([file, id]) => `${file}:${id}`));
-    expect(
-      Object.keys(NAMES_ITS_RUNNER).filter((key) => !onPool.has(key)),
-    ).toEqual([]);
-  });
+/**
+ * Depot's runners and GitHub's own, never a self-hosted pool. On 11 December 2026 work queued on the
+ * self-hosted priority pool the repository variable OPENBOT_PRIORITY_RUNNER named, while Depot had
+ * room.
+ */
+const HOSTED =
+  /^(depot-(ubuntu|windows|macos)-[\w.-]+|(ubuntu|windows|macos)-[\w.-]+)$/;
 
-  test.each(
-    poolJobs
-      .filter(([file, id]) => !(`${file}:${id}` in NAMES_ITS_RUNNER))
-      .map(([file, id, job]) => [`${file}: ${id}`, file, job] as const),
-  )("%s", (_, file, job) => {
-    for (const run of PRIORITY_RUNS) {
-      const shared = runners(file, job, run, {});
-      const reserved = runners(file, job, run, VARIABLES);
-      const legsOnPool = shared.map((runner, i) => ({
-        run: run.label,
-        today: runner,
-        reserved: runner in SHARED ? RESERVED[SHARED[runner]] : runner,
-        after: reserved[i],
-      }));
-      expect(
-        legsOnPool.map(({ run, today, after }) => ({ run, today, after })),
-      ).toEqual(
-        legsOnPool.map(({ run, today, reserved }) => ({
-          run,
-          today,
-          after: reserved,
-        })),
-      );
-    }
-  });
-});
+/** Every string inside a value, however deep. */
+const strings = (value: unknown): string[] =>
+  typeof value === "string"
+    ? [value]
+    : Array.isArray(value)
+      ? value.flatMap(strings)
+      : value && typeof value === "object"
+        ? Object.values(value).flatMap(strings)
+        : [];
 
-describe("pull requests, drafts, schedules and experiments never take the reserved runner", () => {
-  test.each(
-    runnerJobs.map(([file, id, job]) => [`${file}: ${id}`, file, job] as const),
-  )("%s", (_, file, job) => {
-    for (const run of STANDARD_RUNS) {
-      for (const runner of runners(file, job, run, VARIABLES))
-        expect({ run: run.label, runner }).toEqual({
-          run: run.label,
-          runner: expect.not.stringMatching(/^reserved-/),
-        });
-    }
-  });
-});
-
-describe("until the reserved runners exist, every job runs where it runs today", () => {
+describe("every job runs on Depot or GitHub's own runners, whatever a repository variable says", () => {
   test.each(
     runnerJobs.map(([file, id, job]) => [`${file}: ${id}`, file, job] as const),
   )("%s", (_, file, job) => {
     for (const run of [...PRIORITY_RUNS, ...STANDARD_RUNS])
-      for (const runner of runners(file, job, run, {}))
-        expect({ run: run.label, runner }).toEqual({
-          run: run.label,
-          runner: expect.stringMatching(/^(?!reserved-)\S+/),
-        });
+      for (const vars of [{}, VARIABLES])
+        for (const runner of runners(file, job, run, vars))
+          expect({ run: run.label, runner }).toEqual({
+            run: run.label,
+            runner: expect.stringMatching(HOSTED),
+          });
+  });
+
+  test("no runs-on, matrix value or stop's runner reads a repository variable", () => {
+    const offenders: string[] = [];
+    for (const [file, id, job] of allJobs) {
+      const steps = (job as { steps?: { with?: { runner?: unknown } }[] })
+        .steps;
+      for (const [where, value] of [
+        ["runs-on", job["runs-on"]],
+        ["strategy.matrix", job.strategy?.matrix],
+        ["a step's runner", (steps ?? []).map((step) => step.with?.runner)],
+      ] as const)
+        for (const text of strings(value))
+          if (/\bvars\./.test(text)) offenders.push(`${file}: ${id} ${where}`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("no workflow or action names a self-hosted pool or the variable that picked one", () => {
+    const offenders: string[] = [];
+    const roots = [directory, join(import.meta.dir, "..", ".github/actions")];
+    for (const root of roots)
+      for (const file of readdirSync(root, { recursive: true }).map(String)) {
+        if (!/\.ya?ml$/.test(file)) continue;
+        const text = readFileSync(join(root, file), "utf8");
+        for (const pattern of [
+          /OPENBOT_PRIORITY_RUNNER/,
+          /\bopenbot-(ubuntu|windows|macos)-\d+core[\w-]*/,
+          /runs-on:[^\n]*\bself-hosted\b/,
+          /runs-on:[^\n]*\bvars\./,
+        ])
+          if (pattern.test(text)) offenders.push(`${file}: ${pattern}`);
+      }
+    expect(offenders).toEqual([]);
   });
 });
 
@@ -531,5 +519,66 @@ describe("a pull request's big matrix holds only part of the 16-core pool at onc
     const cap = Number(evaluate(job.strategy?.["max-parallel"], c));
     expect(cap).toBeGreaterThan(0);
     expect(cap).toBeLessThanOrEqual(PULL_REQUEST_CAP);
+  });
+});
+
+// Stop a run cancels a pull request's run once its failed job has ended. On the shared 16-core pool
+// it queued 4 min 49 s behind the very jobs it was to cancel (10 Dec 2026). It is shared with other
+// repositories, so it names no runner of its own: it runs where its `runner` input says, and every
+// stop here passes Depot's small runner with its dispatch (the stop-on-failure action's `runner`),
+// never the 16-core pool. The start check dispatches nothing, so it passes none.
+describe("Stop a run runs on the small runner every stop passes it", () => {
+  const STOP = "$/.github/actions/stop-on-failure";
+  type StopStep = { uses?: string; with?: Record<string, unknown> };
+  const stops = files.flatMap((file) =>
+    Object.entries(workflows.get(file)?.jobs ?? {}).flatMap(([id, job]) =>
+      ((job as { steps?: StopStep[] }).steps ?? [])
+        .filter((step) => step.uses === STOP && step.with?.at !== "start")
+        .map((step) => [`${file}: ${id}`, file, step] as const),
+    ),
+  );
+
+  test("the stops are found", () => {
+    expect(stops.length).toBeGreaterThan(20);
+  });
+
+  test.each(stops)("%s passes Depot's small runner", (_, file, step) => {
+    const c = { run: READY, file, vars: VARIABLES };
+    expect(evaluate(step.with?.runner, c)).toBe("depot-ubuntu-24.04-4");
+    expect(evaluate(step.with?.runner, { ...c, vars: {} })).toBe(
+      "depot-ubuntu-24.04-4",
+    );
+  });
+
+  test("Stop a run's job runs where the runner it was given says, never the shared pool by default", () => {
+    const job = workflows.get("stop-run.yml")?.jobs?.stop as Job;
+    // Its runs-on as GitHub's evaluator reads it, for the runner it was given or none.
+    const given = (runner: string | undefined) => {
+      const inputs = runner === undefined ? {} : { runner };
+      const tree = new Parser(
+        new Lexer(
+          String(job["runs-on"]).replace(/^\s*\$\{\{|\}\}\s*$/g, ""),
+        ).lex().tokens,
+        ["inputs"],
+        [],
+      ).parse();
+      return new Evaluator(
+        tree,
+        JSON.parse(JSON.stringify({ inputs }), data.reviver) as data.Dictionary,
+        new Map(),
+      )
+        .evaluate()
+        .coerceString();
+    };
+    expect(given("depot-ubuntu-24.04-4")).toBe("depot-ubuntu-24.04-4");
+    expect(given(undefined)).toBe("ubuntu-latest");
+    expect(given(undefined) in SHARED).toBe(false);
+    // Its input, on both ways in, defaults to a standard runner.
+    const on = triggers("stop-run.yml") as Record<
+      string,
+      { inputs?: Record<string, { default?: string }> }
+    >;
+    expect(on.workflow_dispatch?.inputs?.runner?.default).toBe("ubuntu-latest");
+    expect(on.workflow_call?.inputs?.runner?.default).toBe("ubuntu-latest");
   });
 });

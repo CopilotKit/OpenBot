@@ -55,7 +55,9 @@ env:
 jobs:
   checks:
     name: Signing regressions (no Azure access)
-    runs-on: windows-2025
+    # Depot's Windows Server 2025, with the 4 cores GitHub's standard runner had; a fork's run
+    # keeps GitHub's own.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'depot-windows-2025-4' }}
     permissions:
       contents: read
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
@@ -92,6 +94,8 @@ jobs:
       # On a failure, stops the pull request's checks at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   sign:
     name: Sign and verify app and NSIS installer
@@ -111,7 +115,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER_WINDOWS || 'openbot-windows-16core' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'depot-windows-2025-16' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -183,7 +187,18 @@ jobs:
           $toolDirectory = Join-Path $env:RUNNER_TEMP 'azuresigntool-7.0.1'
           New-Item -ItemType Directory -Path $toolDirectory -Force | Out-Null
           $tool = Join-Path $toolDirectory 'AzureSignTool.exe'
-          Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool
+          # -MaximumRetryCount retries a 4xx/5xx answer only, not a failed connection, so the loop
+          # tries that again too: five tries, then this step fails.
+          for ($attempt = 1; ; $attempt++) {
+            try {
+              Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool -MaximumRetryCount 5 -RetryIntervalSec 5
+              break
+            } catch {
+              if ($attempt -ge 5) { throw }
+              Write-Host "Downloading AzureSignTool failed (try $attempt of 5): $_"
+              Start-Sleep -Seconds (2 * $attempt)
+            }
+          }
           if ((Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash -ne 'DC85A3F24BCD5978C63FCFD167A9B41313AF9116722B99B831400F05F387FCBA') {
             throw 'AzureSignTool download hash mismatch.'
           }
@@ -292,7 +307,7 @@ jobs:
       github.event_name == 'workflow_dispatch' && inputs.release-tag != '' &&
       needs.sign.outputs.updater == 'true'
     environment: macos-signing
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
       contents: read
@@ -350,7 +365,7 @@ jobs:
       !cancelled() && needs.sign.result == 'success' &&
       (needs.sign-update.result == 'success' || needs.sign-update.result == 'skipped') &&
       github.event_name == 'workflow_dispatch' && inputs.release-tag != ''
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     # `actions: write` to start Downloads sync when this run makes the release Latest
     # (scripts/release-make-latest.sh).
@@ -364,6 +379,8 @@ jobs:
       # Tags kept from Latest for a staged rollout (scripts/release-make-latest.sh).
       HOLD_LATEST: ${{ vars.RELEASE_HOLD_LATEST }}
     steps:
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      - uses: $/.github/actions/main-green
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

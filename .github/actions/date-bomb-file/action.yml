@@ -1,0 +1,47 @@
+name: Date bomb issue
+description: >-
+  Reads the results the Date bomb's legs left (scripts/date-bomb.ts) and keeps the one `date-bomb`
+  issue in the repository the workflow runs in: opened or updated on a red night with each failing
+  test and the offset it failed at, told on a green night, and closed after a run of green nights.
+  Nobody is assigned, and nothing is posted anywhere else. Never fails: a rate limit or an API error
+  is a warning. The job needs `issues: write`.
+
+# Kept once, here, for every repository that runs the Date bomb (.github/shared-ci.json), and
+# brings its script, as the flaky-test watch does.
+
+inputs:
+  results:
+    description: The folder the legs' result files were downloaded into.
+    required: true
+  expect:
+    description: How many legs ran; a leg that left no result keeps the night red.
+    required: true
+  dry-run:
+    description: Say what would change, and change nothing.
+    required: false
+    default: "false"
+  token:
+    description: The token that writes the issue.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: 1.4.3
+        no-cache: true
+    - name: Date bomb issue
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        RESULTS: ${{ inputs.results }}
+        EXPECT: ${{ inputs.expect }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        SCRIPT: ${{ github.action_path }}/../../../scripts/date-bomb.ts
+      run: |
+        set -uo pipefail
+        args=(file --results "$RESULTS" --expect "$EXPECT")
+        if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+        bun "$SCRIPT" "${args[@]}"

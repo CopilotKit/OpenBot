@@ -3,6 +3,11 @@ import type {
   LinkedThread,
 } from "@openbot/shared/orchestration";
 import {
+  formatDate,
+  formatDateTime,
+  formatTime,
+} from "@openbot/shared/time-text";
+import {
   QueryClientContext,
   useMutation,
   useQuery,
@@ -154,7 +159,7 @@ function tryingAgainAt(
 function tryingAgain(at: number, now: number): ReactNode {
   if (at - now < 60_000) return "Trying again in a moment";
   const when = new Date(at);
-  const time = when.toLocaleTimeString(undefined, {
+  const time = formatTime(when, {
     hour: "numeric",
     minute: "2-digit",
   });
@@ -162,10 +167,10 @@ function tryingAgain(at: number, now: number): ReactNode {
   return (
     <>
       Waiting to try again{" "}
-      <time dateTime={when.toISOString()} title={when.toLocaleString()}>
+      <time dateTime={when.toISOString()} title={formatDateTime(when)}>
         {today
           ? `at ${time}`
-          : `on ${when.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${time}`}
+          : `on ${formatDate(when, { month: "short", day: "numeric" })} at ${time}`}
       </time>
     </>
   );
@@ -220,7 +225,7 @@ function TaskTimes({
           data-slot="task-last-activity"
         >
           {lead}{" "}
-          <time dateTime={at} title={new Date(at).toLocaleString()}>
+          <time dateTime={at} title={formatDateTime(at)}>
             {relativeTime(at)}
           </time>
         </span>

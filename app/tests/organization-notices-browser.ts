@@ -169,25 +169,14 @@ export class FakeServer {
   }
   /** Each wait for the hold's next refusal, called when it comes. */
   private refusalWaiters: (() => void)[] = [];
-  /** Settles when the hold refuses its next request, from any address; fails after `ms` without one. */
-  nextRefusal(ms: number): Promise<void> {
-    const before = this.refusedInAll();
-    return new Promise((resolve, reject) => {
-      const waiter = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      const timer = setTimeout(() => {
-        this.refusalWaiters = this.refusalWaiters.filter(
-          (one) => one !== waiter,
-        );
-        reject(
-          new Error(
-            `Nothing was asked again within ${ms} ms of being refused ${before} times.`,
-          ),
-        );
-      }, ms);
-      this.refusalWaiters.push(waiter);
+  /**
+   * Settles when the hold refuses its next request, from any address. Only that settles it: an app
+   * that stopped asking meets the test's own timeout, not a timer raced against the refusal
+   * (tests/real-clock-bounds.test.ts).
+   */
+  nextRefusal(): Promise<void> {
+    return new Promise((resolve) => {
+      this.refusalWaiters.push(resolve);
     });
   }
   /** How an address refuses somebody removed from Northwind; undefined while they are a member. */

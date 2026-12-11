@@ -7,7 +7,7 @@
  *
  * Its real script runs against a fake `gh` that cancels as GitHub does (scripts/fake-gh-runs.ts).
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -19,6 +19,9 @@ import {
   type Step,
   stepEnv,
 } from "./fake-gh-runs";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (253 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const REPOSITORY = "CopilotKit/OpenBot";
@@ -98,13 +101,8 @@ describe("Stop a run cancels the run once the failed job has ended, recorded as 
     expect(others.some((one) => one.conclusion === "cancelled")).toBe(true);
   });
 
-  test("a push to main, a merge group, the nightly run or the release is never cancelled", () => {
-    for (const event of [
-      "push",
-      "merge_group",
-      "workflow_dispatch",
-      "schedule",
-    ])
+  test("a push to main, the nightly run or the release is never cancelled", () => {
+    for (const event of ["push", "workflow_dispatch", "schedule"])
       expect(
         stopRun(String(OWN), [
           { ...ownRun(fake, "ci.yml"), event, head_branch: "main" },

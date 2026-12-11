@@ -10,6 +10,7 @@ import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings
 import { GetServiceTermsResponse } from "@/lib/api/generated/people/people.zod";
 import { resumeUrlFor, signInReturnPath } from "@/lib/auth/resume";
 import { personBody } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -28,7 +29,7 @@ import { test } from "./renderer-crash";
  * - OpenBot Cloud: the app's link to `/api/auth/hosted/sign-in?returnTo=`, the server on to Ops'
  *   handoff page (another origin, where the person signs in), Ops back to the server's callback with
  *   a one-time code, and the callback on to the return address Ops handed back at the exchange,
- *   only when it is on the app's own origin (openbot-backend hosted-sign-in.ts `returnAddress`).
+ *   only when it is on the app's own origin (the server's `returnAddress`).
  * - Every other OpenBot: Better Auth's social sign-in (`POST /api/auth/sign-in/social` with
  *   `callbackURL`), the provider's page (another origin), and Better Auth's callback on to
  *   `callbackURL`, only on a trusted origin, as Better Auth checks it.
@@ -144,7 +145,7 @@ class FakeServers {
 
   /**
    * The return address the server sends a person to once they are signed in: an address on the
-   * app's own origin, else the app itself. openbot-backend server/src/organizations/hosted-sign-in.ts
+   * app's own origin, else the app itself. The server's
    * `returnAddress`, and Better Auth's trusted-origin check on `callbackURL`, both come to this for
    * an app served at one origin.
    */
@@ -459,7 +460,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * A browser opening `path` on this OpenBot, signed out unless `signedIn`, and the servers behind

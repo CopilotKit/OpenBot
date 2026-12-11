@@ -75,7 +75,7 @@ function wokenBy(args: LookCardArgs): { words: string; icon: Icon } {
 /**
  * A look that raised something, as the Chief of Staff posts it in its conversation: what woke it,
  * when, and each thing it raised, Now first, as Claude Duet's main thread posts when something needs
- * a decision. One per look; a quiet look posts none (server/src/chief-of-staff/chat.ts).
+ * a decision. One per look; a quiet look posts none (the server).
  *
  * DRAWN FROM WHAT WAS RECORDED, READ AS IT STANDS NOW. The card is the call the server recorded in the
  * conversation, carrying what the look raised. Each entry is read on the Tasks list as it is now, and

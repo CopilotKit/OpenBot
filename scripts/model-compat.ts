@@ -33,7 +33,8 @@
  *     [--provider anthropic,...] [--model <regex>] [--tags latest,source] [--concurrency 6]
  *     [--out results.json] [--exit-zero]
  *   bun scripts/model-compat.ts report --summary <file> [--issue <file>] results/*.json
- *   bun scripts/model-compat.ts lock [--lock shared/model-lock.json] [--date YYYY-MM-DD] results/*.json
+ *   bun scripts/model-compat.ts lock [--lock shared/model-lock.json] [--date YYYY-MM-DD]
+ *     [--lifecycle lifecycle.json] results/*.json
  *   bun scripts/model-compat.ts guard [--lock shared/model-lock.json] [--summary <file>] results/*.json
  *   bun scripts/model-compat.ts harnesses
  *
@@ -55,6 +56,7 @@ import type {
   LockProvider,
   ModelLock,
 } from "../shared/model-lock";
+import { fetchWithRetry } from "./fetch-retry";
 
 const ROOT = join(import.meta.dir, "..");
 const REGISTRY = "ghcr.io/copilotkit/openbot-";
@@ -102,7 +104,7 @@ const VENDOR_FAMILIES: readonly [RegExp, string][] = [
   [/^grok/i, "xai"],
 ];
 
-function modelVendor(id: string): string | undefined {
+export function modelVendor(id: string): string | undefined {
   const slash = id.indexOf("/");
   if (slash > 0) return id.slice(0, slash).toLowerCase().replace(/^~/, "");
   return VENDOR_FAMILIES.find(([family]) => family.test(id))?.[1];
@@ -635,7 +637,7 @@ export type Results = {
   clients?: Record<string, Record<string, Record<string, string>>>;
 };
 
-function cell(text: string): string {
+export function cell(text: string): string {
   return oneLine(text).replace(/\|/g, "\\|");
 }
 
@@ -766,7 +768,7 @@ function parseOptions(argv: string[]): Options {
 }
 
 /** The provider keys, from the environment, or from an env file for the names it lacks. */
-function readKeys(envFile: string | undefined): Map<ProviderId, string> {
+export function readKeys(envFile: string | undefined): Map<ProviderId, string> {
   const fromFile = new Map<string, string>();
   if (envFile)
     for (const line of readFileSync(envFile, "utf8").split("\n")) {
@@ -787,7 +789,7 @@ function readKeys(envFile: string | undefined): Map<ProviderId, string> {
   return keys;
 }
 
-function scrubber(keys: Map<ProviderId, string>) {
+export function scrubber(keys: Map<ProviderId, string>) {
   const secrets = [...keys.values()].filter((value) => value.length >= 8);
   return (text: string) =>
     secrets.reduce(
@@ -801,10 +803,11 @@ async function fetchJson(
   headers: Record<string, string> = {},
 ): Promise<{ ok: true; body: unknown } | { ok: false; error: string }> {
   try {
-    const response = await fetch(url, {
-      headers,
-      signal: AbortSignal.timeout(30_000),
-    });
+    const response = await fetchWithRetry(
+      url,
+      { headers },
+      { timeoutMs: 30_000 },
+    );
     const text = await response.text();
     if (!response.ok)
       return { ok: false, error: `HTTP ${response.status}: ${oneLine(text)}` };
@@ -854,7 +857,14 @@ async function prepare(harness: Harness, tag: string) {
         imageOf(harness, tag),
         ROOT,
       ])
-    : exec(["docker", "pull", "--quiet", imageOf(harness, tag)]);
+    : exec([
+        "bash",
+        join(ROOT, "scripts/retry.sh"),
+        "docker",
+        "pull",
+        "--quiet",
+        imageOf(harness, tag),
+      ]);
 }
 
 /**
@@ -1027,6 +1037,7 @@ async function runOne(
     let healthy = false;
     while (Date.now() < deadline) {
       try {
+        // not a download: the harness's readiness, polled by the loop around it.
         const health = await fetch(`${base}/health`, {
           signal: AbortSignal.timeout(5_000),
         });
@@ -1060,6 +1071,7 @@ async function runOne(
     const mastra = harness.image === "agent-mastra";
     let response: { status: number; body: string };
     try {
+      // not a download: the turn under test, sent once; its failure is the result.
       const reply = await fetch(
         mastra
           ? `${base}/api/agents/openbot/generate`
@@ -1371,12 +1383,14 @@ const UNAVAILABLE_TO_KEY =
   /is not found for API version|does not exist or you do not have access|do not have access to (?:the )?model|^(?:NotFoundError\(')?Error code: 404'?\)?$|^Not Found$/i;
 
 /**
- * A provider retiring a model: Google's "no longer available to new users, use …". The check
- * working as designed: the lock refuses it, so a person set to it is told and moved to the default
- * instead of meeting the provider's 404. Not a client's fault, so it never fails a pull request.
+ * A provider retiring a model: Google's "is no longer available to new users, use …" for a model
+ * it still serves older projects, and "is no longer available. Please update your code …" once it
+ * is shut down for everyone. The check working as designed: the lock refuses it, so a person set
+ * to it is told and moved to the default instead of meeting the provider's 404. Not a client's
+ * fault, so it never fails a pull request.
  */
 const RETIRED =
-  /no longer available to new users|has been (?:deprecated|retired|shut down)|(?:was|is) (?:deprecated|retired) and (?:is )?no longer/i;
+  /is no longer available\b|has been (?:deprecated|retired|shut down)|(?:was|is) (?:deprecated|retired) and (?:is )?no longer/i;
 
 export function retiredByProvider(detail: string): boolean {
   return RETIRED.test(detail);
@@ -1411,13 +1425,20 @@ function lockTag(rows: readonly Result[]): string | undefined {
  * For each harness, the `source` image's rows: what passed is verified, what the provider refused
  * is refused, in its words. What the run could not decide (an inconclusive failure), a provider
  * it had no key for or could not list, and a harness it did not run, keep what the lock said
- * before. A model the provider no longer lists drops out. The date moves only when the lock does,
+ * before. A model the provider has retired stays refused, even when the check's key still gets an
+ * answer. A model the provider no longer lists drops out. The date moves only when the lock does,
  * so a day with nothing new changes nothing.
+ *
+ * `retired` is what the providers' own catalogues say is retired or closed to new users
+ * (scripts/model-lifecycle.ts), by provider and model, in their words. Such a model is refused
+ * even when it answered: the check's key is an old project's, which a provider may still answer
+ * after it has shut the model to everyone new, so a pass says nothing about a new person's key.
  */
 export function buildLock(
   previous: ModelLock | undefined,
   runs: readonly Results[],
   date: string,
+  retired: Partial<Record<LockProvider, Record<string, string>>> = {},
 ): ModelLock {
   const results = runs.flatMap((run) => run.results);
   const clients = Object.assign({}, ...runs.map((run) => run.clients ?? {}));
@@ -1439,7 +1460,23 @@ export function buildLock(
       const verified = new Set<string>();
       const refused: Record<string, string> = {};
       for (const row of ran.filter((row) => providerIdOf(row) === id)) {
-        if (row.status === "pass") verified.add(row.model);
+        const gone = retired[id]?.[row.model];
+        const wasRetired = earlier?.refused[row.model];
+        /*
+         * A retirement is one way. Google still answers an older project's key for a model it
+         * has closed to new users, so a pass on the check's key says nothing about a person's.
+         */
+        if (
+          gone !== undefined &&
+          (row.status === "pass" || row.status === "fail")
+        )
+          refused[row.model] = gone;
+        else if (wasRetired !== undefined && retiredByProvider(wasRetired))
+          refused[row.model] =
+            row.status === "fail" && retiredByProvider(row.detail)
+              ? row.detail
+              : wasRetired;
+        else if (row.status === "pass") verified.add(row.model);
         else if (row.status !== "fail") continue;
         else if (!inconclusive(row.detail)) refused[row.model] = row.detail;
         else if (earlier?.verified.includes(row.model)) verified.add(row.model);
@@ -1657,18 +1694,29 @@ function lockCommand(argv: string[]): number {
   let path = join(ROOT, "shared/model-lock.json");
   let date = new Date().toISOString().slice(0, 10);
   let changes: string | undefined;
+  let lifecycle: string | undefined;
   const files: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--lock") path = argv[++i] ?? path;
     else if (arg === "--date") date = argv[++i] ?? date;
     else if (arg === "--changes") changes = argv[++i];
+    else if (arg === "--lifecycle") lifecycle = argv[++i];
     else if (arg) files.push(arg);
   }
   const previous = existsSync(path)
     ? (JSON.parse(readFileSync(path, "utf8")) as ModelLock)
     : undefined;
-  const next = buildLock(previous, readResults(files), date);
+  // What scripts/model-lifecycle.ts --out wrote: the models their providers retired or closed.
+  const retired =
+    lifecycle && existsSync(lifecycle)
+      ? ((
+          JSON.parse(readFileSync(lifecycle, "utf8")) as {
+            retired?: Partial<Record<LockProvider, Record<string, string>>>;
+          }
+        ).retired ?? {})
+      : {};
+  const next = buildLock(previous, readResults(files), date, retired);
   const text = `${JSON.stringify(next, null, 2)}\n`;
   const changed = !existsSync(path) || readFileSync(path, "utf8") !== text;
   if (changed) writeFileSync(path, text);

@@ -128,6 +128,12 @@ export type DeploymentCapabilities = {
    */
   botBrowserSignIns?: boolean;
   /**
+   * Whether a person who took over a Bot's browser to sign in can go back to the private sign-in
+   * form (`backToSignInForm`). Absent from a server older than it, where the take-over is answered
+   * only by signing in by hand or cancelling.
+   */
+  signInBackToForm?: boolean;
+  /**
    * Whether people sign in through the hosted sign-in, with their account with OpenBot by
    * CopilotKit: a hosted OpenBot. There an invitation is an email from OpenBot by CopilotKit, accepted
    * from that email, with no OpenBot link that accepts it.
@@ -543,6 +549,7 @@ export function deploymentCapabilitiesQueryOptions() {
         botComputers: body.botComputers !== false,
         botBrowserSignIns:
           body.botComputers !== false && body.botBrowserSignIns === true,
+        signInBackToForm: body.signInBackToForm === true,
         hostedSignIn: body.hostedSignIn === true,
         computerStepsByReference: body.computerStepsByReference === true,
         runPartsByReference: body.runPartsByReference === true,
@@ -635,6 +642,18 @@ export function useNoBotComputers(): boolean | undefined {
 export function useOffersBotBrowserSignIns(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.botBrowserSignIns === true;
+}
+
+/**
+ * Whether a take-over of a sign-in can go back to the private form: true only once the server has
+ * said so, so an older server is never asked for a step it doesn't have.
+ */
+export function useOffersSignInBackToForm(enabled = true): boolean {
+  const capabilities = useQuery({
+    ...deploymentCapabilitiesQueryOptions(),
+    enabled,
+  });
+  return capabilities.data?.signInBackToForm === true;
 }
 
 /**

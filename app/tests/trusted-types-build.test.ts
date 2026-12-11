@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -15,7 +21,11 @@ import {
   getGetArtifactVersionResponseMock,
 } from "@/lib/api/generated/artifacts/artifacts.msw";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * THE BUILT APP LOADS WITH NO TRUSTED TYPES VIOLATION, AND DRAWS MERMAID UNDER THEM.
@@ -99,7 +109,7 @@ afterAll(async () => {
   await browser?.close();
   server?.stop(true);
   if (made) rmSync(made, { recursive: true, force: true });
-});
+}, BROWSER_TEARDOWN_MS);
 
 const UNAUTHENTICATED = {
   type: "https://open.bot/errors/auth-unauthenticated",

@@ -18,6 +18,7 @@ import {
   SETTINGS_PATH,
   settingsBody,
 } from "./admin-settings-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 // A WebKit renderer crash under CI's load runs the test again, as every WebKit test does (#2907).
@@ -478,7 +479,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** A page at `path`, served by `world`, once `ready` says it is there to look at. */
 async function open(

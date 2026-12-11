@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { SEND_FILE_CONTENTS_TOOL } from "@openbot/shared/send-file";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { KITE_FILE } from "./failed-send-folds.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -142,7 +143,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page, as the app's build styles it. */
 async function style(page: Page) {

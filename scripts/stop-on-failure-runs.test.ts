@@ -10,7 +10,7 @@
  * - A run that starts after the head failed elsewhere cancels itself before its work.
  * - Nobody else's runs: another pull request on the same commit, a fork, an older commit.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -26,6 +26,9 @@ import {
   stepEnv,
 } from "./fake-gh-runs";
 
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (370 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
+
 const ROOT = join(import.meta.dir, "..");
 const REPOSITORY = "CopilotKit/OpenBot";
 const action = Bun.YAML.parse(
@@ -40,12 +43,31 @@ const fake = fakeGitHub(REPOSITORY);
 afterAll(fake.cleanup);
 const { run, job } = fake;
 
+const LIST = action.inputs.required?.default ?? "";
+/** This repository's own list of required workflows. */
+const OWN_LIST = readFileSync(join(ROOT, LIST), "utf8");
+/**
+ * The list the mechanics below run against: the workflows they fail in are required, the model lock
+ * and any *-live workflow are not (an outside system's live state).
+ */
+const TEST_LIST = JSON.stringify({
+  checks: [
+    ["ci.yml", "verify"],
+    ["desktop.yml", "verify (desktop)"],
+    ["desktop-upgrade.yml", "verify"],
+    ["desktop-signing.yml", "verify"],
+    ["desktop-macos-signing.yml", "verify"],
+    ["security_zizmor.yml", "zizmor"],
+  ].map(([workflow, context]) => ({ context, workflow, job: "verify" })),
+});
+
 /** The action's script, as a job of the workflow given, in run OWN. */
 function runStop(
   file: string,
   runs: FakeRun[],
   inputs: Record<string, string> = {},
   runner = FAILING_RUNNER,
+  files: Record<string, string> = { [LIST]: TEST_LIST },
 ) {
   const given = Object.fromEntries(
     Object.entries(action.inputs ?? {}).map(([name, input]) => [
@@ -61,16 +83,21 @@ function runStop(
     "inputs.job || github.job": given.job || "format",
     "inputs.job": given.job ?? "",
     "inputs.at": given.at ?? "failure",
+    "inputs.runner": given.runner ?? "",
+    "inputs.required": given.required ?? "",
     "github.event.pull_request.head.sha": SHA,
     "github.event.pull_request.head.ref": ours.head_branch,
     "github.event.repository.default_branch": "main",
     "github.workflow_ref": `${REPOSITORY}/.github/workflows/${file}@refs/pull/1/merge`,
+    // The action's own folder: it runs scripts/gh.sh from its repository's copy beside it.
+    "github.action_path": join(ROOT, ".github/actions/stop-on-failure"),
   });
   return fake.bash(
     stopStep.run ?? "",
     // A runner always sets RUNNER_NAME; "" here leaves it unset, to hold the script to `set -u`.
     { ...env, RELIST_AFTER: "0", ...(runner ? { RUNNER_NAME: runner } : {}) },
     runs,
+    files,
   );
 }
 
@@ -127,6 +154,33 @@ describe("a matrix leg that fails, as in a recorded CI run", () => {
   });
 });
 
+// On the shared pool, Stop a run waited 4 min 49 s behind the jobs it was to cancel (10 Dec 2026).
+describe("Stop a run is dispatched with the runner the stop was given", () => {
+  test("a runner given goes with the dispatch", () => {
+    const after = runStop("ci.yml", [ownRun(fake, "ci.yml")], {
+      runner: "reserved-linux",
+    });
+    expect(after.dispatched).toEqual([
+      {
+        workflow: "stop-run.yml",
+        inputs: {
+          run_id: String(OWN),
+          job: "test (3)",
+          runner: "reserved-linux",
+        },
+      },
+    ]);
+  });
+
+  test("none given, none passed: a Stop a run without the input still takes the dispatch", () => {
+    const after = runStop("ci.yml", [ownRun(fake, "ci.yml")]);
+    expect(after.dispatched[0]?.inputs).toEqual({
+      run_id: String(OWN),
+      job: "test (3)",
+    });
+  });
+});
+
 describe("a cancel that does not take", () => {
   // Seen 10 Dec 2026: a run waiting for a runner had its cancel answered 202 and never applied, and
   // it started later on runners a release was waiting for.
@@ -146,12 +200,77 @@ describe("a cancel that does not take", () => {
   });
 });
 
-describe("a workflow on the opt-out list stops nothing", () => {
-  test("a model lock failure cancels no run and dispatches nothing", () => {
-    const after = runStop("model-lock.yml", [
-      ...HEAD,
-      ownRun(fake, "model-lock.yml"),
+/*
+ * 10 Dec 2026: an advisory check (one no branch rule requires) failed on every pull request and its
+ * stop cancelled the required end-to-end tests with it. Only a required workflow's failure stops
+ * anything: the repository's list says which (the action's `required`).
+ */
+describe("only a required workflow's failure stops anything", () => {
+  test("an advisory workflow's failure (the model lock, a check against another repository) cancels no run and dispatches nothing", () => {
+    for (const file of ["model-lock.yml", "candidate.yml"]) {
+      const after = runStop(file, [...HEAD, ownRun(fake, file)]);
+      expect({ file, cancelled: after.cancelled }).toEqual({
+        file,
+        cancelled: [],
+      });
+      expect(after.dispatched).toEqual([]);
+      expect(after.out).toContain("is advisory");
+    }
+  });
+
+  test("the list is read from the pull request's head, through the API", () => {
+    const after = runStop("ci.yml", [
+      run(41, "desktop.yml"),
+      ownRun(fake, "ci.yml"),
     ]);
+    expect(after.calls).toContainEqual(
+      `api repos/${REPOSITORY}/contents/${LIST}?ref=${SHA} -H Accept: application/vnd.github.raw+json`,
+    );
+  });
+
+  test("a list that cannot be read makes every workflow required, and says so", () => {
+    const after = runStop(
+      "model-lock.yml",
+      [run(41, "ci.yml"), ownRun(fake, "model-lock.yml")],
+      {},
+      FAILING_RUNNER,
+      {},
+    );
+    expect(after.cancelled).toEqual(["41"]);
+    expect(after.out).toContain(
+      "::warning::Could not read the required checks",
+    );
+  });
+
+  test("with this repository's own list, a CI failure stops the head and a Desktop one does not", () => {
+    const own = { [LIST]: OWN_LIST };
+    const fromCi = runStop(
+      "ci.yml",
+      [run(41, "desktop.yml"), ownRun(fake, "ci.yml")],
+      {},
+      FAILING_RUNNER,
+      own,
+    );
+    expect(fromCi.cancelled).toEqual(["41"]);
+    const fromDesktop = runStop(
+      "desktop.yml",
+      [run(41, "ci.yml"), ownRun(fake, "desktop.yml")],
+      {},
+      FAILING_RUNNER,
+      own,
+    );
+    expect(fromDesktop.cancelled).toEqual([]);
+    expect(fromDesktop.dispatched).toEqual([]);
+  });
+
+  test("a required check marked not to stop (the release note) stops nothing", () => {
+    const after = runStop(
+      "release-note.yml",
+      [run(41, "ci.yml"), ownRun(fake, "release-note.yml")],
+      {},
+      FAILING_RUNNER,
+      { [LIST]: OWN_LIST },
+    );
     expect(after.cancelled).toEqual([]);
     expect(after.dispatched).toEqual([]);
   });
@@ -246,6 +365,25 @@ describe("a run that starts after the head failed elsewhere cancels itself", () 
     expect(started([cancelled])).toEqual([]);
   });
 
+  // A called workflow's jobs are named after the job that calls it ("install and upgrade / verify
+  // (install and upgrade)"). Its verify reports a cancelled run red like any other, so it is no
+  // failure of the head's either.
+  test("a called workflow's verify, red only because its run was cancelled, starts as usual", () => {
+    const cancelled = run(20, "desktop.yml", {
+      status: "completed",
+      jobs: [
+        job("install and upgrade / wait (3.18)", "cancelled", [
+          "success",
+          "cancelled",
+        ]),
+        job("install and upgrade / verify (install and upgrade)", "failure", [
+          "failure",
+        ]),
+      ],
+    });
+    expect(started([cancelled])).toEqual([]);
+  });
+
   // The real API scopes the list by head_sha and branch (checked 10 Dec 2026: a head's own runs and
   // no other head's of the same branch); the script filters again on its own.
   test("a failed run of an older head of this pull request never stops this run; that run is only cancelled as superseded", () => {
@@ -291,14 +429,29 @@ describe("a run that starts after the head failed elsewhere cancels itself", () 
     ).toEqual([]);
   });
 
-  test("a failure of a workflow on the opt-out list (an outside system's live state) stops nothing", () => {
+  test("a failure of an advisory workflow (an outside system's live state, a check against another repository) stops nothing", () => {
     const failing = [job("check", "failure", ["success", "failure"])];
     expect(
       started([
         run(25, "model-lock.yml", { status: "completed", jobs: failing }),
         run(26, "provider-live.yml", { status: "completed", jobs: failing }),
+        run(27, "candidate.yml", { status: "completed", jobs: failing }),
       ]),
     ).toEqual([]);
+  });
+
+  test("an advisory workflow still stops itself when a required one already failed", () => {
+    const failed = run(20, "ci.yml", {
+      status: "completed",
+      jobs: [job("test", "failure", ["success", "failure"])],
+    });
+    expect(
+      runStop(
+        "model-lock.yml",
+        [...HEAD.filter((other) => other.id !== 4 && other.id !== 12), failed],
+        { at: "start" },
+      ).cancelled,
+    ).toEqual([String(OWN)]);
   });
 
   test("the gate and the stop are one action: its default is the stop", () => {

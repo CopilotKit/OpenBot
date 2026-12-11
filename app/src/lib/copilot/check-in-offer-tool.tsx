@@ -30,7 +30,7 @@ import { queryClient } from "@/query-client";
 /**
  * A Bot offering to keep an eye on one thing for the person: the card `offer_check_in` draws.
  *
- * RENDER ONLY. The tool runs on the server and writes nothing (server/src/proactive/offer-tool.ts);
+ * RENDER ONLY. The tool runs on the server and writes nothing (the server);
  * Turn on here creates the check-in as the person, through the route the Bot's check-ins page uses.
  * Daily unless they pick more often, since once a day is what keeping an eye on something means to
  * most people. Not now is remembered for this card, in this browser, so a reload doesn't ask again.

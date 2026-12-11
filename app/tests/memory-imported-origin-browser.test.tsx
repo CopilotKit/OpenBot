@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { formatDate } from "@openbot/shared/time-text";
 import type { Browser, Page } from "playwright-core";
 import {
   bundle,
@@ -13,6 +14,7 @@ import {
   type Window,
 } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -46,11 +48,11 @@ const BOTS = `${ORGANIZATION}/bots`;
 
 // This year's, so the day reads without one, as the page says it to a person in UTC.
 const AT = new Date().toISOString();
-const DAY = new Date(AT).toLocaleDateString("en-US", {
-  month: "short",
-  day: "numeric",
-  timeZone: "UTC",
-});
+const DAY = formatDate(
+  AT,
+  { month: "short", day: "numeric", timeZone: "UTC" },
+  "en-US",
+);
 const memory = (fields: Record<string, unknown>) => ({
   sourceId: null,
   enabled: true,
@@ -120,7 +122,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   browser: Browser,

@@ -5,7 +5,7 @@ import { ruleLabel } from "@/lib/boundaries/rules";
 
 /**
  * The words Boundaries and Activity use for rules moved to Cedar, on the records a server answered
- * in the end-to-end run of the move (openbot-backend e2e, `cedar-boundaries.journey.ts`): a rule
+ * in the end-to-end run of the move (the server's end-to-end journey): a rule
  * named by the admin's own sentence, a rule nobody described that OpenBot read, and the conversion
  * rows of a rule moved exactly.
  */

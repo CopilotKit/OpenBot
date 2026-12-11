@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmod,
   mkdir,
@@ -13,6 +13,9 @@ import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import type { RunCli } from "./copilotkit-cli";
 import { setupComposio } from "./setup-composio";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (166 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const directories: string[] = [];
 const installationId = "568ea6c4-6917-4aba-aabc-9e7aaef4bdf1";

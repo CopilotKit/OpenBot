@@ -5,7 +5,7 @@
  * (release-ci-gate.fixture.ts), read the way the publish workflow reads them (localDeps); the CI
  * runs and jobs are the Actions API's shapes. release-ci-gate-script.test.ts runs the script itself.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { allowedDiff, changedFiles } from "./release-candidate-check";
@@ -38,12 +38,15 @@ import {
   pkg,
   policy,
   publishRun,
-  queueRun,
+  oldQueueRun,
   REPOSITORY,
   release,
   git as run,
   write,
 } from "./release-ci-gate.fixture";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (1,796 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 afterEach(cleanUp);
 
@@ -159,12 +162,12 @@ test("a test that asks for WebKit itself runs there, list or not", () => {
 // Product code: everything.
 test("a change to product code runs the full suite", () => {
   const changes: [string, string][] = [
-    ["server/src/index.ts", "export const answer = 43;\n"],
+    ["core/src/index.ts", "export const answer = 43;\n"],
     ["app/src/home.tsx", "export const Home = () => 1;\n"],
     ["shared/harnesses.json", "[]\n"],
     ["desktop/src-tauri/src/main.rs", "fn main() {}\n"],
     [".github/workflows/ci.yml", `${CI_YML}# changed\n`],
-    ["server/src/new.ts", "export {};\n"],
+    ["core/src/new.ts", "export {};\n"],
   ];
   for (const [path, text] of changes) {
     const { repo, parent } = mainAt();
@@ -187,12 +190,12 @@ test("a revert back to a tree CI passed reruns nothing", () => {
   const { repo } = mainAt();
   const released = release(repo);
   // Something merged after the release that broke CI, then taken back out in a release PR.
-  write(repo, { "server/src/index.ts": "export const answer = 0;\n" });
+  write(repo, { "core/src/index.ts": "export const answer = 0;\n" });
   const broke = commit(repo, "A change that broke CI");
-  write(repo, { "server/src/index.ts": "export const answer = 42;\n" });
+  write(repo, { "core/src/index.ts": "export const answer = 42;\n" });
   commit(repo, "Take the change back out");
   const { decision } = gate(repo, {
-    [released]: [queueRun({ head_sha: released })],
+    [released]: [ciRun({ head_sha: released })],
     [broke]: [ciRun({ head_sha: broke, conclusion: "failure" })],
   });
   expect(decision.mode).toBe("reuse");
@@ -204,10 +207,10 @@ test("a revert back to a tree CI passed reruns nothing", () => {
 
 test("the release commit's own passing run means nothing runs again", () => {
   const { repo, parent } = mainAt();
-  const sha = release(repo, { "server/src/index.ts": "export const x = 1;\n" });
+  const sha = release(repo, { "core/src/index.ts": "export const x = 1;\n" });
   const { decision } = gate(repo, {
     [parent]: [ciRun({ head_sha: parent })],
-    [sha]: [queueRun({ head_sha: sha })],
+    [sha]: [ciRun({ head_sha: sha })],
   });
   expect(decision.mode).toBe("reuse");
   expect(decision.baseline).toBe(sha);
@@ -237,7 +240,7 @@ test("a diff the gate does not know runs the full suite", () => {
 test("a deleted test, a deleted source file or a test turned into a link runs the full suite", () => {
   const deleted: [string, string][] = [
     ["scripts/release-version.test.ts", "was deleted"],
-    ["server/src/index.ts", "is not a release file or a test"],
+    ["core/src/index.ts", "is not a release file or a test"],
   ];
   for (const [path, why] of deleted) {
     const { repo, parent } = mainAt();
@@ -254,7 +257,7 @@ test("a deleted test, a deleted source file or a test turned into a link runs th
   Bun.spawnSync([
     "ln",
     "-s",
-    "../server/src/index.ts",
+    "../core/src/index.ts",
     join(repo, "scripts/release-version.test.ts"),
   ]);
   release(repo);
@@ -315,7 +318,7 @@ test("a source file renamed onto a release file's name runs the full suite", () 
   const { repo } = mainAt();
   rmSync(join(repo, "release-policy.json"));
   const parent = commit(repo, "main without release-policy.json");
-  run(repo, "mv", "server/src/index.ts", "release-policy.json");
+  run(repo, "mv", "core/src/index.ts", "release-policy.json");
   write(repo, {
     "package.json": pkg("0.3.2"),
     "desktop/src-tauri/Cargo.toml": cargo("0.3.2"),
@@ -326,7 +329,7 @@ test("a source file renamed onto a release file's name runs the full suite", () 
   const { decision } = gate(repo, { [parent]: [ciRun({ head_sha: parent })] });
   expect(decision.mode).toBe("full");
   expect(decision.reason).toContain(
-    "server/src/index.ts is not a release file or a test",
+    "core/src/index.ts is not a release file or a test",
   );
 });
 
@@ -335,11 +338,11 @@ test("a final that renames a source file onto CHANGELOG.md is refused", () => {
   const { repo } = mainAt();
   rmSync(join(repo, "CHANGELOG.md"));
   const parent = commit(repo, "main without CHANGELOG.md");
-  run(repo, "mv", "server/src/index.ts", "CHANGELOG.md");
+  run(repo, "mv", "core/src/index.ts", "CHANGELOG.md");
   const sha = commit(repo, "final");
   const violations = allowedDiff(changedFiles(parent, sha, repo));
   expect(violations).toContain(
-    "server/src/index.ts: may not change between a candidate and its final release",
+    "core/src/index.ts: may not change between a candidate and its final release",
   );
 });
 
@@ -427,7 +430,9 @@ test("a run marked success with a job that did not pass does not stand in", () =
 });
 
 // A pull request's run tests a merge of the PR, not the commit; another workflow tests something else.
-test("a run that is not main's CI, main's queue or a publish's checks at the commit does not count", () => {
+// With no merge queue, main's push run is the only run of ci.yml that tested main's tree: a run left
+// from the old queue may have skipped checks main's push then ran, so it is no proof either.
+test("a run that is not main's own CI push run or a publish's checks at the commit does not count", () => {
   const parent = "p".repeat(40);
   const jobsOf = () => GREEN_CI;
   for (const other of [
@@ -447,10 +452,10 @@ test("a run that is not main's CI, main's queue or a publish's checks at the com
     ).toBe("none");
   }
   expect(
-    ciAt([ciRun({ head_sha: parent })], parent, REPOSITORY, jobsOf).state,
-  ).toBe("passed");
+    ciAt([oldQueueRun({ head_sha: parent })], parent, REPOSITORY, jobsOf).state,
+  ).toBe("none");
   expect(
-    ciAt([queueRun({ head_sha: parent })], parent, REPOSITORY, jobsOf).state,
+    ciAt([ciRun({ head_sha: parent })], parent, REPOSITORY, jobsOf).state,
   ).toBe("passed");
   // The run deciding never stands in for itself.
   const own = ciRun({ head_sha: parent });
@@ -509,7 +514,7 @@ test("a run still in progress when the wait runs out means the full suite", () =
 // start the same suite later.
 test("the release commit's own push run in progress is not waited for", () => {
   const { repo } = mainAt();
-  const sha = release(repo, { "server/src/index.ts": "export const x = 1;\n" });
+  const sha = release(repo, { "core/src/index.ts": "export const x = 1;\n" });
   const { decision, slept } = gate(repo, {
     [sha]: [ciRun({ head_sha: sha, status: "in_progress", conclusion: null })],
   });

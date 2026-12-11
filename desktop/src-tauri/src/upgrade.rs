@@ -1243,7 +1243,7 @@ volumes:
         let source = format!("// the computer at {version}\n");
         let files: Vec<(&str, &str)> = vec![
             ("docker-compose.yml", compose.as_str()),
-            ("agent-computer/src/index.ts", source.as_str()),
+            ("agent-computer/index.ts", source.as_str()),
         ];
         for (path, body) in files {
             let mut header = tar::Header::new_gnu();

@@ -2,6 +2,7 @@ import type {
   GenerateImageResult,
   ImageAspect,
 } from "@openbot/shared/generate-image";
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useRouter } from "@tanstack/react-router";
 import { useReducedMotion } from "motion/react";
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
@@ -106,7 +107,7 @@ export function resetsWhen(iso: string, now: Date = new Date()): string | null {
   const at = new Date(iso);
   if (!Number.isFinite(at.getTime()) || at.getTime() <= now.getTime())
     return null;
-  const clock = new Intl.DateTimeFormat(undefined, {
+  const clock = dateTimeFormat({
     hour: "numeric",
     minute: "2-digit",
   }).format(at);
@@ -115,7 +116,7 @@ export function resetsWhen(iso: string, now: Date = new Date()): string | null {
   const days = Math.round((startOf(at) - startOf(now)) / 86_400_000);
   if (days === 0) return `today at ${clock}`;
   if (days === 1) return `tomorrow at ${clock}`;
-  const day = new Intl.DateTimeFormat(undefined, {
+  const day = dateTimeFormat({
     weekday: "long",
     month: "long",
     day: "numeric",

@@ -18,6 +18,7 @@ import {
   type Mock,
   spyOn,
   test,
+  setDefaultTimeout,
 } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -38,6 +39,9 @@ import {
   makePki,
   type TestPki,
 } from "./fake-management-service";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (40 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const TIMEOUT_MS = 60_000;
 const installId = "9c4e1f7a-2b3d-4e5f-8a6b-1c2d3e4f5a6b";

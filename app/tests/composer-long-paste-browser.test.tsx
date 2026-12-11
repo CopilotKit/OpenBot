@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, BrowserType, Page } from "playwright-core";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   box,
   CONVERSATION,
@@ -80,7 +81,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const shoot = (page: Page, name: string) =>
   shootTo(page, shots, `long-paste-${name}`);

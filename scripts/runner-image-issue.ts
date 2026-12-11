@@ -15,6 +15,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { GH } from "./gh";
 
 export const LABEL = "runner-image";
 
@@ -71,7 +72,7 @@ export function failureBody(failures: LegRecord[], runUrl: string): string {
 type Gh = (args: string[]) => string;
 
 const realGh: Gh = (args) => {
-  const result = Bun.spawnSync(["gh", ...args], {
+  const result = Bun.spawnSync([...GH, ...args], {
     stdout: "pipe",
     stderr: "pipe",
   });

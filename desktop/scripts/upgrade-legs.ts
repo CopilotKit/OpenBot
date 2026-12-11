@@ -17,6 +17,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { fetchRefs, fileAt } from "../../scripts/git-file";
 import { inWindow, WINDOW_DAYS } from "../../scripts/support-window-days";
 
 export { WINDOW_DAYS };
@@ -82,20 +83,17 @@ export function windowLegs(
     .map((release) => release.tagName);
 }
 
-/** The oldest published release whose source has the one API's spec. */
-async function firstOneApiRelease(
-  releases: readonly Release[],
-): Promise<string | undefined> {
+/**
+ * The oldest published release whose source has the one API's spec, read from git
+ * (scripts/git-file.ts): every tag in one fetch, then each one's tree, newest first.
+ */
+function firstOneApiRelease(releases: readonly Release[]): string | undefined {
+  const tags = stable(releases).map((release) => release.tagName);
+  fetchRefs(tags);
   let first: string | undefined;
-  for (const release of stable(releases)) {
-    const response = await fetch(
-      `https://raw.githubusercontent.com/CopilotKit/OpenBot/${release.tagName}/api/openapi.yaml`,
-      { method: "HEAD" },
-    );
-    if (response.status === 404) break;
-    if (!response.ok)
-      throw new Error(`${release.tagName}'s spec answered ${response.status}.`);
-    first = release.tagName;
+  for (const tag of tags) {
+    if (fileAt(tag, "api/openapi.yaml") === undefined) break;
+    first = tag;
   }
   return first;
 }
@@ -130,7 +128,7 @@ if (import.meta.main) {
           releases,
           new Date(),
           version,
-          await firstOneApiRelease(releases),
+          firstOneApiRelease(releases),
           {
             version: policy.version,
             fromVersions: policy.upgrade.fromVersions,

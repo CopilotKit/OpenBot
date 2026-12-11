@@ -9,6 +9,7 @@ import {
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -174,6 +175,17 @@ async function connectionsListed() {
   ]);
   expect(card.getByText("Gmail")).toBeTruthy();
   expect(card.getByText("Needs attention. Reconnect it on Apps.")).toBeTruthy();
+  // The apps added for Dana that she hasn't connected, as Apps lists them: Not connected, Connect.
+  for (const [id, name] of [
+    ["google-drive", "Google Drive"],
+    ["composio-linear", "Linear"],
+  ] as const) {
+    const row = list.querySelector<HTMLElement>(`[data-own="${id}"]`);
+    if (!row) throw new Error(`no row for ${name}`);
+    expect(
+      within(row).getByRole("button", { name: `Connect ${name}` }),
+    ).toBeTruthy();
+  }
   expect(card.getByText("Anthropic")).toBeTruthy();
   expect(card.getByText("Nightly report")).toBeTruthy();
   expect(card.getByText(/Never used/)).toBeTruthy();
@@ -202,7 +214,7 @@ test("revoking an API key waits on you with what stops, then says it was revoked
   expect(waiting.getByText("Anything that uses this key.")).toBeTruthy();
   // Asked every time: no standing answer.
   expect(
-    waiting.queryByRole("radio", { name: "Always allow here" }),
+    waiting.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
   ).toBeNull();
 
   const [, revoked, disconnected, refused] = cardsOf(view.container).map(
@@ -263,7 +275,7 @@ test("a Bot's signed-in sites read as its Computer page's Signed in list, and si
   expect(waiting.getByText("Scout's browser: github.com")).toBeTruthy();
   expect(waiting.getByText("Signed in")).toBeTruthy();
   expect(
-    waiting.queryByRole("radio", { name: "Always allow here" }),
+    waiting.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
   ).toBeNull();
 
   // Done: titled as the page's own button, with the Bot's Computer page one press away.

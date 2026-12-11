@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -43,8 +44,8 @@ const engines = asked
 const chromiumAsked = engines.has("chromium");
 const webkitAsked = engines.has("webkit");
 const inChromium = test.skipIf(!chromiumAsked);
-// A browser opens a page per case, and the arrow scrolls only while it is hovered.
-setDefaultTimeout(20_000);
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
@@ -142,7 +143,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   await webkitBrowser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The skins a person can pick (`src/skins/registry.ts`), each laid over the scheme's tokens. */
 const SKINS = ["opendots", "openduet", "openfuse"] as const;

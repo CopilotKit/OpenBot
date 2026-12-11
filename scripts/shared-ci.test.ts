@@ -14,7 +14,7 @@
  * Reusable workflows: https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations
  * Composite actions: https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   cpSync,
   existsSync,
@@ -27,8 +27,17 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fakeGitHub, OWN, ownRun, type Step, stepEnv } from "./fake-gh-runs";
 
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (182 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
+
 const ROOT = join(import.meta.dir, "..");
 const THIS = "CopilotKit/OpenBot";
+/**
+ * Public open-source projects a shared piece builds from, at a pinned commit and hash: what they name
+ * is a dependency's source, not a caller's repository. libfaketime moves the Date bomb's clock
+ * (scripts/date-bomb.ts).
+ */
+const UPSTREAM_SOURCES = new Set(["wolfcw/libfaketime"]);
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 const yaml = <T>(path: string) => Bun.YAML.parse(read(path)) as T;
 
@@ -177,6 +186,7 @@ describe("every shared piece is here, and works from another repository", () => 
         .map((match) => (match[1] ?? match[2] ?? "").replace(/\.git$/, ""))
         .filter((repo) => !/^(docs\.github\.com|en|actions)\//.test(repo))
         .filter((repo) => repo.toLowerCase() !== THIS.toLowerCase())
+        .filter((repo) => !UPSTREAM_SOURCES.has(repo))
         .filter((repo) => !repo.startsWith("<owner>"));
       expect({ path, named }).toEqual({ path, named: [] });
       expect({ path, secrets: /secrets\.|vars\./.test(text) }).toEqual({
@@ -226,7 +236,11 @@ describe("the flaky tests watch, used from another repository, runs its own scri
       join(copy, ".github/actions/flaky-tests-watch"),
       { recursive: true },
     );
-    for (const script of ["flaky-tests.ts", "flaky-tests-watch.ts"])
+    for (const script of [
+      "flaky-tests.ts",
+      "flaky-tests-watch.ts",
+      "fetch-retry.ts",
+    ])
       cpSync(join(ROOT, "scripts", script), join(copy, "scripts", script));
     const workspace = join(work, "caller");
     mkdirSync(workspace);

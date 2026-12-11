@@ -5,6 +5,7 @@ import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { servedHeaders } from "../serve";
 import { ME_PATH, meResponse } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { notificationsResponse } from "./notifications-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -242,7 +243,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * The Push API's subscribe and getSubscription, answering as Chromium's do. The subscription is

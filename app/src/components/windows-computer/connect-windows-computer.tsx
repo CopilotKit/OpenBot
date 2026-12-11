@@ -1,3 +1,4 @@
+import { formatTime } from "@openbot/shared/time-text";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { IconDeviceDesktop, IconPlugConnected } from "@/components/icons";
@@ -67,7 +68,7 @@ export function managedWords(
 
 /** The code's expiry, as the person reads it: a time of day. */
 function until(expiresAt: string): string {
-  return new Date(expiresAt).toLocaleTimeString([], {
+  return formatTime(expiresAt, {
     hour: "numeric",
     minute: "2-digit",
   });

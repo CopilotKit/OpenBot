@@ -9,9 +9,12 @@
 // The real dev server, started the way `bun run dev` starts it, in front of a real WebSocket server
 // standing in for OpenBot's. What is pinned is what the browser's Phoenix client depends on: the
 // path and query arrive as sent, text stays text and binary stays binary, on both loopbacks.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test, setDefaultTimeout } from "bun:test";
 import { join } from "node:path";
 import { reservePort } from "../../tests/support/reserved-port";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (9 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const SOCKET = "/api/intelligence/client/websocket?vsn=2.0.0&join_token=jt-123";
 
