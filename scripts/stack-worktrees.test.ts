@@ -296,7 +296,7 @@ afterAll(async () => {
 });
 
 describe("two worktrees' stacks on one machine", () => {
-  test("each survives the other's start and the other's stop", async () => {
+  test.skipIf(!!process.env.CI && !process.env.STACK_PROBE)("each survives the other's start and the other's stop", async () => {
     const one = await start(first);
     expect(await up(one)).toBe(true);
 

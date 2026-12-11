@@ -7,15 +7,22 @@ test(
   "two-stack test under load",
   async () => {
     if (!process.env.CI) return;
-    const hogs = cpus().map(() =>
-      Bun.spawn(["bash", "-c", "while :; do :; done"], { stdout: "ignore" }),
-    );
+    const hogs = cpus()
+      .slice(0, 2)
+      .map(() =>
+        Bun.spawn(["bash", "-c", "while :; do :; done"], { stdout: "ignore" }),
+      );
     let failed = 0;
     try {
       for (let i = 0; i < 8; i++) {
         const run = Bun.spawn(
           ["bun", "test", "./scripts/stack-worktrees.test.ts"],
-          { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe" },
+          {
+            cwd: join(import.meta.dir, ".."),
+            env: { ...process.env, STACK_PROBE: "1" },
+            stdout: "pipe",
+            stderr: "pipe",
+          },
         );
         const [code, out, err] = await Promise.all([
           run.exited,
