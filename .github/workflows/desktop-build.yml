@@ -34,6 +34,8 @@ on:
 
 permissions:
   contents: read
+  # To read the tests set aside (the open flaky-test issues). Every caller grants it too.
+  issues: read
 
 # The identity this build updates from, compiled into the app (`updates.rs`). The same expressions
 # desktop.yml uses; a called workflow does not inherit its caller's `env`.
