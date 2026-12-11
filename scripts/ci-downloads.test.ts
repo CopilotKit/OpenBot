@@ -27,7 +27,7 @@
  * A line that is not a download (a probe meant to fail fast, a request to a model under test) says
  * so on the line before: `# not a download: <why>` (or `// not a download: <why>`).
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -39,6 +39,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fetchWithRetry } from "./fetch-retry";
 import { fetchRefs, fileAt, gitIn } from "./git-file";
+
+// Each test starts processes (scripts/test-timeouts.test.ts): a loaded runner's spawns take longer than bun's 5 s.
+setDefaultTimeout(30_000);
 
 const ROOT = join(import.meta.dir, "..");
 
