@@ -115,12 +115,11 @@ export function AboutStep({ next }: StepProps) {
         >
           <Part shown={shown(2)}>
             <Reveal after={400} onShown={then}>
-              {/* Side by side, as on the prototype's card: the name, then the organization. */}
-              <FieldGroup
-                className={
-                  team ? "grid items-start gap-3 sm:grid-cols-2" : undefined
-                }
-              >
+              {/*
+               * Two columns, as in the prototype: the name, then the organization. With no
+               * organization (the personal edition) the name keeps its one column.
+               */}
+              <FieldGroup className="grid items-start gap-3 sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor="onboarding-name">Your name</FieldLabel>
                   <Input

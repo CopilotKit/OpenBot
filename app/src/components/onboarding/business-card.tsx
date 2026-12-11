@@ -55,13 +55,13 @@ export function BusinessCard({
   const letter = (team ? typedOrganization : typedName).charAt(0).toUpperCase();
   return (
     <div
-      className="w-full max-w-md [perspective:900px]"
+      className="w-full [perspective:900px]"
       onPointerLeave={rest}
       onPointerMove={lean}
     >
       <motion.div style={reduce ? undefined : { rotateX, rotateY }}>
         <Card
-          className="aspect-[1.75] w-full justify-between gap-3 rounded-xl bg-linear-to-br from-card from-40% to-primary/10 px-6 py-5 shadow-2xl"
+          className="flex aspect-[1.75] w-full flex-col justify-between gap-3 rounded-xl bg-linear-to-br from-card from-40% to-primary/10 px-6 py-5 shadow-2xl"
           data-business-card=""
         >
           <div className="flex min-w-0 items-center gap-2.5">
@@ -87,7 +87,10 @@ export function BusinessCard({
             ) : null}
           </div>
           <div className="flex min-w-0 flex-col">
-            <p className="truncate text-2xl font-semibold tracking-tight">
+            <p
+              className="truncate text-2xl font-semibold tracking-tight"
+              data-card-name=""
+            >
               {typedName || <Placeholder>Your name</Placeholder>}
             </p>
             <p className="truncate text-sm text-muted-foreground">{email}</p>

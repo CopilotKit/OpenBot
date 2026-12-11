@@ -380,6 +380,8 @@ class FakeServer {
    * organization's, for everyone, unless they choose Only for me.
    */
   role: "admin" | "member" = "member";
+  /** Which edition this OpenBot is: the personal one has no organization on the About step. */
+  edition: "team" | "personal" = "team";
   onboarding: { step: number; completedAt: string | null };
   replaces: unknown[] = [];
   /**
@@ -725,7 +727,7 @@ class FakeServer {
           generativeUi: true,
           selfHostBanner: false,
           localEvaluation: false,
-          edition: "team",
+          edition: this.edition,
           authProviders: [],
           ssoConfigured: false,
           ssoRequired: false,
@@ -1317,6 +1319,52 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await page.close();
       }
     }, 60_000);
+
+  /*
+   * The About step as the prototype draws it: the name large at the bottom of the business card,
+   * and the fields under it in two columns, so the name's box is about half the column, never a
+   * bar across the whole of it. In both editions, and in dark too.
+   */
+  for (const engine of engines)
+    for (const edition of ["team", "personal"] as const)
+      test(`the business card and the name field keep the prototype's shape, ${edition}, in ${engine}`, async () => {
+        const server = new FakeServer("organization");
+        server.edition = edition;
+        const page = await open(
+          "/onboarding?step=about",
+          server,
+          engine,
+          "dark",
+          WIDE,
+          false,
+          "reduce",
+        );
+        try {
+          const field = page.getByRole("textbox", { name: "Your name" });
+          await field.waitFor();
+          const classes = await page.evaluate(() =>
+            [...document.querySelectorAll("[class]")].flatMap((element) => [
+              ...element.classList,
+            ]),
+          );
+          await page.addStyleTag({
+            content: await stylesheet([...new Set(classes)]),
+          });
+          const card = await page.locator("[data-business-card]").boundingBox();
+          const name = await page.locator("[data-card-name]").boundingBox();
+          const box = await field.boundingBox();
+          const column = await page
+            .getByRole("heading", { name: "Tell us about yourself" })
+            .boundingBox();
+          if (!card || !name || !box || !column) throw new Error("not drawn");
+          // The name sits in the card's lower half, not under the tile at the top.
+          expect(name.y).toBeGreaterThan(card.y + card.height / 2);
+          // The name's box takes one of two columns.
+          expect(box.width).toBeLessThanOrEqual(column.width / 2);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
   /*
    * Moving on, the step on screen fades out first, then the next comes in, as in the prototype:
