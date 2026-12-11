@@ -5067,10 +5067,10 @@ var artifactShareParameters = object({
   id: artifactId,
   visibility: _enum(ARTIFACT_VISIBILITIES).optional().describe("Who can open it besides the people it is shared with: private (only them), organization (everybody in the organization), or public (anybody with its link). Unchanged when absent."),
   add: array(object({
-    who: string2().min(1).max(320).describe("A person's email address, or the name of a team in the organization. Someone outside the organization is sent an invitation by email."),
+    who: string2().min(1).max(320).describe("A person's email address, or the name of a team or of a person in the organization. Someone outside the organization is sent an invitation by email."),
     role: shareRole.describe("viewer can open it; editor can also change it.")
   })).max(50).optional().describe("People and teams to share it with."),
-  remove: array(string2().min(1).max(320)).max(50).optional().describe("Email addresses or team names to take off it. Their access ends at once.")
+  remove: array(string2().min(1).max(320)).max(50).optional().describe("Email addresses, team names or people's names to take off it. Their access ends at once.")
 });
 var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it when the person asks for a document or a website, mentions sharing, or asks to keep or save something, and for larger or more complex work, such as an answer with several views or an analysis across many figures. Not for a quick answer they take in at a glance: give that in the conversation, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
