@@ -180,9 +180,10 @@ runs:
             advisory "$path" && continue
             # A job that failed, or has a failed step (a stopped job is recorded as cancelled, its
             # failed step as failed). A cancelled step is never a failure: a newer push, or a stop.
-            # Nor is `verify`, which runs always() and reports a cancelled run red.
+            # Nor is `verify`, which runs always() and reports a cancelled run red, nor a called
+            # workflow's, named after the job that calls it (`install and upgrade / verify (...)`).
             failed=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=100" \
-              --jq '.jobs[] | select((.name | startswith("verify") | not) and (.conclusion == "failure" or any(.steps[]?; .conclusion == "failure"))) | .name') || continue
+              --jq '.jobs[] | select((.name | test("^(.+ / )?verify") | not) and (.conclusion == "failure" or any(.steps[]?; .conclusion == "failure"))) | .name') || continue
             failed="${failed//$'\r'/}"
             if [ -n "$failed" ]; then
               echo "::notice title=Stopped before it started::\"${failed%%$'\n'*}\" already failed in run $id ($path) on this pull request's head, so this run is cancelled."

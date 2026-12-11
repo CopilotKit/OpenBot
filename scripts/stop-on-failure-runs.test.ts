@@ -363,6 +363,25 @@ describe("a run that starts after the head failed elsewhere cancels itself", () 
     expect(started([cancelled])).toEqual([]);
   });
 
+  // A called workflow's jobs are named after the job that calls it ("install and upgrade / verify
+  // (install and upgrade)"). Its verify reports a cancelled run red like any other, so it is no
+  // failure of the head's either.
+  test("a called workflow's verify, red only because its run was cancelled, starts as usual", () => {
+    const cancelled = run(20, "desktop.yml", {
+      status: "completed",
+      jobs: [
+        job("install and upgrade / wait (3.18)", "cancelled", [
+          "success",
+          "cancelled",
+        ]),
+        job("install and upgrade / verify (install and upgrade)", "failure", [
+          "failure",
+        ]),
+      ],
+    });
+    expect(started([cancelled])).toEqual([]);
+  });
+
   // The real API scopes the list by head_sha and branch (checked 10 Dec 2026: a head's own runs and
   // no other head's of the same branch); the script filters again on its own.
   test("a failed run of an older head of this pull request never stops this run; that run is only cancelled as superseded", () => {
