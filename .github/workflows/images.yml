@@ -382,7 +382,8 @@ jobs:
           digest="$(docker buildx imagetools inspect "$REPOSITORY:sha-$COMMIT" --format '{{.Manifest.Digest}}')"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      # Tried again when Sigstore fails for a moment (.github/actions/attest).
+      - uses: $/.github/actions/attest
         with:
           subject-name: ${{ needs.components.outputs.repository }}-${{ matrix.image }}
           subject-digest: ${{ steps.merge.outputs.digest }}

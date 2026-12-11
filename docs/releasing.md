@@ -177,6 +177,11 @@ When it runs:
   finishes. The tag alone would not start it, because GitHub starts no workflow from a push made
   with `GITHUB_TOKEN`; a `workflow_dispatch` is the exception. The run still waits for a required
   reviewer of the `macos-signing` environment to approve it.
+- off a pull request, the regressions do not run again on a tree they already passed on by
+  themselves, in a run of this workflow (the release PR's, for a release):
+  [`scripts/job-passed-on-tree.ts`](../scripts/job-passed-on-tree.ts) looks first, and signing
+  goes straight on. On a tree nobody tested, or anything it cannot read, they run as before.
+  `desktop-signing.yml` does the same for **Signing regressions (no Azure access)**.
 - **Actions → Desktop macOS signing → Run workflow** with `signing-mode: developer-id` signs any
   ref and keeps the results as Actions artifacts for 14 days. Set `release-tag` to an existing
   release, e.g. `v0.2.1`, to also attach the `.dmg` files, the updater archives and their `.sig`
@@ -884,7 +889,12 @@ It has three parts:
   signing run that would make it Latest leaves it not Latest
   ([`scripts/release-make-latest.sh`](../scripts/release-make-latest.sh)). So `releases/latest`,
   `downloads.copilotkit.ai/latest/` and both update feeds keep serving the release before it. Its
-  images are still tagged `latest`. Set the variable before the release PR merges.
+  images are still tagged `latest`. Set the variable before the release PR merges: a signing run
+  sees it as it was when the run was dispatched, so a tag added later is not seen. To hold a release
+  whose signing has already started, push the branch `release-hold-latest/<tag>`
+  (`gh api repos/CopilotKit/OpenBot/git/refs -f ref=refs/heads/release-hold-latest/v1.1.0 -f sha=<any commit>`):
+  the run that would make it Latest reads it at that moment and holds the release the same way.
+  Delete the branch when the hold ends.
 - **Rollout files.** Instead of making it Latest, that signing run starts Downloads sync with
   `rollout` set. The sync copies the release's images and `releases/<tag>/` files as for any tag,
   and puts under `rollout/<tag>/` what `latest/` would hold if it were Latest: each signed installer
@@ -1250,13 +1260,23 @@ from the Actions tab. One job per harness in `.github/published-images.json` run
   plan runs through the same Claude Code CLI as an Anthropic key, so the key's rows cover it.
 
 It writes a pass, fail or skipped row per harness, image, provider and model, with the provider's
-own words, to the run's summary. On any failure the run fails and opens or updates one issue,
-**Model compatibility check failing**, and the first passing run closes it. It runs only on a
-schedule or by hand on `main`, never on a pull request.
+own words, to the run's summary. It runs only on a schedule or by hand on `main`, never on a pull
+request.
 
-Some failures are expected every day (models that aren't chat models, a provider's retirements),
-so the run is red most days. It posts one line with the run's link to #staging-alerts
-(`STAGING_ALERTS_SLACK_WEBHOOK`) only for what needs a person: a model the lock verifies that stopped
+The run is red only on what needs a fix in `main`: a model the provider serves that a harness built
+from `main` can't run, or a harness that didn't run. Then it opens or updates one issue, **Model
+compatibility check failing**, and the first green run closes it. These are listed but don't turn it
+red:
+
+- a model the provider doesn't serve on the endpoint the harnesses call: retired, Interactions API
+  only, or not a chat model (`gemini-decision-1`, `genie-4`, the omni previews). One harness's
+  provider-worded refusal and no answer anywhere is enough; the lock refuses it;
+- a refusal about the check's own key, a rate limit or a model this account can't see (not checked);
+- a failure only the published image has: fixed on `main`, released next.
+
+It was red every night from 19 November to 11 December 2026 on those alone, so a real break, the
+CrewAI Bot on Gemini, went unread. It posts one line with the run's link to #staging-alerts
+(`STAGING_ALERTS_SLACK_WEBHOOK`) for what needs a person: a red run, a model the lock verifies that stopped
 answering through `main`'s client but still answers through the published one (the same guard a
 client change is held to), or a lock that would change, which means merging **Refresh the model
 lock**. That pull request is opened with `GITHUB_TOKEN`, so its checks wait for a maintainer to
