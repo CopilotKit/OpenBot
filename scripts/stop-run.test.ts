@@ -33,7 +33,7 @@ const workflow = yaml<{
   jobs: { stop: { steps: Step[]; permissions: Record<string, string> } };
 }>(".github/workflows/stop-run.yml");
 const step = workflow.jobs.stop.steps.find((one) =>
-  one.run?.includes("gh run cancel"),
+  one.run?.includes("/cancel"),
 );
 
 const fake = fakeGitHub(REPOSITORY);
@@ -142,6 +142,12 @@ describe("Stop a run cancels the run once the failed job has ended, recorded as 
       budget?.rest ?? -1,
     );
     expect(after.calls).toHaveLength((budget?.rest ?? 0) + 2);
+    // Every call is one request of the REST API: the cancel too, which gh run cancel made three
+    // (it reads the run and its workflow first).
+    expect(after.calls.every((call) => call.startsWith("api "))).toBe(true);
+    expect(after.calls.at(-1)).toBe(
+      `api -X POST repos/${REPOSITORY}/actions/runs/${OWN}/cancel --silent`,
+    );
     expect(after.cancelled).toEqual([String(OWN)]);
     // Backs off to at least 30 seconds between looks.
     expect(Number(env.MAX_EVERY)).toBeGreaterThanOrEqual(30);

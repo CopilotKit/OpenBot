@@ -775,8 +775,10 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
       // The feed check writes feed.json where it runs.
       fake.dir,
     );
+  // Each dispatch is one request ("Create a workflow dispatch event"); gh workflow run read the
+  // workflow first.
   const dispatch =
-    "gh workflow run downloads-sync.yml -R CopilotKit/OpenBot --ref main";
+    "gh api -X POST repos/CopilotKit/OpenBot/actions/workflows/downloads-sync.yml/dispatches -f ref=main --silent";
 
   const fake = fakeRepo("v0.2.0");
   cleanups.push(fake.cleanup);
@@ -789,8 +791,13 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
   );
   // And the release freeze its cut put on main is lifted (scripts/release-freeze.test.ts).
   const unfreeze =
-    "gh workflow run release-freeze.yml -R CopilotKit/OpenBot --ref main -f action=sync";
+    "gh api -X POST repos/CopilotKit/OpenBot/actions/workflows/release-freeze.yml/dispatches -f ref=main -f inputs[action]=sync --silent";
   expect(calls.indexOf(unfreeze)).toBe(calls.indexOf(dispatch) + 1);
+  expect(calls.filter((call) => call.includes("/dispatches"))).toEqual([
+    dispatch,
+    unfreeze,
+  ]);
+  expect(calls.some((call) => call.startsWith("gh workflow "))).toBe(false);
 
   // Still waiting for a signed installer: not Latest, and nothing to mirror.
   const waiting = fakeRepo("v0.2.0");
@@ -844,7 +851,7 @@ test("a held release is signed but stays not Latest, and fills its rollout folde
     );
   };
   const rollout =
-    "gh workflow run downloads-sync.yml -R CopilotKit/OpenBot --ref main -f tag=v0.4.0 -f rollout=true";
+    "gh api -X POST repos/CopilotKit/OpenBot/actions/workflows/downloads-sync.yml/dispatches -f ref=main -f inputs[tag]=v0.4.0 -f inputs[rollout]=true --silent";
 
   for (const hold of ["v0.4.0", "v0.3.9, v0.4.0", "v0.3.9 v0.4.0"]) {
     const held = fakeRepo("v0.3.0");
@@ -858,9 +865,9 @@ test("a held release is signed but stays not Latest, and fills its rollout folde
     expect(held.latest()).toBe("v0.3.0");
     expect(held.calls().some((call) => call.includes("--latest"))).toBe(false);
     expect(held.calls()).toContain(rollout);
-    expect(held.calls()).not.toContain(
-      "gh workflow run downloads-sync.yml -R CopilotKit/OpenBot --ref main",
-    );
+    expect(
+      held.calls().filter((call) => call.includes("/dispatches")),
+    ).toEqual([rollout]);
   }
 
   // Holding another release, or nothing, leaves this one to become Latest as before.
@@ -879,7 +886,7 @@ test("a held release is signed but stays not Latest, and fills its rollout folde
   waiting.attach("latest.json", "OpenBot-mac-arm64.dmg");
   expect(promote(waiting, "v0.4.0").code).toBe(0);
   expect(
-    waiting.calls().some((call) => call.startsWith("gh workflow run")),
+    waiting.calls().some((call) => call.includes("/dispatches")),
   ).toBe(false);
 }, 30_000);
 

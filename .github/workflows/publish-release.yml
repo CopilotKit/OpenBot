@@ -715,8 +715,8 @@ jobs:
           BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
         run: |
           set -euo pipefail
-          bash scripts/gh.sh workflow run desktop-macos-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
-            -f signing-mode=developer-id -f release-tag="$VERSION" -f make-latest="$BECOMES_LATEST"
+          bash scripts/gh.sh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-macos-signing.yml/dispatches" -f ref="$VERSION" \
+            -f "inputs[signing-mode]=developer-id" -f "inputs[release-tag]=$VERSION" -f "inputs[make-latest]=$BECOMES_LATEST" --silent
       # Windows signing, started the same way and for the same reason. It attaches the signed
       # -setup.exe, pinned like the unsigned one for a candidate, and carries the same Latest
       # decision as Mac signing.
@@ -727,8 +727,8 @@ jobs:
           BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
         run: |
           set -euo pipefail
-          bash scripts/gh.sh workflow run desktop-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
-            -f signing-mode=keyvault -f release-tag="$VERSION" -f make-latest="$BECOMES_LATEST"
+          bash scripts/gh.sh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-signing.yml/dispatches" -f ref="$VERSION" \
+            -f "inputs[signing-mode]=keyvault" -f "inputs[release-tag]=$VERSION" -f "inputs[make-latest]=$BECOMES_LATEST" --silent
 
   # The back end's and the cluster's images the Desktop app downloads for this release, listed by the
   # app's own code (desktop/src-tauri/src/release_images.rs) from this commit's Compose file, the

@@ -333,6 +333,6 @@ jobs:
           VERSION: v${{ steps.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          bash scripts/gh.sh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main \
-            -f action=on -f version="$VERSION"
+          bash scripts/gh.sh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/release-freeze.yml/dispatches" -f ref=main \
+            -f "inputs[action]=on" -f "inputs[version]=$VERSION" --silent
           echo "Started the release freeze for $VERSION: main takes only its own pull requests until it is Latest."

@@ -14,6 +14,8 @@
  *   the run is completed as cancelled.
  *   A run with `ignores_cancel` answers the cancel and stays as it is, as a run waiting for a runner
  *   did on 10 Dec 2026; `api -X POST .../force-cancel` cancels it.
+ *   `api -X POST .../runs/ID/cancel` is the same cancel in one request, answering 409 for a run
+ *   that is over already.
  * - `workflow run FILE -f k=v` records the dispatch.
  * - `api repos/R/contents/PATH` is "Get repository content" with the raw media type: the file the
  *   test gave (`files`), or a 404.
@@ -53,6 +55,20 @@ if (args[0] === "run" && args[1] === "cancel") {
   const run = state.runs.find((r) => String(r.id) === args[2]);
   state.cancelled.push(args[2]);
   // A run waiting for a runner can accept a cancel (202) and never apply it.
+  if (run && !run.ignores_cancel) cancel(run);
+  save();
+  process.exit(0);
+}
+// "Cancel a workflow run": 202, or 409 when the run is over already.
+const cancelled = /\\/actions\\/runs\\/(\\d+)\\/cancel$/.exec(args.find((a) => /\\/runs\\/\\d+\\/cancel$/.test(a)) ?? "");
+if (args[0] === "api" && cancelled) {
+  const run = state.runs.find((r) => String(r.id) === cancelled[1]);
+  if (run?.status === "completed") {
+    save();
+    process.stderr.write("gh: Cannot cancel a workflow run that is completed. (HTTP 409)\\n");
+    process.exit(1);
+  }
+  state.cancelled.push(cancelled[1]);
   if (run && !run.ignores_cancel) cancel(run);
   save();
   process.exit(0);

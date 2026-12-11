@@ -132,4 +132,4 @@ jobs:
       - name: Copy it to downloads.copilotkit.ai
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/gh.sh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
+        run: bash scripts/gh.sh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/downloads-sync.yml/dispatches" -f ref=main --silent

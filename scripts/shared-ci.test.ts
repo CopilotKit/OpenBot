@@ -203,7 +203,7 @@ describe("Stop a run, called by another repository, cancels the caller's run the
   afterAll(fake.cleanup);
   const workflow = yaml<Workflow>(workflowPath("stop-run.yml"));
   const step = workflow.jobs.stop?.steps?.find((one) =>
-    one.run?.includes("gh run cancel"),
+    one.run?.includes("/cancel"),
   );
 
   test("the caller's context names the caller's run and repository", () => {

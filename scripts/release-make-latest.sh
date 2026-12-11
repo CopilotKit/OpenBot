@@ -105,8 +105,8 @@ if [ "$make_latest" = true ]; then
       # Assigned first: a failure inside a command's argument would not stop the script.
       kept="$(latest_tag)"
       echo "$RELEASE_TAG is held back from Latest (RELEASE_HOLD_LATEST), so $kept stays Latest."
-      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main \
-        -f tag="$RELEASE_TAG" -f rollout=true
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/downloads-sync.yml/dispatches" -f ref=main \
+        -f "inputs[tag]=$RELEASE_TAG" -f "inputs[rollout]=true" --silent
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai/rollout/$RELEASE_TAG/."
     elif [ "$becomes" = true ]; then
       # The security floor stays where the apps read it, beside latest.json on the Latest release
@@ -117,11 +117,11 @@ if [ "$make_latest" = true ]; then
       # downloads.copilotkit.ai mirrors the Latest release (scripts/downloads-sync.sh). An edit made
       # with the workflow's token starts no workflow, and a dispatch does, so the sync is started
       # here rather than by the release changing. It also runs every six hours in case this fails.
-      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/downloads-sync.yml/dispatches" -f ref=main --silent
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai."
       # The release is Latest, so the freeze its cut put on main ends (scripts/release-freeze.ts
       # sync, which lifts it only once this version or a newer one is Latest).
-      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/release-freeze.yml/dispatches" -f ref=main -f "inputs[action]=sync" --silent
       echo "Started the release freeze's sync, which lets main take every pull request again."
       # A fresh install from an older installer lays out this release's server stack, which an
       # older app may not set up as it needs, so the installers of every older release go

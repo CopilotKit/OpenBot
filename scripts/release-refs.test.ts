@@ -81,7 +81,8 @@ function releasePath() {
         );
         if (local) actions.add(local[1] as string);
         for (const dispatched of (step.run ?? "").matchAll(
-          /\bgh(?:\.sh"?)? workflow run ([\w.-]+\.ya?ml)/g,
+          // This repository's own; a dispatch to another repository's workflow is not on its path.
+          /repos\/\$GITHUB_REPOSITORY\/actions\/workflows\/([\w.-]+\.ya?ml)\/dispatches\b/g,
         ))
           queue.push(dispatched[1] as string);
       }
@@ -194,7 +195,7 @@ describe("the release reads nothing from a branch", () => {
           }
           const run = step.run ?? "";
           for (const dispatch of run.matchAll(
-            /\bgh(?:\.sh"?)? workflow run [^\n]*--ref ("?)([^\s"]+)\1/g,
+            /repos\/\$GITHUB_REPOSITORY\/actions\/workflows\/[\w.-]+\.ya?ml\/dispatches"? [^\n]*-f ref=("?)([^\s"]+)\1/g,
           ))
             if (dispatch[2] !== "$VERSION")
               found.push(`dispatch on ${dispatch[2]}`);
