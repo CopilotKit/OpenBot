@@ -308,6 +308,8 @@ printf '[{"critical":{"image":{"docker-manifest-digest":"%s"}}}]\\n' "${DIGEST}"
       `#!/usr/bin/env bash
 printf '%s\\n' "docker $*" >> "$FAKE_LOG"
 case "$1" in
+  # As Docker answers on a runner that has not pulled the image yet.
+  image) echo "Error response from daemon: No such image: $3" >&2; exit 1 ;;
   create) echo container-1 ;;
   cp) cp -R "$FAKE_FILES/." "$3" ;;
 esac
@@ -353,7 +355,10 @@ esac
     });
     expect(fake.calls()).toEqual([
       `cosign verify --key ${key} --insecure-ignore-tlog=true ghcr.io/copilotkit/openbot:charts-v0.4.0`,
-      `docker create ghcr.io/copilotkit/openbot@${DIGEST} /release`,
+      // Pulled through scripts/pull-image.sh, so the create never pulls it itself, once.
+      `docker image inspect ghcr.io/copilotkit/openbot@${DIGEST}`,
+      `docker pull -q ghcr.io/copilotkit/openbot@${DIGEST}`,
+      `docker create --pull never ghcr.io/copilotkit/openbot@${DIGEST} /release`,
       `docker cp container-1:/release/. ${fake.out}`,
       "docker rm -f container-1",
     ]);
@@ -482,7 +487,7 @@ describe("the release workflow", () => {
     );
     // Everything in release-assets is uploaded, the charts with it.
     expect(step("github-release", "Tag and publish").step.run).toContain(
-      'gh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
+      'bash scripts/gh.sh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
     );
   });
 });
