@@ -13,9 +13,12 @@
  * It reads every value in each file's parsed YAML (comments are not values), not only `if:`: a step's
  * `env`, a reusable workflow's `with` and a `run` script gate on it as surely.
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 const EVENT_DRAFT = /github\.event\.pull_request\.draft\b/;

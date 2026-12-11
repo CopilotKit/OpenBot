@@ -51,10 +51,6 @@ import { spawn } from "node:child_process";
  *     prints the clocks it can see: its own, a spawned process's, that one's child's, a page's in
  *     Chromium, and the milliseconds another command prints (a database's clock).
  *
- *   bun scripts/date-bomb.ts files <workflow> <job>
- *     prints the test files a CI job's `files=(...)` list names, one a line, so a leg here runs the
- *     same list and never a copy of it.
- *
  *   bun scripts/date-bomb.ts file --results <dir> --expect <n> [--dry-run]
  *     reads the legs' results and opens or updates the one `date-bomb` issue (GITHUB_REPOSITORY,
  *     GH_TOKEN with issues: write, the run from GITHUB_RUN_ID). Through the flaky-test watch's
@@ -666,24 +662,6 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
   return result.exitCode;
 }
 
-/** The files a CI job's `files=(...)` list names, so a leg here runs the same list. */
-export function jobFiles(workflow: string, job: string): string[] {
-  const parsed = Bun.YAML.parse(workflow) as {
-    jobs?: Record<string, { steps?: { run?: string }[] }>;
-  };
-  const steps = parsed.jobs?.[job]?.steps ?? [];
-  for (const step of steps) {
-    const list = /files=\(\n([\s\S]*?)\n\s*\)/.exec(step.run ?? "")?.[1];
-    if (list) {
-      return list
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line && !line.startsWith("#"));
-    }
-  }
-  throw new Error(`job ${job} has no files=(...) list`);
-}
-
 // ---------------------------------------------------------------------------------------------
 // The issue.
 
@@ -994,15 +972,6 @@ if (import.meta.main) {
         clock: own.includes("--clock") ? rest : undefined,
       });
       console.log(JSON.stringify({ [PROBE_MARK]: clocks }));
-      break;
-    }
-    case "files": {
-      const [, workflow, job] = own;
-      if (!workflow || !job) {
-        console.error("Usage: bun scripts/date-bomb.ts files <workflow> <job>");
-        process.exit(2);
-      }
-      console.log(jobFiles(readFileSync(workflow, "utf8"), job).join("\n"));
       break;
     }
     case "file": {

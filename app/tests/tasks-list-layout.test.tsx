@@ -81,6 +81,8 @@ const CHIEF = { id: "cos", name: "Chief of Staff", avatarSeed: null };
 const RENEWAL =
   "Send the Acme renewal to Dana before her Friday board meeting, with the revised seat count";
 const VENUE = "Pick a venue for the twelve-person Seattle offsite next month";
+const FORECAST_QUESTION =
+  "Which quarter should the board forecast cover, Q3 actuals or the Q4 plan?";
 const REFUNDS = "Refund the three duplicate charges on the Fernhill account";
 const DRAFT =
   "Hi Dana, the renewal is attached with the seat count we agreed on Tuesday. Can you sign by Friday so it goes to your board?";
@@ -122,11 +124,21 @@ const LIST: TaskListPage = {
       ],
     }),
     entry({ id: "item:2", title: VENUE, rank: 2 }),
+    // Task 5's run asked the person a question since the brief: the question stands in its place.
+    entry({
+      id: "question:6",
+      kind: "question",
+      ask: "question",
+      title: FORECAST_QUESTION,
+      taskId: "5",
+      conversationId: "conv_forecast",
+      rank: 3,
+    }),
     entry({
       id: "task:4",
       title: REFUNDS,
       state: "being_handled",
-      rank: 3,
+      rank: 4,
       bots: [SUPPORT],
     }),
     // Read since the brief named it: it waits on nobody, on the list as in the brief's card.
@@ -135,10 +147,10 @@ const LIST: TaskListPage = {
       title: "Read the Q4 numbers",
       state: "done",
       doneAt: NOW,
-      rank: 4,
+      rank: 5,
     }),
   ],
-  counts: { needsYou: 2, beingHandled: 1, done: 1, now: 1 },
+  counts: { needsYou: 3, beingHandled: 1, done: 1, now: 1 },
   nextCursor: null,
 };
 
@@ -180,6 +192,15 @@ const BRIEF: MorningBrief = {
       firstStep:
         "Two venues fit twelve: the Hall on the 14th or the Loft on the 15th.",
       current: entry({ id: "item:2", title: VENUE, conversationId: "conv_s" }),
+    },
+    {
+      // Named as a task; its Bot now waits on the person's answer, so the question stands for it.
+      entryId: "task:5",
+      title: "Draft the Q3 forecast for the board",
+      speed: "today",
+      bots: [SALES],
+      firstStep: null,
+      current: LIST.entries.find((one) => one.id === "question:6") ?? null,
     },
     {
       entryId: "item:3",
@@ -380,12 +401,12 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
       for (const theme of themes) {
         const page = await open("/bots", theme, width, (page) =>
           page
-            .getByRole("link", { name: "2 things need you. Open Tasks" })
+            .getByRole("link", { name: "3 things need you. Open Tasks" })
             .waitFor(),
         );
         try {
           const strip = page.getByRole("link", {
-            name: "2 things need you. Open Tasks",
+            name: "3 things need you. Open Tasks",
           });
           expect(await strip.getAttribute("href")).toBe(
             "/chief-of-staff/tasks",
@@ -411,7 +432,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
             .locator("[data-slot=item-description] .truncate")
             .count();
           expect(names).toBe(1);
-          const rest = strip.getByText("· and 1 more");
+          const rest = strip.getByText("· and 2 more");
           expect(await rest.isVisible()).toBe(true);
           expect(
             await rest.evaluate((element) => {
@@ -543,7 +564,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
           ).toBe("/chief-of-staff/tasks");
           // How many more need them than it names, read whole on the line with Open Tasks.
           const more = card.locator("[data-slot=morning-brief-more]");
-          expect(await more.textContent()).toBe("9 more need you");
+          expect(await more.textContent()).toBe("8 more need you");
           expect(
             await cut(
               page,
@@ -556,7 +577,18 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
               .getByRole("region", { name: "Needs you" })
               .locator("h3 span")
               .textContent(),
-          ).toBe("2");
+          ).toBe("3");
+          // The task its Bot waits on the person for: under Needs you, saying what it asks now, and
+          // opening where it is answered.
+          const asked = card
+            .getByRole("region", { name: "Needs you" })
+            .locator("[data-entry='task:5']");
+          expect(await asked.getAttribute("data-current")).toBe("question:6");
+          expect(
+            await asked
+              .getByRole("button", { name: "Open" })
+              .getAttribute("href"),
+          ).toBe("/channel/conv_forecast");
           const done = card
             .getByRole("region", { name: "Done" })
             .locator("[data-entry='item:3']");

@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * Guard: a request is addressed to the organization the person is working in, never to a fixed one.
@@ -179,8 +182,10 @@ function testHits(): Hit[] {
     });
 }
 
+/** Read and parsed once, for both tests that need it: each read the whole tree on its own before. */
+let everyHitOnce: Hit[] | undefined;
 function everyHit(): Hit[] {
-  return [
+  everyHitOnce ??= [
     ...ROOTS.flatMap((root) =>
       [...sourceFiles(root)].flatMap((file) =>
         organizationHits(file, readFileSync(join(REPO, file), "utf8")),
@@ -188,6 +193,7 @@ function everyHit(): Hit[] {
     ),
     ...testHits(),
   ];
+  return everyHitOnce;
 }
 
 test("no request names an organization itself: each is addressed to the one the person is working in", () => {
