@@ -56,7 +56,8 @@ export function verdict(
       run.path === CI && run.event === "push" && run.head_branch === "main",
   );
   const green = mainCi.find((run) => run.conclusion === "success");
-  if (green) return { state: "green", why: `main's CI passed: ${green.html_url}` };
+  if (green)
+    return { state: "green", why: `main's CI passed: ${green.html_url}` };
   for (const run of atSha.filter((r) => r.path === PUBLISH)) {
     const passed = jobsOf(run).find(
       (job) =>
@@ -70,7 +71,10 @@ export function verdict(
   }
   const running = mainCi.find((run) => run.status !== "completed");
   if (running)
-    return { state: "pending", why: `main's CI is still running: ${running.html_url}` };
+    return {
+      state: "pending",
+      why: `main's CI is still running: ${running.html_url}`,
+    };
   const done = mainCi.find((run) => run.status === "completed");
   if (done)
     return {
@@ -93,7 +97,9 @@ if (import.meta.main) {
   const repository = process.env.GITHUB_REPOSITORY ?? "";
   const sha = process.argv[2] ?? "";
   if (!repository || !/^[0-9a-f]{40}$/.test(sha)) {
-    console.log("::error::Usage: GITHUB_REPOSITORY=<owner/repo> bun scripts/main-green.ts <40-hex sha>");
+    console.log(
+      "::error::Usage: GITHUB_REPOSITORY=<owner/repo> bun scripts/main-green.ts <40-hex sha>",
+    );
     process.exit(2);
   }
   const deadline =
@@ -107,15 +113,20 @@ if (import.meta.main) {
           `repos/${repository}/actions/workflows/${file}/runs?head_sha=${sha}&per_page=100`,
         ).workflow_runs,
     );
-    const result = verdict(sha, runs, (run) =>
-      api<{ jobs: Job[] }>(
-        `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`,
-      ).jobs,
+    const result = verdict(
+      sha,
+      runs,
+      (run) =>
+        api<{ jobs: Job[] }>(
+          `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`,
+        ).jobs,
     );
     console.log(result.why);
     if (result.state === "green") process.exit(0);
     if (result.state === "red" || Date.now() >= deadline) {
-      console.log(`::error title=Main is not green at this commit::${result.why}`);
+      console.log(
+        `::error title=Main is not green at this commit::${result.why}`,
+      );
       process.exit(1);
     }
     await Bun.sleep(poll);

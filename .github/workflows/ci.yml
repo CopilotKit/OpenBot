@@ -111,7 +111,7 @@ jobs:
         with:
           at: start
       # The run API names the PR head, while these jobs test its merge with main. Keep the actual
-      # checkout commit so a later merge group compares against the tree the jobs really tested.
+      # checkout commit so a later run compares against the tree the jobs really tested.
       - name: Record the tested checkout
         if: github.event_name == 'pull_request'
         run: git rev-parse HEAD > "$RUNNER_TEMP/ci-tested-tree.txt"
@@ -126,6 +126,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
+      # A change to the database merges only once it is up to date with main: its line in
+      # .github/database-guard conflicts with any other that merged first (scripts/database-guard.ts).
+      - name: A database change carries its guard line
+        run: bun scripts/database-guard.ts check
       - id: decide
         name: Decide what runs
         env:

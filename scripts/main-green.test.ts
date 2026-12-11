@@ -25,16 +25,20 @@ describe("a publish, signing, release or deploy goes only from a green commit", 
 
   test("v1.2.15's release commit, which main's CI passed: green", () => {
     const list = runs("release");
-    expect(verdict(shaOf(list), list, () => jobs("release-publish-jobs.json")).state).toBe(
-      "green",
-    );
+    expect(
+      verdict(shaOf(list), list, () => jobs("release-publish-jobs.json")).state,
+    ).toBe("green");
   });
 
   test("main's CI failed at the commit: red, though Publish release's run there passed", () => {
     const list = runs("main-red");
-    const result = verdict(shaOf(list), list, () => jobs("main-red-publish-jobs.json"));
+    const result = verdict(shaOf(list), list, () =>
+      jobs("main-red-publish-jobs.json"),
+    );
     expect(result.state).toBe("red");
-    expect(result.why).toContain(list.find((r) => r.path.endsWith("ci.yml"))?.html_url ?? "?");
+    expect(result.why).toContain(
+      list.find((r) => r.path.endsWith("ci.yml"))?.html_url ?? "?",
+    );
   });
 
   test("main's CI still running: wait", () => {
@@ -60,16 +64,22 @@ describe("a publish, signing, release or deploy goes only from a green commit", 
   test("a release branch's commit is green only once Publish release passed its own gate", () => {
     // v1.2.15's Publish release run alone, as one from a release branch, where main's CI does not
     // run: it passed its gate and tagged the release.
-    const publish = runs("release").filter((run) => run.path.endsWith("publish-release.yml"));
+    const publish = runs("release").filter((run) =>
+      run.path.endsWith("publish-release.yml"),
+    );
     const sha = shaOf(publish);
     const real = jobs("release-publish-jobs.json");
     expect(verdict(sha, publish, () => real).state).toBe("green");
     // A Publish release run that was no release skips every job past `classify`: not green.
-    expect(verdict(sha, publish, () => jobs("main-red-publish-jobs.json")).state).toBe("red");
+    expect(
+      verdict(sha, publish, () => jobs("main-red-publish-jobs.json")).state,
+    ).toBe("red");
     // Its call of CI's checks passing counts too; GitHub names a called job `<caller> / <job>`, as
     // the real run's `images / components` shows.
     expect(real.some((job) => job.name === "images / components")).toBe(true);
-    const checksOnly = [{ name: "checks / verify", status: "completed", conclusion: "success" }];
+    const checksOnly = [
+      { name: "checks / verify", status: "completed", conclusion: "success" },
+    ];
     expect(verdict(sha, publish, () => checksOnly).state).toBe("green");
   });
 });

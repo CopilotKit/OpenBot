@@ -33,7 +33,8 @@ const jobs = (file: string) =>
 
 const FORK =
   "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
-const ours = (label: string) => `\${{ ${FORK} && 'ubuntu-latest' || '${label}' }}`;
+const ours = (label: string) =>
+  `\${{ ${FORK} && 'ubuntu-latest' || '${label}' }}`;
 
 const SMALL: Record<string, string[]> = {
   "ci.yml": [
@@ -89,7 +90,9 @@ describe("each job keeps its cores, on Depot", () => {
   for (const [file, ids] of Object.entries(LARGER))
     for (const id of ids)
       test(`${file}: ${id} runs on Depot's 16 cores`, () => {
-        expect(jobs(file)[id]?.["runs-on"]).toContain("'depot-ubuntu-24.04-16'");
+        expect(jobs(file)[id]?.["runs-on"]).toContain(
+          "'depot-ubuntu-24.04-16'",
+        );
       });
 
   test("ci-sweep.yml: the housekeeping sweep runs on Depot's small runner, never a standard one", () => {
@@ -99,7 +102,10 @@ describe("each job keeps its cores, on Depot", () => {
   test("no workflow names GitHub's 16-core pool any more", () => {
     for (const file of readdirSync(join(ROOT, ".github/workflows"))) {
       const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
-      expect({ file, text: /'openbot-(ubuntu|windows)-16core'/.test(text) }).toEqual({
+      expect({
+        file,
+        text: /'openbot-(ubuntu|windows)-16core'/.test(text),
+      }).toEqual({
         file,
         text: false,
       });
@@ -120,7 +126,10 @@ describe("each job keeps its cores, on Depot", () => {
   // image GitHub's macos-latest names) is clear of that cap, so every run tests startup on macOS.
   test("ci.yml: startup runs on macOS and Windows on every run, on Depot for this repository", () => {
     const startup = jobs("ci.yml").startup;
-    expect(startup.strategy?.matrix?.os).toEqual(["macos-latest", "windows-latest"]);
+    expect(startup.strategy?.matrix?.os).toEqual([
+      "macos-latest",
+      "windows-latest",
+    ]);
     expect(startup.strategy?.matrix?.exclude).toBeUndefined();
     expect(startup["runs-on"]).toContain("'depot-macos-26'");
     expect(startup["runs-on"]).toContain("'depot-windows-2025-16'");
