@@ -1344,12 +1344,12 @@ export const ListTaskListEntriesResponse = zod.object({
           kind: zod
             .string()
             .describe(
-              "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` says whether it asks for an approval or an answer. A client that doesn't know a kind reads it as other and opens its conversation.",
+              "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A client that doesn't know a kind reads it as other and opens its conversation.",
             ),
           sourceId: zod
             .string()
             .describe(
-              "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation: no operation here acts on it, and it is answered in `conversationId`.",
+              "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.",
             ),
           state: zod
             .string()
@@ -1405,7 +1405,7 @@ export const ListTaskListEntriesResponse = zod.object({
             .string()
             .nullable()
             .describe(
-              "The task it belongs to: the task itself, or the task whose run asked an approval, question or card. Null when it belongs to none.",
+              "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.",
             ),
           conversationId: zod
             .string()
@@ -1548,12 +1548,12 @@ export const KeepTaskOpenResponse = zod
     kind: zod
       .string()
       .describe(
-        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` says whether it asks for an approval or an answer. A client that doesn't know a kind reads it as other and opens its conversation.",
+        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A client that doesn't know a kind reads it as other and opens its conversation.",
       ),
     sourceId: zod
       .string()
       .describe(
-        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation: no operation here acts on it, and it is answered in `conversationId`.",
+        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.",
       ),
     state: zod
       .string()
@@ -1607,7 +1607,7 @@ export const KeepTaskOpenResponse = zod
       .string()
       .nullable()
       .describe(
-        "The task it belongs to: the task itself, or the task whose run asked an approval, question or card. Null when it belongs to none.",
+        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.",
       ),
     conversationId: zod
       .string()
@@ -1888,7 +1888,7 @@ export const UpdateMorningBriefSettingsResponse = zod
   .describe("The person's morning brief.");
 
 /**
- * One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. Each entry's `current` is the entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval, question or card it asks with. An entry nothing on the list stands for any more (answered, hidden or cleared long ago) keeps its words and has `current` null.
+ * One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. Each entry's `current` is the entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval or question it asks. An entry nothing on the list stands for any more (answered, hidden or cleared long ago) keeps its words and has `current` null.
  * @summary Read one morning brief
  */
 
@@ -2013,12 +2013,12 @@ export const GetMorningBriefResponse = zod
                     kind: zod
                       .string()
                       .describe(
-                        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` says whether it asks for an approval or an answer. A client that doesn't know a kind reads it as other and opens its conversation.",
+                        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A client that doesn't know a kind reads it as other and opens its conversation.",
                       ),
                     sourceId: zod
                       .string()
                       .describe(
-                        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation: no operation here acts on it, and it is answered in `conversationId`.",
+                        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.",
                       ),
                     state: zod
                       .string()
@@ -2078,7 +2078,7 @@ export const GetMorningBriefResponse = zod
                       .string()
                       .nullable()
                       .describe(
-                        "The task it belongs to: the task itself, or the task whose run asked an approval, question or card. Null when it belongs to none.",
+                        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.",
                       ),
                     conversationId: zod
                       .string()
@@ -2154,7 +2154,7 @@ export const GetMorningBriefResponse = zod
                 zod.null(),
               ])
               .describe(
-                "The entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval, question or card it asks with (its `id` is then not `entryId`, and its `taskId` is the task's). Null when nothing on the list stands for it any more.",
+                "The entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval or question it asks (its `id` is then not `entryId`, and its `taskId` is the task's). Null when nothing on the list stands for it any more.",
               ),
           })
           .describe(
@@ -2214,12 +2214,12 @@ export const GetMorningBriefResponse = zod
                     kind: zod
                       .string()
                       .describe(
-                        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` says whether it asks for an approval or an answer. A client that doesn't know a kind reads it as other and opens its conversation.",
+                        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A client that doesn't know a kind reads it as other and opens its conversation.",
                       ),
                     sourceId: zod
                       .string()
                       .describe(
-                        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation: no operation here acts on it, and it is answered in `conversationId`.",
+                        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.",
                       ),
                     state: zod
                       .string()
@@ -2279,7 +2279,7 @@ export const GetMorningBriefResponse = zod
                       .string()
                       .nullable()
                       .describe(
-                        "The task it belongs to: the task itself, or the task whose run asked an approval, question or card. Null when it belongs to none.",
+                        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.",
                       ),
                     conversationId: zod
                       .string()
@@ -2355,7 +2355,7 @@ export const GetMorningBriefResponse = zod
                 zod.null(),
               ])
               .describe(
-                "The entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval, question or card it asks with (its `id` is then not `entryId`, and its `taskId` is the task's). Null when nothing on the list stands for it any more.",
+                "The entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval or question it asks (its `id` is then not `entryId`, and its `taskId` is the task's). Null when nothing on the list stands for it any more.",
               ),
           })
           .describe(

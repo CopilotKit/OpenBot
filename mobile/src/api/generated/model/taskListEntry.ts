@@ -16,7 +16,7 @@ export interface TaskListEntry {
   /** The entry's id on the list, stable while it is listed: its kind and its source's id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`, `card:<id>`). */
   id: string;
   kind: TaskListEntryKind;
-  /** The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation: no operation here acts on it, and it is answered in `conversationId`. */
+  /** The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`. */
   sourceId: string;
   state: TaskListState;
   speed: TaskListSpeed;
@@ -39,7 +39,7 @@ export interface TaskListEntry {
    */
   bots: TaskListBot[];
   /**
-   * The task it belongs to: the task itself, or the task whose run asked an approval, question or card. Null when it belongs to none.
+   * The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.
    * @nullable
    */
   taskId: string | null;

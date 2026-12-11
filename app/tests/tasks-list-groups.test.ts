@@ -73,16 +73,25 @@ const LIST: TaskListEntry[] = [
     speed: "now",
     taskId: "t1",
   }),
-  // Task t2's run is stopped on an approval card in its conversation.
+  // Task t2's run is stopped on a card in the task's own conversation: the task stays listed as
+  // itself, needing the person's input.
+  listed({ id: "task:t2", kind: "task", ask: "input", taskId: "t2" }),
+  // Runs outside any task stopped on a card: an approval card, and one paused at its limit asking
+  // whether to keep going. A card's id is opaque: its conversation's id and its call's.
   listed({
-    id: "card:c1",
+    id: "card:conv_launch:call_7",
     kind: "card",
     ask: "approval",
     speed: "now",
-    taskId: "t2",
+    conversationId: "conv_launch",
   }),
-  // A run outside any task paused at its limit, asking whether to keep going.
-  listed({ id: "card:p1", kind: "card", ask: "question", speed: "now" }),
+  listed({
+    id: "card:conv_scan:call_1",
+    kind: "card",
+    ask: "question",
+    speed: "now",
+    conversationId: "conv_scan",
+  }),
   listed({ id: "task:t3", kind: "task", ask: "retry", taskId: "t3" }),
   listed({ id: "handoff:h1", kind: "handoff", ask: "input" }),
   listed({
@@ -131,14 +140,16 @@ const BRIEF: MorningBrief = {
   conversationId: "conv_cos",
   localDate: "2026-12-11",
   summary: "Two decisions, a question on the forecast, and Support is on it.",
-  counts: { needsYou: 9, beingHandled: 2, done: 0, now: 5 },
+  counts: { needsYou: 10, beingHandled: 2, done: 0, now: 5 },
   needsYou: [
     named("item:i1", at("item:i1")),
     named("approval:a1", at("approval:a1")),
-    // Named as tasks; their runs have since asked the person something.
+    // Named as a task; its run has since asked the person a question.
     named("task:t1", at("question:q1")),
-    named("task:t2", at("card:c1")),
-    named("card:p1", at("card:p1")),
+    // Named as a task; its run is stopped on a card in its own conversation.
+    named("task:t2", at("task:t2")),
+    named("card:conv_launch:call_7", at("card:conv_launch:call_7")),
+    named("card:conv_scan:call_1", at("card:conv_scan:call_1")),
     named("task:t3", at("task:t3")),
     named("handoff:h1", at("handoff:h1")),
     // Read by the person since the brief.
@@ -159,7 +170,7 @@ test("the fixtures are what the server answers, by the contract", () => {
   expect(() =>
     ListTaskListEntriesResponse.parse({
       entries: LIST,
-      counts: { needsYou: 7, beingHandled: 2, done: 2, now: 5 },
+      counts: { needsYou: 8, beingHandled: 2, done: 2, now: 5 },
       nextCursor: null,
     }),
   ).not.toThrow();
@@ -227,7 +238,12 @@ test("a task the list shows as itself is found as itself; one it shows nothing f
       taskId: "t9",
     }),
     listed({ id: "question:q9", kind: "question", taskId: "t9" }),
-    listed({ id: "card:c9", kind: "card", ask: "approval", taskId: "t9" }),
+    listed({
+      id: "approval:a9",
+      kind: "approval",
+      ask: "approval",
+      taskId: "t9",
+    }),
   ];
   expect(standingFor("task:t9", twice)?.id).toBe("question:q9");
 });

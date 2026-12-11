@@ -21,6 +21,6 @@ export interface MorningBriefEntry {
    * @nullable
    */
   firstStep: string | null;
-  /** The entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval, question or card it asks with (its `id` is then not `entryId`, and its `taskId` is the task's). Null when nothing on the list stands for it any more. */
+  /** The entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval or question it asks (its `id` is then not `entryId`, and its `taskId` is the task's). Null when nothing on the list stands for it any more. */
   current: TaskListEntry | null;
 }

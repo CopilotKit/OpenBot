@@ -360,11 +360,12 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
       conversationId: "conv_forecast",
       rank: 4,
     }),
-    // A run outside any task paused at its limit, asking whether to keep going.
+    // A run outside any task paused at its limit, asking whether to keep going. A card's id is opaque.
     entry({
-      id: "card:10",
+      id: "card:conv_scan:call_10",
       kind: "card",
       ask: "question",
+      speed: "now",
       title: "Keep going with the competitor scan?",
       conversationId: "conv_scan",
       rank: 5,
@@ -393,7 +394,7 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
   serving({
     list: {
       entries: list,
-      counts: { needsYou: 5, beingHandled: 1, done: 1, now: 1 },
+      counts: { needsYou: 5, beingHandled: 1, done: 1, now: 2 },
       nextCursor: null,
     },
     // The brief named the Q4 numbers under Needs you this morning; the person has read them since.
@@ -405,7 +406,7 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
         named("item:2"),
         named("question:3"),
         named("task:8", "question:9"),
-        named("card:10"),
+        named("card:conv_scan:call_10"),
         named("item:5"),
       ],
       beingHandled: [named("task:4")],
@@ -418,9 +419,9 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
     "item:2",
     "question:3",
     "question:9",
-    "card:10",
+    "card:conv_scan:call_10",
   ]);
-  expect(tasks.now).toBe(1);
+  expect(tasks.now).toBe(2);
 
   const view = await draw(
     <>

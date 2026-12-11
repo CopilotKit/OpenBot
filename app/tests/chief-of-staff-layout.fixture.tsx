@@ -534,7 +534,8 @@ const listBot = (id: keyof typeof BOT_REF, role: "holder" | "origin") => ({
 
 /** One entry of the Tasks list, as `listTaskListEntries` answers it. */
 const entry = (over: Record<string, unknown> & { id: string }) => ({
-  sourceId: over.id.split(":")[1],
+  // Everything after the kind: a card's is its conversation's id and its call's.
+  sourceId: over.id.slice(over.id.indexOf(":") + 1),
   state: "needs_you",
   speed: "today",
   rank: 1,
@@ -591,27 +592,25 @@ const ENTRIES = [
     rank: 3,
     conversationId: "c-q1",
   }),
-  // A task's run stopped on an approval card in its conversation, in the task's place.
+  // A run outside any task stopped on an approval card in its conversation.
   entry({
-    id: "card:card_approve",
+    id: "card:c-launch:call_launch",
     kind: "card",
     title: "Post the launch note to #general",
-    detail: "Slack · Send message",
     ask: "approval",
     speed: "now",
     rank: 3,
-    sourceApp: "Slack",
-    taskId: "launch",
     conversationId: "c-launch",
   }),
   // A routine nobody is watching paused at its limit, outside any task.
   entry({
-    id: "card:card_paused",
+    id: "card:c-scan:call_scan",
     kind: "card",
     title: "Keep going with the competitor pricing scan?",
     detail:
       "It stopped at its step limit after reading 14 pricing pages, and was still finding new ones.",
     ask: "question",
+    speed: "now",
     rank: 3,
     conversationId: "c-scan",
     bots: [listBot("support", "holder")],

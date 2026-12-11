@@ -185,8 +185,8 @@ test("a task whose Bot now waits on the person's answer stays under Needs you, o
         conversationId: "conv_forecast",
       }),
       entry({
-        id: "card:c2",
-        kind: "card",
+        id: "approval:a2",
+        kind: "approval",
         ask: "approval",
         title: "Send the renewal to Dana",
         taskId: "t2",
@@ -233,7 +233,7 @@ test("a task whose Bot now waits on the person's answer stays under Needs you, o
   const renewal = needsYou.querySelector(
     "[data-entry='task:t2']",
   ) as HTMLElement;
-  expect(renewal.getAttribute("data-current")).toBe("card:c2");
+  expect(renewal.getAttribute("data-current")).toBe("approval:a2");
   expect(
     within(renewal).getByRole("button", { name: "Open" }).getAttribute("href"),
   ).toBe("/channel/conv_renewal");

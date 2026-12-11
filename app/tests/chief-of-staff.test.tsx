@@ -822,32 +822,33 @@ const FILLED: TaskListEntry[] = [
     rank: 2,
     conversationId: "c-appr",
   }),
+  // A run outside any task stopped on an approval card in its conversation. A card's id is opaque.
+  entry({
+    id: "card:c-launch:call_1",
+    kind: "card",
+    title: "Post the launch note to #general",
+    ask: "approval",
+    speed: "now",
+    rank: 3,
+    conversationId: "c-launch",
+  }),
+  // A routine nobody is watching paused at its limit, outside any task, asking whether to keep going.
+  entry({
+    id: "card:c-scan:call_2",
+    kind: "card",
+    title: "Keep going with the competitor scan?",
+    ask: "question",
+    speed: "now",
+    rank: 4,
+    conversationId: "c-scan",
+  }),
   entry({
     id: "question:q1",
     kind: "question",
     title: "Which quarter should the forecast cover?",
     ask: "question",
-    rank: 3,
-    conversationId: "c-q1",
-  }),
-  // A task's run stopped on an approval card in its conversation: the card stands in the task's place.
-  entry({
-    id: "card:approve1",
-    kind: "card",
-    title: "Post the launch note to #general",
-    ask: "approval",
-    rank: 4,
-    taskId: "launch",
-    conversationId: "c-launch",
-  }),
-  // A routine nobody is watching paused at its limit, outside any task, asking whether to keep going.
-  entry({
-    id: "card:paused1",
-    kind: "card",
-    title: "Keep going with the competitor scan?",
-    ask: "question",
     rank: 5,
-    conversationId: "c-scan",
+    conversationId: "c-q1",
   }),
   entry({
     id: "task:ready",
@@ -895,23 +896,15 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   expect(rows.map((row) => row.getAttribute("data-entry-kind"))).toEqual([
     "item",
     "approval",
+    "card",
+    "card",
     "question",
-    "card",
-    "card",
     "task",
     "task",
   ]);
   expect(
     rows.map((row) => row.querySelector("[data-slot=badge]")?.textContent),
-  ).toEqual([
-    "Now",
-    "Now",
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-  ]);
+  ).toEqual(["Now", "Now", "Now", "Now", undefined, undefined, undefined]);
   // What a Bot is stopped on (an approval, a question, a card) is marked as waiting on the person.
   expect(rows.map((row) => row.hasAttribute("data-stopped"))).toEqual([
     false,
