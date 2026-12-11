@@ -318,8 +318,8 @@ test("while Install sets up the engine, the signed-in account step says so, then
 }, 15000);
 
 /**
- * About 2,000 Macs ran the CLI's `onboard local-terms` 386k times in 14 days: this step asked every
- * 2 seconds for as long as no engine answered, with Install stopped and the window closed (it only
+ * Macs ran the CLI's `onboard local-terms` up to 1,800 times an hour: this step asked every 2
+ * seconds for as long as no engine answered, with Install stopped and the window closed (it only
  * hides) until OpenBot quit. Each ask is now further apart the longer the wait, at most 30 seconds,
  * none while the page is hidden, one at once when it shows, and one at once when Install has the
  * engine answering.

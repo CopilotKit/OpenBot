@@ -91,9 +91,9 @@ const ENGINE_WAIT_MOST_MS = 30_000;
  * (`engineSettled`), so a longer gap never holds up an engine that has come up.
  *
  * Every ask once used to start the CLI's `onboard local-terms`, a Docker preflight it records in its
- * usage data, every 2 seconds for as long as no engine answered, the window hidden or not: 386k runs
- * from about 2,000 Macs in 14 days. The shell now starts the CLI only once the engine answers, and
- * asks from a hidden window check nothing; these asks are cheap, and fewer the longer the wait.
+ * usage data, every 2 seconds for as long as no engine answered, the window hidden or not. The
+ * shell now starts the CLI only once the engine answers, and asks from a hidden window check
+ * nothing; these asks are cheap, and fewer the longer the wait.
  */
 export function engineWaitMs(asked: number): number {
   return Math.min(ENGINE_WAIT_FIRST_MS * 2 ** asked, ENGINE_WAIT_MOST_MS);

@@ -6179,8 +6179,8 @@ the engine is not ready, with no CLI started.
 
 `onboard local-terms` runs the CLI's Docker preflight first and records it in the CLI's usage data
 each time. The Account step asks every few seconds while it waits for an engine, and with none
-answering every ask was a failed preflight: 386k `local-terms` runs and 193k mostly failed
-`local_preflight_checked` events from about 2,000 Macs in 14 days. Podman Desktop and Rancher
+answering every ask was a failed preflight in the CLI's usage data, up to 1,800 an hour from one Mac.
+Podman Desktop and Rancher
 Desktop wait the same way: a cheap check of the engine on a timer, and the heavier work only once
 it answers.
 */
@@ -11675,8 +11675,8 @@ overlay 164506208 20481024 135620148 14% /
     }
 
     /**
-    About 2,000 Macs ran `onboard local-terms` 386k times in 14 days, each a Docker preflight the CLI
-    records in its usage data, mostly failed: the Account step asked every 2 seconds while no engine
+    Macs ran `onboard local-terms` up to 1,800 times an hour, each a Docker preflight the CLI records
+    in its usage data, mostly failed: the Account step asked every 2 seconds while no engine
     answered, and with Install stopped and the window closed (it only hides) it never stopped. The
     CLI is now started only once the engine answers. An idle half hour of the window's asks with no
     engine, through the real CLI process path, starts the CLI not once; the first ask after the
