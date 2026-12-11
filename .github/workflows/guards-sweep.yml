@@ -1,10 +1,10 @@
 name: Guards sweep
 
 # After each push to main, runs "guards on main's tip" (guards.yml) again on the open pull requests
-# whose answer the push can change (scripts/guards-on-tip.ts): every one when the push changed a guard
-# or a module a guard imports, and otherwise only those that change or add a guard themselves. Most
-# pushes start nothing. Each is a fresh run on the pull request's branch (`workflow_dispatch`), so it
-# merges main's tip as it is now. Drafts wait for ready_for_review, which runs the check; a fork's
+# whose answer the push can change (scripts/guards-on-tip.ts): every one when the push changed a guard,
+# a module a guard imports, or anything under .github/ or scripts/, and otherwise those that change one
+# themselves. Most product pushes start nothing. Each is a fresh run of every guard on the pull
+# request's branch (`workflow_dispatch`), so it merges main's tip as it is now. Drafts wait for ready_for_review, which runs the check; a fork's
 # branch cannot be dispatched on, and keeps its pull request's own run.
 #
 # By hand, with `all`: every open pull request, once (when the check is first required).
