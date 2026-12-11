@@ -1254,6 +1254,15 @@ own words, to the run's summary. On any failure the run fails and opens or updat
 **Model compatibility check failing**, and the first passing run closes it. It runs only on a
 schedule or by hand on `main`, never on a pull request.
 
+Some failures are expected every day (models that aren't chat models, a provider's retirements),
+so the run is red most days. It posts one line with the run's link to #staging-alerts
+(`STAGING_ALERTS_SLACK_WEBHOOK`) only for what needs a person: a model the lock verifies that stopped
+answering through `main`'s client but still answers through the published one (the same guard a
+client change is held to), or a lock that would change, which means merging **Refresh the model
+lock**. That pull request is opened with `GITHUB_TOKEN`, so its checks wait for a maintainer to
+press **Approve and run** on it (GitHub holds every bot-opened pull request's runs; a GitHub App
+token, `OPENBOT_UPGRADE_APP_CLIENT_ID` and `OPENBOT_UPGRADE_APP_PRIVATE_KEY`, would lift that).
+
 Each provider needs its key as a repository secret: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
 `GEMINI_API_KEY` (Google, also used for Antigravity) and `XAI_API_KEY`. A provider without one is
 reported as skipped, not failed, and the summary names the missing secrets. OpenRouter and
@@ -1310,18 +1319,50 @@ the harness is hidden, and a conversation already set to one runs on the default
   Every failure is asked once more before it counts. A failure that says nothing about the client
   keeps what the lock said before: the harness never started, a timeout, a rate limit, or a bare
   404 for a model the check's key can't see. A model the provider retires ("no longer available to
-  new users") is refused, so a person set to it is told, and it never fails a pull request.
+  new users", or "no longer available") is refused, so a person set to it is told, and it never
+  fails a pull request. It stays refused even when the check's key, from an older Google project,
+  still gets an answer. So is a model the provider's own catalogue says is retired or closed to new
+  users (Model lifecycle, below): CI's keys are older accounts, which a provider may keep answering
+  after it has closed a model to everyone new.
 - **A client bump** is held to the lock: a pull request from this repository that changes a
   harness's `requirements.in` or `requirements.txt`, `package.json`, `bun.lock`, `Dockerfile` or
   the Codex client version runs the **Model lock** workflow, which builds that harness, sends every listed model a request
   through it and through the published image, and fails when a model the lock verifies no longer
   answers through the change's image but still does through the published one. Models the bump
-  newly fixes are added by the next daily refresh.
+  newly fixes are added by the next daily refresh. A fork's pull request gets no keys, so the
+  check is skipped there; the same check runs again on `main` for the harnesses each push
+  changed, and a failure posts one line to #staging-alerts.
 - **The lock matches the pins.** The lock records the clients it was proven on, and
   `scripts/model-lock.test.ts` fails when a harness pins a different version (an exact
   `requirements.in` pin, `agent-mastra/bun.lock`, or the Codex client version): a lock proven on
   other clients may hide models that now work. Write it again from the change's own **Model lock**
   run, whose results each harness uploads as `model-lock-<harness>`: download them and run `lock`.
+
+### Model lifecycle
+
+A provider retires models on its own schedule, and an older key may keep getting answers after a
+new person's can't. **Model lifecycle** (`.github/workflows/model-lifecycle-live.yml`) runs
+[`scripts/model-lifecycle.ts`](../scripts/model-lifecycle.ts) daily, and on a pull request that
+changes the lock or a default. It asks each provider's own catalogue about every model ID OpenBot
+ships (every model the lock verifies, and every default: `shared/model-providers.json`, the named
+address rows in `shared/ai-providers.ts`, the Desktop's learning model, the sign-in model and the
+example Bots):
+
+- Anthropic, `GET /v1/models`: `lifecycle`, `deprecated_at`, `retires_at`. `deprecated` means
+  closed to new adopters.
+- OpenAI, `GET /v1/models`: `shutdown_date`.
+- Google: its model list, which still shows models it has closed, so also its published
+  deprecations schedule (`https://aistudio.google.com/docs/deprecations.md`) and a free
+  `countTokens` per Gemini ID, which answers 404 "no longer available (to new users)".
+- xAI, `GET /v1/language-models`, when `XAI_API_KEY` is set.
+
+It fails when a shipped ID is retired, closed to new users or missing from its provider's
+catalogue, when a default has a shutdown date, or when a catalogue with a key couldn't be read. A
+model only the lock offers with a future shutdown date is listed as a warning: people may pick it
+until then, and the lock refresh refuses it the day it's retired. A failing daily run posts one
+line naming the IDs, with the run's link, to #staging-alerts. To fix one, move the default to the
+provider's replacement and merge **Refresh the model lock**. Run it locally with
+`bun scripts/model-lifecycle.ts --env-file .env`.
 
 ### Python lockfiles
 

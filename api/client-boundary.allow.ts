@@ -598,6 +598,12 @@ export const ALLOWED: Allowed[] = [
     rule: "third-party",
     why: "model providers' listings and the harness images the model check starts on this machine, never OpenBot's server",
   },
+  {
+    file: "scripts/model-lifecycle.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "model providers' model lists, Google's countTokens and its deprecations page, for the shipped-model check, never OpenBot's server",
+  },
   // Scripts that run and stop a server on this machine.
   {
     file: "scripts/update-local.ts",

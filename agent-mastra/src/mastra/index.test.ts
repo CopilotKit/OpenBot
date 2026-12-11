@@ -180,7 +180,11 @@ test("the bundled Mastra Bot declares and applies run guidance through its nativ
       const body = await request.json();
       prompts.push(
         body.messages
-          .filter((message: { role: string }) => message.role === "system")
+          // A reasoning model (the default, gpt-6-luna) is sent its instructions as `developer`.
+          .filter(
+            (message: { role: string }) =>
+              message.role === "system" || message.role === "developer",
+          )
           .map((message: { content: string }) => message.content),
       );
       return Response.json({
@@ -484,9 +488,9 @@ describe("OpenBot Mastra receiver instructions", () => {
 
 describe("OpenBot Mastra model configuration", () => {
   const modelCases: ModelCase[] = [
-    { name: "absent", expected: "gpt-4o-mini" },
-    { name: "empty", value: "", expected: "gpt-4o-mini" },
-    { name: "whitespace", value: "  ", expected: "gpt-4o-mini" },
+    { name: "absent", expected: "gpt-6-luna" },
+    { name: "empty", value: "", expected: "gpt-6-luna" },
+    { name: "whitespace", value: "  ", expected: "gpt-6-luna" },
     {
       name: "custom",
       value: " fixture/custom:model ",
@@ -1092,7 +1096,7 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
         id: "chatcmpl-gemini",
         object: "chat.completion.chunk",
         created: 0,
-        model: "gemini-2.0-flash",
+        model: "gemini-3.8-flash",
         choices: [
           {
             index: 0,
@@ -1115,7 +1119,7 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
         id: "chatcmpl-gemini",
         object: "chat.completion.chunk",
         created: 0,
-        model: "gemini-2.0-flash",
+        model: "gemini-3.8-flash",
         choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
       },
     ];
@@ -1176,7 +1180,7 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
           DO_NOT_TRACK: "1",
           NODE_ENV: "test",
           BOT_PROVIDER: "openai",
-          BOT_MODEL: "gemini-2.5-flash",
+          BOT_MODEL: "gemini-3.8-flash",
           OPENAI_BASE_URL: `${provider.url.toString().replace(/\/+$/, "")}/v1`,
           OPENAI_API_KEY: "test-key",
           ANTHROPIC_API_KEY: "",

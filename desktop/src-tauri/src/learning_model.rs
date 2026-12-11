@@ -397,7 +397,7 @@ mod tests {
                 provider: "google".into(),
                 path: "/x/.openbot/model-oauth.json".into(),
                 proxy_token: "proxy".into(),
-                model: "gemini-3-pro".into(),
+                model: "gemini-3.1-pro-preview".into(),
             },
             ModelCredential::Compatible {
                 base_url: "http://127.0.0.1:11434/v1".into(),

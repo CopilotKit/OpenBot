@@ -234,7 +234,7 @@ describe("no two sizes run the same", () => {
 
   test("a largest line that thinks only low or high has no Extra large", () => {
     const gemini = [
-      model("gemini-3.1-pro", "google", ["low", "high"]),
+      model("gemini-3.1-pro-preview", "google", ["low", "high"]),
       model("gemini-3.8-flash", "google"),
       model("gemini-3.5-flash-lite", "google"),
     ];
@@ -242,7 +242,7 @@ describe("no two sizes run the same", () => {
       "xsmall: gemini-3.5-flash-lite · low",
       "small: gemini-3.5-flash-lite · medium",
       "medium: gemini-3.8-flash · medium",
-      "large: gemini-3.1-pro · high",
+      "large: gemini-3.1-pro-preview · high",
     ]);
   });
 

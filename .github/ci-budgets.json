@@ -1,6 +1,6 @@
 {
   "limits": {
-    "pull request jobs": 93,
+    "pull request jobs": 94,
     "time limit": 30,
     "slowest job": 8,
     "run": 12,
@@ -11,9 +11,9 @@
       "model-lock.yml/check": 15
     },
     "pull request cost": {
-      "runner minutes": { "most": 618, "every push": 13 },
+      "runner minutes": { "most": 626, "every push": 13 },
       "minutes": { "most": 21, "every push": 9 },
-      "why": "Priced from the files (scripts/ci-budget.ts, project): every leg a push to a pull request can start, each at its job's budget below (a job with none at the slowest job's 8). On 10 December 2026 that came to 578 runner minutes and 19 minutes from first job to last for a push that starts everything, and 10 and 8 for the jobs every push starts, 12 and 8 once this check runs as a job of its own. Then 87 jobs and 21 minutes with Desktop's `app failed, stop` (#3379), which starts only once the build failed but is counted as a job a push can start, 2 minutes after the build. Then CI plan slice 4 (#3377) cut the cross-browser list into six shards per engine, not three: twelve legs at 7 minutes each (measured 4.0 to 6.3) where there were six at 8, so 93 jobs and 618 runner minutes, about 3 real runner minutes more, for its longest job halved. Set about 3% above (runner minutes) and a minute above (minutes), so a pull request that adds a job, a leg or a slower budget fails its own check; it comes down with the ratchet."
+      "why": "Priced from the files (scripts/ci-budget.ts, project): every leg a push to a pull request can start, each at its job's budget below (a job with none at the slowest job's 8). On 10 December 2026 that came to 578 runner minutes and 19 minutes from first job to last for a push that starts everything, and 10 and 8 for the jobs every push starts, 12 and 8 once this check runs as a job of its own. Then 87 jobs and 21 minutes with Desktop's `app failed, stop` (#3379), which starts only once the build failed but is counted as a job a push can start, 2 minutes after the build. Then CI plan slice 4 (#3377) cut the cross-browser list into six shards per engine, not three: twelve legs at 7 minutes each (measured 4.0 to 6.3) where there were six at 8, so 93 jobs and 618 runner minutes, about 3 real runner minutes more, for its longest job halved. Then the model lifecycle check (#3371), which starts only on a pull request that changes the model lock or a default model, priced at the slowest job's 8 since only workflows the CI watch follows hold job budgets (it takes under a minute): 94 jobs and 626 runner minutes. Set about 3% above (runner minutes) and a minute above (minutes), so a pull request that adds a job, a leg or a slower budget fails its own check; it comes down with the ratchet."
     },
     "ratchet": {
       "why": "A budget only comes down. Today's numbers are 10 December 2026's p90 plus a small margin, so the checks land able to fail without failing main on day one. CI in the merge queue, its green first attempts that day: 10.4 to 11.3 minutes from first job to last with each job's wait for a runner taken out (up to 14.1 with it), 122 to 129 runner minutes; so 12 and 135. CI on a pull request: 8.2 to 11.1 minutes (p90 12.4 with queue) and 49 to 121 runner minutes (p90 119); so 12 and 125. Once the fast pull request path and the shorter long poles have merged (CI plan slices 2 and 4), each budget steps down to next, set from the medians measured then; each time CI gets faster after that, the budget follows it down in the same pull request. scripts/ci-budget.ts fails a next that is over today's.",
