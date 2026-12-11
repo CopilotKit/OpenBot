@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
 } from "node:fs";
@@ -252,7 +253,7 @@ describe.skipIf(!asked)("the built app under Trusted Types", () => {
     expect(importsOf(imports[0] ?? "")).toEqual([]);
   });
 
-  test("the app page starts with a few scripts, and without an icon set loaded only later", () => {
+  test("the app and chat pages load without an icon set or charts loaded only later", () => {
     const assets = join(dist, "assets");
     const importsOf = (file: string) =>
       [
@@ -280,6 +281,17 @@ describe.skipIf(!asked)("the built app under Trusted Types", () => {
       /[`"']a-arrow-down[`"']/.test(readFileSync(join(assets, file), "utf8")),
     );
     expect(holdingTheSet).toEqual([]);
+    // CopilotKit and the A2UI chart load all of Recharts when a chart is drawn; the chat page, which
+    // imports a few charts by name, loads none of the rest (Treemap is one only the whole set has).
+    const chat = readdirSync(assets).find((file) =>
+      /^route-chat-core-[\w-]+\.js$/.test(file),
+    );
+    expect(chat).toBeDefined();
+    const withEveryChart = [...loads(chat ?? "", new Set(start))].filter(
+      (file) =>
+        /[`"']Treemap[`"']/.test(readFileSync(join(assets, file), "utf8")),
+    );
+    expect(withEveryChart).toEqual([]);
   });
 
   test("the sign-in page loads with no Trusted Types violation", async () => {

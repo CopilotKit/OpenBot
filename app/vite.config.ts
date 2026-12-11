@@ -444,10 +444,16 @@ export const routeBuildOutputOptions = {
  * import a few icons by name. Rolldown puts a module and everything it re-exports in the same place,
  * so the whole icon set (440 KB) joined the start of the app page, where Rollup left it for the moment
  * an icon was asked for. That `import()` now loads a copy of the package of its own, and the start
- * keeps only the icons it uses. Only for a package that holds no state: a copy of one with a React
- * context or a store would not see the other's.
+ * keeps only the icons it uses.
+ *
+ * Recharts is the same: CopilotKit's chart and the app's A2UI chart load it whole when a chart is
+ * drawn, and the usage report imports a few charts by name, so every chart Recharts has (Sankey,
+ * Treemap, Funnel...) joined what the chat page loads. Recharts keeps state in React contexts, so a
+ * copy works only where everything one chart is built from comes from the same copy: both whole loads
+ * build their chart from the module they loaded, and nothing passes a part of one copy into the other.
+ * Before adding a package here, check that of each of its `import()`s.
  */
-const STATELESS_PACKAGES_LOADED_WHOLE = ["lucide-react"];
+const PACKAGES_LOADED_WHOLE = ["lucide-react", "recharts"];
 const OWN_COPY = "?loaded-whole";
 
 export function ownCopyForWholeLoads(packages: readonly string[]): Plugin {
@@ -505,7 +511,7 @@ export default defineConfig({
     tailwindcss(),
     sharedZodSettings(),
     lookbehindFreeMarkdown(),
-    ownCopyForWholeLoads(STATELESS_PACKAGES_LOADED_WHOLE),
+    ownCopyForWholeLoads(PACKAGES_LOADED_WHOLE),
   ],
   resolve: {
     alias: {
