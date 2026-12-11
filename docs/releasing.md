@@ -14,14 +14,27 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    for the person deciding whether to upgrade. Anything the API deprecated since the last release
    must be in the notes, under "Before upgrading", with its sunset; the release refuses to write a
    changelog that doesn't list one ([api/README.md](../api/README.md#deprecating)).
-3. Run it again without `dry_run`. Leave `kind` as `stable`.
+3. Cut it with one command, as yourself: `bash scripts/release-cut.sh patch` (or `minor`, `major`).
+   It runs Create release PR without `dry_run` (`kind` stays `stable`), starts the release PR's
+   checks as you by closing and reopening it (a pull request a workflow opens starts none), turns
+   on auto-merge as you, and stays until the release PR has merged. It has to be you, not a
+   workflow: a merge made with a workflow's token starts no workflow, and the publish runs on that
+   merge. By hand it is the same four steps: run Create release PR, close and reopen the pull
+   request it opens, `gh pr merge <number> --auto --squash`, and wait.
 4. Review the pull request it opens. It updates `package.json`, writes the notes into
    [CHANGELOG.md](../CHANGELOG.md) under `## X.Y.Z`, below an empty `## Unreleased`, moves the
    desktop Cargo package/lockfile to the same version, and pins `backend-images.env` to `vX.Y.Z`, so a checkout of the release runs the
    OpenBot server, computer and supervisor images of that release. Those images must be published
    at `vX.Y.Z` before it merges, with their release files (`ghcr.io/copilotkit/openbot:charts-vX.Y.Z`),
    which carry the two Helm charts and the name of the last migration. Tauri reads its version directly from the root `package.json`.
-5. Merge it. That is the publish. After a stable release, the publish workflow opens a PR that puts
+   Its `release freeze` check waits for them, read the way the publish reads them
+   (`scripts/release-images.ts`, and the signature through `scripts/release-files.sh --check`), and
+   passes the moment they are there; if they take longer than it waits, Release freeze runs it again
+   once they are, and the release PR's Desktop upgrade too. Nobody can merge it before them, admins
+   included.
+5. It merges itself once every required check passes. That is the publish. Auto-merge does not
+   wait for the smoke journey on the pull request's checklist: run it while the images are being
+   published. After a stable release, the publish workflow opens a PR that puts
    `main` back in `backend-images.env`, so main runs the images built from main again. A PR opened
    by a workflow starts no CI, so push an empty commit to its `main-images/vX.Y.Z` branch, or close
    and reopen it, and merge it once its checks pass.
@@ -171,12 +184,31 @@ When it runs:
 
 - pull requests and pushes to `main` that touch the desktop run only **Updater regressions
   (no Apple access)**. It holds no secrets.
-- every release starts it. As soon as `publish-release.yml` has created the tag and the release,
-  right after the images, it dispatches this workflow on the tag with `signing-mode: developer-id`
-  and `release-tag` set to that version, so signing builds while the rest of the publish run
-  finishes. The tag alone would not start it, because GitHub starts no workflow from a push made
-  with `GITHUB_TOKEN`; a `workflow_dispatch` is the exception. The run still waits for a required
-  reviewer of the `macos-signing` environment to approve it.
+- a stable release is signed at its cut. As soon as Create release PR has opened the release PR,
+  it starts [Release signing](../.github/workflows/release-signing.yml) on the PR's branch,
+  `release/publish/vX.Y.Z`. That one run calls this workflow and Desktop Windows signing, so the
+  Mac and Windows builds are signed and notarized while the release's images are built and
+  published. Every job in it that waits for an approval (the two Mac builds, the Windows build and
+  its updater signature) needs no other job, so they all wait from the start of the run and **one
+  review approves them all**: open the run and approve both environments at once. The approval is
+  still each environment's own reviewers'. A build on that branch is a release build of the
+  version the branch names, and package.json must carry the same version
+  ([`scripts/release-build-kind.sh`](../scripts/release-build-kind.sh)). It attaches nothing.
+  Once the release exists, Publish release's `signed installers` job finds that run, checks the
+  commit it signed has exactly the release commit's tree (git's hash of every file, by
+  [`scripts/release-signed-at-cut.ts`](../scripts/release-signed-at-cut.ts)), waits for it if it is
+  still signing, and attaches its installers with the same scripts the signing runs use. The
+  installers carry the release PR's commit as theirs in About OpenBot: the same files as the
+  release commit, a different commit.
+- otherwise publishing starts it from the tag: a candidate or beta (its signed build is pinned to
+  the images it is published with), a release PR changed after its cut, or a signing run at the
+  cut that failed. `signed installers` dispatches this workflow on the tag with
+  `signing-mode: developer-id` and `release-tag` set to that version. The tag alone would not start
+  it, because GitHub starts no workflow from a push made with `GITHUB_TOKEN`; a `workflow_dispatch`
+  is the exception. The run still waits for a required reviewer of the `macos-signing` environment
+  to approve it.
+- the signing jobs start beside the regressions, not after them. Nothing is attached until the
+  regressions have passed.
 - off a pull request, the regressions do not run again on a tree they already passed on by
   themselves, in a run of this workflow (the release PR's, for a release):
   [`scripts/job-passed-on-tree.ts`](../scripts/job-passed-on-tree.ts) looks first, and signing
@@ -328,9 +360,10 @@ On Windows the updater installs the NSIS installer itself, so the file a person 
 file the updater installs are the same signed `-setup.exe`. Its updater signature is made after
 Authenticode signing, over exactly those bytes, by the **Sign the installer for the updater** job
 of [Desktop Windows signing](windows-signing.md#updates). The updater key lives only in the
-`macos-signing` environment, so that job runs there: a Windows release run asks for a
-`windows-signing` approval to build and sign, then a `macos-signing` approval to sign for the
-updater. The job signs with `tauri signer sign`, the same signing `tauri build` does for the Mac
+`macos-signing` environment, so that job runs there. It needs no other job, so its
+`macos-signing` approval is asked for at the start of the run, beside the `windows-signing` one for
+the build, and one review approves both; approved, it waits for the build
+([`scripts/wait-for-job.sh`](../scripts/wait-for-job.sh)). The job signs with `tauri signer sign`, the same signing `tauri build` does for the Mac
 archives, checks the signature against `plugins.updater.pubkey` with minisign, and the attach job
 uploads `OpenBot_<version>_x64-setup.exe.sig` and lists the installer in `latest.json`.
 
@@ -1068,6 +1101,11 @@ Then, in order:
   `release-charts.json` (both charts with their addresses and checksums) and the provenance bundle
   (`release-provenance.sigstore.json`) as assets. A candidate or beta is marked as a
   prerelease and never Latest. A stable release is published not Latest, with no installers yet
+- for a stable release signed at its cut (see
+  [Signed Mac builds](#signed-mac-builds-and-the-updater)), `signed installers` attaches the
+  Windows installer and its updater signature, then the Mac `.dmg` files and archives, lists them
+  all in `latest.json`, and marks the release Latest when `verify` decided it becomes Latest. The
+  steps below are for every other release
 - [Desktop macOS signing](#signed-mac-builds-and-the-updater) is dispatched on the tag straight
   away. It waits for a `macos-signing` reviewer, then builds both Macs and attaches the signed `.dmg`
   files to the release, under both names. For a stable release it also attaches the updater

@@ -9,7 +9,13 @@
         "bun scripts/release-freeze.ts check <pull request>",
         "bun scripts/release-freeze.ts sweep"
       ],
-      "files": ["scripts/release-freeze.ts", "scripts/gh.ts", "scripts/gh.sh"]
+      "files": [
+        "scripts/release-freeze.ts",
+        "scripts/gh.ts",
+        "scripts/gh.sh",
+        "scripts/release-images.ts",
+        "scripts/fetch-retry.ts"
+      ]
     },
     {
       "name": "stop-run",
