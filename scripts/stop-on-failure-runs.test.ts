@@ -10,7 +10,7 @@
  * - A run that starts after the head failed elsewhere cancels itself before its work.
  * - Nobody else's runs: another pull request on the same commit, a fork, an older commit.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -25,6 +25,9 @@ import {
   type Step,
   stepEnv,
 } from "./fake-gh-runs";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (370 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const REPOSITORY = "CopilotKit/OpenBot";

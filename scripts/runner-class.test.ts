@@ -556,7 +556,7 @@ describe("Stop a run runs on the reserved runner every stop passes it", () => {
       const c = { run: READY, file, vars: VARIABLES };
       expect(evaluate(step.with?.runner, c)).toBe(RESERVED.linux);
       expect(evaluate(step.with?.runner, { ...c, vars: {} })).toBe(
-        "depot-ubuntu-24.04",
+        "depot-ubuntu-24.04-4",
       );
     },
   );

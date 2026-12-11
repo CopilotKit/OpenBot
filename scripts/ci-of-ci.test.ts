@@ -4,11 +4,14 @@
  * (`grep -rl '\.github' tests scripts`) missed a test that pins a workflow's runners, and main went
  * red on a CI-only change; here it would miss app/ and desktop/.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checks, ciOfCi } from "./ci-of-ci";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (1,345 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 let dir: string | undefined;

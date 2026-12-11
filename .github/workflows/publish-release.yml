@@ -30,7 +30,7 @@ jobs:
   # because a commit message is something anybody can write.
   metadata:
     name: classify
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15 # reads the release, in seconds
     permissions:
       contents: read
@@ -126,7 +126,7 @@ jobs:
     name: release refs
     needs: metadata
     if: needs.metadata.outputs.is_release == 'true'
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # two API calls per ref
     permissions:
       contents: write
@@ -314,7 +314,7 @@ jobs:
     name: checks needed
     needs: [metadata, verify]
     if: needs.metadata.outputs.is_release == 'true'
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     # The decision waits up to 10 minutes for CI still running on a commit that would stand in
     # (MAX_WAIT_SECONDS in the script), then the release-file checks below run.
     timeout-minutes: 20

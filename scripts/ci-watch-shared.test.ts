@@ -11,7 +11,7 @@
  *
  * Synthetic workflows and budgets throughout: the rules, not any one repository's numbers.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   cpSync,
@@ -32,6 +32,9 @@ import {
   total,
 } from "./ci-budget";
 import { aggregate } from "./ci-watch";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (643 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const work = mkdtempSync(join(tmpdir(), "ci-watch-shared-"));

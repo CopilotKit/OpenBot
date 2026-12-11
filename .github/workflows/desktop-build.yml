@@ -142,7 +142,9 @@ jobs:
       - name: Name the runner image
         id: image
         if: matrix.platform == 'linux' && inputs.channel != 'release'
-        run: echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+        # Depot's image names its version "dev" on every build, so the installed packages name it
+        # too: the key moves when the image does, on either provider.
+        run: echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}-$(dpkg-query -W | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
       - name: Cache the Linux system libraries
         if: matrix.platform == 'linux' && inputs.channel != 'release'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

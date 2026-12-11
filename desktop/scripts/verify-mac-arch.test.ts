@@ -5,7 +5,7 @@
  *
  * Needs a Mac (`cc -arch`, `lipo`); elsewhere it skips. Desktop macOS signing runs it on macos-15.
  */
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   copyFileSync,
   mkdirSync,
@@ -15,6 +15,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (1,121 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const script = join(import.meta.dir, "verify-mac-arch.sh");
 const onMac = process.platform === "darwin";

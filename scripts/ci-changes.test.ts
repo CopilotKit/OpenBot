@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -32,6 +32,9 @@ import {
   testedCheckout,
   WEBKIT_SHARDS,
 } from "./ci-changes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (4,299 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(25_000);
 
 const ROOT = join(import.meta.dir, "..");
 

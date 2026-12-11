@@ -1,4 +1,10 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import {
   chmodSync,
   mkdirSync,
@@ -9,6 +15,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (127 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 // The runner image smoke run's report, run as the workflow runs it, against a stand-in for gh that
 // answers `issue list` the way gh does and records every call. One open `runner-image` issue at
