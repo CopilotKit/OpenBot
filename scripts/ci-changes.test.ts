@@ -199,8 +199,37 @@ file="$F/responses/\${endpoint//[^A-Za-z0-9._-]/_}$slurp.json"
 cat "$file"
 `;
 
+/**
+ * How many runs of the CLI go at once. Side by side, a test of several states takes a few runs'
+ * time rather than their sum; more at once would be a burst of processes that starves the test
+ * files a CI runner runs beside this one (the guards job runs four groups of files in parallel).
+ */
+const CLI_RUNS_AT_ONCE = 3;
+let cliRuns = 0;
+const waitingForARun: (() => void)[] = [];
+
+/** Holds one of the CLI's places until `work` ends, waiting for one if all are taken. */
+async function inACliPlace<T>(work: () => Promise<T>): Promise<T> {
+  if (cliRuns < CLI_RUNS_AT_ONCE) cliRuns++;
+  else await new Promise<void>((resolve) => waitingForARun.push(resolve));
+  try {
+    return await work();
+  } finally {
+    // The place passes straight to the next waiting run, or is given back.
+    const next = waitingForARun.shift();
+    if (next) next();
+    else cliRuns--;
+  }
+}
+
 /** Runs the real Actions entry point with a local repository and recorded GitHub responses. */
-async function actionsDecision(options: {
+function actionsDecision(
+  options: Parameters<typeof runActionsDecision>[0],
+): Promise<Record<string, string>> {
+  return inACliPlace(() => runActionsDecision(options));
+}
+
+async function runActionsDecision(options: {
   event: "pull_request" | "push";
   responses: (sha: string, commits: string[]) => Record<string, unknown>;
   proof?: boolean | string;
@@ -1677,12 +1706,12 @@ async function silentRemoteIsCutAtTheDeadline(ghDelayMs?: number) {
 /**
  * Each state of the earlier run's `tests (changed files)` job: only a passing (or skipped) latest
  * attempt lets its fixed browser jobs stand in, and the current unlisted files run either way. The
- * states are independent runs of the CLI, so they run side by side: the test takes one run's time.
+ * states are independent runs of the CLI, so they run side by side (`CLI_RUNS_AT_ONCE`): the test
+ * takes a few runs' time, not seven.
  */
-async function partialResultsGovernFixedJobReuse(ghDelayMs?: number) {
-  const app = "app/tests/artifact-print-browser.test.ts";
-  const desktop = "desktop/src/unlisted.browser.test.ts";
-  const states = [
+async function partialResultsGovernFixedJobReuse(
+  ghDelayMs?: number,
+  states = [
     "failure",
     "cancelled",
     "missing",
@@ -1690,7 +1719,10 @@ async function partialResultsGovernFixedJobReuse(ghDelayMs?: number) {
     "success",
     "skipped",
     "retry",
-  ];
+  ],
+) {
+  const app = "app/tests/artifact-print-browser.test.ts";
+  const desktop = "desktop/src/unlisted.browser.test.ts";
   const results = await Promise.all(
     states.map((state) =>
       actionsDecision({
@@ -1801,7 +1833,12 @@ describe("the checkout a passing run proves", () => {
       await Promise.all([
         probeAsksTheLocalCloneOnly(LOADED_GH_CALL_MS),
         silentRemoteIsCutAtTheDeadline(LOADED_GH_CALL_MS),
-        partialResultsGovernFixedJobReuse(LOADED_GH_CALL_MS),
+        // One state of each outcome: not recovered, recovered, recovered by a failed-only rerun.
+        partialResultsGovernFixedJobReuse(LOADED_GH_CALL_MS, [
+          "failure",
+          "success",
+          "retry",
+        ]),
       ]);
     },
     CLI_OUTER_BOUND_MS * 2,
