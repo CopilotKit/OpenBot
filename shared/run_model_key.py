@@ -483,6 +483,13 @@ def install() -> None:
         return
     import importlib
 
+    # And a model's tagged reasoning taken out of its answer text, on every engine that wraps its
+    # app in `RunModelKey` (each one that calls Chat Completions), at the same place. See
+    # reasoning_tags.py.
+    import reasoning_tags
+
+    reasoning_tags.install()
+
     for name in ("httpx", "httpx2"):
         try:
             module = importlib.import_module(name)

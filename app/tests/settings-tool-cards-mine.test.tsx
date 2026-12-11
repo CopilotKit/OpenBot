@@ -174,6 +174,17 @@ async function connectionsListed() {
   ]);
   expect(card.getByText("Gmail")).toBeTruthy();
   expect(card.getByText("Needs attention. Reconnect it on Apps.")).toBeTruthy();
+  // The apps added for Dana that she hasn't connected, as Apps lists them: Not connected, Connect.
+  for (const [id, name] of [
+    ["google-drive", "Google Drive"],
+    ["composio-linear", "Linear"],
+  ] as const) {
+    const row = list.querySelector<HTMLElement>(`[data-own="${id}"]`);
+    if (!row) throw new Error(`no row for ${name}`);
+    expect(
+      within(row).getByRole("button", { name: `Connect ${name}` }),
+    ).toBeTruthy();
+  }
   expect(card.getByText("Anthropic")).toBeTruthy();
   expect(card.getByText("Nightly report")).toBeTruthy();
   expect(card.getByText(/Never used/)).toBeTruthy();

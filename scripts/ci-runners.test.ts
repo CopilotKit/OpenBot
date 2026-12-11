@@ -6,9 +6,12 @@ import { join } from "node:path";
 // runners are shared across the organization and its 16-core pool was saturated, so jobs waited
 // longer for a machine than they took to run (3-10 December 2026). Each job keeps the cores it had:
 //
-// - The few-second jobs a run waits on to start, or to report: Depot's 2-core runner. A pull
-//   request's cancelled run kept its `verify` (if: always()) queued for a runner on a busy pool, and
-//   that run held its concurrency group, so the newer run sat pending behind a run nobody wanted.
+// - The few-second jobs a run waits on to start, or to report: Depot's 4 cores, as GitHub's standard
+//   runner had. A pull request's cancelled run kept its `verify` (if: always()) queued for a runner
+//   on a busy pool, and that run held its concurrency group, so the newer run sat pending behind a
+//   run nobody wanted. On Depot's 2 cores `changes`, which every other job waits on, took 74 seconds
+//   where it took 28 on 4 (seven pull request runs each, 10 and 11 December 2026), so no job has
+//   fewer cores than it had.
 // - The light checks, which took as long on 4 cores as on 16 (24 hours of runs, 1 December 2026:
 //   format, lint, types 1.2 vs 1.1 minutes; API spec 1.6 vs 1.7; each python harness 0.9 vs 0.9;
 //   native types, compose config and the TypeScript engine under a minute on either; Desktop core
@@ -47,6 +50,7 @@ const SMALL: Record<string, string[]> = {
   ],
   "desktop.yml": ["changes", "app-failed"],
   "release-note.yml": ["release-note"],
+  "release-freeze-check.yml": ["check"],
 };
 
 const LIGHT: Record<string, string[]> = {
@@ -77,8 +81,8 @@ const LARGER: Record<string, string[]> = {
 describe("each job keeps its cores, on Depot", () => {
   for (const [file, ids] of Object.entries(SMALL))
     for (const id of ids)
-      test(`${file}: ${id} runs on Depot's small runner, a fork's on GitHub's`, () => {
-        expect(jobs(file)[id]?.["runs-on"]).toBe(ours("depot-ubuntu-24.04"));
+      test(`${file}: ${id} runs on Depot's 4 cores, a fork's on GitHub's`, () => {
+        expect(jobs(file)[id]?.["runs-on"]).toBe(ours("depot-ubuntu-24.04-4"));
       });
 
   for (const [file, ids] of Object.entries(LIGHT))
@@ -95,8 +99,28 @@ describe("each job keeps its cores, on Depot", () => {
         );
       });
 
-  test("ci-sweep.yml: the housekeeping sweep runs on Depot's small runner, never a standard one", () => {
-    expect(jobs("ci-sweep.yml").sweep?.["runs-on"]).toBe("depot-ubuntu-24.04");
+  test("ci-sweep.yml: the housekeeping sweep runs on Depot's 4 cores, never a standard one", () => {
+    expect(jobs("ci-sweep.yml").sweep?.["runs-on"]).toBe(
+      "depot-ubuntu-24.04-4",
+    );
+  });
+
+  test("no job has fewer cores than GitHub's standard runner gave it: none on Depot's 2-core runner", () => {
+    for (const file of readdirSync(join(ROOT, ".github/workflows"))) {
+      const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
+      expect({ file, two: /depot-ubuntu-24\.04(?![-\w.])/.test(text) }).toEqual(
+        {
+          file,
+          two: false,
+        },
+      );
+    }
+  });
+
+  test("release-freeze.yml: switching the release freeze runs on Depot's 4 cores", () => {
+    expect(jobs("release-freeze.yml").freeze?.["runs-on"]).toBe(
+      "depot-ubuntu-24.04-4",
+    );
   });
 
   test("no workflow names GitHub's 16-core pool any more", () => {

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   mkdtempSync,
@@ -8,6 +8,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (49 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 // verify names what failed, on the job and at the top of the run's summary. A pull request's run
 // stops at its first failure (.github/actions/stop-on-failure), and GitHub records the job that

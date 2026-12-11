@@ -81,7 +81,7 @@ if [ "$make_latest" = true ]; then
   done < <(printf '%s\n%s\n' latest.json "$required")
   if [ "${#missing[@]}" -eq 0 ]; then
     feed="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/release-feed.XXXXXX")"
-    gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$feed" --clobber
+    bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$feed" --clobber
     while IFS= read -r platform; do
       if ! lists "$feed/latest.json" "${RELEASE_TAG#v}" "$platform"; then
         missing+=("$platform in latest.json")
@@ -119,6 +119,10 @@ if [ "$make_latest" = true ]; then
       # here rather than by the release changing. It also runs every six hours in case this fails.
       gh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai."
+      # The release is Latest, so the freeze its cut put on main ends (scripts/release-freeze.ts
+      # sync, which lifts it only once this version or a newer one is Latest).
+      gh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync
+      echo "Started the release freeze's sync, which lets main take every pull request again."
       # A fresh install from an older installer lays out this release's server stack, which an
       # older app may not set up as it needs, so the installers of every older release go
       # (scripts/release-older-installers.sh). Their feeds, updater archives, image lists and
@@ -152,7 +156,7 @@ endpoint="$(jq -r '[.plugins.updater.endpoints[] | select(startswith("https://gi
 expected="${RELEASE_TAG#v}"
 for attempt in 1 2 3 4 5; do
   # The asset may have been uploaded seconds ago; give the download redirect a moment to catch up.
-  if curl -fsSL --retry 3 "$endpoint" -o feed.json; then
+  if curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 "$endpoint" -o feed.json; then
     unlisted=()
     while IFS= read -r platform; do
       if ! lists feed.json "$expected" "$platform"; then

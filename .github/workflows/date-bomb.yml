@@ -10,6 +10,11 @@ name: Date bomb
 #
 # A red leg is the job working: the fix goes in the test, never in this workflow.
 #
+# Each leg's tests run under a time limit (--limit) inside the job's: a leg that hangs is stopped,
+# its result names it as a tooling hang with what was still running, and its upload still runs.
+# Compilers and toolchains (cargo, rustc, go, cc and the like) run on the real clock; what they
+# build and run as a test runs on the moved one.
+#
 # Runs on a schedule and by hand only, never on a pull request.
 on:
   schedule:
@@ -28,21 +33,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The suite, as CI's `tests` shards run it, at each offset.
+  # The suite, as CI's `tests` shards run it, at each offset; and, 7 days ahead, with every test
+  # started at a moment around midnight UTC (scripts/date-bomb-time-of-day.ts). A run moved by whole
+  # days keeps the time of day it runs at, so a test that only fails near midnight needs these:
+  # 23:59:59 meets any step forward of a second or more, 00:00:01 any step back, and 23:58:30 a first
+  # step of a minute and a second step after it (a test that went red at 00:01 UTC on 11 December
+  # 2026: scripts/date-bomb.fixtures/same-day-a-minute-later.fixture.ts has its shape).
   tests:
-    name: tests (+${{ matrix.days }} days, shard ${{ matrix.shard }} of 5)
+    name: tests (+${{ matrix.when.days }} days${{ matrix.when.at && format(' at {0} UTC', matrix.when.at) || '' }}, shard ${{ matrix.shard }} of 5)
     if: github.repository == 'CopilotKit/OpenBot'
-    # The runner class, as ci.yml's (scripts/runner-class.test.ts): the shared 16-core pool, or the
-    # reserved runner for a run started by hand on main.
-    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04-16' }}"
+    # Depot's 16 cores, as ci.yml's (scripts/runner-class.test.ts).
+    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
     timeout-minutes: 25 # a CI shard is usually about 4 minutes
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        days: [7, 30]
         shard: [1, 2, 3, 4, 5]
+        when:
+          - { id: "7", days: 7, at: "" }
+          - { id: "30", days: 30, at: "" }
+          - { id: "7-235830", days: 7, at: "23:58:30" }
+          - { id: "7-235959", days: 7, at: "23:59:59" }
+          - { id: "7-000001", days: 7, at: "00:00:01" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,18 +74,21 @@ jobs:
         working-directory: desktop
       - uses: $/.github/actions/date-bomb
         with:
-          days: ${{ matrix.days }}
+          days: ${{ matrix.when.days }}
       - name: The suite, with the clock moved
         env:
-          DAYS: ${{ matrix.days }}
+          DAYS: ${{ matrix.when.days }}
+          AT: ${{ matrix.when.at }}
           SHARD: ${{ matrix.shard }}
         run: |
-          bun "$DATE_BOMB" run --days "$DAYS" --label "tests (shard $SHARD of 5)" \
+          at=()
+          if [ -n "$AT" ]; then at=(--at "$AT"); fi
+          bun "$DATE_BOMB" run --days "$DAYS" "${at[@]}" --label "tests (shard $SHARD of 5)" --limit 18 \
             --out "$RUNNER_TEMP/date-bomb/result.json" -- bun run test:ci
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: date-bomb-${{ matrix.days }}-tests-${{ matrix.shard }}
+          name: date-bomb-${{ matrix.when.id }}-tests-${{ matrix.shard }}
           path: ${{ runner.temp }}/date-bomb/result.json
           if-no-files-found: ignore
           retention-days: 7
@@ -121,7 +138,7 @@ jobs:
           DAYS: ${{ matrix.days }}
         run: |
           mapfile -t files < <(bun scripts/date-bomb.ts files .github/workflows/ci.yml app-browser)
-          bun "$DATE_BOMB" run --days "$DAYS" --label "app (real browser)" \
+          bun "$DATE_BOMB" run --days "$DAYS" --label "app (real browser)" --limit 20 \
             --out "$RUNNER_TEMP/date-bomb/result.json" -- \
             docker run --rm --ipc=host \
               --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
@@ -138,12 +155,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The one date-bomb issue, from every leg's result: 10 shards and 2 browser legs.
+  # The one date-bomb issue, from every leg's result: 25 shards (5 offsets and times of day) and 2
+  # browser legs.
   issue:
     name: date-bomb issue
     needs: [tests, browser]
     if: always() && github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 5
     concurrency:
       group: date-bomb-issue
@@ -160,5 +178,5 @@ jobs:
       - uses: $/.github/actions/date-bomb-file
         with:
           results: ${{ runner.temp }}/date-bomb-results
-          expect: "12"
+          expect: "27"
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}

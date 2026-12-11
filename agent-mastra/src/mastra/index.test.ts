@@ -1,9 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildOpenBotInstructions, openbotBaseInstructions } from "./index";
 import { normalizeChatCompletionChunk } from "./tool-call-index";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 type ModelCase = {
   name: string;
@@ -1013,6 +1016,81 @@ describe("OpenBot Mastra hands a tool call back to Gemini", () => {
       }
     }, 15_000);
   }
+});
+
+/**
+ * Gemma 4 on Google's OpenAI-compatible endpoint starts its answer with `<thought>…</thought>`. The
+ * endpoint below answers with what Google really sent (shared/fixtures/reasoning-tags), streamed
+ * or whole as asked, and the Bot's reply is the answer alone. See shared/reasoning-tags.ts.
+ */
+describe("OpenBot Mastra on a model that writes its thinking into its answer", () => {
+  const fixtures = join(
+    import.meta.dir,
+    "..",
+    "..",
+    "..",
+    "shared",
+    "fixtures",
+    "reasoning-tags",
+  );
+  test("gemma-4-31b-it: the reply is the answer, and the call asks for minimal thinking", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const google = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = await request.json();
+        asked.push(body);
+        return body.stream
+          ? new Response(
+              readFileSync(join(fixtures, "gemma-4-31b-it.stream.sse")),
+              { headers: { "content-type": "text/event-stream" } },
+            )
+          : new Response(readFileSync(join(fixtures, "gemma-4-31b-it.json")), {
+              headers: { "content-type": "application/json" },
+            });
+      },
+    });
+    try {
+      const { stdout, stderr, exitCode } = await runProbe(
+        [
+          Bun.argv[0],
+          "--no-env-file",
+          "-e",
+          [
+            'const { mastra } = await import("./agent-mastra/src/mastra/index.ts");',
+            'const agent = mastra.getAgent("openbot");',
+            'const whole = await agent.generate("Reply with the single word OK.");',
+            'const streamed = await agent.stream("Reply with the single word OK.");',
+            "let text = '';",
+            "for await (const piece of streamed.textStream) text += piece;",
+            "console.log(JSON.stringify({ whole: whole.text, streamed: text }));",
+          ].join("\n"),
+        ],
+        {
+          PATH: process.env.PATH ?? "/opt/homebrew/bin:/usr/bin:/bin",
+          MASTRA_TELEMETRY_DISABLED: "true",
+          DO_NOT_TRACK: "1",
+          NODE_ENV: "test",
+          BOT_PROVIDER: "openai",
+          BOT_MODEL: "gemma-4-31b-it",
+          OPENAI_API_KEY: "a-gemini-key",
+          OPENAI_BASE_URL: `${google.url.toString().replace(/\/+$/, "")}/v1beta/openai`,
+          ANTHROPIC_API_KEY: "",
+          ANTHROPIC_BASE_URL: "",
+        },
+        10_000,
+      );
+      if (exitCode !== 0)
+        throw new Error(`probe exited ${exitCode}\n${stdout}\n${stderr}`);
+      const reply = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}");
+      expect(reply).toEqual({ whole: "OK", streamed: "OK" });
+      expect(asked.length).toBeGreaterThan(0);
+      for (const body of asked) expect(body.reasoning_effort).toBe("minimal");
+    } finally {
+      await google.stop(true);
+    }
+  }, 15_000);
 });
 
 describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {

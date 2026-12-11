@@ -130,7 +130,13 @@ function packageOf(root: string, file: string): string {
 // A CI-only merge at head skips CI's own format, lint and type jobs, so `run` does them too, on the
 // files changed against the base: #1577 merged a test file biome then failed on main (10 December).
 
-export type Check = { name: string; ok: boolean; output: string };
+export type Check = {
+  name: string;
+  ok: boolean;
+  output: string;
+  /** What this machine could not check (a package not installed here), and how to make it. */
+  notes?: string[];
+};
 
 const TOOLS = join(import.meta.dir, "..", "node_modules", ".bin");
 const BIOME_FILES = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|jsonc|css)$/;
@@ -206,19 +212,37 @@ function spawn(cmd: string[], cwd: string, env: Record<string, string> = {}) {
   };
 }
 
-/** Format and lint, as the repository's own `format:check` and `lint` do, on the changed files. */
-function biome(root: string, files: string[]): Check {
-  const targets = files.filter((f) => BIOME_FILES.test(f));
+/** Whether any line from `from` to `to` is one the change wrote. */
+const touches = (
+  written: Set<number> | undefined,
+  from: number,
+  to: number,
+) => {
+  for (let n = from; n <= Math.max(from, to); n++)
+    if (written?.has(n)) return true;
+  return false;
+};
+
+/**
+ * Format and lint, as the repository's own `format:check` and `lint` do, on the changed files, and
+ * judged, like the types, only on the lines the change wrote: a file's older warnings or formatting
+ * do not fail a change that touched another of its lines (a comment sweep across many files did).
+ */
+function biome(root: string, changed: ReturnType<typeof changes>): Check {
+  const targets = changed.files.filter((f) => BIOME_FILES.test(f));
   if (!targets.length)
     return {
       name: "format and lint",
       ok: true,
       output: "no file biome reads changed",
     };
-  const run = spawn(
+  const problems: string[] = [];
+  // Lint, one diagnostic per line with its range (the GitHub reporter's annotations).
+  const lint = spawn(
     [
       join(TOOLS, "biome"),
-      "check",
+      "lint",
+      "--reporter=github",
       "--error-on-warnings",
       "--no-errors-on-unmatched",
       "--files-ignore-unknown=true",
@@ -226,7 +250,101 @@ function biome(root: string, files: string[]): Check {
     ],
     root,
   );
-  return { name: "format and lint", ok: run.code === 0, output: run.output };
+  let annotated = false;
+  for (const line of lint.output.split("\n")) {
+    const at =
+      /^::(?:error|warning) title=([^,]*),file=([^,]+),line=(\d+),endLine=(\d+)[^:]*::(.*)$/.exec(
+        line,
+      );
+    if (!at) continue;
+    annotated = true;
+    const file = relative(root, resolve(root, at[2] as string));
+    if (touches(changed.lines.get(file), Number(at[3]), Number(at[4])))
+      problems.push(`${file}:${at[3]} ${at[1]}: ${at[5]}`);
+  }
+  if (lint.code !== 0 && !annotated)
+    problems.push(
+      `biome lint stopped without a diagnostic:\n${lint.output.slice(-2000)}`,
+    );
+  // Format: what the formatter would rewrite, as line ranges of the file as it is.
+  for (const file of targets) {
+    const text = readFileSync(join(root, file), "utf8");
+    const formatted = Bun.spawnSync(
+      [join(TOOLS, "biome"), "format", `--stdin-file-path=${file}`],
+      {
+        cwd: root,
+        stdin: new TextEncoder().encode(text),
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const out = formatted.stdout.toString();
+    if (formatted.exitCode !== 0 || !out || out === text) continue;
+    const written = changed.lines.get(file);
+    const before = text.split("\n");
+    const after = out.split("\n");
+    // The lines the formatter keeps, matched from each end; what lies between is what it rewrites.
+    let start = 0;
+    while (
+      start < before.length &&
+      start < after.length &&
+      before[start] === after[start]
+    )
+      start++;
+    let end = 0;
+    while (
+      end < before.length - start &&
+      end < after.length - start &&
+      before[before.length - 1 - end] === after[after.length - 1 - end]
+    )
+      end++;
+    // Narrow the rewritten span to the lines that differ in it, one by one where they line up.
+    const span = before.slice(start, before.length - end);
+    const differing = span
+      .map((line, i) => ({ line, n: start + i + 1 }))
+      .filter(({ line }) => !after.includes(line))
+      .map(({ n }) => n);
+    const lines = differing.length ? differing : [start + 1];
+    const mine = lines.filter((n) => written?.has(n));
+    if (mine.length)
+      problems.push(
+        `${file}: lines ${mine.join(", ")} are not formatted (bunx biome format --write ${file})`,
+      );
+  }
+  return {
+    name: "format and lint",
+    ok: problems.length === 0,
+    output: problems.join("\n"),
+  };
+}
+
+/** A package a type error says is missing, when the change's package lists it but it is not installed here. */
+function notInstalled(
+  root: string,
+  file: string,
+  line: string,
+): string | undefined {
+  const m =
+    /error TS(?:2307|2688): Cannot find (?:module|type definition file for) '([^']+)'/.exec(
+      line,
+    );
+  const name = m ? packageName(m[1] as string) : undefined;
+  if (!name) return undefined;
+  const pkg = file ? packageOf(root, file) : root;
+  const listed = new Set([
+    ...declared(manifest(pkg)),
+    ...declared(manifest(root)),
+  ]);
+  const typesName = name.startsWith("@types/") ? name : `@types/${name}`;
+  if (!listed.has(name) && !listed.has(typesName)) return undefined;
+  const installed = [pkg, root].some(
+    (dir) =>
+      existsSync(join(dir, "node_modules", name)) ||
+      existsSync(join(dir, "node_modules", typesName)),
+  );
+  return installed
+    ? undefined
+    : `${name} (bun install${pkg === root ? "" : ` in ${relative(root, pkg)}`})`;
 }
 
 /** The nearest folder at or above a file, inside root, with a tsconfig.json; root if none. */
@@ -257,6 +375,7 @@ function types(root: string, changed: ReturnType<typeof changes>): Check {
   if (!groups.size)
     return { name: "types", ok: true, output: "no TypeScript changed" };
   const problems: string[] = [];
+  const skipped = new Set<string>();
   for (const [project, files] of groups) {
     const own = join(project, "tsconfig.json");
     const config = join(project, "tsconfig.ci-of-ci.json");
@@ -299,10 +418,18 @@ function types(root: string, changed: ReturnType<typeof changes>): Check {
       );
       for (const line of run.output.split("\n")) {
         const at = /^(\S[^(]*)\((\d+),\d+\): error TS\d+/.exec(line);
-        if (at) {
-          const file = relative(root, resolve(root, at[1] as string));
-          if (changed.lines.get(file)?.has(Number(at[2]))) problems.push(line);
-        } else if (/error TS\d+/.test(line)) problems.push(line);
+        const file = at ? relative(root, resolve(root, at[1] as string)) : "";
+        if (!at && !/error TS\d+/.test(line)) continue;
+        if (at && !changed.lines.get(file)?.has(Number(at[2]))) continue;
+        // A package the change's package lists but this machine has not installed is not a defect
+        // of the change: say what to install, and do not fail on it.
+        const missing = notInstalled(
+          root,
+          file || relative(root, join(project, "x.ts")),
+          line,
+        );
+        if (missing) skipped.add(missing);
+        else problems.push(line);
       }
       if (run.code !== 0 && !/error TS\d+/.test(run.output))
         problems.push(
@@ -316,6 +443,7 @@ function types(root: string, changed: ReturnType<typeof changes>): Check {
     name: "types",
     ok: problems.length === 0,
     output: problems.join("\n"),
+    notes: [...skipped].map((what) => `not checked here: install ${what}`),
   };
 }
 
@@ -412,12 +540,11 @@ function aliases(root: string, file: string): string[] {
   const found: string[] = [];
   let config: string | undefined = join(projectOf(root, file), "tsconfig.json");
   for (let depth = 0; config && existsSync(config) && depth < 5; depth++) {
-    const json = JSON.parse(
-      readFileSync(config, "utf8")
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/(^|[^:"])\/\/.*$/gm, "$1")
-        .replace(/,(\s*[}\]])/g, "$1"),
-    ) as { extends?: string; compilerOptions?: { paths?: object } };
+    // JSON with comments and trailing commas, as TypeScript reads it.
+    const json = Bun.JSONC.parse(readFileSync(config, "utf8")) as {
+      extends?: string;
+      compilerOptions?: { paths?: object };
+    };
     found.push(
       ...Object.keys(json.compilerOptions?.paths ?? {}).map((key) =>
         key.replace(/\*$/, ""),
@@ -498,7 +625,7 @@ function packageTypechecks(root: string, files: string[]): Check[] {
 export function checks(root: string, base: string): Check[] {
   const changed = changes(root, base);
   return [
-    biome(root, changed.files),
+    biome(root, changed),
     dependencies(root, changed.files),
     types(root, changed),
     ...packageTypechecks(root, changed.files),
@@ -543,6 +670,7 @@ if (import.meta.main) {
         process.stderr.write(`${check.output}\n`);
         failed = true;
       }
+      for (const note of check.notes ?? []) process.stderr.write(`${note}\n`);
     }
     process.exit(failed ? 1 : 0);
   }

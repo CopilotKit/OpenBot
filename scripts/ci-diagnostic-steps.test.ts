@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -12,6 +12,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (351 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * FOUND ON CI (2026-12-10): an end-to-end job whose 18 journeys all passed went red on the step that
@@ -174,7 +177,7 @@ const REQUIRED: Record<string, string> = {
     "the integration it proposes",
   ".github/workflows/ci.yml | budget | bun scripts/ci-budget.ts":
     "the CI budget's gate: a pull request that costs more than its budget fails here",
-  ".github/workflows/date-bomb.yml | tests | actions/upload-artifact date-bomb-${{ matrix.days }}-tests-${{ matrix.shard }}":
+  ".github/workflows/date-bomb.yml | tests | actions/upload-artifact date-bomb-${{ matrix.when.id }}-tests-${{ matrix.shard }}":
     "the leg's result, which the date-bomb issue is written from: a leg without one keeps the night red",
   ".github/workflows/date-bomb.yml | browser | actions/upload-artifact date-bomb-${{ matrix.days }}-browser":
     "the leg's result, which the date-bomb issue is written from: a leg without one keeps the night red",

@@ -48,9 +48,15 @@ export type ConnectionRow = {
    */
   notConnected?: boolean;
   /**
-   * Somebody added this app by its address, so it is listed under Your apps whatever state it is in,
-   * never only under Browse apps. Browse apps is the directory where one is on offer, and the
-   * directory never lists a server added by its address, so a row left to it was on no list at all.
+   * Somebody added this app here (an admin, or anybody while apps are open), so it is listed under
+   * Your apps whatever state it is in, never only under Browse apps: from the catalogue, from the
+   * directory, or by its address. Browse apps keeps the apps nobody has added.
+   *
+   * FOUND IN DOGFOODING (Deerfield, 1.2.9): an app an admin turned on for everybody was on a member's
+   * own list only once they connected it, and until then it sat among the apps nobody had added, so
+   * nobody knew it was there for them. Claude's Team plan lists a connector the owner added in every
+   * member's Connectors, with Connect; ChatGPT Business lists the apps an admin enabled, and the
+   * member connects one there.
    */
   added?: true;
   /**
@@ -158,6 +164,7 @@ export function connectionRows(input: {
         summary: entry.summary,
         state: state(entry.key),
         notConnected: !input.connected.has(entry.key),
+        added: true,
         mark: { kind: "catalogue", key: entry.key },
       }),
     ),
@@ -176,6 +183,7 @@ export function connectionRows(input: {
               : server.summary,
           state: state(server.id),
           notConnected: !input.connected.has(server.id),
+          added: true,
           mark: { kind: "logo", logo: server.logo },
         }),
       ),
@@ -200,10 +208,9 @@ export function connectionRows(input: {
 
 /**
  * Whether a row belongs under Your apps rather than Browse apps: one in use (connected, to
- * reconnect, or the organization's), and every server somebody added by its address, in whatever
- * state it is in. An added server that still needs your sign-in is listed with Connect, as Claude's
- * custom connectors are, rather than left to Browse apps, which never lists it where there is a
- * directory.
+ * reconnect, or the organization's), and every app somebody added here, in whatever state it is in.
+ * An added app that still needs your sign-in is listed with Not connected and Connect, as Claude's
+ * connectors are, rather than left among the apps nobody has added.
  */
 export function isYours(row: ConnectionRow): boolean {
   return row.state !== "available" || row.added === true;
@@ -327,6 +334,8 @@ function personalAppRow(
       action: "connect",
       notConnected:
         input.added.has(entry.key) && !input.connected.has(entry.key),
+      // Added and not connected yet: under Your apps, as every app added here is (`added`).
+      ...(input.added.has(entry.key) ? { added: true as const } : {}),
     };
   return {
     ...base,

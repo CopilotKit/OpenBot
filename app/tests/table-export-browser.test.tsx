@@ -219,23 +219,17 @@ async function open(
   return page;
 }
 
-/** Lets what fades in finish, so two pages are read at rest. */
+/** Brings what fades in to its end, so two pages are read at rest. */
 function settle(page: Page) {
   return page.evaluate(async () => {
     await document.fonts.ready;
-    await Promise.race([
-      Promise.all(
-        document
-          .getAnimations()
-          .filter(
-            (animation) =>
-              animation.effect?.getComputedTiming().endTime !==
-              Number.POSITIVE_INFINITY,
-          )
-          .map((animation) => animation.finished.catch(() => {})),
-      ),
-      new Promise((done) => setTimeout(done, 3000)),
-    ]);
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
   });
 }
 

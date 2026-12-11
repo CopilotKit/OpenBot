@@ -5,9 +5,12 @@
  * release merged onto, which still said v1.2.4, so 1.2.5 and 1.2.6 put main back on v1.2.4's images.
  * The line is now always `main`, from the release's own copy, with the rest of the file kept.
  */
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (75 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 const script = join(root, "scripts/release-main-images.sh");

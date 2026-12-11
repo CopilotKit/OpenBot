@@ -1,10 +1,13 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import {
   intelligenceApiOrigin,
   learningSessionOrigin,
   type SetupBrowser,
   setupSelfHostedLearning,
 } from "./self-hosted-learning";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (5 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const apiUrl = "https://intelligence.example";
 const path = "/api/learning/projects/12/containers";

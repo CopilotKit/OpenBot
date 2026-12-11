@@ -9,7 +9,7 @@
  * them, so a change to the graph, the rules or the tree that would narrow a pull request wrongly
  * fails here. The last test runs the real entry point in a repository of its own.
  */
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   mkdirSync,
@@ -23,6 +23,7 @@ import { dirname, join } from "node:path";
 import {
   buildTestGraph,
   entryModules,
+  readTsconfig,
   undeclaredComputedReads,
 } from "./ci-affected";
 import {
@@ -33,6 +34,9 @@ import {
   type PullRequest,
   SUITE_RULE,
 } from "./ci-changes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (925 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -87,6 +91,12 @@ const realGraph = () => {
   );
   return graph;
 };
+
+// The graph of the whole checkout, built once before any test rather than inside the first: in
+// #3279's test it pushed that test to 5,003 ms on a busy runner, past bun's default of 5 seconds.
+beforeAll(() => {
+  realGraph();
+}, 60_000);
 
 const ALL_CHECKS = [...CI_RULES, SUITE_RULE].flatMap((rule) => rule.checks);
 
@@ -315,6 +325,24 @@ describe("what runs each job whole", () => {
     expect(decision.run.suite).toBe(true);
     expect(decision.run.app_browser).toBe(true);
     expect(decision.run.app_browser_webkit).toBe(true);
+  });
+
+  test("every tsconfig is read as TypeScript reads it, comments and all, so its aliases resolve", () => {
+    const configs = listed("tsconfig*.json", "**/tsconfig*.json");
+    expect(configs).toContain("app/tsconfig.json");
+    for (const config of configs) {
+      expect({
+        config,
+        read: readTsconfig(join(ROOT, config)) !== undefined,
+      }).toEqual({
+        config,
+        read: true,
+      });
+    }
+    const app = readTsconfig(join(ROOT, "app/tsconfig.json")) as {
+      compilerOptions?: { paths?: Record<string, string[]> };
+    };
+    expect(app.compilerOptions?.paths?.["@/*"]).toEqual(["./src/*"]);
   });
 
   test("no passing commit to compare with: each job whole", () => {

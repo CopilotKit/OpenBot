@@ -127,6 +127,24 @@ function readJson(path: string): Record<string, unknown> | undefined {
   }
 }
 
+/**
+ * A tsconfig.json, read as TypeScript reads it: JSON with comments and trailing commas. Read as
+ * plain JSON, a comment in one made it unreadable, its `@/*` alias resolved nothing, and a change
+ * to the app narrowed to a fraction of the tests it reaches.
+ */
+export function readTsconfig(
+  path: string,
+): Record<string, unknown> | undefined {
+  try {
+    return Bun.JSONC.parse(readFileSync(path, "utf8")) as Record<
+      string,
+      unknown
+    >;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The workspaces the root package.json declares, by package name. */
 function workspaces(root: string): Workspace[] {
   const pkg = readJson(join(root, "package.json"));
@@ -148,7 +166,7 @@ function aliasesFor(root: string) {
     const hit = cache.get(dir);
     if (hit) return hit;
     let found: [string, string][] = [];
-    const config = readJson(join(root, dir, "tsconfig.json"));
+    const config = readTsconfig(join(root, dir, "tsconfig.json"));
     const options = config?.compilerOptions as
       | { paths?: Record<string, string[]>; baseUrl?: string }
       | undefined;
