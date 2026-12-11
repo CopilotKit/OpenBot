@@ -100,21 +100,40 @@ const PROVIDERS: Provider[] = [
   },
 ];
 
-type Step = { text?: string; calls?: { id: string; name: string; args: Record<string, unknown> }[] };
+type Step = {
+  text?: string;
+  calls?: { id: string; name: string; args: Record<string, unknown> }[];
+};
 
 /** What the model answers, call by call, in the order the engine asks. */
 const SCRIPT: Step[] = [
   // Run 1: it looks for a tool it does not have.
-  { calls: [{ id: "call-search", name: "search_tools", args: { query: "email" } }] },
+  {
+    calls: [
+      { id: "call-search", name: "search_tools", args: { query: "email" } },
+    ],
+  },
   // Run 2: the found tool is offered; two calls at once.
   {
     calls: [
       { id: "call-paris", name: "get_weather", args: { city: "Paris" } },
-      { id: "call-email", name: "send_email", args: { to: "a@example.com", body: "Hi" } },
+      {
+        id: "call-email",
+        name: "send_email",
+        args: { to: "a@example.com", body: "Hi" },
+      },
     ],
   },
   // Run 3: a recall the engine answers itself, then a call of the caller's in the same run.
-  { calls: [{ id: "call-recall", name: "recall_earlier_results", args: { call_id: "call-paris" } }] },
+  {
+    calls: [
+      {
+        id: "call-recall",
+        name: "recall_earlier_results",
+        args: { call_id: "call-paris" },
+      },
+    ],
+  },
   { calls: [{ id: "call-rome", name: "get_weather", args: { city: "Rome" } }] },
   // Runs 4 and 5: still nothing said to the person, so the reminder comes due.
   { calls: [{ id: "call-oslo", name: "get_weather", args: { city: "Oslo" } }] },
@@ -122,14 +141,20 @@ const SCRIPT: Step[] = [
   // Run 6: the turn's answer.
   { text: "Paris is sunny, the email is sent." },
   // Turn 2, run 7: a line and a call.
-  { text: "Checking tomorrow.", calls: [{ id: "call-tomorrow", name: "get_weather", args: { city: "Paris" } }] },
+  {
+    text: "Checking tomorrow.",
+    calls: [
+      { id: "call-tomorrow", name: "get_weather", args: { city: "Paris" } },
+    ],
+  },
   // Run 8: the answer.
   { text: "Tomorrow is rainy." },
 ];
 
 function turnFor(provider: Provider, index: number): Turn {
   const step = SCRIPT[index];
-  if (!step) return { status: 500, body: { error: { message: `no step ${index}` } } };
+  if (!step)
+    return { status: 500, body: { error: { message: `no step ${index}` } } };
   return {
     ...(step.text ? { text: step.text } : {}),
     ...(step.calls
@@ -141,7 +166,11 @@ function turnFor(provider: Provider, index: number): Turn {
         }
       : {}),
     ...(provider.thinks
-      ? { thinking: [{ thinking: `Thinking ${index}.`, signature: `thought-${index}` }] }
+      ? {
+          thinking: [
+            { thinking: `Thinking ${index}.`, signature: `thought-${index}` },
+          ],
+        }
       : {}),
   };
 }
@@ -150,7 +179,8 @@ function turnFor(provider: Provider, index: number): Turn {
 function results(events: Event[]): Record<string, unknown>[] {
   const finished = events.find((event) => event.type === "RUN_FINISHED");
   const pending =
-    (finished?.outcome as { pendingToolCallIds?: string[] } | undefined)?.pendingToolCallIds ?? [];
+    (finished?.outcome as { pendingToolCallIds?: string[] } | undefined)
+      ?.pendingToolCallIds ?? [];
   return pending.map((id) => ({
     id: `result-${id}`,
     role: "tool",
@@ -166,7 +196,9 @@ function results(events: Event[]): Record<string, unknown>[] {
 
 /** The whole conversation, run after run, as the server drives it. */
 async function converse(provider: Provider): Promise<Recorded[]> {
-  const fake = await fakeProvider((_request, index) => turnFor(provider, index));
+  const fake = await fakeProvider((_request, index) =>
+    turnFor(provider, index),
+  );
   try {
     await withEngine({ env: provider.env(fake.base) }, async (base) => {
       let input = conversation({
@@ -176,19 +208,31 @@ async function converse(provider: Provider): Promise<Recorded[]> {
       for (let runIndex = 1; runIndex <= 8; runIndex += 1) {
         const { status, events } = await run(base, input);
         assert.equal(status, 200);
-        assert.equal(events.at(-1)?.type, "RUN_FINISHED", `${provider.name} run ${runIndex}`);
+        assert.equal(
+          events.at(-1)?.type,
+          "RUN_FINISHED",
+          `${provider.name} run ${runIndex}`,
+        );
         const thread = await threadAfter(input, events);
         const answered = results(events);
-        const found = answered.some((message) => message.toolCallId === "call-search");
+        const found = answered.some(
+          (message) => message.toolCallId === "call-search",
+        );
         const messages: unknown[] = [...thread, ...answered];
         // Turn 2 starts after run 6's answer.
         if (runIndex === 6)
-          messages.push({ id: "u3", role: "user", content: "And tomorrow? SECOND_TURN_MARKER" });
+          messages.push({
+            id: "u3",
+            role: "user",
+            content: "And tomorrow? SECOND_TURN_MARKER",
+          });
         input = {
           ...input,
           runId: `run-${runIndex + 1}`,
           messages,
-          tools: found ? [...(input.tools as unknown[]), FOUND_TOOL] : input.tools,
+          tools: found
+            ? [...(input.tools as unknown[]), FOUND_TOOL]
+            : input.tools,
         };
       }
     });
@@ -203,10 +247,21 @@ const FIXTURES = new URL("./fixtures/sent-requests/", import.meta.url);
 for (const provider of PROVIDERS) {
   test(`${provider.name}: every request of a two-turn conversation with a tool search and a recall is sent as recorded`, async () => {
     const requests = await converse(provider);
-    assert.equal(requests.length, SCRIPT.length, "one request per scripted answer");
+    assert.equal(
+      requests.length,
+      SCRIPT.length,
+      "one request per scripted answer",
+    );
     for (const request of requests)
-      assert.equal(request.refused, undefined, `${provider.name}: the provider refused a request`);
-    const sent = requests.map((request) => ({ path: request.path, body: request.body }));
+      assert.equal(
+        request.refused,
+        undefined,
+        `${provider.name}: the provider refused a request`,
+      );
+    const sent = requests.map((request) => ({
+      path: request.path,
+      body: request.body,
+    }));
     const file = new URL(`${provider.name}.json`, FIXTURES);
     if (process.env.UPDATE_SENT_REQUESTS === "1")
       writeFileSync(file, `${JSON.stringify(sent, null, 2)}\n`);
@@ -215,10 +270,15 @@ for (const provider of PROVIDERS) {
       body: Record<string, unknown>;
     }[];
     // Each body went out as compact JSON, so the same keys in the same order is the same bytes.
-    for (const request of requests) assert.equal(request.raw, JSON.stringify(request.body));
+    for (const request of requests)
+      assert.equal(request.raw, JSON.stringify(request.body));
     assert.equal(sent.length, recorded.length);
     for (const [index, request] of sent.entries()) {
-      assert.equal(request.path, recorded[index]!.path, `request ${index + 1}: path`);
+      assert.equal(
+        request.path,
+        recorded[index]!.path,
+        `request ${index + 1}: path`,
+      );
       assert.equal(
         JSON.stringify(request.body),
         JSON.stringify(recorded[index]!.body),

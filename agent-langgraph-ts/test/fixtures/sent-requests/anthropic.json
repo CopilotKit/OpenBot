@@ -16,9 +16,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           }
         },
         {
@@ -31,9 +29,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           }
         },
         {
@@ -77,9 +73,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": [
-              "search_tools"
-            ]
+            "exclude_tools": ["search_tools"]
           }
         ]
       },
@@ -131,9 +125,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           }
         },
         {
@@ -146,9 +138,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           }
         },
         {
@@ -164,10 +154,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           }
         },
         {
@@ -211,9 +198,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": [
-              "search_tools"
-            ]
+            "exclude_tools": ["search_tools"]
           }
         ]
       },
@@ -292,9 +277,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           }
         },
         {
@@ -307,9 +290,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           }
         },
         {
@@ -325,10 +306,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           }
         },
         {
@@ -372,9 +350,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": [
-              "search_tools"
-            ]
+            "exclude_tools": ["search_tools"]
           }
         ]
       },
@@ -494,9 +470,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           }
         },
         {
@@ -509,9 +483,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           }
         },
         {
@@ -527,10 +499,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           }
         },
         {
@@ -574,9 +543,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": [
-              "search_tools"
-            ]
+            "exclude_tools": ["search_tools"]
           }
         ]
       },
@@ -724,9 +691,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           }
         },
         {
@@ -739,9 +704,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           }
         },
         {
@@ -757,10 +720,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           }
         },
         {
@@ -804,9 +764,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": [
-              "search_tools"
-            ]
+            "exclude_tools": ["search_tools"]
           }
         ]
       },
@@ -980,9 +938,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           }
         },
         {
@@ -995,9 +951,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           }
         },
         {
@@ -1013,10 +967,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           }
         },
         {
@@ -1060,9 +1011,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": [
-              "search_tools"
-            ]
+            "exclude_tools": ["search_tools"]
           }
         ]
       },
@@ -1263,9 +1212,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           }
         },
         {
@@ -1278,9 +1225,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           }
         },
         {
@@ -1296,10 +1241,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           }
         },
         {
@@ -1343,9 +1285,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": [
-              "search_tools"
-            ]
+            "exclude_tools": ["search_tools"]
           }
         ]
       },
@@ -1573,9 +1513,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           }
         },
         {
@@ -1588,9 +1526,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           }
         },
         {
@@ -1606,10 +1542,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           }
         },
         {
@@ -1653,9 +1586,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": [
-              "search_tools"
-            ]
+            "exclude_tools": ["search_tools"]
           }
         ]
       },
@@ -1891,9 +1822,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           }
         },
         {
@@ -1906,9 +1835,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           }
         },
         {
@@ -1924,10 +1851,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           }
         },
         {
@@ -1971,9 +1895,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": [
-              "search_tools"
-            ]
+            "exclude_tools": ["search_tools"]
           }
         ]
       },

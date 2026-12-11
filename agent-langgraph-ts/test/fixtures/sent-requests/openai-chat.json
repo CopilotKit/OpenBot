@@ -17,9 +17,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             }
           }
         },
@@ -35,9 +33,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "query"
-              ]
+              "required": ["query"]
             }
           }
         },
@@ -104,9 +100,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             }
           }
         },
@@ -122,9 +116,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "query"
-              ]
+              "required": ["query"]
             }
           }
         },
@@ -143,10 +135,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "to",
-                "body"
-              ]
+              "required": ["to", "body"]
             }
           }
         },
@@ -232,9 +221,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             }
           }
         },
@@ -250,9 +237,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "query"
-              ]
+              "required": ["query"]
             }
           }
         },
@@ -271,10 +256,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "to",
-                "body"
-              ]
+              "required": ["to", "body"]
             }
           }
         },
@@ -392,9 +374,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             }
           }
         },
@@ -410,9 +390,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "query"
-              ]
+              "required": ["query"]
             }
           }
         },
@@ -431,10 +409,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "to",
-                "body"
-              ]
+              "required": ["to", "body"]
             }
           }
         },
@@ -572,9 +547,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             }
           }
         },
@@ -590,9 +563,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "query"
-              ]
+              "required": ["query"]
             }
           }
         },
@@ -611,10 +582,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "to",
-                "body"
-              ]
+              "required": ["to", "body"]
             }
           }
         },
@@ -770,9 +738,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             }
           }
         },
@@ -788,9 +754,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "query"
-              ]
+              "required": ["query"]
             }
           }
         },
@@ -809,10 +773,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "to",
-                "body"
-              ]
+              "required": ["to", "body"]
             }
           }
         },
@@ -991,9 +952,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             }
           }
         },
@@ -1009,9 +968,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "query"
-              ]
+              "required": ["query"]
             }
           }
         },
@@ -1030,10 +987,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "to",
-                "body"
-              ]
+              "required": ["to", "body"]
             }
           }
         },
@@ -1231,9 +1185,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             }
           }
         },
@@ -1249,9 +1201,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "query"
-              ]
+              "required": ["query"]
             }
           }
         },
@@ -1270,10 +1220,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "to",
-                "body"
-              ]
+              "required": ["to", "body"]
             }
           }
         },
@@ -1479,9 +1426,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             }
           }
         },
@@ -1497,9 +1442,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "query"
-              ]
+              "required": ["query"]
             }
           }
         },
@@ -1518,10 +1461,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "to",
-                "body"
-              ]
+              "required": ["to", "body"]
             }
           }
         },

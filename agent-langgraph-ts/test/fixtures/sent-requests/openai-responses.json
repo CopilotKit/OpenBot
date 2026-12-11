@@ -15,9 +15,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           },
           "description": "Current weather for a city.",
           "strict": null
@@ -32,9 +30,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           },
           "description": "Find more tools by what they do.",
           "strict": null
@@ -103,9 +99,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           },
           "description": "Current weather for a city.",
           "strict": null
@@ -120,9 +114,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           },
           "description": "Find more tools by what they do.",
           "strict": null
@@ -140,10 +132,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           },
           "description": "Send an email.",
           "strict": null
@@ -228,9 +217,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           },
           "description": "Current weather for a city.",
           "strict": null
@@ -245,9 +232,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           },
           "description": "Find more tools by what they do.",
           "strict": null
@@ -265,10 +250,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           },
           "description": "Send an email.",
           "strict": null
@@ -380,9 +362,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           },
           "description": "Current weather for a city.",
           "strict": null
@@ -397,9 +377,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           },
           "description": "Find more tools by what they do.",
           "strict": null
@@ -417,10 +395,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           },
           "description": "Send an email.",
           "strict": null
@@ -545,9 +520,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           },
           "description": "Current weather for a city.",
           "strict": null
@@ -562,9 +535,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           },
           "description": "Find more tools by what they do.",
           "strict": null
@@ -582,10 +553,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           },
           "description": "Send an email.",
           "strict": null
@@ -729,9 +697,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           },
           "description": "Current weather for a city.",
           "strict": null
@@ -746,9 +712,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           },
           "description": "Find more tools by what they do.",
           "strict": null
@@ -766,10 +730,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           },
           "description": "Send an email.",
           "strict": null
@@ -934,9 +895,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           },
           "description": "Current weather for a city.",
           "strict": null
@@ -951,9 +910,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           },
           "description": "Find more tools by what they do.",
           "strict": null
@@ -971,10 +928,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           },
           "description": "Send an email.",
           "strict": null
@@ -1155,9 +1109,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           },
           "description": "Current weather for a city.",
           "strict": null
@@ -1172,9 +1124,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           },
           "description": "Find more tools by what they do.",
           "strict": null
@@ -1192,10 +1142,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           },
           "description": "Send an email.",
           "strict": null
@@ -1386,9 +1333,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "city"
-            ]
+            "required": ["city"]
           },
           "description": "Current weather for a city.",
           "strict": null
@@ -1403,9 +1348,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "query"
-            ]
+            "required": ["query"]
           },
           "description": "Find more tools by what they do.",
           "strict": null
@@ -1423,10 +1366,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "to",
-              "body"
-            ]
+            "required": ["to", "body"]
           },
           "description": "Send an email.",
           "strict": null
