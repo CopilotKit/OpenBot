@@ -962,4 +962,40 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
       (job.steps ?? []).map((step) => step.run ?? "").join("\n"),
     ).toContain('bun scripts/release-freeze.ts check "$PULL"');
   });
+
+  // FOUND ON 11 Dec 2026: a pull request's check kept failing after the fix was on main,
+  // reruns included, because each run used the pull request's merge ref, and a re-run replays its
+  // event's commit. The check reads its rule from main at run time, so a fix on main reaches every
+  // open pull request at its next run, and it never checks out or runs the pull request's code.
+  test("the check runs main's rule at run time, and never checks out or runs the pull request's code", () => {
+    const job = workflow("release-freeze-check.yml").jobs.check as Job;
+    const steps = (job.steps ?? []) as (Step & {
+      with?: Record<string, unknown>;
+      env?: Record<string, unknown>;
+    })[];
+    const checkouts = steps.filter((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(checkouts.length).toBeGreaterThan(0);
+    for (const checkout of checkouts) {
+      expect(checkout.with?.ref).toBe("main");
+      expect(checkout.with?.repository).toBeUndefined();
+      expect(checkout.with?.["persist-credentials"]).toBe(false);
+    }
+    // No step fetches the pull request's tree another way; what it reads of the pull request is
+    // data, through the API.
+    const text = JSON.stringify(steps);
+    for (const pattern of [
+      /gh pr checkout/,
+      /git (fetch|checkout|switch|worktree)/,
+      /refs\/pull\//,
+      /head\.ref\b/,
+    ])
+      expect(text).not.toMatch(pattern);
+    const wait = steps.find((step) =>
+      (step.run ?? "").includes("release-images.ts published"),
+    );
+    expect(wait?.run).toContain("contents/backend-images.env?ref=$HEAD_SHA");
+    expect(wait?.run).not.toMatch(/(^|[\s"(])backend-images\.env(\s|$)/);
+  });
 });

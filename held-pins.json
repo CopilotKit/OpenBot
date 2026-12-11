@@ -1,0 +1,4 @@
+{
+  "$comment": "Stable pins held back on purpose behind a newer stable release of their upstream (CopilotKit, AG-UI, CopilotKit Intelligence), each with why and the last day it holds (at most 30 days ahead). The daily Behind upstream check (scripts/behind-upstream.ts) says a held pin as held instead of red, and is red on a hold that has run out, runs further, says no why, or matches no pin any more.",
+  "holds": []
+}

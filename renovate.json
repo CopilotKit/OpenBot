@@ -4,6 +4,7 @@
   "dependencyDashboard": false,
   "enabledManagers": ["github-actions", "bun"],
   "constraints": { "bun": "1.4.5" },
+  "prConcurrentLimit": 4,
   "prBodyTemplate": "{{{header}}}{{{table}}}{{{warnings}}}{{{notes}}}\n\n## Changelog\n\nnone\n\n## Upstream release notes\n\n{{{changelogs}}}{{{configDescription}}}{{{controls}}}{{{footer}}}",
   "packageRules": [
     {
@@ -30,7 +31,7 @@
       "enabled": false
     },
     {
-      "description": "One pull request a week that moves the CopilotKit packages and the Vercel AI SDK to their newest minor or patch release, three days old at least so we are never the first to take one, with bun.lock. Labelled full-ci so CI plans every job, and main's push runs everything again once it lands. Majors stay a decision for a person: ai 7 needs @ai-sdk/* 4 and code changes.",
+      "description": "One pull request that moves the CopilotKit and AG-UI packages to their newest minor or patch release, three days old at least so we are never the first to take one, with bun.lock. Every AG-UI package, not two of them: AG-UI moves with the CopilotKit runtime. Proposed any night, not once a week: the daily Behind upstream check (.github/workflows/behind-upstream.yml) is red once a newer release has been out 7 days, which leaves 4 to land it after the 3-day wait, and a weekly proposal can come 10 days late. On its own, apart from the AI SDK: on 2 December one pull request carried both and sat red for 9 days, holding CopilotKit back with it. Labelled full-ci so CI plans every job, and main's push runs everything again once it lands. Majors stay a decision for a person.",
       "matchManagers": ["bun"],
       "matchFileNames": [
         "package.json",
@@ -40,16 +41,35 @@
         "management-agent/package.json",
         "tokens/package.json"
       ],
-      "matchPackageNames": [
-        "@copilotkit/**",
-        "@ag-ui/client",
-        "@ag-ui/core",
-        "ai",
-        "@ai-sdk/**"
-      ],
+      "matchPackageNames": ["@copilotkit/**", "@ag-ui/**"],
       "enabled": true,
-      "groupName": "CopilotKit runtime and AI SDK",
-      "groupSlug": "copilotkit-and-ai-sdk",
+      "groupName": "CopilotKit and AG-UI",
+      "groupSlug": "copilotkit-and-ag-ui",
+      "schedule": ["* 20-23 * * *", "* 0-3 * * *"],
+      "minimumReleaseAge": "3 days",
+      "internalChecksFilter": "strict",
+      "rebaseWhen": "conflicted",
+      "updateNotScheduled": false,
+      "labels": ["full-ci"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "One pull request a week that moves the Vercel AI SDK to its newest minor or patch release, three days old at least, with bun.lock. Labelled full-ci. Majors stay a decision for a person: ai 7 needs @ai-sdk/* 4 and code changes. prConcurrentLimit is 4 (the shared preset's is 2), one for each pull request this file can open (GitHub Actions, runner images, CopilotKit and AG-UI, the AI SDK), so one sitting red never keeps another from being proposed.",
+      "matchManagers": ["bun"],
+      "matchFileNames": [
+        "package.json",
+        "app/package.json",
+        "shared/package.json",
+        "extension/package.json",
+        "management-agent/package.json",
+        "tokens/package.json"
+      ],
+      "matchPackageNames": ["ai", "@ai-sdk/**"],
+      "enabled": true,
+      "groupName": "AI SDK",
+      "groupSlug": "ai-sdk",
       "schedule": ["* 20-23 * * 2", "* 0-3 * * 3"],
       "minimumReleaseAge": "3 days",
       "internalChecksFilter": "strict",
