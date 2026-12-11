@@ -324,6 +324,23 @@ jobs:
           base: ${{ steps.prepare.outputs.base }}
           body-path: /tmp/pr-body.md
 
+      # A stable release's Desktop installers are signed from now, on the release PR's branch, while
+      # its images are built and published (release-signing.yml), so the publish only attaches them,
+      # once it finds the release commit is the tree signed here (scripts/release-signed-at-cut.ts).
+      # One run, so the signing environments' reviewers approve it once. A dispatch, the one event
+      # this run's token may start. A candidate or beta is signed from its tag after it is
+      # published: its signed build is pinned to the images it is published with.
+      - name: Start signing the release
+        if: '!inputs.dry_run && inputs.kind == ''stable'''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v${{ steps.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash scripts/gh.sh workflow run release-signing.yml -R "$GITHUB_REPOSITORY" \
+            --ref "release/publish/$VERSION" -f version="$VERSION"
+          echo "Started Release signing for $VERSION on release/publish/$VERSION."
+
       # A stable release, or the final that finishes a candidate, is cut: from now until it is
       # Latest, main takes only this release's own pull requests, in this repository and in those
       # released with it (scripts/release-freeze.ts). Started here, after its PR is open, so the
