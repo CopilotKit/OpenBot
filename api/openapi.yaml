@@ -23021,6 +23021,55 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/back-to-form:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/SignInRequestId'
+    post:
+      tags:
+        - Sign-in requests
+      operationId: backToSignInForm
+      summary: Go back to the private sign-in
+      description: 'Leave a take-over and answer the request in the private sign-in form again. The request goes back to the step it was taken over from (pending, code_required or approval_required), with its full time again, and the Bot''s browser is taken back from the person: released if they took control, withdrawn if they never did. The Bot keeps waiting on the same request. Refused unless the request is taken_over.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - sign-in-requests:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The request as this left it.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInRequestEnvelope'
+              examples:
+                example:
+                  $ref: '#/components/examples/SignInRequestExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SignInForbidden'
+        '404':
+          $ref: '#/components/responses/SignInRequestNotFound'
+        '409':
+          $ref: '#/components/responses/SignInRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/cancel:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -36921,6 +36970,9 @@ components:
         botBrowserSignIns:
           type: boolean
           description: Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.
+        signInBackToForm:
+          type: boolean
+          description: Whether a person who took over a Bot's browser to sign in can go back to the private sign-in form (backToSignInForm). Absent from a server older than it, where the take-over is answered only by signing in by hand or cancelling.
         goalEventSources:
           type: array
           description: 'The event sources whose events this OpenBot matches to a goal''s subscriptions: what a screen may offer under "When something happens". Events from any other source reach a goal only through a trigger registered on it (createGoalTrigger), or not at all, so a subscription to one never wakes the goal. Absent from a server older than it, where only github is matched.'

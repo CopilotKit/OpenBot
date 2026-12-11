@@ -48,7 +48,16 @@ const REFUSED =
  */
 const FRESH_REFUSAL = REFUSED;
 let pressed = false;
-const request = {
+/*
+ * `?state=back` is the way back from a take-over: the request starts at the login, and the server
+ * here moves it as the real one does (passwords/service.ts): take-over to `taken_over`, back-to-form
+ * to the step it was taken from with no outcome, and a login sent to `signed_in`. Each press is kept
+ * on `window.signInPresses` for the test to read.
+ */
+const flow = state === "back";
+const presses: string[] = [];
+(window as unknown as { signInPresses: string[] }).signInPresses = presses;
+const request: Record<string, unknown> = {
   id: "request-1",
   botId: BOT,
   origin: SITE,
@@ -71,6 +80,18 @@ const request = {
   savedLogins: [],
 };
 const LIST = "/api/v2/organizations/default/people/me/sign-in-requests";
+/** The server's refusal of a press the request's status doesn't allow. */
+const conflict = () =>
+  Response.json(
+    {
+      type: "https://open.bot/errors/conflict",
+      title: "Conflict",
+      status: 409,
+      detail: "This sign-in request is no longer open.",
+      code: "CONFLICT",
+    },
+    { status: 409, headers: { "content-type": "application/problem+json" } },
+  );
 
 /*
  * `?state=login` is Sam's (10 December, OpenBot Desktop): the login step, where "Take over to sign in" is pressed.
@@ -78,7 +99,7 @@ const LIST = "/api/v2/organizations/default/people/me/sign-in-requests";
  * take-over asks for a person (`handBrowser`), a take of that request hands them the wheel, and handing it back
  * finishes the sign-in (`handedBack`).
  */
-if (state === "login") request.status = "pending";
+if (state === "login" || flow) request.status = "pending";
 const COMPUTER = `/api/v2/organizations/default/computers/${BOT}`;
 /** A 1x1 PNG: the picture the Computer draws until the live screen connects. */
 const PIXEL =
@@ -91,6 +112,8 @@ let control: Record<string, unknown> = {
   transitioning: false,
   resumeSnapshotRequired: false,
   recoveryRequired: false,
+  // What the request for a person said, which the screen says to whoever holds the wheel for it.
+  reason: `Sign in to ${SITE}: To read your deals.`,
 };
 const signInControl = {
   id: "control-1",
@@ -110,6 +133,8 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const method = (init?.method ?? "GET").toUpperCase();
   if (!path.startsWith("/api/")) return original(input, init);
   if (path === `${LIST}/${request.id}/take-over` && method === "POST") {
+    if (flow) presses.push("take-over");
+    if (request.status !== "pending") return conflict();
     request.status = "taken_over";
     request.controlRequestId = "control-1";
     control = { ...control, requested: true, request: signInControl };
@@ -173,14 +198,49 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       localEvaluation: false,
       edition: "team",
       hostedSignIn: true,
+      botComputers: true,
+      signInBackToForm: true,
     });
+  if (flow && method === "POST" && path.startsWith(`${LIST}/${request.id}/`)) {
+    const action = path.slice(`${LIST}/${request.id}/`.length);
+    presses.push(action);
+    if (action === "back-to-form") {
+      if (request.status !== "taken_over") return conflict();
+      Object.assign(request, {
+        status: "pending",
+        controlRequestId: null,
+        outcome: null,
+      });
+      // The server takes the browser back for the Bot (`endHandOver`): the sign-in is not finished by it.
+      control = {
+        ...control,
+        holder: "bot",
+        heldBy: undefined,
+        requested: false,
+        request: { ...signInControl, status: "completed" },
+      };
+    } else if (action === "submit") {
+      if (request.status !== "pending") return conflict();
+      Object.assign(request, {
+        status: "signed_in",
+        method: "typed",
+        outcome: "Signed in to app-na2.hubspot.com.",
+        resolvedAt: "2026-12-08T16:20:00Z",
+      });
+    } else return conflict();
+    return Response.json({ signInRequest: { ...request } });
+  }
   if (path === ME_PATH)
     return meResponse({ user: { id: "usr_me", role: "member", name: "Me" } });
   if (path === botPath(BOT))
     return Response.json({ bot: { id: BOT, name: "HubSpot Bot", mine: true } });
   if (path === LIST)
     return Response.json({
-      signInRequests: state === "ended" ? [] : [request],
+      // Only the requests still open, as the server lists them.
+      signInRequests:
+        state === "ended" || request.status === "signed_in"
+          ? []
+          : [{ ...request }],
       nextCursor: null,
     });
   if (path === `${LIST}/${request.id}/submit`) {
@@ -201,7 +261,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       signInRequest:
         state === "fresh" && pressed
           ? { ...request, outcome: FRESH_REFUSAL }
-          : request,
+          : { ...request },
     });
   return Response.json({ error: "Not found." }, { status: 404 });
 }) as typeof fetch;
