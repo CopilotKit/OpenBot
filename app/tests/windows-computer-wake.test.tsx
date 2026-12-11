@@ -12,6 +12,7 @@ import type { Problem } from "@/lib/api/generated/model";
 import { getGetWindowsComputerResponseMock } from "@/lib/api/generated/windows-computer/windows-computer.msw";
 import type { WindowsComputer } from "@/lib/windows-computer/queries";
 import { queryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /** A sleeping Windows computer offers Wake it; one waking up says it is starting. */
@@ -45,7 +46,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The OpenBot-managed computer the server answers: asleep (with why its last wake failed, if it did) or waking. */
 function computer(

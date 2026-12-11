@@ -125,7 +125,7 @@ test("it answers 200 and 202 with the Windows computer, 404, 409 and 503", () =>
 
 /**
  * What each wake answer carries, as the server's table answers each machine state
- * (server/tests/api-windows-machines.integration.test.ts, "wake, through the real ensureAwake"): 200 is
+ * (the server's own wake tests, through its real ensureAwake): 200 is
  * awake or the computer as it is, with nothing to start; 202 is a machine still waking or still
  * being created; 409 is also the same key's first request still waiting; 503 is a sleeping
  * machine on an OpenBot that isn't set up to start one.
