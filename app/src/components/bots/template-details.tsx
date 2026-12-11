@@ -1,25 +1,14 @@
 import type { BotTemplate } from "@openbot/shared/bot-templates";
 import type { LinkProps } from "@tanstack/react-router";
 import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
 import { IconLayoutGrid } from "@/components/icons";
 import {
   PageEmpty,
-  PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemMedia,
-  ItemTitle,
-} from "@/components/ui/item";
-import { Separator } from "@/components/ui/separator";
+import { ItemMedia } from "@/components/ui/item";
 import { templateIcon } from "@/lib/bot-templates/library";
 
 /** Where the details' Back goes: the Templates tab. */
@@ -60,60 +49,53 @@ export function TemplateDetails({
       }
       backButton={BACK}
       description={template.summary}
+      introBesideMedia
       media={
-        <ItemMedia className="size-10" variant="icon">
-          <Icon aria-hidden="true" className="size-5" />
+        <ItemMedia variant="tile">
+          <Icon aria-hidden="true" />
         </ItemMedia>
       }
       title={template.name}
+      titleAside={template.category}
     >
-      <PageSection
-        action={<Badge variant="secondary">{template.category}</Badge>}
-        description={template.description}
-        title="What it does"
-      />
+      <PageSection description={template.description} title="What it does" />
       <PageSection description={template.needs} title="What it needs" />
+      {/*
+       * What to ask it, as the design draws it: a list to read, not rows. Nothing here is pressed,
+       * so a card per question only made each one look like a choice.
+       */}
       <PageSection title="Try asking">
-        <PageRows>
-          {template.examples.map((example, index) => (
-            <Fragment key={example}>
-              {index > 0 ? <Separator /> : null}
-              <Item size="sm">
-                <ItemContent>
-                  <ItemTitle className="line-clamp-none font-normal">
-                    {example}
-                  </ItemTitle>
-                </ItemContent>
-              </Item>
-            </Fragment>
+        <ul className="mt-3 flex list-disc flex-col gap-1 pl-5 text-muted-foreground text-sm">
+          {template.examples.map((example) => (
+            <li key={example}>{example}</li>
           ))}
-        </PageRows>
+        </ul>
       </PageSection>
       <PageSection
         count={template.skills.length}
         description="Each one is added to your skills and given to the new Bot."
         title="Skills it brings"
       >
-        <PageRows>
-          {template.skills.map((skill, index) => (
-            <Fragment key={skill.slug}>
-              {index > 0 ? <Separator /> : null}
-              <Item size="sm">
-                <ItemContent>
-                  <ItemTitle>{skill.title}</ItemTitle>
-                  <ItemDescription className="line-clamp-none">
-                    {skill.summary}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <span className="text-muted-foreground text-xs">
-                    /{skill.slug}
-                  </span>
-                </ItemActions>
-              </Item>
-            </Fragment>
+        {/*
+         * What the template brings, as the design draws it: lines to read, not cards. Nothing here
+         * opens or changes anything; each skill is named, said in a line, with its command beside it.
+         */}
+        <ul className="mt-3 flex flex-col gap-4">
+          {template.skills.map((skill) => (
+            <li
+              className="flex items-start justify-between gap-4"
+              key={skill.slug}
+            >
+              <div className="flex min-w-0 flex-col gap-1">
+                <p className="font-semibold text-sm">{skill.title}</p>
+                <p className="text-muted-foreground text-xs">{skill.summary}</p>
+              </div>
+              <span className="shrink-0 text-muted-foreground text-xs">
+                /{skill.slug}
+              </span>
+            </li>
           ))}
-        </PageRows>
+        </ul>
       </PageSection>
     </PageShell>
   );

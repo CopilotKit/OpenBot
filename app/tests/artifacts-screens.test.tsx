@@ -524,7 +524,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       // The sidebar's Artifacts row is the current page, under Conversations.
       await page.getByRole("link", { name: "Artifacts" }).first().waitFor();
 
-      await page.getByRole("button", { name: "Shared with me" }).click();
+      await page.getByRole("tab", { name: "Shared with me" }).click();
       await page.waitForFunction(
         () =>
           document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
@@ -533,7 +533,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
         .getByRole("button", { name: "EMEA renewals review" })
         .waitFor();
 
-      await page.getByRole("button", { name: "All", exact: true }).click();
+      await page.getByRole("tab", { name: "All", exact: true }).click();
       await page
         .getByRole("searchbox", { name: "Search artifacts" })
         .fill("plan");
@@ -559,7 +559,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
         () =>
           document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
       );
-      await page.getByRole("button", { name: "List" }).click();
+      await page.getByRole("tab", { name: "List" }).click();
       await page.getByRole("button", { name: /Pipeline dashboard/ }).click();
       await page.getByRole("tab", { name: "Preview" }).waitFor();
       // The viewer's classes came after the page's stylesheet was made: make it again.
@@ -579,7 +579,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       );
       await page.getByRole("combobox", { name: "Kind" }).click();
       await page.getByRole("option", { name: "Every kind" }).click();
-      await page.getByRole("button", { name: "Pinned", exact: true }).click();
+      await page.getByRole("tab", { name: "Pinned", exact: true }).click();
       await page.getByRole("button", { name: /Pipeline dashboard/ }).waitFor();
       await page.getByRole("button", { name: /Q3 launch plan/ }).waitFor();
       expect(await unanswered(page)).toEqual([]);
@@ -1509,6 +1509,171 @@ describe.skipIf(!asked)("glimpses show every kind as itself", () => {
         await list.page.close();
       }
     }, 60_000);
+});
+
+/*
+ * The grid's card is the Settings gallery's component card: the artifact's name 16px semibold and
+ * its line 12px over a glimpse of it, 8px from the next card, and nothing in it floats: a page's or a
+ * deck's picture lies flat on its surface (docs/app-guidelines.md, "The look", rule 5). Reached with
+ * the keyboard it takes the solid focus ring, not the half one it had, and Enter opens the artifact.
+ * A deck, focused to take the arrow keys, takes the same ring.
+ */
+describe.skipIf(!asked)("the Artifacts grid's card", () => {
+  /** The `--ring` token as the browser draws it, and how a box draws its ring and its shadows. */
+  const looks = (
+    page: import("playwright-core").Page,
+    selector: string,
+    pseudo?: string,
+  ) =>
+    page.evaluate(
+      ({ wanted, part }) => {
+        const probe = document.createElement("i");
+        probe.style.color = "var(--ring)";
+        document.body.append(probe);
+        const ring = getComputedStyle(probe).color;
+        probe.remove();
+        const element = document.querySelector(wanted);
+        if (!element) return null;
+        const style = getComputedStyle(element, part);
+        // Every shadow in the list, as x, y, blur and spread: a ring is all zero but its spread.
+        const shadows = [
+          ...style.boxShadow.matchAll(
+            /(-?[\d.]+)px (-?[\d.]+)px (-?[\d.]+)px (-?[\d.]+)px/g,
+          ),
+        ].map((found) => found.slice(1, 5).map(Number));
+        return {
+          ring,
+          boxShadow: style.boxShadow,
+          floats: shadows.some(
+            ([x, y, blur]) => x !== 0 || y !== 0 || blur !== 0,
+          ),
+          border: style.borderColor,
+        };
+      },
+      { wanted: selector, part: pseudo },
+    );
+
+  test("reads as the gallery's card, lies flat, takes the solid ring from the keyboard and opens its artifact; a deck takes the same ring", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: "/artifacts",
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByRole("button", { name: "Pricing calculator" }).waitFor(),
+    });
+    try {
+      const name = page.getByRole("button", {
+        name: "Pricing calculator",
+        exact: true,
+      });
+      const card = page.locator("[data-slot=artifact-tile]", { has: name });
+      // The page's picture and the deck's first slide, drawn in their glimpses: sized once the
+      // page is styled, so styled first.
+      const screen = card.locator("[data-slot=artifact-page-screen]");
+      await screen.waitFor({ state: "attached" });
+      const deck = page.locator("[data-slot=artifact-tile]", {
+        has: page.getByRole("button", { name: "Board update, November" }),
+      });
+      const slide = deck
+        .locator("[data-kind=slides][data-mode=thumbnail]")
+        .getByText("November 2026", { exact: true });
+      await slide.waitFor({ state: "attached" });
+      await restyle(page);
+      await screen.waitFor();
+      await slide.waitFor();
+
+      const type = await name.evaluate((button) => {
+        const line = button.nextElementSibling as HTMLElement;
+        return {
+          name: [
+            getComputedStyle(button).fontSize,
+            getComputedStyle(button).fontWeight,
+          ],
+          line: getComputedStyle(line).fontSize,
+        };
+      });
+      expect(type).toEqual({ name: ["16px", "600"], line: "12px" });
+
+      // Three cards a row, 8px apart.
+      const gap = await page.evaluate(() => {
+        const [first, second] = [
+          ...document.querySelectorAll("[data-slot=artifact-tile]"),
+        ].map((tile) => tile.getBoundingClientRect());
+        return first && second ? Math.round(second.left - first.right) : null;
+      });
+      expect(gap).toBe(8);
+
+      // A page's picture and a deck's slide lie flat: an edge, no shadow under them.
+      expect(
+        (
+          await looks(
+            page,
+            "[data-slot=artifact-tile] [data-slot=artifact-page-screen]",
+          )
+        )?.floats,
+      ).toBe(false);
+      expect(
+        (
+          await looks(
+            page,
+            "[data-slot=artifact-tile] [data-kind=slides][data-mode=thumbnail] > div > div",
+          )
+        )?.floats,
+      ).toBe(false);
+
+      // Reached with the keyboard: the card's edge and its ring are the solid `ring`.
+      await page.keyboard.press("Tab");
+      await name.focus();
+      await page.waitForTimeout(200);
+      const focused = await page.evaluate(
+        () => document.activeElement?.textContent,
+      );
+      expect(focused).toBe("Pricing calculator");
+      const ring = await looks(
+        page,
+        "[data-slot=artifact-tile]:has(button:focus-visible) button",
+        "::after",
+      );
+      const edge = await looks(
+        page,
+        "[data-slot=artifact-tile]:has(button:focus-visible)",
+      );
+      expect(ring?.boxShadow).toContain(ring?.ring ?? "no ring");
+      expect(edge?.border).toBe(edge?.ring ?? "no ring");
+
+      // Enter opens it, over the list.
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() =>
+        new URL(window.location.href).searchParams.has("artifact"),
+      );
+      await page.getByRole("tab", { name: "Preview" }).waitFor();
+    } finally {
+      await page.close();
+    }
+
+    const deck = await open({
+      entry: "app",
+      path: `/artifacts/${DECK_ID}`,
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.locator("[data-kind=slides][data-mode=view]").waitFor(),
+    });
+    try {
+      const view = deck.page.locator("[data-kind=slides][data-mode=view]");
+      await deck.page.keyboard.press("Tab");
+      await view.focus();
+      await deck.page.waitForTimeout(200);
+      const ring = await looks(
+        deck.page,
+        "[data-kind=slides][data-mode=view]:focus-visible",
+      );
+      expect(ring?.boxShadow).toContain(ring?.ring ?? "no ring");
+    } finally {
+      await deck.page.close();
+    }
+  }, 60_000);
 });
 
 /* ----------------------------------------------------------------------- Every screen, looked at */

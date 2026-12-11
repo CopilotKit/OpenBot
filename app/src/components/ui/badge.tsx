@@ -25,9 +25,13 @@ import { cn } from "@/lib/utils";
  * A CHIP IS THE SAME BADGE, rendered as a link or a button (`render`). Only then does the pointer
  * change it, its tint deepening to 12% as the design's chip does, and only then can the keyboard
  * reach it. Disabled is half strength.
+ *
+ * TWO SIZES. `default` is shadcn's, 20px with 12px words, for a state beside a name. `lg` is the
+ * kit's chip, 32px with 14px words, for a row of chips a person presses to filter a list (the
+ * Templates' categories). A size of our own beside shadcn's, never in its place.
  */
 const badgeVariants = cva(
-  "inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent px-2 py-0.5 text-xs font-normal whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 aria-invalid:border-destructive [&>svg]:pointer-events-none [&>svg]:size-3!",
+  "inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent font-normal whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 aria-invalid:border-destructive [&>svg]:pointer-events-none",
   {
     variants: {
       variant: {
@@ -48,9 +52,15 @@ const badgeVariants = cva(
         "in-progress":
           "bg-in-progress/10 text-in-progress [a,button]:hover:bg-in-progress/12",
       },
+      size: {
+        default:
+          "h-5 px-2 py-0.5 text-xs has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&>svg]:size-3!",
+        lg: "h-8 px-3 text-sm has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&>svg]:size-4!",
+      },
     },
     defaultVariants: {
       variant: "default",
+      size: "default",
     },
   },
 );
@@ -58,6 +68,7 @@ const badgeVariants = cva(
 function Badge({
   className,
   variant = "default",
+  size = "default",
   render,
   ...props
 }: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
@@ -65,7 +76,7 @@ function Badge({
     defaultTagName: "span",
     props: mergeProps<"span">(
       {
-        className: cn(badgeVariants({ className, variant })),
+        className: cn(badgeVariants({ className, variant, size })),
       },
       props,
     ),
@@ -73,6 +84,7 @@ function Badge({
     state: {
       slot: "badge",
       variant,
+      size,
     },
   });
 }

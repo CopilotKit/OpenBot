@@ -7,13 +7,14 @@ import {
   CollapsibleTrigger,
 } from "../ui/collapsible";
 import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "../ui/empty";
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemListVariant,
+  ItemMedia,
+  ItemTitle,
+} from "../ui/item";
 
 /**
  * `prose` is the default because configuration is mostly reading, and every screen uses it so none is
@@ -149,13 +150,25 @@ export function PageHeader({
   learnMore,
   media,
   title,
+  titleAside,
+  introBesideMedia = false,
 }: {
   action?: React.ReactNode;
   description?: React.ReactNode;
   learnMore?: React.ReactNode;
   /** A mark before the title, such as an app's logo tile. */
   media?: React.ReactNode;
+  /**
+   * The description under the title, beside the mark, at 16px: a page about one thing, as the
+   * design draws a template's page. Otherwise it runs under the whole row, at the intro's 14px.
+   */
+  introBesideMedia?: boolean;
   title: string;
+  /**
+   * A word after the title, on its line, in `muted-foreground`: what kind of thing the page is about
+   * (a template's category). Outside the heading, so the page's name stays the title alone.
+   */
+  titleAside?: React.ReactNode;
 }) {
   /*
    * A title is often a name somebody chose (a Bot's, a team's, an app's). It wraps, and a name with
@@ -169,6 +182,32 @@ export function PageHeader({
       {title}
     </h1>
   );
+  const named = titleAside ? (
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+      {heading}
+      <span className="text-muted-foreground text-sm">{titleAside}</span>
+    </div>
+  ) : (
+    heading
+  );
+  if (media && introBesideMedia)
+    return (
+      <header
+        className="flex flex-row items-start justify-between gap-4"
+        data-slot="page-header"
+      >
+        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+          {media}
+          {named}
+          {description ? (
+            <PageIntro className="col-start-2 text-base" learnMore={learnMore}>
+              {description}
+            </PageIntro>
+          ) : null}
+        </div>
+        {action ? <div className="shrink-0">{action}</div> : null}
+      </header>
+    );
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
       <div className="flex flex-row items-center justify-between gap-4">
@@ -177,10 +216,10 @@ export function PageHeader({
         {media ? (
           <div className="flex min-w-0 items-center gap-3">
             {media}
-            {heading}
+            {named}
           </div>
         ) : (
-          heading
+          named
         )}
         {action ? <div className="shrink-0">{action}</div> : null}
       </div>
@@ -194,15 +233,14 @@ export function PageHeader({
 /**
  * A titled group of rows.
  *
- * The gap above a section is deliberately large. These pages are lists of unrelated decisions, and
- * the space is what stops the eye running two of them together — it is doing the work a divider
- * would otherwise do, without drawing a line.
+ * The gap above a section is what stops the eye running two groups of unrelated decisions together.
+ * It is 36px, as the design spaces them: the rows are cards, and their edges already part one group
+ * from the next.
  *
- * The title is a small label above the group, as Claude and Grok draw theirs: the rows are what a
- * person reads, and a bold heading over every group made each page a stack of titles. It keeps the
- * text color, so it reads as a title over the grey description. A count of what the section lists
- * goes in `count`, after the title. The description is one sentence. A longer explanation goes in
- * `learnMore`.
+ * The title is the rows' own size, 16px semibold, as the design draws it: a card's title is 16px
+ * semibold too, so the section reads as the head of its cards rather than a label floating over
+ * them. A count of what the section lists goes in `count`, after the title. The description is one
+ * sentence, 4px under the title. A longer explanation goes in `learnMore`.
  */
 export function PageSection({
   action,
@@ -228,7 +266,7 @@ export function PageSection({
   title?: string;
 }) {
   return (
-    <section className={cn("mt-12", className)} id={id}>
+    <section className={cn("mt-9", className)} id={id}>
       {title ? (
         <div
           className={cn(
@@ -238,7 +276,7 @@ export function PageSection({
           )}
         >
           <h2
-            className="text-balance font-medium text-foreground text-sm"
+            className="text-balance font-semibold text-base text-foreground"
             data-slot="page-section-title"
           >
             {title}
@@ -255,7 +293,9 @@ export function PageSection({
         </div>
       ) : null}
       {description ? (
-        <PageIntro learnMore={learnMore}>{description}</PageIntro>
+        <PageIntro className="mt-1" learnMore={learnMore}>
+          {description}
+        </PageIntro>
       ) : null}
       {children}
     </section>
@@ -281,16 +321,16 @@ export const WHOLE_ROWS = cn(
 );
 
 /**
- * The rows of a list: flat, one under another, split by hairline dividers.
+ * The rows of a list: each row a card of its own, 8px from the next, as the design draws a list of
+ * settings.
  *
- * Rows are `<Item size="sm">` with a `<Separator />` between them. There is no card around them, as
- * in ChatGPT's and Claude's settings: a bordered box around every list made each page read as an
- * admin tool. The rows' text lines up with the section's label above it, and a row that is a link
- * shows its hover as a rounded fill a little wider than the text. Rendering nothing when there is
- * nothing is deliberate — an empty list reads as nothing to see yet.
+ * Rows are `<Item size="sm">` with a `<Separator />` between them, as before: every row here takes
+ * `Item`'s `card` variant unless it names its own, and a divider between two rows is the 8px between
+ * two cards. The cards span the column, so their edges line up with the section's title above them.
+ * Rendering nothing when there is nothing is deliberate — an empty list reads as nothing to see yet.
  *
- * A row gives itself a leading icon (`ItemMedia variant="icon"`) only where the icon tells rows
- * apart: an app's mark, a file's kind. A glyph beside every row repeats what its title says.
+ * A setting's row carries its icon (`ItemMedia variant="icon"`, a 44px tile on a card); a row in a
+ * list of things, such as skills, keys or people, has none.
  */
 export function PageRows({
   children,
@@ -302,33 +342,27 @@ export function PageRows({
   return (
     <div
       className={cn(
+        "mt-3",
         /*
-         * The list reaches 8px past the column on both sides and each row pads 8px back in, so the
-         * rows' text sits on the column's edge, under the section label, and a row's hover fill has
-         * room around the text. The dividers stop at the text, as Linear draws them, at any depth: a
-         * screen may wrap each row and its divider, as Admin does to stagger them in.
-         *
-         * A row here is 8px above and below, where `Item size="sm"` alone is 14px: the dividers do
-         * the separating the padding did. A title over a description comes to about 59px, a lone line
-         * is held up to 48px so it is not stunted beside a switch, and a description that wraps grows
-         * the row. `Item` itself keeps its sizes for rows outside a list.
-         */
-        "-mx-2 mt-2",
-        "[&_[data-slot=item]]:rounded-md [&_[data-slot=item]]:px-2 [&_[data-slot=item]]:py-2 [&_[data-slot=item]]:min-h-12",
-        /*
-         * A row's words keep at least 128px. Without a card's padding a row has more room,
-         * so on a phone its actions could just fit beside a long name and leave it a sliver: with a
-         * floor on the words, the actions wrap onto a line of their own instead.
+         * A row's words keep at least 128px. On a phone its actions could just fit beside a long
+         * name and leave it a sliver: with a floor on the words, the actions wrap onto a line of their
+         * own instead.
          */
         "[&_[data-slot=item-content]]:min-w-32",
-        "[&_[data-slot=separator][data-orientation=horizontal]]:mx-2 [&_[data-slot=separator][data-orientation=horizontal]]:w-auto",
-        // A list right under another reads as one, with a divider where the two meet.
-        "[[data-slot=page-rows]+&]:mt-0 [[data-slot=page-rows]+&]:before:mx-2 [[data-slot=page-rows]+&]:before:block [[data-slot=page-rows]+&]:before:h-px [[data-slot=page-rows]+&]:before:bg-border",
+        /*
+         * A divider between rows is the gap between two cards, at any depth: a screen may wrap each
+         * row and its divider, as Admin does to stagger them in. A line inside a row stays a line.
+         */
+        "[&_[data-slot=separator][data-orientation=horizontal]:not([data-slot=item]_*)]:h-2 [&_[data-slot=separator][data-orientation=horizontal]:not([data-slot=item]_*)]:bg-transparent",
+        // Two rows a screen puts side by side with no divider are 8px apart too.
+        "[&_[data-slot=item]+[data-slot=item]]:mt-2",
+        // A list right under another reads as one: its first card 8px under the last.
+        "[[data-slot=page-rows]+&]:mt-2",
         className,
       )}
       data-slot="page-rows"
     >
-      {children}
+      <ItemListVariant variant="card">{children}</ItemListVariant>
     </div>
   );
 }
@@ -363,14 +397,18 @@ export function PageCard({
 }
 
 /**
- * What a section says when it has nothing to list, drawn as shadcn's empty state.
+ * What a section says when it has nothing to list: the row that will be there without its card, as
+ * the design draws an empty list (its Empty state, "No matches").
  *
- * The dashed outline marks the space where rows will appear. The icon says what kind of
- * thing would be here, the title says that there is none, the description says how one arrives, and
- * `action` is the button that adds the first one when the page has one to offer.
+ * It is the row's parts with the card left out: no fill, no hairline, its tile at the column's
+ * edge, so it never reads as a row someone can open. The icon, on the row's 44px tile, says what
+ * kind of thing would be here, the title says that there is none, the description says how one
+ * arrives, and `action` is the button that adds the first one, at the row's end where a row keeps
+ * its control.
  *
  * Only the description is required. A section that is empty for a reason rather than because
- * nothing was added yet (a feature turned off, a search with no match) can say just that.
+ * nothing was added yet (a feature turned off, a search with no match) can say just that. Its
+ * words are never cut short: unlike a row's line, the description runs as long as it needs.
  */
 export function PageEmpty({
   action,
@@ -384,20 +422,34 @@ export function PageEmpty({
   title?: string;
 }) {
   return (
-    // `isolate` gives the pattern its own stacking context, so it sits behind the text, not on it.
-    <Empty className="relative isolate mt-2 overflow-hidden rounded-lg border border-border">
-      {/* The pattern is decoration: see `.empty-pattern` in styles.css and its tokens in theme.css. */}
-      <div aria-hidden className="empty-pattern" />
-      <EmptyHeader className={title || Icon ? undefined : "max-w-prose"}>
-        {Icon ? (
-          <EmptyMedia variant="icon">
-            <Icon />
-          </EmptyMedia>
+    <Item
+      className={cn(
+        // The card's look without the card: no fill, no hairline, no inset.
+        "mt-3 border-0 bg-transparent p-0",
+        /*
+         * Its words keep at least 192px, so on a phone the button goes under them, at the card's
+         * left, rather than leaving them a column a few words wide.
+         */
+        "[&>[data-slot=item-content]]:min-w-48",
+      )}
+      data-page-empty=""
+      size="sm"
+      variant="card"
+    >
+      {Icon ? (
+        <ItemMedia variant="icon">
+          <Icon />
+        </ItemMedia>
+      ) : null}
+      <ItemContent>
+        {title ? <ItemTitle>{title}</ItemTitle> : null}
+        {children ? (
+          <ItemDescription className="line-clamp-none text-pretty">
+            {children}
+          </ItemDescription>
         ) : null}
-        {title ? <EmptyTitle>{title}</EmptyTitle> : null}
-        {children ? <EmptyDescription>{children}</EmptyDescription> : null}
-      </EmptyHeader>
-      {action ? <EmptyContent>{action}</EmptyContent> : null}
-    </Empty>
+      </ItemContent>
+      {action ? <ItemActions>{action}</ItemActions> : null}
+    </Item>
   );
 }

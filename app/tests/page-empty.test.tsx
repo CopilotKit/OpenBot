@@ -1,13 +1,14 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, render } from "@testing-library/react";
+import { IconKey } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-parts";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * An empty state carries the empty-state pattern (`.empty-pattern`), which is decoration, so a
- * screen reader never meets it. It has a dashed edge and no fill
- * of its own. A skin turns the pattern off through its tokens, which `design-tokens.test.ts` pins.
+ * An empty list is the row that will be there without its card, as the design draws it: no fill
+ * and no hairline, its icon on the row's tile, its button at the row's end, and no pattern behind
+ * it. How it measures in a real browser is empty-card-browser.test.tsx's.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -17,31 +18,67 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function renderEmpty() {
+function renderEmpty(withAction = false) {
   return render(
-    <PageEmpty title="No Bots yet">Add a Bot and it shows up here.</PageEmpty>,
+    <PageEmpty
+      action={withAction ? <button type="button">Add key</button> : undefined}
+      icon={IconKey}
+      title="No keys yet"
+    >
+      Keys and tokens for your models and apps are kept here.
+    </PageEmpty>,
   );
 }
 
+const card = (view: ReturnType<typeof render>) => {
+  const element = view.container.querySelector("[data-page-empty]");
+  if (!element) throw new Error("no empty card");
+  return element;
+};
+
 test("renders its title and description", () => {
   const view = renderEmpty();
-  expect(view.getByText("No Bots yet")).not.toBeNull();
-  expect(view.getByText("Add a Bot and it shows up here.")).not.toBeNull();
+  expect(view.getByText("No keys yet")).not.toBeNull();
+  expect(
+    view.getByText("Keys and tokens for your models and apps are kept here."),
+  ).not.toBeNull();
 });
 
-test("draws the pattern, hidden from assistive technology", () => {
+test("is a row with no card: no fill, no hairline, no inset, no pattern", () => {
   const view = renderEmpty();
-  const pattern = view.container.querySelector(".empty-pattern");
-  expect(pattern).not.toBeNull();
-  expect(pattern?.getAttribute("aria-hidden")).toBe("true");
+  const element = card(view);
+  expect(element.getAttribute("data-slot")).toBe("item");
+  expect(element.getAttribute("data-variant")).toBe("card");
+  const classes = element.className.split(/\s+/);
+  expect(classes).toContain("bg-transparent");
+  expect(classes).toContain("border-0");
+  expect(classes).toContain("p-0");
+  expect(classes).not.toContain("bg-card");
+  // The hairline's width is gone: `border-0` in place of the card's `border`.
+  expect(classes).not.toContain("border");
+  expect(view.container.querySelector(".empty-pattern")).toBeNull();
 });
 
-test("keeps the dashed frame around the empty-state pattern", () => {
-  const box = (
-    renderEmpty().container.querySelector("[data-slot=empty]")?.className ?? ""
-  ).split(/\s+/);
-  expect(box).toContain("border-dashed");
-  expect(box).toContain("border");
-  expect(box).toContain("border-border");
-  expect(box.filter((name) => name.startsWith("bg-"))).toEqual([]);
+test("carries its icon on the row's tile and its words in the row's slots", () => {
+  const element = card(renderEmpty());
+  expect(
+    element.querySelector("[data-slot=item-media][data-variant=icon] svg"),
+  ).not.toBeNull();
+  expect(element.querySelector("[data-slot=item-title]")?.textContent).toBe(
+    "No keys yet",
+  );
+  expect(
+    element.querySelector("[data-slot=item-description]")?.textContent,
+  ).toBe("Keys and tokens for your models and apps are kept here.");
+});
+
+test("puts its button at the row's end, after its words", () => {
+  const element = card(renderEmpty(true));
+  const parts = [...element.children].map((child) =>
+    child.getAttribute("data-slot"),
+  );
+  expect(parts).toEqual(["item-media", "item-content", "item-actions"]);
+  expect(
+    element.querySelector("[data-slot=item-actions] button")?.textContent,
+  ).toBe("Add key");
 });

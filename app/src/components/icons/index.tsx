@@ -30,6 +30,7 @@ import {
   ArrowMoveDownRightIcon,
   ArrowRight01Icon,
   ArrowRight02Icon,
+  ArrowTurnBackwardIcon,
   ArrowUp01Icon,
   ArrowUp02Icon,
   ArrowUpDownIcon,
@@ -45,9 +46,11 @@ import {
   Building06Icon,
   BulbIcon,
   Calendar03Icon,
+  CalendarSearchIcon,
   CalendarSyncIcon,
   Camera01Icon,
   Cancel01Icon,
+  ChartColumnIncreasingIcon,
   ChartHistogramIcon,
   CheckListIcon,
   CheckmarkBadge01Icon,
@@ -159,6 +162,7 @@ import {
   MicrosoftTeamsIcon,
   Minimize01Icon,
   MinusSignCircleIcon,
+  MinusSignIcon,
   MoreHorizontalIcon,
   Mortarboard02Icon,
   NetworkIcon,
@@ -246,6 +250,7 @@ import {
   UserQuestion01Icon,
   UserSettings01Icon,
   UserShield01Icon,
+  UsersRoundIcon,
   Video01Icon,
   ViewIcon,
   ViewOffSlashIcon,
@@ -391,12 +396,20 @@ export const IconCalendarRepeat = defineIcon(
   CalendarSyncIcon,
 );
 export const IconCalendarTime = defineIcon("calendar-time", Calendar03Icon);
+export const IconCalendarSearch = defineIcon(
+  "calendar-search",
+  CalendarSearchIcon,
+);
 export const IconCamera = defineIcon("camera", Camera01Icon);
 export const IconChalkboardTeacher = defineIcon(
   "chalkboard-teacher",
   TeacherIcon,
 );
 export const IconChartBar = defineIcon("chart-bar", ChartHistogramIcon);
+export const IconChartColumnIncreasing = defineIcon(
+  "chart-column-increasing",
+  ChartColumnIncreasingIcon,
+);
 export const IconCheck = defineIcon("check", Tick02Icon);
 export const IconChecklist = defineIcon("checklist", CheckListIcon);
 export const IconChecks = defineIcon("checks", TickDouble02Icon);
@@ -414,6 +427,10 @@ export const IconCircleCheckFilled = defineIcon(
 );
 export const IconCircleDashed = defineIcon("circle-dashed", CircleDashedIcon);
 export const IconCircleMinus = defineIcon("circle-minus", MinusSignCircleIcon);
+export const IconArrowBackUp = defineIcon(
+  "arrow-back-up",
+  ArrowTurnBackwardIcon,
+);
 export const IconCirclePlus = defineIcon("circle-plus", PlusSignCircleIcon);
 export const IconClipboard = defineIcon("clipboard", ClipboardIcon);
 export const IconClock = defineIcon("clock", Clock01Icon);
@@ -612,6 +629,7 @@ export const IconPlugConnected = defineIcon("plug-connected", PlugSocketIcon);
 export const IconPlugConnectedX = defineIcon("plug-connected-x", UnplugIcon);
 export const IconPlugOff = defineIcon("plug-off", UnplugIcon);
 export const IconPlus = defineIcon("plus", PlusSignIcon);
+export const IconMinus = defineIcon("minus", MinusSignIcon);
 export const IconPointer = defineIcon("pointer", Cursor01Icon);
 export const IconPresentation = defineIcon(
   "presentation",
@@ -678,6 +696,7 @@ export const IconUserPlus = defineIcon("user-plus", UserAdd01Icon);
 export const IconUserQuestion = defineIcon("user-question", UserQuestion01Icon);
 export const IconUsers = defineIcon("users", UserGroupIcon);
 export const IconUsersGroup = defineIcon("users-group", UserMultipleIcon);
+export const IconUsersRound = defineIcon("users-round", UsersRoundIcon);
 export const IconUserShield = defineIcon("user-shield", UserShield01Icon);
 export const IconVideo = defineIcon("video", Video01Icon);
 export const IconWaveSine = defineIcon("wave-sine", AudioWave01Icon);

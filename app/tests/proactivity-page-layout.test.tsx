@@ -286,12 +286,12 @@ async function wordStarts(page: Page) {
   return page.evaluate(() => [
     ...new Set(
       [...document.querySelectorAll("[data-slot=page-rows] [data-slot=item]")]
-        .map((row) => row.firstElementChild)
         .filter(
-          (first): first is Element =>
-            first?.getAttribute("data-slot") === "item-content",
+          (row) =>
+            row.firstElementChild?.getAttribute("data-slot") === "item-content",
         )
-        .map((content) => Math.round(content.getBoundingClientRect().left)),
+        // A row is a card of its own: its card starts where the section's title does.
+        .map((row) => Math.round(row.getBoundingClientRect().left)),
     ),
   ]);
 }
@@ -364,7 +364,7 @@ describe.skipIf(!asked)("a Bot's Proactivity tab", () => {
                 await results.locator("[data-would-wake=false]").count(),
               ).toBe(1);
             }
-            // Every row's words start where its section's title does, as every list's rows do.
+            // Every row's card starts where its section's title does, as every list's rows do.
             const lefts = await wordStarts(page);
             const start = (await sectionStart(page)) ?? lefts[0] ?? 0;
             // Within a pixel: a title's box and a row's words round apart by one.

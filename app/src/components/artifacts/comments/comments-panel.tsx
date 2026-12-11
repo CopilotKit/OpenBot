@@ -115,7 +115,7 @@ export function CommentsPanel({
   return (
     <section aria-label="Comments" className="flex min-w-0 flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-medium text-sm">Comments</h2>
+        <h2 className="font-semibold text-base">Comments</h2>
         <Tabs
           onValueChange={(value) => setFilter(value as CommentThreadFilter)}
           value={filter}
