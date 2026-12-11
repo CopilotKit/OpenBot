@@ -31,8 +31,8 @@ import {
 } from "./date-bomb";
 import { readableBunEnv } from "./flaky-tests";
 
-// It starts real processes (scripts/test-timeouts.ts): at least 15 s, not bun's default 5 s.
-setDefaultTimeout(15_000);
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * The Date bomb job (scripts/date-bomb.ts): a test holding a date five days out passes with the
