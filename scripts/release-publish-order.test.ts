@@ -127,7 +127,13 @@ test("the changed tests run on their own, in each engine, only when the gate say
     (step) => step.run === "bun scripts/ci-run-tests.ts",
   );
   expect(runner).toBeDefined();
-  expect((runner as Step & { env?: Record<string, string> }).env).toEqual({
+  const env = (runner as Step & { env?: Record<string, string> }).env ?? {};
+  // Browser tests in Playwright's image, as CI's real-browser jobs run them, never apt's packages.
+  expect(env.PLAYWRIGHT_IMAGE).toMatch(
+    /^mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[0-9a-f]{64}$/,
+  );
+  expect(env).toEqual({
+    PLAYWRIGHT_IMAGE: env.PLAYWRIGHT_IMAGE,
     TESTS: expression("needs.gate.outputs.tests"),
     BROWSER_TESTS: expression("needs.gate.outputs.browser_tests"),
     WEBKIT_TESTS: expression("needs.gate.outputs.webkit_tests"),
@@ -136,10 +142,7 @@ test("the changed tests run on their own, in each engine, only when the gate say
     ),
   });
   const runs = steps.map((step) => step.run ?? "").join("\n");
-  expect(runs).toContain(
-    "playwright-core install --with-deps --no-shell chromium",
-  );
-  expect(runs).toContain("playwright-core install --with-deps webkit");
+  expect(runs).not.toContain("--with-deps");
 });
 
 test("the full checks run only when the gate says so", () => {
@@ -281,12 +284,12 @@ test("the PR that runs main's images writes `main`, never a line copied from an 
     step.uses?.startsWith("actions/checkout@"),
   );
   expect(checkout?.with?.["sparse-checkout"]).toBe(
-    "scripts/release-main-images.sh",
+    "scripts/release-main-images.sh\nscripts/release-refs.ts\n",
   );
 });
 
 test("the merge-back keeps main's own image tag and CLI", () => {
-  const run = job("merge-back").steps?.[0]?.run ?? "";
+  const run = job("merge-back").steps?.find((step) => step.run)?.run ?? "";
   expect(run).toContain(
     "MAIN_KEEPS=(desktop/intelligence-cli.json backend-images.env)",
   );
@@ -306,9 +309,11 @@ test("CI keeps a run for every commit on main, and the release's own checks out 
       `${fork} && format('ci-{0}-forks', github.workflow) || ` +
         "format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)",
     ),
-    // A label other than full-ci waits for the run in progress instead of cancelling it.
+    // A label other than full-ci or release-blocker waits for the run in progress instead of
+    // cancelling it. release-blocker replaces it, so the run moves to the reserved runner at once
+    // (scripts/runner-class.test.ts).
     "cancel-in-progress": expression(
-      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')",
+      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')",
     ),
   });
 });

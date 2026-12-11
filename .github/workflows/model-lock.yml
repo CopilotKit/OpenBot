@@ -7,10 +7,26 @@ name: Model lock
 # sends each listed model one request through them (scripts/model-compat.ts), and fails when a
 # model the lock verifies no longer answers. See docs/releasing.md, "Model lock".
 #
-# Only for pull requests from this repository: a fork's pull request is never given the provider
-# keys, so it is skipped and the daily check covers it once it merges.
+# A fork's pull request is never given the provider keys, so it is skipped. On 2026-12-09 a fork's
+# pull request (#2636) re-pinned CrewAI to a release that drops Gemini's replies, and merged with
+# this check skipped. So the same check runs again on main, with the keys, for the harnesses whose
+# client the push changed, and a failure there posts one line with the run's link to
+# #staging-alerts the same day.
 on:
   pull_request:
+    paths:
+      - "agent-*/requirements.in"
+      - "agent-*/requirements.txt"
+      - "agent-*/Dockerfile"
+      - "agent-*/package.json"
+      - "agent-*/bun.lock"
+      - "agent-*/package-lock.json"
+      - "agent-langgraph-agui/src/chatgpt_models.py"
+      - "shared/model-lock.json"
+      - "scripts/model-compat.ts"
+      - ".github/workflows/model-lock.yml"
+  push:
+    branches: [main]
     paths:
       - "agent-*/requirements.in"
       - "agent-*/requirements.txt"
@@ -26,16 +42,20 @@ on:
 permissions: {}
 
 concurrency:
-  group: model-lock-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: model-lock-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changed:
     name: Harnesses whose client changed
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     # The 16-core pool, not the shared standard one: a lock change starts a job per harness, and on
     # the standard runners they queued behind every other workflow's jobs.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    # The runner class (scripts/runner-class.test.ts): a fork's pull request a standard runner; a
+    # release, main and a pull request labelled `release` or `release-blocker` the
+    # reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER, which no other pull
+    # request can take; every other run the shared 16-core pool. Unset, everything stays on the pool.
+    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04-16' }}"
     timeout-minutes: 5
     permissions:
       contents: read
@@ -51,8 +71,9 @@ jobs:
           bun-version: 1.4.3
       - id: list
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # A pull request's base and head; on main, the commit before the push and the push's own.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
@@ -75,11 +96,13 @@ jobs:
     name: ${{ matrix.harness }}
     needs: changed
     if: needs.changed.outputs.harnesses != '[]'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    runs-on: *pool-linux
     timeout-minutes: 30 # usually 1 to 7 minutes (.github/ci-budgets.json holds every job to 30)
     permissions:
       contents: read
     strategy:
+      # A pull request holds at most 16 of the 16-core pool at once (scripts/runner-class.test.ts).
+      max-parallel: ${{ github.event_name == 'pull_request' && 16 || 256 }}
       fail-fast: false
       matrix:
         harness: ${{ fromJSON(needs.changed.outputs.harnesses) }}
@@ -122,3 +145,29 @@ jobs:
             echo "::error::A model the lock verifies for $HARNESS no longer answers through this change's client. See the summary."
           fi
           exit "$code"
+
+  # On main only: a client change that merged without this check (a fork's pull request) and
+  # breaks a verified model is posted the same day.
+  alert:
+    name: "Post to #staging-alerts"
+    needs: [changed, check]
+    if: failure() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: "Post to #staging-alerts"
+        env:
+          WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK }}
+          HARNESSES: ${{ needs.changed.outputs.harnesses }}
+          COMMIT: ${{ github.sha }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WEBHOOK" ]; then
+            echo "::warning::STAGING_ALERTS_SLACK_WEBHOOK is not set; nothing posted."
+            exit 0
+          fi
+          text="Model lock failed on main at ${COMMIT:0:9}: a model the lock verifies no longer answers through the client this push changed (${HARNESSES:-harnesses unknown}). $RUN"
+          jq -n --arg text "$text" '{text: $text}' |
+            curl --fail --silent --show-error --retry 3 -H 'content-type: application/json' --data-binary @- "$WEBHOOK"

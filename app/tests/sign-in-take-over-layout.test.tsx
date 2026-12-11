@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -124,7 +125,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function style(page: Page) {
   const classes = await page.evaluate(() =>
@@ -150,7 +151,7 @@ async function open(
   engine: string,
   theme: "light" | "dark",
   width: keyof typeof WIDTHS,
-  state: "taken" | "refused" | "fresh" | "ended",
+  state: "login" | "taken" | "refused" | "fresh" | "ended",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -161,6 +162,8 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  // The live screen's socket connects and sends no frame.
+  await page.routeWebSocket(/.*/, () => {});
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/sign-in-take-over.js")
@@ -184,6 +187,27 @@ async function shoot(page: Page, step: string, name: string) {
   await page.screenshot({
     path: join(shots, `sign-in-take-over-${step}-${name}.png`),
   });
+}
+
+/**
+ * The Bot's browser open full size with the person at its wheel, the sign-in dialog gone and the conversation still
+ * where it was: "I've signed in" is on the screen itself.
+ */
+async function driving(page: Page, name: string, step: string) {
+  const screen = page.getByRole("dialog", { name: "The Bot's screen" });
+  await screen
+    .getByRole("button", { name: "I've signed in" })
+    .waitFor({ timeout: 10_000 });
+  await page
+    .getByRole("dialog", { name: /^Sign in to / })
+    .waitFor({ state: "hidden", timeout: 5_000 });
+  await style(page);
+  await shoot(page, step, name);
+  // The conversation stays.
+  expect(new URL(page.url()).pathname).toBe("/");
+  expect(await page.getByText("The Bot's own page").count()).toBe(0);
+  expect(await page.getByText("Sign in by hand").count()).toBe(0);
+  return screen;
 }
 
 const sideways = (page: Page) =>
@@ -226,15 +250,43 @@ describe.skipIf(!asked)("A private sign-in handed to the person", () => {
             await dialog
               .getByRole("button", { name: "Open the Bot's browser" })
               .click();
+            await driving(page, name, "browser-open");
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        /*
+         * Sam (10 December, OpenBot Desktop): "Take over to sign in" went to a step of its own, and from there to a
+         * small picture with "Take control" still to press. One press now: the Bot's browser full size, the person
+         * at its wheel, and "I've signed in" on it.
+         */
+        test(`Take over to sign in opens the Bot's browser full size with the person at the wheel, in ${name}`, async () => {
+          const page = await open(engine, theme, width, "login");
+          try {
+            const openForm = page.getByRole("button", {
+              name: "Open private sign-in",
+            });
+            await openForm.click({ timeout: 15_000 });
+            const dialog = page.getByRole("dialog");
+            await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+            await style(page);
+            await shoot(page, "login", name);
+            await dialog
+              .getByRole("button", { name: "Take over to sign in" })
+              .click();
+            const screen = await driving(page, name, "taken-over");
+            // Saying so there hands the wheel back, which finishes the sign-in, and goes back to the conversation.
+            await screen
+              .getByRole("button", { name: "I've signed in" })
+              .click();
+            await screen.waitFor({ state: "hidden", timeout: 10_000 });
             await page
               .getByRole("complementary", { name: "Computer" })
-              .waitFor({ timeout: 5_000 });
-            await dialog.waitFor({ state: "hidden", timeout: 5_000 });
+              .getByRole("button", { name: "Take control" })
+              .waitFor({ timeout: 10_000 });
             await style(page);
-            await shoot(page, "browser-open", name);
-            // The conversation stays.
-            expect(new URL(page.url()).pathname).toBe("/");
-            expect(await page.getByText("The Bot's own page").count()).toBe(0);
+            await shoot(page, "handed-back", name);
           } finally {
             await page.close();
           }

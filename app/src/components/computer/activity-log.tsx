@@ -12,7 +12,9 @@
  * shows what was already done in it, and when: each step's answer says when it finished. The
  * record is still the audit trail on the server; this is the window beside the screen.
  */
+import { formatTime } from "@openbot/shared/time-text";
 import { ownToolLabel } from "@openbot/shared/tool-name";
+import { useSyncExternalStore } from "react";
 import {
   IconArrowsVertical,
   IconCamera,
@@ -26,7 +28,6 @@ import {
   IconTerminal2,
   IconWorld,
 } from "@/components/icons";
-import { useSyncExternalStore } from "react";
 import {
   type AllowedDecision,
   activityFor,
@@ -83,7 +84,7 @@ function AllowedLine({ allowed }: { allowed: AllowedDecision | undefined }) {
 }
 
 function timeOf(at: number): string {
-  return new Date(at).toLocaleTimeString(undefined, {
+  return formatTime(at, {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",

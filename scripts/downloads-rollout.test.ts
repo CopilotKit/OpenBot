@@ -142,7 +142,7 @@ test("everything else passes through untouched: the registry, releases, tools an
 
 test("a missing or malformed setting leaves every request on latest/", async () => {
   for (const store of [
-    {},
+    {} as Record<string, string>,
     { "rollout-tag": "v1.1.0" },
     { "rollout-percent": "100" },
     { "rollout-tag": "v1.1.0-rc.2", "rollout-percent": "100" },

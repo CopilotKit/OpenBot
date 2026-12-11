@@ -16,6 +16,15 @@ name: Model compatibility
 # picker may offer for each harness. When a model newly answers or stops answering, the run opens
 # or updates one pull request that refreshes the lock. See docs/releasing.md, "Model lock".
 #
+# The lock refuses a model its provider has retired or closed to new users, by the provider's own
+# catalogue (scripts/model-lifecycle.ts), even when the check's older key still gets an answer.
+#
+# This check is red on any failure, and some failures are expected every day (models that are not
+# chat models, a provider's retirements). So the daily run posts one line with the run's link to
+# #staging-alerts only for what needs a person: a model the lock verifies that stopped answering
+# through the `source` image's client (the guard a client change is held to), or a lock that would
+# change (merge the refresh pull request).
+#
 # Runs only on a schedule and by hand, on main: never on a pull request, so no fork's code ever
 # runs with these keys.
 on:
@@ -28,6 +37,10 @@ on:
         type: string
         default: latest,source
         required: false
+      alert:
+        description: "Post to #staging-alerts as the daily run does."
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -41,7 +54,7 @@ jobs:
   harnesses:
     name: List the harnesses to check
     if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -60,7 +73,7 @@ jobs:
   check:
     name: ${{ matrix.harness }}
     needs: harnesses
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 90
     permissions:
       contents: read
@@ -94,15 +107,50 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  report:
-    name: Report
-    needs: [harnesses, check]
-    if: always() && needs.harnesses.result == 'success'
+  # What each provider's own catalogue says about every model it lists, for the lock below.
+  lifecycle:
+    name: Ask the providers which models they retired
+    needs: harnesses
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      # Every listed model, not only the shipped ones: a model the lock dropped is checked again
+      # tomorrow, and must not come back verified on the old key's answer.
+      - name: Every listed model's lifecycle
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+        run: >-
+          bun scripts/model-lifecycle.ts --listed --exit-zero
+          --summary "$RUNNER_TEMP/lifecycle.md" --out "$RUNNER_TEMP/model-lifecycle.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: model-lifecycle
+          path: ${{ runner.temp }}/model-lifecycle.json
+          if-no-files-found: error
+          retention-days: 14
+
+  report:
+    name: Report
+    needs: [harnesses, check]
+    if: always() && needs.harnesses.result == 'success'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
       issues: write # open, update or close the one "Model compatibility check failing" issue
+    outputs:
+      guard: ${{ steps.guard.outputs.broken }}
     env:
       GH_TOKEN: ${{ github.token }}
       ISSUE_TITLE: Model compatibility check failing
@@ -129,6 +177,23 @@ jobs:
           code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           if [ -f "$RUNNER_TEMP/summary.md" ]; then cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit 0
+      # The failures that need a person today: a model the lock verifies that no longer answers
+      # through the `source` image's client (and does on the published one), as a client change is
+      # held to. Retired models and models that are not chat models are not among them.
+      - name: Every model the lock verifies still answers
+        id: guard
+        run: |
+          set +e
+          shopt -s nullglob
+          files=("$RUNNER_TEMP"/results/*.json)
+          if [ "${#files[@]}" -eq 0 ]; then echo "broken=no-results" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if ! bun scripts/model-compat.ts guard --summary "$RUNNER_TEMP/guard.md" "${files[@]}"; then
+            echo "broken=true" >> "$GITHUB_OUTPUT"
+            head -n 3 "$RUNNER_TEMP/guard.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "broken=false" >> "$GITHUB_OUTPUT"
+          fi
           exit 0
       - name: Open or update the issue
         if: steps.summary.outputs.code != '0'
@@ -170,13 +235,16 @@ jobs:
 
   lock:
     name: Refresh the model lock
-    needs: [harnesses, check]
+    needs: [harnesses, check, lifecycle]
     if: always() && needs.harnesses.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write # push the one refresh branch
       pull-requests: write # open or update its pull request
+    outputs:
+      changed: ${{ steps.lock.outputs.changed }}
+      pr: ${{ steps.pr.outputs.url }}
     env:
       BRANCH: model-lock/refresh
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -192,6 +260,15 @@ jobs:
           pattern: model-compat-*
           path: ${{ runner.temp }}/results
           merge-multiple: true
+      # Diagnostic: the lock step warns and goes on without the lifecycle report.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.lifecycle.result == 'success'
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
+        with:
+          name: model-lifecycle
+          path: ${{ runner.temp }}/lifecycle
       - name: Write the lock from the source images' results
         id: lock
         run: |
@@ -203,7 +280,12 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          bun scripts/model-compat.ts lock --changes "$RUNNER_TEMP/lock-changes.md" "${files[@]}"
+          # Models their providers retired or closed to new users are refused, whatever the run's key got.
+          lifecycle="$RUNNER_TEMP/lifecycle/model-lifecycle.json"
+          if [ ! -f "$lifecycle" ]; then
+            echo "::warning::No provider lifecycle report: a model a provider retired may stay verified on the check key's answer."
+          fi
+          bun scripts/model-compat.ts lock --lifecycle "$lifecycle" --changes "$RUNNER_TEMP/lock-changes.md" "${files[@]}"
           if git diff --quiet -- shared/model-lock.json; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
@@ -221,6 +303,7 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
       - name: Open or update the refresh pull request
+        id: pr
         if: steps.lock.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
@@ -259,3 +342,46 @@ jobs:
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
               --title "Refresh the model lock" --body-file "$body"
           fi
+          url=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json url --jq ".[0].url // empty")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+  # One line to #staging-alerts, only for what needs a person (see the top of this file).
+  alert:
+    name: "Post to #staging-alerts"
+    needs: [report, lock]
+    # The report job fails by design whenever any model failed, so its result says nothing here:
+    # its guard output does ('' when the job broke before the guard ran).
+    if: >-
+      always() && (github.event_name == 'schedule' || inputs.alert) &&
+      (needs.report.outputs.guard != 'false' || needs.lock.outputs.changed == 'true' ||
+      needs.lock.result != 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: "Post to #staging-alerts"
+        env:
+          WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK }}
+          GUARD: ${{ needs.report.outputs.guard }}
+          CHANGED: ${{ needs.lock.outputs.changed }}
+          PR: ${{ needs.lock.outputs.pr }}
+          LOCK: ${{ needs.lock.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WEBHOOK" ]; then
+            echo "::warning::STAGING_ALERTS_SLACK_WEBHOOK is not set; nothing posted."
+            exit 0
+          fi
+          parts=()
+          if [ "$GUARD" = "true" ]; then parts+=("a model the lock verifies stopped answering through main's harness client."); fi
+          if [ "$GUARD" = "no-results" ]; then parts+=("no harness job wrote results."); fi
+          if [ "$CHANGED" = "true" ]; then
+            # GITHUB_TOKEN's pull requests run CI only once a maintainer approves it.
+            parts+=("the model lock changed: merge ${PR:-the refresh pull request} (its checks wait for Approve and run).")
+          fi
+          if [ -z "$GUARD" ]; then parts+=("the report broke before it could check the lock."); fi
+          if [ "$LOCK" != "success" ]; then parts+=("refreshing the lock failed ($LOCK)."); fi
+          text="Daily model check: ${parts[*]} $RUN"
+          jq -n --arg text "$text" '{text: $text}' |
+            curl --fail --silent --show-error --retry 3 -H 'content-type: application/json' --data-binary @- "$WEBHOOK"

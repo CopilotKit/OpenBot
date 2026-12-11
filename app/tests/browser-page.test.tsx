@@ -735,6 +735,61 @@ test("Teach a Bot says what it is above the browser, and leads from the recordin
   expect(view.queryByRole("switch", { name: /automatically/i })).toBeNull();
 });
 
+/*
+ * FOUND ON A DOGFOOD: Teach a Bot is opened from Skills and had no way back but the left rail. Its Back is the one every
+ * sub-screen draws (`PageBackLink`), on every shape of the page: a browser in the page, a window on the desktop, and no
+ * browser at all.
+ */
+test("Teach a Bot has a Back link that returns to Skills, on every shape of the page", async () => {
+  const user = userEvent.setup({ document });
+  const shapes: [
+    string,
+    () => void,
+    (view: ReturnType<typeof draw>) => Promise<unknown>,
+  ][] = [
+    [
+      "a browser in the page",
+      () => {
+        state = screenState();
+        openAnswer = answerFor("screen");
+      },
+      (view) => view.findByLabelText(SCREEN),
+    ],
+    [
+      "a window on the desktop",
+      () => {
+        state = { ...nativeState(), open: false, recorder: undefined };
+        delete state.browser;
+      },
+      (view) => view.findByRole("textbox", { name: "Task name" }),
+    ],
+    [
+      "no browser",
+      () => {
+        state = {
+          available: false,
+          note: "No browser here.",
+        } as BrowserApiState;
+      },
+      (view) => view.findByText("No browser here."),
+    ],
+  ];
+  for (const [shape, arrange, drawn] of shapes) {
+    cleanup();
+    queryClient.clear();
+    arrange();
+    const view = draw(<BrowserPage />, "/browser");
+    await drawn(view);
+    // The Back every sub-screen draws: a button-styled link (`PageBackLink`), named for where it goes.
+    const back = view.getByRole("button", { name: "Skills" });
+    expect(back.getAttribute("href"), shape).toBe("/skills");
+    await user.click(back);
+    await waitFor(() =>
+      expect(drawnRouter?.state.location.pathname, shape).toBe("/skills"),
+    );
+  }
+});
+
 test("under a browser shown in the page, no empty strip draws while the list loads", async () => {
   state = screenState();
   openAnswer = answerFor("screen");
@@ -2779,7 +2834,7 @@ test("on hosted OpenBot narration the person turned off stays off after a reload
 
 test("where the server says why there is no browser of the person's own, the page says that instead", async () => {
   // Every Bot shares one computer here, which is no place for a person's browser: a Bot's shell there could read the
-  // cookies in its profile (server/src/browser/host.ts).
+  // cookies in its profile (the server).
   const why =
     "This OpenBot can't open a browser of your own, because its Bots share one computer.";
   state = { ...screenState(), available: false, open: false, note: why };

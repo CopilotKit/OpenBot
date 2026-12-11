@@ -5,6 +5,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -204,7 +205,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The app opened on `path`, in a window as wide as OpenBot Desktop's by default. */
 async function open(

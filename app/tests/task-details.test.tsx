@@ -12,6 +12,7 @@ import {
 } from "@/components/tasks/thread-work";
 import { REFUSAL_MARKER } from "@/lib/plugins/tool-result";
 import type { BotTask } from "@/lib/tasks/queries";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -177,7 +178,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 test("what a task read and made, read from its thread: pages and apps it read, and what it changed with the link the app gave", () => {
   const work = threadWorkOf(thread);

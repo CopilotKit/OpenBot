@@ -10,6 +10,7 @@ import { TURN_CUT_OFF, TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
 import { approvalBody, approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -446,7 +447,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {

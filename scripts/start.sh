@@ -408,7 +408,7 @@ log_of() {
 }
 
 # A server an earlier start of this checkout ran on the host from source, by the command it was
-# started with and the checkout it runs from. openbot-backend's `bun run stack` runs its server by
+# started with and the checkout it runs from. Another repository's stack runs its server by
 # the same command line, from its own checkout, and is left running.
 stop_server_processes_for_restart() {
   stop_matching_here "bun --env-file=../.env src/production-entry.ts" "$ROOT_REAL"

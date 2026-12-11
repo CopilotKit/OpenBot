@@ -250,7 +250,7 @@ backoff==2.2.1 ; python_full_version >= '3.14' \
     --hash=sha256:03f829f5bb1923180821643f8753b0502c3b682293992485b0eef2807afa5cba \
     --hash=sha256:63579f9a0628e06278f7e47b7d7d5b6ce20dc65c5e96a6f3ca99a6adca0396e8
     # via posthog
-bcrypt==5.1.0 \
+bcrypt==5.1.0 ; python_full_version >= '3.14' \
     --hash=sha256:05bc6d3286cead22e7d7dbeecf92b9ba083d491fb11da7ea65a3bab7ce6f76fa \
     --hash=sha256:081f9caee97adbb235767434b2cb810538c15787eb787cca2b359e886f033491 \
     --hash=sha256:088f061aa74280dae264c12aa4cc15fce2fd68cc5ffc140bc236cfbfbaf77951 \
@@ -306,7 +306,7 @@ botocore==1.44.17 \
     # via
     #   boto3
     #   s3transfer
-build==1.6.1 \
+build==1.6.1 ; python_full_version >= '3.14' \
     --hash=sha256:51cc11666391ab6f092070437ac747002ff46f3e4113a3622177ee6b488bfc53 \
     --hash=sha256:ecd351a4be9d35a9eaaba244a7687143c9c7d4aea6ac964e7e7ddab20cbcf4e7
     # via chromadb
@@ -610,14 +610,6 @@ chromadb==1.1.1 ; python_full_version >= '3.14' \
     --hash=sha256:bba0096a7f5e975875ead23a91c0d41d977fbd3767f60d3305a011b0ace7afd3 \
     --hash=sha256:ebfce0122753e306a76f1e291d4ddaebe5f01b5979b97ae0bc80b1d4024ff223
     # via crewai
-chromadb==1.5.9 ; python_full_version < '3.14' \
-    --hash=sha256:4fd0b560e56761b7f3cb4d5c6205fd5f20814484b4a3e4e9af9038c2b428fc6c \
-    --hash=sha256:5c20e62a455c28bacac927f26116a73fd8e1799e0d908be8e8a4f02197a54731 \
-    --hash=sha256:60701011b5e6409647fa40d12c7c5a66b2b0bfcf33a52db2ad53a30a2abc4957 \
-    --hash=sha256:814b9c95617377f6501e5757d63dfddb554a283a7739c87b9fa573850174e6f3 \
-    --hash=sha256:9192d111bd662241625867962333d99369a00769a50f8b2f58cb388731274d7e \
-    --hash=sha256:cc09b3df76e5a5cb386aed2715a2eea152e3949f9e1ba93c7119505377749929
-    # via crewai
 click==8.5.1 \
     --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37 \
     --hash=sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4
@@ -628,7 +620,7 @@ click==8.5.1 \
     #   instructor
     #   litellm
     #   uvicorn
-colorama==0.4.6 ; os_name == 'nt' or sys_platform == 'win32' \
+colorama==0.4.6 ; (python_full_version >= '3.14' and os_name == 'nt') or sys_platform == 'win32' \
     --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
     --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
     # via
@@ -642,19 +634,19 @@ crewai==1.6.1 ; python_full_version >= '3.14' \
     # via
     #   -r requirements.in
     #   ag-ui-crewai
-crewai==1.15.41 ; python_full_version < '3.14' \
-    --hash=sha256:4f6cc181e29fd7f5b7ef574eb39ce3bf73237e1c3b591f8fc296e5118b9d024b \
-    --hash=sha256:80a2d97f68c08fc2d1e56958416b07f3e0a8a71d2a416cf7869b9cd444306459
+crewai==1.15.49 ; python_full_version < '3.14' \
+    --hash=sha256:0b67b3ee2e3817625faf301e819454a8b71d1e9748326aa470fba5face79d5cd \
+    --hash=sha256:9a151c12a3e14940f37485e377c16202bc4c5de3a7553a9653ce40f0bb934a49
     # via
     #   -r requirements.in
     #   ag-ui-crewai
-crewai-cli==1.15.41 ; python_full_version < '3.14' \
-    --hash=sha256:6787eea9e00844508ea44cdb35a2d582bb0693ca985c9bc9dcc99dfa6ec3979e \
-    --hash=sha256:a875890b7fd93e195968e63ae6161de65a11c741380ceb934c194f1f5777a642
+crewai-cli==1.15.49 ; python_full_version < '3.14' \
+    --hash=sha256:3b6f0b74ca9e9ceb2552230185c3b6d2874b4ab189d564b574ffccd6499490ad \
+    --hash=sha256:da35c20288098cf6a138db84595a77427c53cc7d8e810ca097a445c239471e1f
     # via crewai
-crewai-core==1.15.41 ; python_full_version < '3.14' \
-    --hash=sha256:0033eba7b9c6ba5b531b332d141357df79089b2bd9b9485a44128236b0c2c5e1 \
-    --hash=sha256:0a2e7475a6a7e480421103b9b69508b288b6351a5b2d3be556fa3df7522bb671
+crewai-core==1.15.49 ; python_full_version < '3.14' \
+    --hash=sha256:3bf6e816c14d9b700da1fe3e81173680b0019bfa9a0ba4136c8c797f2a3899e0 \
+    --hash=sha256:579c84b24ec315eb68e5644fd67842698e924217a6b4cc73dbbe9ba02eb21de2
     # via
     #   crewai
     #   crewai-cli
@@ -745,7 +737,7 @@ docstring-parser==0.18.0 \
     # via
     #   anthropic
     #   instructor
-durationpy==0.12 \
+durationpy==0.12 ; python_full_version >= '3.14' \
     --hash=sha256:03e8223034b4a874c1c0022672aead4e6d7ed792bb418be3c5616f6494eb14cc \
     --hash=sha256:a102cfd01a9881dc2c9c91c061e9ad22953623ddc95c329d837a44e0c335e796
     # via kubernetes
@@ -843,7 +835,7 @@ filelock==3.32.7 \
     # via
     #   huggingface-hub
     #   litellm
-flatbuffers==25.12.19 \
+flatbuffers==25.12.19 ; python_full_version >= '3.14' \
     --hash=sha256:7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4
     # via onnxruntime
 frozenlist==1.8.0 \
@@ -1124,6 +1116,7 @@ grpcio==1.86.0 \
     # via
     #   chromadb
     #   opentelemetry-exporter-otlp-proto-grpc
+    #   qdrant-client
 h11==0.16.0 \
     --hash=sha256:4e35b956cf45792e4caa5885e69fba00bdbc6ffafbfa020300e549b208ee5ff1 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
@@ -1291,7 +1284,6 @@ httpx==0.28.1 ; python_full_version < '3.14' \
     --hash=sha256:d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad
     # via
     #   anthropic
-    #   chromadb
     #   crewai
     #   crewai-cli
     #   crewai-core
@@ -1300,6 +1292,7 @@ httpx==0.28.1 ; python_full_version < '3.14' \
     #   litellm
     #   mcp
     #   openai
+    #   qdrant-client
 httpx==0.29.0 ; python_full_version >= '3.14' \
     --hash=sha256:6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1 \
     --hash=sha256:700928ee6c1f4213795e67c47eba8f8553639069fea89199f71d654e38edc593
@@ -1348,7 +1341,7 @@ importlib-metadata==8.9.0 \
     --hash=sha256:58850626cef4bd2df100378b0f2aea9724a7b92f10770d547725b047078f99ee \
     --hash=sha256:e0f761b6ea91ced3b0844c14c9d955224d538105921f8e6754c00f6ca79fba7f
     # via litellm
-importlib-resources==7.1.0 \
+importlib-resources==7.1.0 ; python_full_version >= '3.14' \
     --hash=sha256:0722d4c6212489c530f2a145a34c0a7a3b4721bc96a15fada5930e2a0b760708 \
     --hash=sha256:1bd7b48b4088eddb2cd16382150bb515af0bd2c70128194392725f82ad2c96a1
     # via chromadb
@@ -1642,10 +1635,6 @@ jsonschema-specifications==2025.9.1 \
     --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe \
     --hash=sha256:b540987f239e745613c7a9176f3edb72b832a4ac465cf02712288397832b5e8d
     # via jsonschema
-kubernetes==36.0.3 ; python_full_version < '3.14' \
-    --hash=sha256:36993ed25ce59b789c9341473a228fcf268504a2fec7c2b2b1531d73072e5ce7 \
-    --hash=sha256:8fde9241c4b298e6374a069dcf728359b4e72c2fb29489a975ba4e1c047cf10f
-    # via chromadb
 kubernetes==37.0.3 ; python_full_version >= '3.14' \
     --hash=sha256:862069ade8490916018a0a4e303050700f96f887edb5ec25db325a5212cb3923 \
     --hash=sha256:99a4d2154a884793e308e994a8808a64e548a17f2f525d52919eed1d9c2c58fe
@@ -1861,7 +1850,7 @@ mdurl==0.1.2 \
     --hash=sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8 \
     --hash=sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba
     # via markdown-it-py
-mmh3==5.3.1 \
+mmh3==5.3.1 ; python_full_version >= '3.14' \
     --hash=sha256:010dcd7406c2f77b978beaadfeb7a01d4f7868ce862f6273b1c37bd902267394 \
     --hash=sha256:01159489255615d4be76a9ebb07cb0c9b0345f544197aa64ab18a7cfa5579a28 \
     --hash=sha256:08d59963e361381b8052f57f48607c695e4ecf15e1fedcd28e003fd7a189579b \
@@ -2249,6 +2238,7 @@ numpy==2.5.5 \
     #   chromadb
     #   lancedb
     #   onnxruntime
+    #   qdrant-client
 oauthlib==4.0.1 \
     --hash=sha256:3d73febdb6faa00f277c81fb04be7b7586fb96fc3b7f0b9c772dada69a25ede7 \
     --hash=sha256:498a298876e996301950a5b053d12c31628bb7b895db03666430c69ce182eb61
@@ -2256,7 +2246,7 @@ oauthlib==4.0.1 \
     #   crewai
     #   kubernetes
     #   requests-oauthlib
-onnxruntime==1.32.0 \
+onnxruntime==1.32.0 ; python_full_version >= '3.14' \
     --hash=sha256:02ea12a28c069ea8510093d95a7f6ff8126bfd9fc5c0d3381c03b80fb2b424ba \
     --hash=sha256:2303372a85299b6757b0e11e1cbf13e410ddf7e10c37f4b37e99d1c90e7daf7c \
     --hash=sha256:23361cdf98afac352d10aa7d9e0a10ceaeb02d38430fb693c6eff370196db62d \
@@ -2322,7 +2312,7 @@ opentelemetry-exporter-otlp-proto-common==1.45.3 \
     # via
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-exporter-otlp-proto-http
-opentelemetry-exporter-otlp-proto-grpc==1.45.3 \
+opentelemetry-exporter-otlp-proto-grpc==1.45.3 ; python_full_version >= '3.14' \
     --hash=sha256:4f81254adc85c63a2119477483c49b1fdaaaa01f42391d6850273bae6424d69f \
     --hash=sha256:636cc0eea9e89e747e555e47a36f5f32e0ed15d331b7e16df4f4e53a197ad378
     # via chromadb
@@ -2353,7 +2343,7 @@ opentelemetry-semantic-conventions==0.66b3 \
     --hash=sha256:4577d01d9310ac84eba75eee1a5d8ed8ba98c5381606b5eed8d463a095971fb1 \
     --hash=sha256:49efda5c92de23ea4e4b52307ec920eebbcab5b77a1b036321371f5a6f75f005
     # via opentelemetry-sdk
-orjson==3.13.0 \
+orjson==3.13.0 ; python_full_version >= '3.14' \
     --hash=sha256:0526a3456db67b264c6d661b5f090077f326b6cd074d0ef53a72763595dec5d7 \
     --hash=sha256:08bf722f923d2100bc5e5a5dcf72c656db557049c1bea26582fdd5dd9d5395a1 \
     --hash=sha256:1807c2fa49d393c7ee95fd1ef1b39cbb24aa3ccd81f30b84503ba59407666960 \
@@ -2414,7 +2404,7 @@ orjson==3.13.0 \
     --hash=sha256:fb8644dc6d705e1269ed2842bf4dbe2b4e50d670de503bf79d5cef3a5148a4c7 \
     --hash=sha256:fbbad6b9b1da43f25c1f5b20cd5a268e028a2fc95d5a8d1ade6059973bc71584
     # via chromadb
-overrides==7.7.0 \
+overrides==7.7.0 ; python_full_version >= '3.14' \
     --hash=sha256:55158fa3d93b98cc75299b1e67078ad9003ca27945c76162c1c0766d6f91820a \
     --hash=sha256:c7ed9d062f78b8e4c1a7b70bd8796b35ead4d9f510227ef9c5dc7626c60d7e49
     # via chromadb
@@ -2619,6 +2609,7 @@ portalocker==2.7.0 \
     # via
     #   crewai
     #   crewai-core
+    #   qdrant-client
 posthog==5.4.0 ; python_full_version >= '3.14' \
     --hash=sha256:284dfa302f64353484420b52d4ad81ff5c2c2d1d607c4e2db602ac72761831bd \
     --hash=sha256:701669261b8d07cdde0276e5bc096b87f9e200e3b9589c5ebff14df658c5893c
@@ -2778,6 +2769,7 @@ protobuf==7.36.2 \
     #   googleapis-common-protos
     #   onnxruntime
     #   opentelemetry-proto
+    #   qdrant-client
 pyarrow==26.0.1 ; python_full_version < '3.14' \
     --hash=sha256:0044cb9303c3ae082cc52a2493312109c955bcfa84e87be768736f7d6d8f6257 \
     --hash=sha256:0187cbe6558cb158e148dd7b779f59cab6104163d148d808d04f293dc897b7ec \
@@ -2838,7 +2830,7 @@ pyasn1-modules==0.4.2 \
     --hash=sha256:29253a9207ce32b64c3ac6600edc75368f98473906e8fd1043bd6b5b1de2c14a \
     --hash=sha256:677091de870a80aae844b1ca6134f54652fa2c8c5a52aa396440ac3106e941e6
     # via google-auth
-pybase64==1.5.2 \
+pybase64==1.5.2 ; python_full_version >= '3.14' \
     --hash=sha256:000b23c18557791734c0970b5b717eb7677ed2f26fb0831db9c2b316bde30188 \
     --hash=sha256:0016a369069ba706721d14b9c45210cf195f52946484350cafcf40113f527317 \
     --hash=sha256:001ac7f7473a12881e3f3b11eba357957771af14b12c791a8f0ba8e16a152061 \
@@ -3074,7 +3066,6 @@ pydantic==2.12.5 ; python_full_version < '3.14' \
     #   ag-ui-crewai
     #   ag-ui-protocol
     #   anthropic
-    #   chromadb
     #   crewai
     #   crewai-cli
     #   crewai-core
@@ -3087,6 +3078,7 @@ pydantic==2.12.5 ; python_full_version < '3.14' \
     #   mcp
     #   openai
     #   pydantic-settings
+    #   qdrant-client
     #   typer
 pydantic==2.14.4 ; python_full_version >= '3.14' \
     --hash=sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc \
@@ -3379,7 +3371,6 @@ pydantic-settings==2.16.3 \
     --hash=sha256:10e36f616623ebb586c05ca3d3cd22927146869db413d4f14c20c514442a1337 \
     --hash=sha256:d1db16a2d34006323a1b42c0640898da58adfbad7ec30baaa9e2b18aafc08999
     # via
-    #   chromadb
     #   crewai
     #   crewai-cli
     #   litellm
@@ -3423,11 +3414,11 @@ pypdfium2==5.15.2 \
     --hash=sha256:fddd832b17f11cae080c395530eed01da0c003c66d6c233ba656e93ddf570ee0 \
     --hash=sha256:fe64472c32d0717669c99758ce234066500b0234730dad0327248f09399e9736
     # via pdfplumber
-pypika==0.51.1 \
+pypika==0.51.1 ; python_full_version >= '3.14' \
     --hash=sha256:77985b4d7ce71b9905255bf12468cf598349e98837c037541cfc240e528aec46 \
     --hash=sha256:c30c7c1048fbf056fd3920c5a2b88b0c29dd190a9b2bee971fd17e4abe4d0ebe
     # via chromadb
-pyproject-hooks==1.3.3 \
+pyproject-hooks==1.3.3 ; python_full_version >= '3.14' \
     --hash=sha256:5fc53fdac9f7bd63fbcdc868fb5f90b4784d78a53a3d3388cd738b807441a20b \
     --hash=sha256:defda19b854fa0d3bd4f76ea4ddcba8abd7dcfcdd585a6690ade050744fc5f43
     # via build
@@ -3562,6 +3553,10 @@ pyyaml==6.0.4 \
     #   kubernetes
     #   litellm
     #   uvicorn
+qdrant-client==1.14.3 ; python_full_version < '3.14' \
+    --hash=sha256:66faaeae00f9b5326946851fe4ca4ddb1ad226490712e2f05142266f68dfc04d \
+    --hash=sha256:bb899e3e065b79c04f5e47053d59176150c0a5dabc09d7f476c8ce8e52f4d281
+    # via crewai
 referencing==0.37.0 \
     --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231 \
     --hash=sha256:44aefc3142c5b842538163acb373e24cce6632bd54bdb01b21ad5863489f50d8
@@ -3717,7 +3712,7 @@ requests==2.34.2 \
     #   posthog
     #   requests-oauthlib
     #   tiktoken
-requests-oauthlib==2.0.0 \
+requests-oauthlib==2.0.0 ; python_full_version >= '3.14' \
     --hash=sha256:7dd8a5c40426b779b0868c404bdef9768deccf22749cde15852df527e6269b36 \
     --hash=sha256:b3dffaebd884d8cd778494369603a9e7b58d29111bf6b41bdc2dcd87203af4e9
     # via kubernetes
@@ -3725,7 +3720,6 @@ rich==14.3.4 ; python_full_version < '3.14' \
     --hash=sha256:07e7adb4690f68864777b1450859253bed81a99a31ac321ac1817b2313558952 \
     --hash=sha256:817e02727f2b25b40ef56f5aa2217f400c8489f79ca8f46ea2b70dd5e14558a9
     # via
-    #   chromadb
     #   crewai-cli
     #   crewai-core
     #   instructor
@@ -3882,7 +3876,6 @@ six==1.17.0 \
     --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274 \
     --hash=sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81
     # via
-    #   kubernetes
     #   posthog
     #   python-dateutil
 sniffio==1.3.1 \
@@ -4161,29 +4154,9 @@ urllib3==2.8.0 \
     #   instructor
     #   kubernetes
     #   lance-namespace-urllib3-client
+    #   qdrant-client
     #   requests
-uv==0.11.33 ; python_full_version >= '3.14' \
-    --hash=sha256:2a8506f558e08498c0d80857c356452d14048eddfcc7bc20ec9f201b3011eaaf \
-    --hash=sha256:3242c8bc708b75fb72687c9a24f0e6f47c2004a3d82d32a81b06e17822708c28 \
-    --hash=sha256:36a98c68ba5c3bb59469414f54aaf00bd3134a647ca34509bc53d133ed8e0b5d \
-    --hash=sha256:3cb5b325c58a9ee5febfedf4895e0c48cc7d22d801d1b23a4b8335f16508d0da \
-    --hash=sha256:521229afa69ad5f57127de800120cb2bea1ac729a05a0851aaf920124f8edf66 \
-    --hash=sha256:686ed8c8d9e76eb9259e7f7db627ea836420d9a5e013b169c41398bcd28ee948 \
-    --hash=sha256:70826563c7617efbf7244946354628253e4ea63d72cb1d35b98be4896c4530fd \
-    --hash=sha256:71d00a28beb3924c593ba7ec248263679ae1f7c0f63a8cccc75e7d11ccb2adce \
-    --hash=sha256:8017991a398a55d177c33ecdb29beb33e7b53969921183e4681e3e5b278d73c2 \
-    --hash=sha256:923874411bc0bbf5d1de16cdb14a7800d696d6c6e774eb1b202966243c6d507b \
-    --hash=sha256:94fb388a86cf6c2f2610b427f1bf0897bc0f2771a869da41433e17f7d21a1a41 \
-    --hash=sha256:9542178978b0b6f16a7ae99e55aca039f493a1edb373a15d7993eab80a28615a \
-    --hash=sha256:a4411bf854f5fe3d4b78d37dd2e4b84e0b99fbb0bd185de1511a8515404e04a8 \
-    --hash=sha256:ab9ee61ed9c7c843b52795a96733e109cec831cd3250d73d291bccbb90a81999 \
-    --hash=sha256:ad74bd02a236417df9766b913c2613a7c3db0ef071c4c2390d28e5005be3e4b2 \
-    --hash=sha256:c1ca9b0b51cd89310f87f1fc0bf9d9c6fdb64be516fe3e409817662ec3d9378f \
-    --hash=sha256:d629531a4e8f7cd76d861ec2e0035faef2675036a084d0a5b35dad5025ec62aa \
-    --hash=sha256:e00f371e1affe3fac88f9f1afab31139c8199ecf8df7b1a37554f83629fd7eab \
-    --hash=sha256:f4196584a7f7fbfef3dde1b1a0454c174399bd96071cdfb066c263a798a4524e
-    # via crewai
-uv==0.13.12 ; python_full_version < '3.14' \
+uv==0.13.12 \
     --hash=sha256:09bd9067661d4b2967c694043d514527a96edcb3e639af7e28c00b1bc57983dc \
     --hash=sha256:18ce80a310574733178d4886cf1f2c9f7a33f3db7a2114c7488a72b059701306 \
     --hash=sha256:1ebad2400b2531a047c4fc290ed73e8bbf9ab8dd30d69f7192b991865efc0dc2 \
@@ -4203,7 +4176,9 @@ uv==0.13.12 ; python_full_version < '3.14' \
     --hash=sha256:ea089187bcc07ea7556072c008be5d29c527dfa697386dc49afe82a5ea3632b4 \
     --hash=sha256:eb96dacbdf28bb9850da383be8407c7444bd83775941885fd6f5477565c687bf \
     --hash=sha256:fcf03c6860b993162402801f766741503429abd2a9278d5a24686864a07cd154
-    # via crewai-cli
+    # via
+    #   crewai
+    #   crewai-cli
 uvicorn==0.34.3 \
     --hash=sha256:16246631db62bdfbf069b0645177d6e8a77ba950cfedbfd093acef9444e4d885 \
     --hash=sha256:35919a9a979d7a59334b6b10e05d77c1d0d574c50e0fc98b8b1a0f165708b55a
@@ -4310,7 +4285,7 @@ watchfiles==1.3.0 \
     --hash=sha256:ec3cd4bb181a7b6329134204c2277c7144ab5f62cce9c5335d6f901ee7ce8d6a \
     --hash=sha256:f0c9865240e065a2247f4b5248528ae3d01e0e8ae071462c250c884dc16e3ee3
     # via uvicorn
-websocket-client==1.9.2 \
+websocket-client==1.9.2 ; python_full_version >= '3.14' \
     --hash=sha256:0fcb57545848be86992e128218fd96dd87a6769ffdb1a968dff79632b85604d0 \
     --hash=sha256:e1a673830a9c7bfa47b1cd3d5e4178f4c9651d80a4eab02c9c23a1c3ec6250ce
     # via kubernetes

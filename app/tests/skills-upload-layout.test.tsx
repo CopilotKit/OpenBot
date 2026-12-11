@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   personalSkillBody,
   personLearning,
@@ -289,7 +290,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** What an upload was sent as: the type the bytes went as, and the bytes. */
 type Sent = { type: string | undefined; body: string };

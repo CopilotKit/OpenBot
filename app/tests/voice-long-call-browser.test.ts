@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -97,7 +98,7 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await providerBrowser?.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * The provider's side, in its own page: one peer per session the app opens, each answering the
@@ -138,13 +139,14 @@ async function provider(context: BrowserContext): Promise<Page> {
         };
         await peer.setRemoteDescription({ type: "offer", sdp: offer });
         await peer.setLocalDescription(await peer.createAnswer());
-        // One answer, carrying every candidate, as OpenAI's does.
+        // One answer, carrying every candidate, as OpenAI's does: settled only by the peer saying
+        // it has gathered them all (with no STUN or TURN server that comes at once), so a peer that
+        // never does meets the test's own timeout rather than answering with candidates missing.
         await new Promise<void>((resolve) => {
           if (peer.iceGatheringState === "complete") return resolve();
           peer.onicegatheringstatechange = () => {
             if (peer.iceGatheringState === "complete") resolve();
           };
-          setTimeout(resolve, 3_000);
         });
         return peer.localDescription?.sdp ?? "";
       },

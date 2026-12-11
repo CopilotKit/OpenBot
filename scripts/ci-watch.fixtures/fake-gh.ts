@@ -13,6 +13,7 @@ type World = {
   runs: { run: { id: number }; jobs: unknown[] }[];
   issues: { number: number; title: string; state: string; labels: string[] }[];
   fail?: boolean;
+  pulls?: { number: number }[];
 };
 
 const args = process.argv.slice(3); // bun, this file, "api", then gh api's own arguments
@@ -59,6 +60,11 @@ if (method === "GET") {
       );
     answer({ total_count: listed.length, workflow_runs: listed });
   }
+  // The pull requests a commit is the head of, and a pull request's comments: none written yet.
+  if (/\/commits\/[0-9a-f]+\/pulls$/.test(url.pathname))
+    answer(world.pulls ?? []);
+  if (/\/issues\/\d+\/comments$/.test(url.pathname))
+    answer(args.includes("--slurp") ? [[]] : []);
   if (url.pathname.endsWith("/issues")) {
     const label = url.searchParams.get("labels");
     const state = url.searchParams.get("state") ?? "open";

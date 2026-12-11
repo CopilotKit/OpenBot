@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import {
   useInfiniteQuery,
   useMutation,
@@ -92,7 +93,7 @@ export function deliveryLine(
   return [
     CHANNEL[delivery.transport],
     STATE[delivery.state],
-    new Date(delivery.createdAt).toLocaleString(),
+    formatDateTime(delivery.createdAt),
   ]
     .filter(Boolean)
     .join(" · ");

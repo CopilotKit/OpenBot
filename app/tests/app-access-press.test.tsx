@@ -27,6 +27,7 @@ import {
   giveableAppsResponse,
 } from "./bot-grants-api";
 import { BOTS_PATH, botResponse, problemResponse } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -293,7 +294,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styles the page for the classes on it now, as the app's build styles it. */
 async function style(page: Page) {

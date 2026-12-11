@@ -18,7 +18,12 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentType, useEffect, useState } from "react";
-import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
+import { ComputerControlButton } from "@/components/computer/computer-controls";
+import {
+  onDriveRequest,
+  takeDriveRequest,
+  useOpenComputerOnRequest,
+} from "@/lib/computers/panel-view";
 import { SignInTool } from "@/lib/copilot/sign-in-tool";
 import { settleReactWork } from "./settle-react-work";
 
@@ -124,7 +129,14 @@ function Capture({ kept }: { kept: Registry }) {
  * A conversation with this Bot, as the channel route has it: the call's card, and the Computer panel
  * it owns, which opens on a request to see the Bot's screen.
  */
-function Conversation({ kept }: { kept: Registry }) {
+function Conversation({
+  kept,
+  Panel,
+}: {
+  kept: Registry;
+  /** What the Computer panel draws once open; a line saying it opened, by default. */
+  Panel?: ComponentType;
+}) {
   const [screen, setScreen] = useState(false);
   useOpenComputerOnRequest(BOT, () => setScreen(true));
   // The SDK registers the renderer after the first render, and tells nobody: look again until then.
@@ -149,12 +161,33 @@ function Conversation({ kept }: { kept: Registry }) {
           toolCallId={TOOL_CALL_ID}
         />
       ) : null}
-      {screen ? <p>The Bot's screen</p> : null}
+      {screen ? Panel ? <Panel /> : <p>The Bot's screen</p> : null}
     </>
   );
 }
 
-function open(kept: Registry) {
+/**
+ * The Computer panel beside the conversation, as the channel route has it: the wheel's button, and its screen opened
+ * full size when the person asks to drive (`driveComputer`), as `ComputerView` opens it.
+ */
+function DrivablePanel() {
+  const [fullSize, setFullSize] = useState(() => takeDriveRequest(BOT));
+  useEffect(
+    () =>
+      onDriveRequest((asked) => {
+        if (asked === BOT && takeDriveRequest(BOT)) setFullSize(true);
+      }),
+    [],
+  );
+  return (
+    <section aria-label="Computer">
+      {fullSize ? <p>The Bot's screen, full size</p> : null}
+      <ComputerControlButton computerId={BOT} />
+    </section>
+  );
+}
+
+function open(kept: Registry, Panel?: ComponentType) {
   const root = createRootRoute();
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/channel/c1"] }),
@@ -162,7 +195,7 @@ function open(kept: Registry) {
       createRoute({
         getParentRoute: () => root,
         path: "/channel/$channelId",
-        component: () => <Conversation kept={kept} />,
+        component: () => <Conversation kept={kept} Panel={Panel} />,
       }),
       createRoute({
         getParentRoute: () => root,
@@ -218,6 +251,129 @@ test("a taken-over sign-in keeps its control, and opens the Bot's browser beside
   expect(router.state.location.pathname).toBe("/channel/c1");
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
   expect(view.queryByText("The Bot's own page")).toBeNull();
+});
+
+/*
+ * Sam (10 December, OpenBot Desktop 1.2.14): "Take over to sign in" stopped on a step of its own, "Sign in by hand",
+ * whose "Open the Bot's browser" showed a small picture beside the conversation with "Take control" still to press,
+ * and "I've signed in" left behind in the dialog. ChatGPT, Gemini and Chrome put the person at the wheel of the
+ * agent's browser with that one press, and handing it back is how they say they are done.
+ */
+test("Take over to sign in puts the person at the wheel of the Bot's browser in one press, and I've signed in is there", async () => {
+  const CONTROL = "control-1";
+  let request: typeof base = base;
+  let control = {
+    holder: "bot" as "bot" | "human",
+    since: "2026-12-10T15:17:00Z",
+    requested: false,
+    transitioning: false,
+    resumeSnapshotRequired: false,
+    recoveryRequired: false,
+    request: undefined as
+      | {
+          id: string;
+          status: string;
+          reason: string;
+          source: string;
+          createdAt: string;
+          updatedAt: string;
+        }
+      | undefined,
+  };
+  const writes: { path: string; body: unknown }[] = [];
+  global.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), "http://127.0.0.1").pathname;
+      const method = init?.method ?? "GET";
+      const body: unknown = init?.body ? JSON.parse(String(init.body)) : null;
+      if (method === "POST") writes.push({ path, body });
+      if (path === SIGN_IN_REQUESTS)
+        return Response.json({ signInRequests: [request], nextCursor: null });
+      if (path === `${SIGN_IN_REQUESTS}/${base.id}/take-over`) {
+        // The server asks for a person at the Bot's computer, for this sign-in (`handBrowser`).
+        request = { ...base, status: "taken_over", controlRequestId: CONTROL };
+        control = {
+          ...control,
+          requested: true,
+          request: {
+            id: CONTROL,
+            status: "waiting",
+            reason: `Sign in to ${SITE}`,
+            source: "bot",
+            createdAt: control.since,
+            updatedAt: control.since,
+          },
+        };
+        return Response.json({ signInRequest: request });
+      }
+      if (path === `${SIGN_IN_REQUESTS}/${base.id}`)
+        return Response.json({ signInRequest: request });
+      if (path.endsWith(`/computers/${BOT}/control/take`) && control.request) {
+        control = {
+          ...control,
+          holder: "human",
+          requested: false,
+          request: { ...control.request, status: "taken" },
+        };
+        return Response.json(control);
+      }
+      if (
+        path.endsWith(`/computers/${BOT}/control/release`) &&
+        control.request
+      ) {
+        // Handing back the sign-in's own request finishes the sign-in (`handedBack`).
+        control = {
+          ...control,
+          holder: "bot",
+          request: { ...control.request, status: "completed" },
+        };
+        request = { ...request, status: "signed_in" };
+        return Response.json(control);
+      }
+      if (path.endsWith(`/computers/${BOT}/control`))
+        return Response.json(control);
+      return Response.json({ detail: "Not found" }, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+
+  const kept = new Registry();
+  const { view, router } = open(kept, DrivablePanel);
+  await drawn(kept, view);
+  fireEvent.click(
+    await view.findByRole(
+      "button",
+      { name: /Open private sign-in/ },
+      { timeout: 4000 },
+    ),
+  );
+  const dialog = await view.findByRole("dialog");
+  fireEvent.click(
+    await within(dialog).findByRole("button", { name: "Take over to sign in" }),
+  );
+
+  // One press: the wheel taken for the sign-in's own request, the dialog gone, the Bot's browser open full size.
+  await view.findByText("The Bot's screen, full size");
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(view.queryByText("Sign in by hand")).toBeNull();
+  expect(
+    writes
+      .filter((write) => write.path.endsWith("/control/take"))
+      .map((write) => write.body),
+  ).toEqual([{ requestId: CONTROL }]);
+  expect(router.state.location.pathname).toBe("/channel/c1");
+
+  // On that screen, the person says they are signed in: the hand-back of the sign-in's request.
+  const computer = within(view.getByRole("region", { name: "Computer" }));
+  fireEvent.click(
+    await computer.findByRole("button", { name: "I've signed in" }),
+  );
+  await computer.findByRole("button", { name: "Take control" });
+  expect(
+    writes
+      .filter((write) => write.path.endsWith("/control/release"))
+      .map((write) => write.body),
+  ).toEqual([{ requestId: CONTROL }]);
 });
 
 test("a held sign-in whose request has ended says so, never waiting with nothing to press", async () => {

@@ -1,3 +1,4 @@
+// ci-reads: none (a key and its signature the test writes itself)
 /**
  * The Windows signing run's sign-update job, run as the workflow runs it: the real Tauri CLI signs
  * with a key made for the test, and the real minisign checks the signature against the public key

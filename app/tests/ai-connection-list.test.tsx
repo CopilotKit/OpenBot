@@ -945,7 +945,7 @@ for (const isDefault of [false, true]) {
       entry("anthropic", { isDefault: !isDefault }),
       entry("google", {
         login: "oauth",
-        model: "gemini-3-pro",
+        model: "gemini-3.1-pro-preview",
         isDefault,
         ready: false,
         problem: GOOGLE_RETIRED,
@@ -956,7 +956,7 @@ for (const isDefault of [false, true]) {
         ...ORG_CONNECTION,
         provider: "google",
         login: "oauth",
-        model: "gemini-3-pro",
+        model: "gemini-3.1-pro-preview",
         ready: false,
       };
     const user = userEvent.setup({ document });

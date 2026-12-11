@@ -16,11 +16,11 @@ import {
   toAgentOptions,
 } from "@/components/channels/composer";
 import { heldFileOf } from "@/components/channels/composer/attachments";
+import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   handDraftOn,
   takeDraft,
 } from "@/components/channels/composer/saved-draft";
-import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
@@ -266,11 +266,20 @@ function RouteComponent() {
   const fallback = fallbackBot(agents);
   /*
    * The model and thinking effort to run on, picked before OpenBot has picked the Bot. It starts on
-   * the catalogue's default and is saved with the conversation the Bot answers in, before the first
+   * the catalogue's default, or on the Bot's own when the box already names one, and is saved with the conversation the Bot answers in, before the first
    * message runs, as `/channel/new` saves it.
    */
   const models = useQuery(modelCatalogueQueryOptions());
-  const draftModel = usePickedBotModel(models.data, agents);
+  /** The Bot named with `@` in the box, before sending: null while OpenBot is still to pick. */
+  const [mentioned, setMentioned] = useState<string | null>(null);
+  /*
+   * The Bot the first message goes to when the box already says: locked to it, or named with `@`.
+   * The picker shows that Bot's default, which is what the first message runs on.
+   */
+  const addressed =
+    lockedBot ??
+    (mentioned ? agents?.find((agent) => agent.id === mentioned) : undefined);
+  const draftModel = usePickedBotModel(models.data, agents, addressed);
   const { pickFor } = draftModel;
 
   /**
@@ -295,7 +304,7 @@ function RouteComponent() {
   ) => {
     const { startChosen, startPicked } = starter ? suggested : typedStart;
     // A `/` skill stays at the start of the words, where the server finds it and gives the Bot its
-    // instructions, only if the Bot holds it (server/src/plugins/picked-skill.ts).
+    // instructions, only if the Bot holds it (the server).
     try {
       if (draft.agentId) {
         // Recorded and started as one sequence, shared with `/channel/new`: the person already
@@ -494,9 +503,17 @@ function RouteComponent() {
                 // box keeps its own.
                 draftKey={draftKey}
                 attachmentLimits={attachmentLimits}
+                onAddressedChange={setMentioned}
                 modelPicker={
                   <ModelPicker
-                    catalogue={models.data}
+                    // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
+                    catalogue={
+                      addressed?.runsOnOpenBotModel === false
+                        ? undefined
+                        : models.data
+                    }
+                    defaultModel={draftModel.defaultModel}
+                    defaultPick={draftModel.defaultPick}
                     disabled={!fallback}
                     onChange={draftModel.choose}
                     value={draftModel.value}

@@ -16,6 +16,7 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList, BOTS_PATH } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   connectionPage,
   MY_CONNECTIONS_PATH,
@@ -374,7 +375,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** One thing a person does on the way to a screen, ending on what shows it has happened. */
 type Step = (page: Page) => Promise<unknown>;

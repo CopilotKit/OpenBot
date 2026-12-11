@@ -10,13 +10,16 @@ import type {
 import { compile } from "tailwindcss";
 import {
   ARTIFACTS_HOST,
+  CONTENT_TICKET_MS,
   DASHBOARD_ID,
   PAGE_ID,
   PLAN_ID,
   SHARED_ID,
   THUMBNAIL_DARK_SHA,
   THUMBNAIL_LIGHT_SHA,
+  ticketMadeAt,
 } from "./artifacts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 
@@ -167,7 +170,7 @@ export function withArtifactsBrowser(asked: boolean) {
   afterAll(async () => {
     await browser?.close();
     files?.stop(true);
-  });
+  }, BROWSER_TEARDOWN_MS);
 }
 
 /** What a sandboxed page artifact's content looks like when the artifacts host serves it. */
@@ -202,6 +205,8 @@ export async function open(options: {
   unnamed?: boolean;
   /** Inside the OpenBot Desktop window (`installDesktopWindow`). */
   desktop?: boolean;
+  /** A clock the test can move on, for what runs out (a content ticket). */
+  clock?: boolean;
   ready: (page: Page) => Promise<unknown>;
 }): Promise<Opened> {
   const page = await browser.newPage({
@@ -265,7 +270,23 @@ export async function open(options: {
           : route.fulfill({ status: 404, body: "" });
       }
       // A page artifact's content, as the artifacts host serves it: sandboxed, whatever frames it.
-      if (/\/content$/.test(path))
+      // A ticket that has run out names nobody, and a page the app framed with one is "Not found",
+      // the same answer the real host gives (server artifacts/host/routes.ts `notFound`), by the
+      // page's own clock, which a test may move on.
+      if (/\/content$/.test(path)) {
+        const madeAt = ticketMadeAt(url.searchParams.get("ticket"));
+        if (
+          madeAt !== null &&
+          madeAt + CONTENT_TICKET_MS <= (await page.evaluate(() => Date.now()))
+        )
+          return route.fulfill({
+            status: 404,
+            body: "Not found",
+            headers: {
+              "content-type": "text/plain; charset=utf-8",
+              "content-security-policy": "sandbox allow-scripts",
+            },
+          });
         return route.fulfill({
           status: 200,
           body: PAGE_CONTENT,
@@ -275,6 +296,7 @@ export async function open(options: {
               "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'",
           },
         });
+      }
       return route.fulfill({ contentType: "text/html", body: html(meta) });
     };
   await page.route(`${ORIGIN}/**`, serve(""));
@@ -291,6 +313,8 @@ export async function open(options: {
     const found = /\/artifacts\/([^/]+)\/events/.exec(socket.url());
     if (found) sockets.set(decodeURIComponent(found[1] as string), socket);
   });
+  // The page's clock, for a test that moves it on (`page.clock.fastForward`); it runs as usual.
+  if (options.clock) await page.clock.install();
   await page.goto(`${options.host ? ARTIFACTS_HOST : ORIGIN}${options.path}`);
   await options.ready(page);
   await restyle(page);

@@ -3,6 +3,7 @@ import type { Browser, Page } from "playwright-core";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { bundle } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   answerGroupRead,
   conversationPath,
@@ -134,7 +135,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The People dialog open, answered by `server`. */
 async function dialog(

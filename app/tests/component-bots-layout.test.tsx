@@ -11,6 +11,7 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList, BOTS_PATH } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { COMPONENTS_PATH, componentBody } from "./components-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -293,7 +294,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Step = (page: Page) => Promise<unknown>;
 type Screen = { name: string; path: string; steps: Step[] };

@@ -58,14 +58,17 @@ jobs:
   sign:
     name: Sign the security floor
     if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     environment: security-floor
     permissions:
       contents: read # read the Latest release and its current floor
+      actions: read # CI's runs at this commit (.github/actions/main-green)
     outputs:
       latest: ${{ steps.latest.outputs.tag }}
     steps:
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      - uses: $/.github/actions/main-green
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -108,7 +111,7 @@ jobs:
   publish:
     name: Publish the security floor
     needs: sign
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
       contents: write # put the floor on the Latest release

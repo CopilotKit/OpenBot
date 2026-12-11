@@ -9,6 +9,7 @@ import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -832,7 +833,7 @@ afterAll(async () => {
   await browser?.close();
   await launched?.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The largest renderer's resident memory under the launched browser, from the operating system. */
 function rendererBytes(): number {

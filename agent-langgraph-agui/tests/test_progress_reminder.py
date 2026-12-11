@@ -414,7 +414,7 @@ async def test_a_claude_proxy_that_refuses_a_system_message_mid_thread_is_remind
     ("credential", "model", "form"),
     [
         ("openai", "gpt-5.2", "system"),
-        ("compatible", "gemini-3.1-pro", "turn"),
+        ("compatible", "gemini-3.1-pro-preview", "turn"),
         ("anthropic", "claude-sonnet-5", "turn"),
         ("plan", "gpt-5.6-sol", "turn"),
     ],

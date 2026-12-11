@@ -254,6 +254,12 @@ export type ComposerProps = {
    */
   onSubmit?: (draft: ComposerDraft) => void | Promise<void>;
   /**
+   * Told which Bot the message in the box goes to whenever that changes: the locked Bot, the one
+   * named with `@`, or null for nobody yet. For a screen that shows something about that Bot
+   * before sending, such as the model its first message runs on.
+   */
+  onAddressedChange?: (agentId: string | null) => void;
+  /**
    * Park this message until the turn in flight is over, instead of refusing the keystroke.
    *
    * Its presence is what lets a person type at a Bot that is already working. Without it the
@@ -525,6 +531,7 @@ export function Composer({
   lockedAgent: givenLockedAgent,
   commands = NO_COMMANDS,
   onSubmit,
+  onAddressedChange,
   onQueue,
   onStop,
   disabled = false,
@@ -1943,6 +1950,12 @@ export function Composer({
       lockedTo(toDraft(withoutLocked(value, lockedAgent), staged), lockedAgent),
     [lockedAgent, staged, value],
   );
+  const addressed = draft.agentId;
+  const onAddressedChangeRef = useRef(onAddressedChange);
+  onAddressedChangeRef.current = onAddressedChange;
+  useEffect(() => {
+    onAddressedChangeRef.current?.(addressed);
+  }, [addressed]);
   /** What the editor shows: the words, started by the locked Bot's chip wherever it went. */
   const shownValue = useMemo(
     () => withLocked(value, lockedAgent),

@@ -89,7 +89,7 @@ export function PageShell({
 }) {
   // `wide` is the prose column made wider: its class comes after the column's own, and wins.
   const className = width === "wide" ? cn(WIDE_COLUMN, given) : given;
-  const backButton = useBackToOpener(useBackToTab(ownBackButton));
+  const backButton = usePageBack(ownBackButton);
   const fallbackBack = useContext(DefaultPageBack);
   /*
    * In the phone app's native shell every page under a tab's root has Back, even one that names
@@ -150,55 +150,10 @@ export function PageShell({
     />
   );
 
-  /*
-   * The Back link is often a name somebody chose (a Bot's, on every page under it), and a name can
-   * be 80 characters. It takes the bar's width and no more, and gives way with an ellipsis, as a
-   * long name does in the sidebar; the link still says the whole name to a screen reader.
-   */
-  const backClass = "min-w-0 max-w-full shrink";
-  const backLabel = <span className="truncate">{back?.label}</span>;
-  /*
-   * Back is a link to the page it names. When that page is the one before this in the history, it
-   * goes back to it instead, so it comes back as it was left and Forward still returns here.
-   */
-  const backTo = useBackTo(back?.linkProps as LinkOptions | undefined);
   const barRow = bar ? (
     <div className="max-w-7xl w-full h-14 flex items-center gap-1 px-3">
       {showToggle ? <SidebarToggle /> : null}
-      {!back ? null : back.disabled ? (
-        <Button className={backClass} disabled variant="ghost">
-          <IconChevronLeft />
-          {backLabel}
-        </Button>
-      ) : (
-        <Button
-          // In the phone app, a whole tap target: 44px tall in the bar's 56.
-          className={shell ? cn(backClass, "h-11") : backClass}
-          onClick={
-            shell
-              ? (event: React.MouseEvent) => {
-                  if (goBackInShell()) event.preventDefault();
-                }
-              : undefined
-          }
-          variant="ghost"
-          render={(props) => (
-            <Link
-              {...back.linkProps}
-              {...props}
-              onClick={(event) => {
-                // In the phone app Back is the tab's own stack (the button's own press), which
-                // the app slides; the browser's history is not asked as well.
-                if (!shell) backTo?.(event);
-                props.onClick?.(event);
-              }}
-            />
-          )}
-        >
-          <IconChevronLeft />
-          {backLabel}
-        </Button>
-      )}
+      {back ? <PageBackLink back={back} /> : null}
     </div>
   ) : null;
 
@@ -236,11 +191,87 @@ export function PageShell({
   );
 }
 
-type BackButton = {
+export type BackButton = {
   linkProps: LinkProps;
   label: string;
   disabled?: boolean;
 };
+
+/**
+ * Where a page's Back goes, given the page's own (`PageShell`'s `backButton`): to the tab it was
+ * opened from (`useBackToTab`), or to the conversation it was opened from (`useBackToOpener`), in
+ * place of its own. A page opened from a conversation has a Back even with none of its own.
+ */
+export function usePageBack(
+  own: BackButton | undefined,
+): BackButton | undefined {
+  return useBackToOpener(useBackToTab(own));
+}
+
+/**
+ * The Back link every screen reached from another one draws: a ghost button, a chevron and the name
+ * of where it goes. `PageShell` draws it in the bar above its header; a full page that is not a
+ * `PageShell` (Teach a Bot, whose browser takes the pane) draws this same link above its title, so a
+ * screen never needs the sidebar as its only way out. Pass what `usePageBack` answered.
+ *
+ * The label is often a name somebody chose (a Bot's, on every page under it), and a name can be 80
+ * characters. It takes the width it is given and no more, and gives way with an ellipsis, as a long
+ * name does in the sidebar; the link still says the whole name to a screen reader.
+ */
+export function PageBackLink({
+  back,
+  className,
+}: {
+  back: BackButton;
+  className?: string;
+}) {
+  /*
+   * Back is a link to the page it names. When that page is the one before this in the history, it
+   * goes back to it instead, so it comes back as it was left and Forward still returns here.
+   */
+  const backTo = useBackTo(back.linkProps as LinkOptions);
+  /*
+   * In the phone app's native shell Back is the tab's own stack popped once, which the app slides
+   * (`lib/native-shell/use-tab-navigation.ts`); the link's address is only the fallback, and the
+   * browser's history is not asked as well. A whole tap target there: 44px tall in the bar's 56.
+   */
+  const shell = nativeShell() !== null;
+  const backClass = cn("min-w-0 max-w-full shrink", shell && "h-11", className);
+  const label = <span className="truncate">{back.label}</span>;
+  if (back.disabled)
+    return (
+      <Button className={backClass} disabled variant="ghost">
+        <IconChevronLeft />
+        {label}
+      </Button>
+    );
+  return (
+    <Button
+      className={backClass}
+      onClick={
+        shell
+          ? (event: React.MouseEvent) => {
+              if (goBackInShell()) event.preventDefault();
+            }
+          : undefined
+      }
+      variant="ghost"
+      render={(props) => (
+        <Link
+          {...back.linkProps}
+          {...props}
+          onClick={(event) => {
+            if (!shell) backTo?.(event);
+            props.onClick?.(event);
+          }}
+        />
+      )}
+    >
+      <IconChevronLeft />
+      {label}
+    </Button>
+  );
+}
 
 /**
  * A Back to one tab of a page drawn as tabs (a Bot's, the Chief of Staff's) goes to the tab the

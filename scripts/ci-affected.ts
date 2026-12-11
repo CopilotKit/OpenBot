@@ -1,0 +1,466 @@
+/**
+ * Which test files a change can affect: a pull request's fast path (scripts/ci-changes.ts,
+ * narrowPullRequest). Nothing here names this repository's paths: it reads the root package.json's
+ * workspaces, each directory's tsconfig.json paths and the pages' module scripts, so any Bun and
+ * TypeScript repository can use it as it is.
+ *
+ * The core is the selection `bun test --changed` makes: every test file's transitive imports, and a
+ * changed file selects each test that reaches it. `testsReachingByImports` is that core alone, so
+ * the caller can run Bun's own `--changed` for it and name the rest. Bun's graph cannot see what a
+ * test reaches any other way, so these are added, each read from the test's own text:
+ *
+ * - A workspace package (`@openbot/shared/...`), resolved by its package.json's `exports` as it is
+ *   once installed. `bun test --changed` marks packages external and never enters them.
+ * - A file a test or a module names by a static path: a quoted path (`"x.fixture.tsx"`, which a
+ *   browser test bundles with Bun.build), a `join(...)` or `resolve(...)` of string literals
+ *   (`join(ROOT, "app", "src", "styles.css")`), or `${import.meta.dir}/...`. Found beside the file,
+ *   above it or from the root. A directory named that way (two levels or more) is read whole: any
+ *   file under it reaches the test, as a test that reads every workflow or every source file does.
+ * - What a test declares it reads, for a path no static reading can tell: a comment line
+ *   `// ci-reads: <glob>, <glob>` (globs from the repository root), or `// ci-reads: none` for one
+ *   that reads only files it wrote itself. `undeclaredComputedReads` finds the reads that need one,
+ *   and scripts/ci-fast-path.test.ts fails on a test that has such a read and no declaration.
+ *
+ * Read from the checkout only: no install, no network. A file that cannot be read or parsed is left
+ * out, so the changes that reach only through it select nothing, and the caller then runs every job
+ * whole (a change to a module that reaches no test but the app loads is never narrowed).
+ */
+
+import { readFileSync, statSync } from "node:fs";
+import { dirname, join, normalize } from "node:path";
+
+/** The extensions a module specifier may leave off, in the order Bun tries them. */
+const EXTENSIONS = [".tsx", ".ts", ".jsx", ".js", ".mjs", ".cjs"];
+
+const MODULE = /\.(?:[cm]?[jt]sx?)$/;
+
+/** A quoted relative path: a file with an extension, or a directory with a slash in it. */
+const LITERAL =
+  /["'`]((?:\.{1,2}\/)*[\w@-][\w@.-]*(?:\/[\w@.-]+)*(?:\.\w+|\/[\w@-][\w@.-]*))["'`]/g;
+
+/** `join(...)` or `resolve(...)` whose arguments include string literals. */
+const JOIN = /(?<![.\w$])(?:join|resolve)\(([^()]*)\)/g;
+
+/** `${import.meta.dir}/rest`, `${import.meta.dirname}/rest` or `${__dirname}/rest`. */
+const BESIDE = /`\$\{(?:import\.meta\.dir(?:name)?|__dirname)\}\/([^`$]+)`/g;
+
+/** A listing of a directory: what makes a named directory one the file reads whole. */
+const LISTS = /\b(?:readdirSync|readdir|opendirSync|Glob)\s*\(|\bls-files\b/;
+
+/** The declaration of what a test reads that no static reading can tell. */
+const DECLARED = /^\s*\/\/\s*ci-reads:\s*(.+)$/gm;
+
+/** A read, a listing or a spawn given a path built at run time from something other than its dir. */
+const COMPUTED_READ =
+  /\b(?:readFileSync|readFile|Bun\.file|readdirSync|readdir|existsSync|statSync|Bun\.spawn|Bun\.spawnSync|spawnSync|execSync)\s*\(\s*(?:`(?!\$\{(?:import\.meta\.dir(?:name)?|__dirname)\}\/[^`$]*`)[^`]*\$\{[^`]*`|[A-Za-z_$][\w$.]*\s*\+\s*["'`])/g;
+
+type Workspace = { name: string; dir: string; exports?: unknown };
+
+/** The module graph of every test file, read from `root`. Paths are repository-relative. */
+export type TestGraph = {
+  /** The test files that reach `path` by an import or any of the additions above. */
+  testsReaching: (path: string) => string[];
+  /** The test files that reach `path` by imports alone, as `bun test --changed` selects them. */
+  testsReachingByImports: (path: string) => string[];
+  /** Whether an app's own entry (a page's module script) imports `path`, directly or not. */
+  reachesEntry: (path: string) => boolean;
+};
+
+const isFile = (path: string) => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+
+const isDirectory = (path: string) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The module scripts the pages load (`<script type="module" src>`), where their builds start. A path
+ * beginning with `/` is from the page's Vite root: the page's own directory or the nearest one above
+ * it that has the file.
+ */
+export function entryModules(
+  root: string,
+  pages: string[],
+  read: (path: string) => string | undefined,
+): string[] {
+  const entries: string[] = [];
+  for (const page of pages) {
+    const html = read(page);
+    if (!html) continue;
+    for (const [, src] of html.matchAll(
+      /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["']/g,
+    )) {
+      if (!src || /^[a-z]+:/i.test(src)) continue;
+      let dir = dirname(page);
+      for (;;) {
+        const candidate = normalize(
+          src.startsWith("/")
+            ? join(dir, src.slice(1))
+            : join(dirname(page), src),
+        );
+        if (isFile(join(root, candidate))) {
+          entries.push(candidate);
+          break;
+        }
+        if (!src.startsWith("/") || dir === "." || dir === "") break;
+        dir = dirname(dir);
+      }
+    }
+  }
+  return entries;
+}
+
+function readJson(path: string): Record<string, unknown> | undefined {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The workspaces the root package.json declares, by package name. */
+function workspaces(root: string): Workspace[] {
+  const pkg = readJson(join(root, "package.json"));
+  const dirs = Array.isArray(pkg?.workspaces)
+    ? (pkg.workspaces as string[])
+    : [];
+  return dirs.flatMap((dir) => {
+    const manifest = readJson(join(root, dir, "package.json"));
+    return typeof manifest?.name === "string"
+      ? [{ name: manifest.name, dir, exports: manifest.exports }]
+      : [];
+  });
+}
+
+/** `@/*`-style aliases from the nearest tsconfig.json that declares paths, by directory. */
+function aliasesFor(root: string) {
+  const cache = new Map<string, [string, string][]>();
+  const find = (dir: string): [string, string][] => {
+    const hit = cache.get(dir);
+    if (hit) return hit;
+    let found: [string, string][] = [];
+    const config = readJson(join(root, dir, "tsconfig.json"));
+    const options = config?.compilerOptions as
+      | { paths?: Record<string, string[]>; baseUrl?: string }
+      | undefined;
+    if (options?.paths) {
+      const base = join(dir, options.baseUrl ?? ".");
+      found = Object.entries(options.paths).flatMap(([key, targets]) =>
+        targets[0] ? [[key, join(base, targets[0])] as [string, string]] : [],
+      );
+    } else if (dir !== "." && dir !== "") {
+      found = find(dirname(dir) === dir ? "." : dirname(dir));
+    }
+    cache.set(dir, found);
+    return found;
+  };
+  return find;
+}
+
+/** Where an import resolves, and whether only a workspace package's resolution found it. */
+export type Resolved = { path: string; workspace: boolean };
+
+/** The repository file a specifier written in `from` names, or undefined (a package, or missing). */
+export function resolver(root: string) {
+  const packages = workspaces(root);
+  const aliases = aliasesFor(root);
+  const candidates = (path: string) => [
+    path,
+    ...EXTENSIONS.map((extension) => `${path}${extension}`),
+    // TypeScript's ESM style: `./x.js` naming x.ts.
+    ...(path.endsWith(".js")
+      ? [path.replace(/\.js$/, ".ts"), path.replace(/\.js$/, ".tsx")]
+      : []),
+    ...EXTENSIONS.map((extension) => join(path, `index${extension}`)),
+  ];
+  const first = (path: string) =>
+    candidates(normalize(path)).find(
+      (candidate) =>
+        !candidate.startsWith("..") && isFile(join(root, candidate)),
+    );
+  const found = (path: string | undefined, workspace = false) =>
+    path ? { path, workspace } : undefined;
+  return (specifier: string, from: string): Resolved | undefined => {
+    const dir = dirname(from);
+    if (specifier.startsWith("./") || specifier.startsWith("../")) {
+      return found(first(join(dir, specifier)));
+    }
+    for (const [key, target] of aliases(dir)) {
+      if (key.endsWith("*") && specifier.startsWith(key.slice(0, -1))) {
+        return found(
+          first(target.replace("*", specifier.slice(key.length - 1))),
+        );
+      }
+      if (key === specifier) return found(first(target));
+    }
+    const workspace = packages.find(
+      (pkg) => specifier === pkg.name || specifier.startsWith(`${pkg.name}/`),
+    );
+    if (!workspace) return undefined;
+    const sub = `.${specifier.slice(workspace.name.length)}`;
+    const exports =
+      workspace.exports && typeof workspace.exports === "object"
+        ? (workspace.exports as Record<string, unknown>)
+        : undefined;
+    if (exports) {
+      for (const [key, value] of Object.entries(exports)) {
+        if (typeof value !== "string") continue;
+        if (key === sub) return found(first(join(workspace.dir, value)), true);
+        if (key.endsWith("*") && sub.startsWith(key.slice(0, -1))) {
+          return found(
+            first(
+              join(
+                workspace.dir,
+                value.replace("*", sub.slice(key.length - 1)),
+              ),
+            ),
+            true,
+          );
+        }
+      }
+    }
+    return found(first(join(workspace.dir, sub === "." ? "index" : sub)), true);
+  };
+}
+
+const transpilers = {
+  ts: new Bun.Transpiler({ loader: "ts" }),
+  tsx: new Bun.Transpiler({ loader: "tsx" }),
+  js: new Bun.Transpiler({ loader: "js" }),
+  jsx: new Bun.Transpiler({ loader: "jsx" }),
+};
+
+/** What one file reaches: the modules it imports, and what it names, reads or declares. */
+export type Dependencies = {
+  /** Modules imported as `bun test --changed` resolves them (relative, tsconfig paths). */
+  imports: string[];
+  /** Files reached any other way: workspace packages, static paths, declared files. */
+  added: string[];
+  /** Directories read whole. */
+  directories: string[];
+  /** Declared globs, from the repository root. */
+  globs: string[];
+};
+
+/** The file or directory a static path written in `from` names, beside it, above it or from root. */
+function locate(
+  root: string,
+  from: string,
+  path: string,
+  besideOnly = false,
+): { path: string; directory: boolean } | undefined {
+  const dirs: string[] = [];
+  for (let dir = dirname(from); ; dir = dirname(dir)) {
+    dirs.push(dir);
+    if (besideOnly || dir === "." || dir === "" || dir === "/") break;
+  }
+  if (!besideOnly) dirs.push(".");
+  for (const dir of dirs) {
+    const candidate = normalize(join(dir, path));
+    if (candidate.startsWith("..") || candidate === ".") continue;
+    if (isFile(join(root, candidate)))
+      return { path: candidate, directory: false };
+    if (candidate.includes("/") && isDirectory(join(root, candidate))) {
+      return { path: candidate.replace(/\/$/, ""), directory: true };
+    }
+  }
+  return undefined;
+}
+
+/** What a file imports, names, reads or declares, as repository paths. */
+export function dependenciesOf(
+  path: string,
+  text: string,
+  resolve: (specifier: string, from: string) => Resolved | undefined,
+  root: string,
+): Dependencies {
+  const loader = path.endsWith(".tsx")
+    ? "tsx"
+    : path.endsWith(".jsx")
+      ? "jsx"
+      : /\.[cm]?js$/.test(path)
+        ? "js"
+        : "ts";
+  const imports = new Set<string>();
+  const added = new Set<string>();
+  const directories = new Set<string>();
+  const globs: string[] = [];
+  try {
+    for (const { path: specifier } of transpilers[loader].scanImports(text)) {
+      const resolved = resolve(specifier, path);
+      if (resolved) (resolved.workspace ? added : imports).add(resolved.path);
+    }
+  } catch {
+    // Not parseable as its kind: its static paths below still count.
+  }
+  const name = (literal: string, besideOnly = false) => {
+    const found = locate(root, path, literal, besideOnly);
+    if (!found) return;
+    if (found.directory) directories.add(found.path);
+    else added.add(found.path);
+  };
+  for (const [, literal] of text.matchAll(LITERAL)) {
+    if (literal) name(literal);
+  }
+  for (const [, args] of text.matchAll(JOIN)) {
+    const parts = [...(args ?? "").matchAll(/["'`]([^"'`$]*)["'`]/g)].map(
+      (match) => match[1] ?? "",
+    );
+    if (
+      parts.length === 0 ||
+      parts.some((part) => part === "" || part === "/") ||
+      !parts.some((part) => /\w/.test(part))
+    )
+      continue;
+    name(
+      parts.join("/"),
+      /^\s*(?:import\.meta\.dir(?:name)?|__dirname)\s*,/.test(args ?? ""),
+    );
+  }
+  for (const [, rest] of text.matchAll(BESIDE)) {
+    if (rest) name(rest, true);
+  }
+  for (const [, list] of text.matchAll(DECLARED)) {
+    // `none`, with any reason after it: only files the test writes itself.
+    if (!list || /^none\b/.test(list.trim())) continue;
+    for (const glob of list.split(",").map((item) => item.trim())) {
+      if (glob) globs.push(glob);
+    }
+  }
+  imports.delete(path);
+  added.delete(path);
+  for (const file of imports) added.delete(file);
+  // A directory is read whole only by a file that lists one; any other names it to build a path.
+  const lists = LISTS.test(text);
+  return {
+    imports: [...imports],
+    added: [...added],
+    directories: lists
+      ? [...directories].filter(
+          (dir) =>
+            dir.includes("/") && !dir.split("/").includes("node_modules"),
+        )
+      : [],
+    globs,
+  };
+}
+
+/**
+ * The reads, listings and spawns in a test's text that are given a path built at run time from
+ * something other than its own directory, when the test declares nothing (`// ci-reads:`). Static
+ * reading cannot tell what such a read reaches, so a test with one has to say.
+ */
+export function undeclaredComputedReads(text: string): string[] {
+  if (/^\s*\/\/\s*ci-reads:/m.test(text)) return [];
+  return [...text.matchAll(COMPUTED_READ)].map((match) =>
+    match[0].replace(/\s+/g, " "),
+  );
+}
+
+/**
+ * The graph of every test in `tests` (and every page entry in `entries`), walking each one's
+ * imports and what it names through the repository. `read` is a file's text, or undefined.
+ */
+export function buildTestGraph(
+  root: string,
+  tests: string[],
+  read: (path: string) => string | undefined = (path) => {
+    try {
+      return readFileSync(join(root, path), "utf8");
+    } catch {
+      return undefined;
+    }
+  },
+  entries: string[] = [],
+): TestGraph {
+  const resolve = resolver(root);
+  const testSet = new Set(tests);
+  /** Every edge, and the import edges alone, from a file to the files that reach it. */
+  const reachedBy = new Map<string, Set<string>>();
+  const importedBy = new Map<string, Set<string>>();
+  const directoryReaders = new Map<string, Set<string>>();
+  const globReaders: [Bun.Glob, string][] = [];
+  const add = (map: Map<string, Set<string>>, key: string, value: string) => {
+    let set = map.get(key);
+    if (!set) {
+      set = new Set();
+      map.set(key, set);
+    }
+    set.add(value);
+  };
+  const visited = new Set<string>();
+  const queue = [...tests, ...entries];
+  while (queue.length > 0) {
+    const path = queue.pop() as string;
+    if (visited.has(path)) continue;
+    visited.add(path);
+    if (!MODULE.test(path) || path.split("/").includes("node_modules"))
+      continue;
+    const text = read(path);
+    if (text === undefined) continue;
+    const found = dependenciesOf(path, text, resolve, root);
+    for (const dependency of found.imports) {
+      add(reachedBy, dependency, path);
+      add(importedBy, dependency, path);
+      queue.push(dependency);
+    }
+    for (const dependency of found.added) {
+      add(reachedBy, dependency, path);
+      queue.push(dependency);
+    }
+    // A directory only a test reads itself: a helper that lists one does so for some callers, and
+    // taking its every importer for a reader would select most of the suite.
+    if (testSet.has(path)) {
+      for (const directory of found.directories) {
+        add(directoryReaders, directory, path);
+      }
+    }
+    for (const glob of found.globs)
+      globReaders.push([new Bun.Glob(glob), path]);
+  }
+  const entrySet = new Set(entries);
+  /** `path`, and every file that reaches it, directly or not, by these edges. */
+  const upstream = (path: string, importsOnly: boolean) => {
+    const seen = new Set<string>([path]);
+    if (!importsOnly) {
+      for (
+        let dir = dirname(path);
+        dir !== "." && dir !== "";
+        dir = dirname(dir)
+      ) {
+        for (const reader of directoryReaders.get(dir) ?? []) seen.add(reader);
+      }
+      for (const [glob, reader] of globReaders) {
+        if (glob.match(path)) seen.add(reader);
+      }
+    }
+    const stack = [...seen];
+    const edges = importsOnly ? importedBy : reachedBy;
+    while (stack.length > 0) {
+      const current = stack.pop() as string;
+      for (const importer of edges.get(current) ?? []) {
+        if (seen.has(importer)) continue;
+        seen.add(importer);
+        stack.push(importer);
+      }
+    }
+    return seen;
+  };
+  const testsOf = (files: Set<string>) =>
+    [...files].filter((file) => testSet.has(file)).sort();
+  return {
+    testsReaching: (path) => testsOf(upstream(path, false)),
+    testsReachingByImports: (path) => testsOf(upstream(path, true)),
+    reachesEntry: (path) =>
+      [...upstream(path, false)].some((file) => entrySet.has(file)),
+  };
+}

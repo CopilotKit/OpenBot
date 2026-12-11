@@ -1,5 +1,10 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, useParams } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useLocation,
+  useParams,
+} from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { IdentityConnectionPage } from "@/components/connections/identity-connection-page";
 import {
@@ -51,7 +56,11 @@ import {
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { useDropBrokerReturn } from "@/lib/connections/broker-return";
+import {
+  BROKER_SIGN_IN_FAILED,
+  brokerReportedFailure,
+  useDropBrokerReturn,
+} from "@/lib/connections/broker-return";
 import { useConnectApp } from "@/lib/connections/connect-app";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
@@ -240,7 +249,7 @@ function AppConnectionPage({
   /*
    * `?action=` IS READ ONCE HERE AND DROPPED FROM THE URL BELOW, BUT IT FEEDS TWO THINGS.
    *
-   * Its only sender is the per-action verifier's redirect (`server/src/plugins/routes.ts`), so it is
+   * Its only sender is the per-action verifier's redirect (the server), so it is
    * a report of a consent that has just completed — news exactly once. Left in the address bar it is
    * read again on every reload and back-navigation, and "You just authorized X" is redrawn about a
    * consent that may be hours old. That is the omission the Connections list closed for its own
@@ -276,7 +285,13 @@ function AppConnectionPage({
   const setup = useQuery(appSetupQueryOptions());
   const connections = useQuery(connectionsQueryOptions());
   // A refusal is kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
-  const [notice, setNotice] = useState<Failure | null>(null);
+  // An app's broker that sent the person back saying the sign-in failed is said here too.
+  const { searchStr } = useLocation();
+  const [notice, setNotice] = useState<Failure | null>(() =>
+    brokerReportedFailure(searchStr)
+      ? { message: BROKER_SIGN_IN_FAILED }
+      : null,
+  );
 
   // Embedded in another app's page, the sign-in opens in a tab of its own (lib/plugins/consent-tab.ts).
   const consent = useConsentTab();
@@ -1078,7 +1093,7 @@ function AppConnectionPage({
               </ItemContent>
               <ItemActions>
                 <span className="text-muted-foreground text-xs">
-                  {new Date(connection.connectedAt).toLocaleString()}
+                  {formatDateTime(connection.connectedAt)}
                 </span>
               </ItemActions>
             </Item>

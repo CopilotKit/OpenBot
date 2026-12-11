@@ -369,7 +369,7 @@ def use_gemini(monkeypatch, base):
     monkeypatch.setenv("BOT_PROVIDER", "google")
     monkeypatch.setenv("GOOGLE_API_KEY", "synthetic-google")
     monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", base)
-    return {"model": "gemini-3.1-pro"}
+    return {"model": "gemini-3.1-pro-preview"}
 
 
 def custom(events, name):

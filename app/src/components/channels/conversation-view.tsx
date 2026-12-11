@@ -78,6 +78,7 @@ export function ConversationView({
   attachmentLimits,
   disabled = false,
   onSendHeld,
+  onAddressedChange,
   pending = false,
   autoFocus = false,
   stopped,
@@ -144,6 +145,8 @@ export function ConversationView({
   disabled?: boolean;
   /** Writing is open and sending waits on the caller; forwarded to the composer. */
   onSendHeld?: () => void;
+  /** Which Bot the message in the box goes to, as it changes; forwarded to the composer. */
+  onAddressedChange?: (agentId: string | null) => void;
   /**
    * A turn is in flight: the Bot has been asked something and has not come back yet.
    *
@@ -1035,6 +1038,7 @@ export function ConversationView({
           voiceCall={voiceCall}
           disabled={disabled}
           {...(onSendHeld ? { onSendHeld } : {})}
+          {...(onAddressedChange ? { onAddressedChange } : {})}
           droppedAttachments={droppedAttachments}
           onQueue={
             queueWhileBusy

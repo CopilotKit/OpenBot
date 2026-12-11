@@ -9,6 +9,7 @@ import {
   hasAuditFilters,
 } from "@openbot/shared/audit-filters";
 import { auditTypeWords } from "@openbot/shared/audit-words";
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import {
   appToolName,
   connectorName,
@@ -205,7 +206,7 @@ function some(values: string[]): string {
 }
 
 const dateWords = (iso: string) =>
-  new Intl.DateTimeFormat(undefined, {
+  dateTimeFormat({
     month: "short",
     day: "numeric",
     hour: "2-digit",

@@ -575,6 +575,12 @@ export const ALLOWED: Allowed[] = [
     why: "GitHub's API, for a CI job's log, never OpenBot's server",
   },
   {
+    file: "scripts/ci-sweep.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the runs of CI and Desktop that finished since the last sweep, never OpenBot's server",
+  },
+  {
     file: "scripts/flaky-tests.ts",
     what: "fetch()",
     rule: "third-party",
@@ -587,10 +593,22 @@ export const ALLOWED: Allowed[] = [
     why: "GitHub's API, for the notes CI's test jobs left on a run, never OpenBot's server",
   },
   {
+    file: "scripts/date-bomb.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "libfaketime's source at its pinned commit, from GitHub, never OpenBot's server",
+  },
+  {
     file: "scripts/model-compat.ts",
     what: /^(fetch\(\)|\/health|\/api\/agents\/openbot\/generate)$/,
     rule: "third-party",
     why: "model providers' listings and the harness images the model check starts on this machine, never OpenBot's server",
+  },
+  {
+    file: "scripts/model-lifecycle.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "model providers' model lists, Google's countTokens and its deprecations page, for the shipped-model check, never OpenBot's server",
   },
   // Scripts that run and stop a server on this machine.
   {

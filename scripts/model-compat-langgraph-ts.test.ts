@@ -44,7 +44,11 @@ const anthropicIds = usableModels(
   NOW,
 );
 const openaiIds = usableModels("openai", openaiListing, new Map(), NOW);
-const geminiIds = ["gemini-3.8-flash", "gemini-4-argon", "gemini-3.5-pro"];
+const geminiIds = [
+  "gemini-3.8-flash",
+  "gemini-4-argon",
+  "gemini-3.1-pro-preview",
+];
 
 const UNRUN: ModelLock = {
   checkedAt: "2026-11-16",

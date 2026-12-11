@@ -1,0 +1,266 @@
+/**
+ * The CI-of-CI set is derived (scripts/ci-of-ci.ts): every test file that reads a workflow, an
+ * action or a CI script, itself or through a helper, in any folder. A hand-picked list
+ * (`grep -rl '\.github' tests scripts`) missed a test that pins a workflow's runners, and main went
+ * red on a CI-only change; here it would miss app/ and desktop/.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { checks, ciOfCi } from "./ci-of-ci";
+
+const ROOT = join(import.meta.dir, "..");
+let dir: string | undefined;
+
+afterEach(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  dir = undefined;
+});
+
+function tree(files: Record<string, string>): string {
+  dir = mkdtempSync(join(tmpdir(), "ci-of-ci-"));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+  return dir;
+}
+
+describe("the CI-of-CI set is derived from what each test reads", () => {
+  test("a test that reads a workflow only through a helper, two imports deep, in any folder, is in it", () => {
+    const root = tree({
+      "app/tests/support/load.ts":
+        'import { join } from "node:path";\nexport const load = (name: string) => join(ROOT, ".github", "workflows", name);\n',
+      "app/tests/workflows.ts":
+        'import { load } from "./support/load";\nexport const ci = () => load("ci.yml");\n',
+      "app/tests/runners.test.ts":
+        'import { ci } from "./workflows";\ntest("runners", () => ci());\n',
+      "desktop/plain.test.ts":
+        '// Run by .github/workflows/desktop.yml, as every test is.\ntest("nothing of CI", () => 1);\n',
+      "tests/budget.test.ts":
+        'const budgets = readFileSync("scripts/ci-budget.ts");\n',
+      "node_modules/pkg/theirs.test.ts":
+        'readFileSync(".github/workflows/ci.yml");\n',
+    });
+    expect(ciOfCi(root)).toEqual([
+      "app/tests/runners.test.ts",
+      "tests/budget.test.ts",
+    ]);
+  });
+
+  test("this repository's set holds the tests outside scripts/ that read CI, and the workflow guards", () => {
+    const set = ciOfCi(ROOT);
+    for (const file of [
+      "app/tests/browser-engines.test.ts",
+      "desktop/scripts/signing-workflows.test.ts",
+      "scripts/runner-class.test.ts",
+      "scripts/ci-budgets.test.ts",
+      "scripts/workflow-concurrency.test.ts",
+      "scripts/stop-on-failure.test.ts",
+      "scripts/shared-ci.test.ts",
+      "scripts/ci-of-ci.test.ts",
+    ])
+      expect(set).toContain(file);
+  });
+});
+
+/**
+ * An admin merge at head skips CI's own format, lint and type jobs, so `run` checks the files the
+ * change touched: an admin merge once landed a test file that biome then failed on main.
+ */
+describe("`run` checks the format, lint and types of what changed", () => {
+  const git = (root: string, ...args: string[]) => {
+    const run = Bun.spawnSync(["git", ...args], { cwd: root, stderr: "pipe" });
+    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+  };
+  /** A repository on `base` with `before`, then a branch commit that writes `after`. */
+  function change(
+    before: Record<string, string>,
+    after: Record<string, string>,
+  ) {
+    const root = tree(before);
+    git(root, "init", "-q", "-b", "base");
+    git(root, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A");
+    git(
+      root,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "base",
+    );
+    git(root, "checkout", "-q", "-b", "change");
+    for (const [path, text] of Object.entries(after)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    git(root, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A");
+    git(
+      root,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-q",
+      "-m",
+      "change",
+    );
+    return root;
+  }
+  const failed = (results: ReturnType<typeof checks>) =>
+    results.filter((check) => !check.ok).map((check) => check.name);
+
+  test("a misformatted changed file fails it, and names the file", () => {
+    const root = change({}, { "scripts/added.ts": "export  const a =1\n" });
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual(["format and lint"]);
+    expect(results[0]?.output).toContain("scripts/added.ts");
+  });
+
+  test("a type error on a line the change wrote fails it; one it did not touch does not", () => {
+    const root = change(
+      { "scripts/old.ts": 'export const old: number = "debt";\n' },
+      {
+        "scripts/old.ts":
+          'export const old: number = "debt";\nexport const more = 1;\n',
+        "scripts/new.ts": 'export const added: number = "wrong";\n',
+      },
+    );
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual(["types"]);
+    const types = results.find((check) => check.name === "types");
+    expect(types?.output).toContain("scripts/new.ts");
+    expect(types?.output).not.toContain("scripts/old.ts");
+  });
+
+  test("a clean change passes", () => {
+    const root = change({}, { "scripts/clean.ts": "export const a = 1;\n" });
+    expect(failed(checks(root, "base"))).toEqual([]);
+  });
+
+  // A package that installs alone imported a package only the root lists. It passed locally, where the
+  // root's node_modules answered, and failed in CI, where the package installs alone.
+  test("a changed file in a package that installs alone fails when it imports what only the root lists, and runs that package's typecheck", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        // The root's install, which answers any import beneath it on this machine.
+        "node_modules/yaml/package.json": JSON.stringify({
+          name: "yaml",
+          types: "index.d.ts",
+        }),
+        "node_modules/yaml/index.d.ts":
+          "export declare function parse(text: string): unknown;\n",
+        "package.json": JSON.stringify({
+          name: "repo",
+          workspaces: ["server"],
+          devDependencies: { yaml: "2.9.0" },
+        }),
+        "server/package.json": JSON.stringify({ name: "server" }),
+        "e2e/package.json": JSON.stringify({
+          name: "e2e",
+          scripts: { typecheck: "echo e2e-typecheck-ran && exit 3" },
+        }),
+      },
+      {
+        "e2e/runners.test.ts":
+          'import { parse } from "yaml";\n\nexport const runners = parse("a: 1");\n',
+        "server/uses-root.ts":
+          'import { parse } from "yaml";\n\nexport const ok = parse("a: 1");\n',
+      },
+    );
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual(["dependencies", "typecheck (e2e)"]);
+    const dependencies = results.find((c) => c.name === "dependencies");
+    expect(dependencies?.output).toContain("e2e/runners.test.ts");
+    expect(dependencies?.output).toContain("yaml");
+    // The root's workspaces install with it: the server may use what the root lists.
+    expect(dependencies?.output).not.toContain("server/uses-root.ts");
+    expect(results.find((c) => c.name === "typecheck (e2e)")?.output).toContain(
+      "e2e-typecheck-ran",
+    );
+  });
+
+  test("the same change passes once the package lists what it imports", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        // The root's install, which answers any import beneath it on this machine.
+        "node_modules/yaml/package.json": JSON.stringify({
+          name: "yaml",
+          types: "index.d.ts",
+        }),
+        "node_modules/yaml/index.d.ts":
+          "export declare function parse(text: string): unknown;\n",
+        "package.json": JSON.stringify({
+          name: "repo",
+          devDependencies: { yaml: "2.9.0" },
+        }),
+        "e2e/package.json": JSON.stringify({
+          name: "e2e",
+          scripts: { typecheck: "exit 0" },
+          devDependencies: { yaml: "2.9.0" },
+        }),
+      },
+      {
+        "e2e/runners.test.ts":
+          'import { parse } from "yaml";\n\nexport const runners = parse("a: 1");\n',
+      },
+    );
+    const results = checks(root, "base");
+    expect(results.map((c) => c.name)).toContain("typecheck (e2e)");
+    expect(failed(results)).toEqual([]);
+  });
+
+  // scripts/downloads-rollout.test.ts writes a pretend `cloudfront` module's import into a string.
+  test("an import written inside a string is not the file's own", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        "package.json": JSON.stringify({ name: "repo" }),
+      },
+      {
+        "scripts/fixture.test.ts":
+          "export const source = 'import cf from \"cloudfront\";';\n",
+      },
+    );
+    expect(failed(checks(root, "base"))).toEqual([]);
+  });
+
+  // app/tests/artifacts-kit.test.ts writes a page's source, imports at the start of its lines, in a
+  // template literal: those imports are the page's, not the test's.
+  test("an import starting a line of a template literal is not the file's own", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        "package.json": JSON.stringify({ name: "repo" }),
+      },
+      {
+        "scripts/page.test.ts":
+          'export const page = `\nimport { Button } from "@openbot/ui";\nexport default Button;\n`;\n',
+      },
+    );
+    expect(failed(checks(root, "base"))).toEqual([]);
+  });
+
+  test("an import of the file's own outside a template literal still fails when nothing lists it", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        "package.json": JSON.stringify({ name: "repo" }),
+      },
+      {
+        "scripts/page.test.ts":
+          'import { Button } from "@openbot/ui";\nexport const page = [`page`, Button];\n',
+      },
+    );
+    // Types fail too: nothing installs the package. What matters here is that dependencies does.
+    expect(failed(checks(root, "base"))).toContain("dependencies");
+  });
+});

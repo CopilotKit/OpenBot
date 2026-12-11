@@ -50,7 +50,7 @@ from google.antigravity.types import StepStatus
 logger = logging.getLogger(__name__)
 
 # The ids the server gives the system messages it writes for a remote Bot: `standingRoleMessage`
-# and `holdingsMessageFor` in server/src/copilot.ts. The server drops every incoming message whose
+# and `holdingsMessageFor` in the server. The server drops every incoming message whose
 # id starts with one of these before it adds its own, so in a run only its own carry one. Other
 # system rows are conversation data: the browser inserts a skill's instructions as one, and the
 # server its personal-memory record, quoted as untrusted. Those are replayed labelled with their

@@ -1,0 +1,25 @@
+{
+  "jobs": [
+    { "conclusion": "success", "name": "classify", "status": "completed" },
+    { "conclusion": "skipped", "name": "release refs", "status": "completed" },
+    { "conclusion": "skipped", "name": "verify", "status": "completed" },
+    { "conclusion": "skipped", "name": "checks needed", "status": "completed" },
+    { "conclusion": "skipped", "name": "checks", "status": "completed" },
+    { "conclusion": "skipped", "name": "release tests", "status": "completed" },
+    { "conclusion": "skipped", "name": "desktop", "status": "completed" },
+    { "conclusion": "skipped", "name": "image list", "status": "completed" },
+    { "conclusion": "skipped", "name": "images", "status": "completed" },
+    {
+      "conclusion": "skipped",
+      "name": "tag and release",
+      "status": "completed"
+    },
+    { "conclusion": "skipped", "name": "main images", "status": "completed" },
+    { "conclusion": "skipped", "name": "merge back", "status": "completed" },
+    {
+      "conclusion": "skipped",
+      "name": "attach unsigned installers",
+      "status": "completed"
+    }
+  ]
+}

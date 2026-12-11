@@ -110,7 +110,7 @@ export function CloudSignIn({
        * A link that looks like the primary button: the server takes the browser on to the hosted
        * sign-in and back to where sign-in would have brought them: an app's `?flow_id=` carried
        * through, else the page they were sent to sign in from (`?next=`), else home. The server
-       * sends a person back only to its own origin (openbot-backend hosted-sign-in.ts `returnAddress`).
+       * sends a person back only to its own origin (the server's `returnAddress`).
        */}
       <a
         aria-disabled={opening || undefined}

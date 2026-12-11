@@ -19,7 +19,7 @@ import { settleReactWork } from "./settle-react-work";
 
 /*
  * The card the Chief of Staff posts in its conversation when a look raised something
- * (`openbot_look_raised`, said by the server in server/src/chief-of-staff/chat.ts). It is drawn from
+ * (`openbot_look_raised`, said by the server in the server). It is drawn from
  * the call recorded in the conversation, so a reload draws it again, and each thing it raised is read
  * on the Tasks list as it stands now: one done since is under Done, one a Bot took on is Being
  * handled. The server is faked at the HTTP edge with the answers api/openapi/tasks.yaml gives.

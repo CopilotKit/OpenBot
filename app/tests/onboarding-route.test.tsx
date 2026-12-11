@@ -460,7 +460,7 @@ test("Welcome asks when Bots should ask, with Extra vigilant beside the words, n
  * REPORTED ON 0.3.3: "Ask before making changes" read as if turning it off also stopped the asks for
  * deleting, sending, sharing and posting, and the sentence saying they always ask sat under the
  * switch where it was missed. What always asks is said first, above the switch, and the switch says
- * it adds routine changes on top (server/src/approvals/policy.ts: safety before the default).
+ * it adds routine changes on top (the server: safety before the default).
  */
 test("Welcome says what always asks before the switch, and the switch says what it adds, in a few lines", async () => {
   const view = open("/onboarding?step=welcome");

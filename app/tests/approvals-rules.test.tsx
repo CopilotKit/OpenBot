@@ -559,7 +559,7 @@ test("Reset forgets every answer the person gave shared Bots, as the API's own w
 /*
  * What always asks, said where the switches are, in the words onboarding uses, and only what is
  * true: a Bot deleting a file in its own workspace is an ordinary change
- * (server/src/approvals/policy.ts, NOT_ACCOUNT_ACTIONS), so the page must not promise that every
+ * (the server, NOT_ACCOUNT_ACTIONS), so the page must not promise that every
  * delete asks. The switch says it adds every change on top.
  */
 test.each(["team", "personal"] as const)(

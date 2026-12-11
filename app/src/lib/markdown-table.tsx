@@ -23,6 +23,7 @@ import {
   usePublicAppAddress,
 } from "@/lib/public-address";
 import { cn } from "@/lib/utils";
+import { VIEW_ONLY } from "@/lib/view-only";
 
 /**
  * A table in a Bot's markdown, drawn as Streamdown draws one, whose Copy and Download keep its links.
@@ -574,13 +575,19 @@ function Fullscreen({
               }}
               ref={view}
               role="dialog"
+              {...VIEW_ONLY}
             >
-              {/* biome-ignore lint/a11y/noStaticElementInteractions: only keeps a press inside the view from closing it, as Streamdown's does. */}
+              {/*
+               * Only keeps a press inside the view from closing it, as Streamdown's does. Never a
+               * key: Escape stopped here never reached the view, so with focus inside it (on Close,
+               * where it opens) Escape did nothing at all.
+               */}
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: see above. */}
               <div
                 className="flex h-full flex-col"
                 data-streamdown="table-wrapper"
                 onClick={(event) => event.stopPropagation()}
-                onKeyDown={(event) => event.stopPropagation()}
+                onKeyDown={() => {}}
                 role="presentation"
               >
                 <div className="flex items-center justify-end gap-1 p-4">
@@ -714,6 +721,7 @@ export function MarkdownTable({
             ACTIONS_ON_HOVER,
           )}
           data-slot="markdown-table-actions"
+          {...VIEW_ONLY}
         >
           {showCopy ? <CopyMenu /> : null}
           {showDownload ? <DownloadMenu /> : null}
