@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { join } from "node:path";
 import { version } from "../../package.json";
 import policy from "../../release-policy.json";
@@ -22,6 +22,10 @@ import {
   SECURITY_UPDATE_SENTENCE,
 } from "../client-version";
 import cases from "../fixtures/client-version/cases.json";
+
+// Starts processes (scripts/test-timeouts.ts): one runs the module as a server and as a page, so
+// the 15-second floor rather than bun's 5-second default, for a busy runner.
+setDefaultTimeout(15_000);
 
 describe("which app is asking", () => {
   test("an app names itself as kind/version, and Desktop adds its own to its page's", () => {
