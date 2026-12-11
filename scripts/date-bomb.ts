@@ -552,7 +552,11 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
   if (at) {
     timeOfDay = {
       at,
-      file: join(dirname(library), `time-of-day-${process.pid}`),
+      // DATE_BOMB_TIME_FILE names one a job shares between its steps: a database it started in
+      // one step, with the file mounted in, follows the tests another step runs.
+      file:
+        process.env.DATE_BOMB_TIME_FILE ||
+        join(dirname(library), `time-of-day-${process.pid}`),
       preload: join(import.meta.dir, "date-bomb-time-of-day.ts"),
     };
     writeFileSync(timeOfDay.file, `${timeOfDayOffset(realNow, days, at)}\n`);
@@ -611,7 +615,8 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
     });
   });
   if (timer) clearTimeout(timer);
-  if (timeOfDay) rmSync(timeOfDay.file, { force: true });
+  if (timeOfDay && !process.env.DATE_BOMB_TIME_FILE)
+    rmSync(timeOfDay.file, { force: true });
 
   if (probing) {
     const line = stdout
@@ -959,7 +964,17 @@ if (import.meta.main) {
       break;
     case "env-names":
       // For `docker run --env-file`: a name alone passes the value the leg set on the way in.
-      console.log(Object.keys(clockEnv("", 0, 0, {})).join("\n"));
+      // Every name either kind of leg sets: whole days, or a time of day.
+      console.log(
+        [
+          ...new Set([
+            ...Object.keys(clockEnv("", 0, 0, {})),
+            ...Object.keys(
+              clockEnv("", 0, 0, {}, { at: "00:00:00", file: "", preload: "" }),
+            ),
+          ]),
+        ].join("\n"),
+      );
       break;
     case "run":
       if (!rest.length) {

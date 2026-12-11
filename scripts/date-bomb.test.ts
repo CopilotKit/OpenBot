@@ -377,6 +377,19 @@ describe("what a leg reports", () => {
     expect(result.reason).toContain("before bun reached its closing counts");
   });
 
+  test("a container is handed what moves its clock on either kind of leg, a time of day's file included", () => {
+    const names = runScript(["env-names"]).stdout.trim().split("\n");
+    for (const name of [
+      "LD_PRELOAD",
+      "FAKETIME",
+      "FAKETIME_DONT_FAKE_MONOTONIC",
+      "FAKETIME_DISABLE_SHM",
+      "FAKETIME_TIMESTAMP_FILE",
+      "FAKETIME_NO_CACHE",
+    ])
+      expect(names).toContain(name);
+  });
+
   test("the issue expects one result from every leg the workflow runs, the times of day included", () => {
     const workflow = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/date-bomb.yml"), "utf8"),
