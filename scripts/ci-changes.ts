@@ -61,7 +61,7 @@ import { type CiRun, releaseFileViolations } from "./release-ci-gate";
 export const MAX_ANCESTORS = 50;
 
 /** The number of shards ci.yml's `test` job runs the suite in. */
-export const SHARDS = 5;
+export const SHARDS = 3;
 
 /**
  * The number of shards ci.yml's `app-browser-webkit` job runs its list in, per engine. Sized so no

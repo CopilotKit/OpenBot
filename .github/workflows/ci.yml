@@ -1239,7 +1239,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.suite == 'true'
     runs-on: *pool-linux
-    timeout-minutes: 15 # usually about 4 minutes
+    timeout-minutes: 15 # usually about 2 minutes
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1249,8 +1249,12 @@ jobs:
       # shard's. On a pull request the first failure anywhere stops the whole run instead
       # (.github/actions/stop-on-failure).
       fail-fast: false
+      # Three: each shard runs its files a worker per core (scripts/test-ci.ts), so five shards took
+      # 30 to 67 s of testing each (run 48830581591), the longest held up by its slowest file
+      # (extension/tests/recording.test.ts, about 68 s on its own). Three keep each shard at about
+      # that file's length and save two runners a push.
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
