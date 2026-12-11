@@ -4,7 +4,7 @@ This harness hands Claude Code the server's own system messages as its whole sys
 (`system_prompt_in_file`), which replaces Claude Code's own. So "act when you have enough", "report
 what you skipped" and every other rule Claude Code would have carried are gone unless OpenBot sends
 them. `fixtures/server-instructions.json` is what the server sends a Claude SDK Bot on a routine, kept
-byte for byte by the server's own test (`server/tests/copilot.test.ts`, "a Claude Agent SDK Bot on a
+byte for byte by the server's own test (the server's tests, "a Claude Agent SDK Bot on a
 routine"); this runs it through the adapter and reads the prompt Claude Code is started with.
 
 No provider requests, credentials, or Claude subprocesses: a controlled SDK client records what the

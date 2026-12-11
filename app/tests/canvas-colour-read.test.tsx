@@ -10,6 +10,7 @@ import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BOOKING_CALENDAR_ORIGIN } from "@/lib/openbot-for-business";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -153,7 +154,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Opened = { page: Page; errors: string[] };
 

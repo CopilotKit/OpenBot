@@ -1,0 +1,9 @@
+# pytest-rerunfailures, for CI's python harness job only (.github/workflows/ci.yml): each harness's
+# tests run with `--reruns 1` under scripts/flaky-tests.ts, which reads their JUnit. pytest has no
+# rerun of its own. Kept out of the harnesses' own locks, which hold what each image ships. Needs
+# pytest >= 8.2 and packaging >= 17.1, which every harness's requirements-test.txt already pins, so
+# it is installed with --no-deps.
+# https://pypi.org/project/pytest-rerunfailures/16.7/
+pytest-rerunfailures==16.7 \
+    --hash=sha256:edf1886209c2b7dafe35b5bf1708d6ec40ccf6c6b357f0f02807efcec0204c99 \
+    --hash=sha256:6956ddfb65ca1d07e7e3d99e2c5359d82300f4cb062e6049563bd2c106f72d5c

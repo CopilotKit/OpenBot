@@ -9,8 +9,8 @@ import { ranResult } from "./settings-tool-cards-admin.calls";
  * running (no answer yet), and a call that was refused (the refusal marker and its sentence).
  *
  * Shared by the page and the tests that serve its approvals, so they say the same thing. The outputs
- * follow the server's output schemas (organization-apps.ts, organization-admin.ts, admin-people.ts,
- * admin-teams.ts in openbot-backend).
+ * follow the server's output schemas for the organization's apps, its admin, its people and its
+ * teams.
  */
 
 export type OrgChange = {

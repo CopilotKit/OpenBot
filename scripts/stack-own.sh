@@ -2,7 +2,7 @@
 # containers, volumes, image tags and Bot computers carry; and its addresses.
 #
 # Sourced, after require-bash.sh. Not executable and not a script anybody runs. The same file is in
-# the public OpenBot repository (scripts/stack-own.sh) and in openbot-backend (scripts/stack-own.sh):
+# the public OpenBot repository (scripts/stack-own.sh) and in the server's repository:
 # both repositories' stacks share one machine and one register of slots, so the two copies must stay
 # the same. Change both together.
 #
@@ -100,7 +100,7 @@ stack_own_port() {
 }
 
 # The ports that say a slot's stack is running: a dev stack's app, server and database; an
-# end-to-end run's (e2e/harness/config.ts, 20xxx plus 1000 per slot).
+# end-to-end run's (the end-to-end run, 20xxx plus 1000 per slot).
 stack_own_probe_ports() {
   local kind="$1" slot="$2"
   case "$kind" in

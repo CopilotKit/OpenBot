@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
@@ -56,7 +57,7 @@ import { queryClient } from "@/query-client";
 
 /** When a copy was saved, as a person reads a date: "Saturday, November 21 at 3:00 AM" in en-US. */
 export function copyDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
+  return formatDateTime(iso, {
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -67,7 +68,7 @@ export function copyDate(iso: string): string {
 
 /** A day, as `copyDate` writes one without the time: "Saturday, November 21" in en-US. */
 export function copyDay(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
+  return formatDate(iso, {
     weekday: "long",
     month: "long",
     day: "numeric",

@@ -1,0 +1,249 @@
+{
+  "total_count": 2500,
+  "workflow_runs": [
+    {
+      "id": 48680002859,
+      "name": "Desktop",
+      "display_title": "Comments and test data say what the code does, not where code outside this repository lives",
+      "path": ".github/workflows/desktop.yml",
+      "workflow_id": 351147622,
+      "check_suite_id": 131600450434,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "f3c44e8e0c8d68e67c2face6c4b43f5dbd62fb81",
+      "head_branch": "ci/6-public-text-clean",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48680002859",
+      "created_at": "2026-12-11T00:15:53Z",
+      "updated_at": "2026-12-11T00:18:34Z",
+      "run_started_at": "2026-12-11T00:15:53Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3402
+        }
+      ]
+    },
+    {
+      "id": 48679283213,
+      "name": "Desktop",
+      "display_title": "Run the web app on CopilotKit 1.92.0, and fail CI on any pre-release pin without a dated reason",
+      "path": ".github/workflows/desktop.yml",
+      "workflow_id": 351147622,
+      "check_suite_id": 131598534240,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "46b8306ce9b6c65e869430cb2e709e178eaf9ca9",
+      "head_branch": "deps/stable-copilotkit",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48679283213",
+      "created_at": "2026-12-11T00:11:07Z",
+      "updated_at": "2026-12-11T00:14:57Z",
+      "run_started_at": "2026-12-11T00:11:07Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3287
+        }
+      ]
+    },
+    {
+      "id": 48679093423,
+      "name": "Desktop",
+      "display_title": "Comments and test data say what the code does, not where code outside this repository lives",
+      "path": ".github/workflows/desktop.yml",
+      "workflow_id": 351147622,
+      "check_suite_id": 131598035227,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "80acdaabe027eeeabb6e8c67e07c9185d285be1e",
+      "head_branch": "ci/6-public-text-clean",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48679093423",
+      "created_at": "2026-12-11T00:09:52Z",
+      "updated_at": "2026-12-11T00:11:48Z",
+      "run_started_at": "2026-12-11T00:09:52Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3402
+        }
+      ]
+    },
+    {
+      "id": 48676674660,
+      "name": "Desktop",
+      "display_title": "Run the web app on CopilotKit 1.92.0, and fail CI on any pre-release pin without a dated reason",
+      "path": ".github/workflows/desktop.yml",
+      "workflow_id": 351147622,
+      "check_suite_id": 131591618421,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "609c81f235ee90ce5f36a31381306de6a1bd02b4",
+      "head_branch": "deps/stable-copilotkit",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48676674660",
+      "created_at": "2026-12-10T23:53:42Z",
+      "updated_at": "2026-12-11T00:07:38Z",
+      "run_started_at": "2026-12-10T23:53:42Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3287
+        }
+      ]
+    },
+    {
+      "id": 48676573335,
+      "name": "Desktop",
+      "display_title": "Release-critical pull requests take the reserved runners with no label to remember",
+      "path": ".github/workflows/desktop.yml",
+      "workflow_id": 351147622,
+      "check_suite_id": 131591350339,
+      "run_attempt": 2,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "5c343e109095c418835454c67489e433f1508ef5",
+      "head_branch": "ci/release-critical",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48676573335",
+      "created_at": "2026-12-10T23:53:03Z",
+      "updated_at": "2026-12-11T00:08:34Z",
+      "run_started_at": "2026-12-10T23:54:32Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3446
+        }
+      ]
+    },
+    {
+      "id": 48676190387,
+      "name": "Desktop",
+      "display_title": "Comments and test data say what the code does, not where code outside this repository lives",
+      "path": ".github/workflows/desktop.yml",
+      "workflow_id": 351147622,
+      "check_suite_id": 131590302442,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "fe0d7be84e72464895cb3b3d17d0634ce68bbeb8",
+      "head_branch": "ci/6-public-text-clean",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48676190387",
+      "created_at": "2026-12-10T23:50:33Z",
+      "updated_at": "2026-12-10T23:57:56Z",
+      "run_started_at": "2026-12-10T23:50:33Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3402
+        }
+      ]
+    },
+    {
+      "id": 48675626077,
+      "name": "Desktop",
+      "display_title": "CI's own tests are derived from what they read, in every folder (#3425)",
+      "path": ".github/workflows/desktop.yml",
+      "workflow_id": 351147622,
+      "check_suite_id": 131588814324,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "64c12cdc33356f2104c73baccfa753a1dd72007e",
+      "head_branch": "main",
+      "event": "push",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675626077",
+      "created_at": "2026-12-10T23:46:51Z",
+      "updated_at": "2026-12-11T00:03:40Z",
+      "run_started_at": "2026-12-10T23:46:51Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48675603800,
+      "name": "Desktop",
+      "display_title": "CI's own tests are derived from what they read, in every folder",
+      "path": ".github/workflows/desktop.yml",
+      "workflow_id": 351147622,
+      "check_suite_id": 131588756050,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "93285a6fd8c73723e1173e272ce36471f5d5d6e8",
+      "head_branch": "ci/ci-of-ci",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675603800",
+      "created_at": "2026-12-10T23:46:42Z",
+      "updated_at": "2026-12-10T23:47:43Z",
+      "run_started_at": "2026-12-10T23:46:42Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48674711375,
+      "name": "Desktop",
+      "display_title": "Stop a run takes the reserved runner each stop passes it, so a stop n…",
+      "path": ".github/workflows/desktop.yml",
+      "workflow_id": 351147622,
+      "check_suite_id": 131586447057,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "d2bb9c9558d5bf2cc6f2f122d29c9dc49859d0df",
+      "head_branch": "main",
+      "event": "push",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48674711375",
+      "created_at": "2026-12-10T23:41:01Z",
+      "updated_at": "2026-12-10T23:55:19Z",
+      "run_started_at": "2026-12-10T23:41:01Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48674701261,
+      "name": "Desktop",
+      "display_title": "Stop a run takes the reserved runner each stop passes it, so a stop never queues behind what it stops",
+      "path": ".github/workflows/desktop.yml",
+      "workflow_id": 351147622,
+      "check_suite_id": 131586421306,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "702007a5818b7eec2e2e233030193d72bcfe840c",
+      "head_branch": "ci/stop-run-priority-runner",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48674701261",
+      "created_at": "2026-12-10T23:40:57Z",
+      "updated_at": "2026-12-10T23:43:14Z",
+      "run_started_at": "2026-12-10T23:40:57Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    }
+  ]
+}

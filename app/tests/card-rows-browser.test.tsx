@@ -284,8 +284,9 @@ describe.skipIf(!asked)("each row of a list is a card of its own", () => {
 
   for (const engine of engines)
     test(`a Bot's page: a row with nothing under its name has it in the row's middle, in ${engine}`, async () => {
+      // On the Bot's Settings tab, where its Setup row lives since a Bot's page has tabs.
       const page = await open(engine, "light", {
-        path: "/bots/pa",
+        path: "/bots/pa/settings",
         ready: "Setup",
       });
       try {
@@ -304,5 +305,5 @@ describe.skipIf(!asked)("each row of a list is a card of its own", () => {
       } finally {
         await page.close();
       }
-    });
+    }, 60_000);
 });

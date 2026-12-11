@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -123,7 +124,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function style(page: Page) {
   const classes = await page.evaluate(() =>
@@ -226,7 +227,7 @@ describe.skipIf(!asked)("enterprise history in a browser", () => {
           const page = await open("/list");
           try {
             await page
-              .getByText(/^Synced \d+ minutes ago$/)
+              .getByText(/^Synced \d+\sminutes\sago$/)
               .waitFor({ timeout: 15_000 });
             expect(await page.getByText("Not connected").count()).toBe(1);
             // Each source beside its own mark: Claude's, and OpenAI's for ChatGPT.

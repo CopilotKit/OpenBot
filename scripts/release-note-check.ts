@@ -15,7 +15,7 @@
  *   names it, so the release that ships it announces it (shared/api-deprecations.ts).
  *
  * The description is read when the check runs, not from the event, so re-running it after editing
- * the description reads the new one; .github/workflows/release-note-edited.yml re-runs it on an edit.
+ * the description reads the new one; .github/workflows/release-note.yml runs it again on every edit.
  *
  * Usage, in Actions: `bun scripts/release-note-check.ts`. Env: GITHUB_EVENT_PATH, GITHUB_REPOSITORY
  * and GH_TOKEN.
@@ -28,6 +28,7 @@ import {
   deprecationsIn,
   missingFromChangelog,
 } from "../shared/api-deprecations";
+import { GH } from "./gh";
 import { NOTE_HEADING, noteSection, parseNote } from "./release-notes";
 
 /** The account the release workflows open their pull requests as (GITHUB_TOKEN). */
@@ -121,7 +122,7 @@ export function releaseNoteProblems(
 // Running it in Actions.
 
 function gh(args: string[]): string {
-  const result = Bun.spawnSync(["gh", ...args], {
+  const result = Bun.spawnSync([...GH, ...args], {
     stdout: "pipe",
     stderr: "pipe",
   });

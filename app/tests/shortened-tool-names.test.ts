@@ -48,11 +48,11 @@ test("a step for a long-named action is drawn by the action's whole name, never 
     readToolName(
       "mcp__composio-googlesheets__GOOGLESHEETS_UPDATE_DIMENSI_82883606",
     ),
-  ).toEqual({ label: "Update dimension properties", detail: "Googlesheets" });
+  ).toEqual({ label: "Update dimension properties", detail: "Google Sheets" });
 
   // A name that was never shortened is read as it always was.
   expect(
     readToolName("mcp__composio-googlesheets__GOOGLESHEETS_ADD_SHEET"),
-  ).toEqual({ label: "Add sheet", detail: "Googlesheets" });
+  ).toEqual({ label: "Add sheet", detail: "Google Sheets" });
   expect(wholeToolName("search_tools")).toBe("search_tools");
 });

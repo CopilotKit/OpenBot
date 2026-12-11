@@ -61,6 +61,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fetchWithRetry } from "./fetch-retry";
+import { GH } from "./gh";
 
 export const TAG_CACHE = "public, max-age=300";
 export const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -331,7 +333,7 @@ async function releaseFiles(
   const repository = env.GITHUB_REPOSITORY as string;
   const archive = join(work, `${tag}.tar.gz`);
   const url = `${github}/${repository}/archive/refs/tags/${tag}.tar.gz`;
-  const answer = await fetch(url);
+  const answer = await fetchWithRetry(url);
   if (!answer.ok) fail(`Could not download ${url}: ${answer.status}`);
   await Bun.write(archive, answer);
   // GitHub puts everything under one folder named for the repository and the version.
@@ -410,7 +412,7 @@ async function releasesToCopy(env: Env): Promise<string[]> {
     fail("GITHUB_REPOSITORY must name the repository.");
   if (env.DOWNLOADS_TAG) return [env.DOWNLOADS_TAG];
   const latest = await run([
-    "gh",
+    ...GH,
     "api",
     `repos/${repository}/releases/latest`,
     "--jq",
@@ -425,7 +427,7 @@ async function releasesToCopy(env: Env): Promise<string[]> {
   // A list given by hand is for one release.
   if (env.DOWNLOADS_IMAGES_FILE || !stableTag.test(tag)) return [tag];
   const listed = await run([
-    "gh",
+    ...GH,
     "release",
     "list",
     "-R",
@@ -470,7 +472,7 @@ async function readList(
     env.GITHUB_REPOSITORY ||
     fail("GITHUB_REPOSITORY must name the repository.");
   const viewed = await run([
-    "gh",
+    ...GH,
     "release",
     "view",
     tag,
@@ -508,7 +510,7 @@ async function readList(
         `GitHub reports no SHA-256 digest for ${name} on ${tag}, so it cannot be checked.`,
       );
     const downloaded = await run([
-      "gh",
+      ...GH,
       "release",
       "download",
       tag,
@@ -596,6 +598,7 @@ async function verify(
       await pool(missing, options.parallel, async (url) => {
         try {
           // As a registry client asks: by the manifest types it reads.
+          // not a download: a read-back the loop around it already asks three times.
           const answer = await fetch(url, {
             method: read === none ? "HEAD" : "GET",
             headers: { accept: MANIFEST_ACCEPT },
@@ -992,7 +995,7 @@ async function copy(options: Copy): Promise<number> {
     } else if (item.bytes) {
       await Bun.write(file, item.bytes);
     } else if (item.url) {
-      const answer = await fetch(item.url);
+      const answer = await fetchWithRetry(item.url);
       if (!answer.ok) fail(`Could not download ${item.url}: ${answer.status}`);
       await Bun.write(file, answer);
       if ((await fileSha256(file)) !== item.sha256) {
@@ -1081,7 +1084,7 @@ async function copy(options: Copy): Promise<number> {
   const cold: string[] = [];
   await pool(uploads, parallel, async (item) => {
     try {
-      const answer = await fetch(`${options.address}/${item.key}`);
+      const answer = await fetchWithRetry(`${options.address}/${item.key}`);
       await answer.arrayBuffer();
       if (!answer.ok) cold.push(`${item.key} (${answer.status})`);
     } catch (error) {

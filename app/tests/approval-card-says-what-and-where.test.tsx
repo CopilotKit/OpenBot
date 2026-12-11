@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -222,7 +224,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -336,7 +338,7 @@ describe.skipIf(!asked)("an approval card", () => {
             const first = cards(page).nth(0);
             for (const answer of [
               "Deny",
-              "Always allow here",
+              APPROVAL_CHOICES.allow_always.label,
               "Allow for this conversation",
             ])
               await first.locator("label", { hasText: answer }).hover();
@@ -382,7 +384,11 @@ describe.skipIf(!asked)("an approval card", () => {
               0,
               "Allow for this conversation",
             );
-            const unpicked = await background(page, 0, "Always allow here");
+            const unpicked = await background(
+              page,
+              0,
+              APPROVAL_CHOICES.allow_always.label,
+            );
             const picked = await background(page, 0, "Allow once");
             expect(hovered).toBe(unpicked);
             expect(picked).not.toBe(unpicked);
@@ -402,7 +408,9 @@ describe.skipIf(!asked)("an approval card", () => {
             await page.keyboard.press("ArrowDown");
             expect(
               await first
-                .getByRole("radio", { name: "Always allow here" })
+                .getByRole("radio", {
+                  name: APPROVAL_CHOICES.allow_always.label,
+                })
                 .isChecked(),
             ).toBe(true);
 

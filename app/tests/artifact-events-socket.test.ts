@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 import type { Browser } from "playwright-core";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 
@@ -48,7 +49,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** A server whose artifact socket behaves as said, counting what the page asked of it. */
 function serve(behaviour: Behaviour): {

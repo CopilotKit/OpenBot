@@ -1,11 +1,17 @@
 import { expect, test } from "bun:test";
+import { unbreakable } from "@openbot/shared/time-text";
 import { relativeTime } from "../src/lib/relative-time";
 
 /** The long relative times: a unit never shows its own upper bound after rounding. */
 
 const now = new Date("2026-10-29T12:00:00.000Z");
 const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
-const format = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+const intl = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+/** What Intl says, kept whole on one line, as every relative time is (shared/time-text.ts). */
+const format = {
+  format: (value: number, unit: Intl.RelativeTimeFormatUnit) =>
+    unbreakable(intl.format(value, unit)),
+};
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

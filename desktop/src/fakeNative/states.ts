@@ -475,7 +475,9 @@ function createStates(where: Where): States {
       case "already_configured":
         return relaunch
           ? {
-              values: googleSignInEnded ? { BOT_MODEL: "gemini-3-pro" } : {},
+              values: googleSignInEnded
+                ? { BOT_MODEL: "gemini-3.1-pro-preview" }
+                : {},
               saved: googleSignInEnded
                 ? {
                     modelApiKeys: none,
@@ -588,15 +590,15 @@ function createStates(where: Where): States {
             name: "Google Gemini",
             summary: "Use a Google AI Studio key for the Gemini API.",
             logins: ["endpoint"],
-            mark: "google-color",
+            mark: null,
             caution: null,
           },
           {
             id: "xai",
-            name: "xAI",
-            summary: "Use an xAI API key or sign in to your xAI account.",
+            name: "Grok",
+            summary: "Use a Grok API key or sign in to your Grok account.",
             logins: ["endpoint", "oauth"],
-            mark: "xai",
+            mark: null,
             caution: null,
           },
           {
@@ -642,6 +644,15 @@ function createStates(where: Where): States {
               "Use a Privatemode AI API key for models run in confidential computing.",
             logins: ["endpoint"],
             mark: "privatemode",
+            caution: null,
+          },
+          {
+            id: "bedrock",
+            name: "Amazon Bedrock",
+            summary:
+              "Use an Amazon Bedrock API key for models in your AWS account.",
+            logins: ["endpoint"],
+            mark: null,
             caution: null,
           },
         ];

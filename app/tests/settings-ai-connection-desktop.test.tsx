@@ -380,7 +380,7 @@ test.each([
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Change" }),
     );
-    await within(dialog).findByRole("button", { name: /^xAI/ });
+    await within(dialog).findByRole("button", { name: /^Grok/ });
     // Every row behind Show more, open: Cloudflare is not among them either.
     await userEvent.click(
       await within(dialog).findByRole("button", { name: "Show more" }),
@@ -390,7 +390,9 @@ test.each([
     expect(
       within(dialog).queryByRole("button", { name: /^Cloudflare/ }),
     ).toBeNull();
-    await userEvent.click(within(dialog).getByRole("button", { name: /^xAI/ }));
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /^Grok/ }),
+    );
     expect(
       await within(dialog).findByRole("tab", { name: "Sign in" }),
     ).toBeDefined();

@@ -63,7 +63,7 @@ done
 # attached meanwhile from an upload that failed.
 on_release=""
 read_release() {
-  on_release="$(gh release view "$version" --json assets --jq '.assets[].name')"
+  on_release="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$version" --json assets --jq '.assets[].name')"
 }
 has() {
   grep -qxF "$1" <<<"$on_release"
@@ -74,7 +74,7 @@ add() {
   name="$(basename "$file")"
   if has "$name"; then
     echo kept
-  elif gh release upload "$version" "$file" >&2; then
+  elif bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release upload "$version" "$file" >&2; then
     echo added
   else
     read_release
@@ -108,7 +108,7 @@ for i in "${!installers[@]}"; do
   else
     if [ "$outcome" = kept ]; then
       # The installer as the release has it, which may be the signed one.
-      gh release download "$version" --pattern "$name" --dir "$from_release" --clobber
+      bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$version" --pattern "$name" --dir "$from_release" --clobber
       cp "$from_release/$name" "$fixed_dir/$fixed"
     else
       cp "$installer" "$fixed_dir/$fixed"

@@ -3,12 +3,13 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
 import {
   DRAFTS_DONE,
   EMAIL_DONE,
   EMAIL_GAVE_UP,
 } from "./recovered-step-issues.data";
-import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -141,7 +142,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page, as the app's build styles it. */
 async function style(page: Page) {
@@ -227,7 +228,7 @@ describe.skipIf(!asked)("a step the Bot got past in its turn", () => {
               const line =
                 turn === "email"
                   ? page.getByText(/^Used /).first()
-                  : page.getByText(/ran a command and used Googlesheets$/);
+                  : page.getByText(/ran a command and used Google Sheets$/);
               await line.click();
               const steps = page.getByRole("list", { name: "Tool steps" });
               await steps.waitFor();

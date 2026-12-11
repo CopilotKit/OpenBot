@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 
 /**
@@ -139,7 +140,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The Bot's screen, opened full size in a window this size by a person who holds control. */
 async function open(window: { width: number; height: number }): Promise<Page> {

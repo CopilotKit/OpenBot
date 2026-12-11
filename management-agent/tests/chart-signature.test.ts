@@ -13,7 +13,7 @@
  * SourceVerified conditions (reason VerificationError for a chart the key does not verify,
  * Succeeded for one it does), each carrying the generation it judged, and `lastHandledReconcileAt`
  * set to the request (fluxcd.io/flux/components/source/ocirepositories, "Verification"). The real
- * verdicts on real charts are the kind tests': scripts/test-oci-charts-flux.sh in openbot-backend
+ * verdicts on real charts are the kind tests': the server's own chart tests
  * for Flux itself, and agent-kind.test.ts for the agent.
  */
 import {

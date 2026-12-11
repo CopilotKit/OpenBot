@@ -761,8 +761,8 @@ const SIGN_INS: {
   },
   {
     provider: "xai",
-    row: /^xAI/,
-    button: "Sign in with xAI",
+    row: /^Grok/,
+    button: "Sign in with Grok",
     sent: { provider: "xai", login: "oauth" },
   },
 ];
@@ -870,6 +870,7 @@ test("every provider connected hides Connect another AI", async () => {
       "litellm",
       "trustedrouter",
       "privatemode",
+      "bedrock",
     ] as const
   ).map((provider, index) =>
     entry(provider, {
@@ -918,10 +919,10 @@ test("a stopped sign-in leads with Sign in again, a page that opens its provider
   const { view, router } = renderAt("/settings/providers/xai");
   await user.click(await view.findByRole("link", { name: /Sign in again/ }));
   expect(
-    await view.findByRole("heading", { name: "Reconnect xAI sign-in" }),
+    await view.findByRole("heading", { name: "Reconnect Grok sign-in" }),
   ).toBeDefined();
   expect(at(router)).toBe("/settings/providers/xai/change");
-  expect(view.getByRole("button", { name: "Sign in with xAI" })).toBeDefined();
+  expect(view.getByRole("button", { name: "Sign in with Grok" })).toBeDefined();
 });
 
 /** The server's words for a Google sign-in OpenBot no longer offers (problem `sign-in-retired`). */
@@ -944,7 +945,7 @@ for (const isDefault of [false, true]) {
       entry("anthropic", { isDefault: !isDefault }),
       entry("google", {
         login: "oauth",
-        model: "gemini-3-pro",
+        model: "gemini-3.1-pro-preview",
         isDefault,
         ready: false,
         problem: GOOGLE_RETIRED,
@@ -955,7 +956,7 @@ for (const isDefault of [false, true]) {
         ...ORG_CONNECTION,
         provider: "google",
         login: "oauth",
-        model: "gemini-3-pro",
+        model: "gemini-3.1-pro-preview",
         ready: false,
       };
     const user = userEvent.setup({ document });

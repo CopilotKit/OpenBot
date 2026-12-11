@@ -59,7 +59,7 @@ lists() {
 
 latest_tag() {
   local out
-  if out="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
+  if out="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
     printf '%s\n' "$out"
   elif grep -q 'HTTP 404' <<<"$out"; then
     printf '\n'
@@ -71,7 +71,7 @@ latest_tag() {
 
 if [ "$make_latest" = true ]; then
   # Assigned first: a failure inside a command's argument would not stop the script.
-  attached="$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+  attached="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
   required="$("$root/scripts/release-download-names.sh" --all)"
   missing=()
   while IFS= read -r name; do
@@ -81,7 +81,7 @@ if [ "$make_latest" = true ]; then
   done < <(printf '%s\n%s\n' latest.json "$required")
   if [ "${#missing[@]}" -eq 0 ]; then
     feed="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/release-feed.XXXXXX")"
-    gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$feed" --clobber
+    bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$feed" --clobber
     while IFS= read -r platform; do
       if ! lists "$feed/latest.json" "${RELEASE_TAG#v}" "$platform"; then
         missing+=("$platform in latest.json")
@@ -105,20 +105,24 @@ if [ "$make_latest" = true ]; then
       # Assigned first: a failure inside a command's argument would not stop the script.
       kept="$(latest_tag)"
       echo "$RELEASE_TAG is held back from Latest (RELEASE_HOLD_LATEST), so $kept stays Latest."
-      gh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main \
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main \
         -f tag="$RELEASE_TAG" -f rollout=true
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai/rollout/$RELEASE_TAG/."
     elif [ "$becomes" = true ]; then
       # The security floor stays where the apps read it, beside latest.json on the Latest release
       # (scripts/release-security-floor.sh), so it is carried to this release before it becomes Latest.
       "$root/scripts/release-security-floor.sh" "$RELEASE_TAG"
-      gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest
       echo "$RELEASE_TAG is now the latest release."
       # downloads.copilotkit.ai mirrors the Latest release (scripts/downloads-sync.sh). An edit made
       # with the workflow's token starts no workflow, and a dispatch does, so the sync is started
       # here rather than by the release changing. It also runs every six hours in case this fails.
-      gh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai."
+      # The release is Latest, so the freeze its cut put on main ends (scripts/release-freeze.ts
+      # sync, which lifts it only once this version or a newer one is Latest).
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync
+      echo "Started the release freeze's sync, which lets main take every pull request again."
       # A fresh install from an older installer lays out this release's server stack, which an
       # older app may not set up as it needs, so the installers of every older release go
       # (scripts/release-older-installers.sh). Their feeds, updater archives, image lists and
@@ -152,7 +156,7 @@ endpoint="$(jq -r '[.plugins.updater.endpoints[] | select(startswith("https://gi
 expected="${RELEASE_TAG#v}"
 for attempt in 1 2 3 4 5; do
   # The asset may have been uploaded seconds ago; give the download redirect a moment to catch up.
-  if curl -fsSL --retry 3 "$endpoint" -o feed.json; then
+  if curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 "$endpoint" -o feed.json; then
     unlisted=()
     while IFS= read -r platform; do
       if ! lists feed.json "$expected" "$platform"; then

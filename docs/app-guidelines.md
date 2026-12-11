@@ -190,7 +190,9 @@ light and for dark, written by `bun run tokens:generate` with the mapping below 
 
 No other file in `mobile/` has a color value in it, but two: `src/orb-palette.ts`, a Bot's orb
 colors, and `src/brand-logo.tsx`, an AI provider's own mark in its own colors. Those are a Bot's identity, the same on the phone as on
-the web app, and `mobile/tests/orb-palette.test.ts` holds them to `app/src/lib/orb-palette.ts`.
+the web app, and `mobile/tests/orb-palette.test.ts` holds them to `app/src/lib/orb-palette.ts`. The marks, and the
+provider list's names, order and presets, are a written copy of `shared/` (`bun run mobile:shared`), which
+`mobile/tests/ai-providers-copy.test.ts` holds to it.
 
 | HeroUI Native token | Takes the scheme's |
 | --- | --- |
@@ -234,24 +236,27 @@ Native's, and builds its own only when neither fits. The development build shows
   Welcome, or swells and fades into a signed-in screen. Nothing else draws a loading screen of its
   own while the app opens.
 - **The tabs** are the signed-in app's four, in the platform's tab bar, as icons with no words:
-  Chats, Bots (OpenBot's orb as a flat glyph), Notifications, and your Account. Notifications'
-  badge counts what waits on the person there. Each tab is a stack of its own with the native
+  Chats, Bots (OpenBot's orb as a flat glyph), Tasks, and your Account. Tasks' badge counts
+  what needs the person there. Each tab is a stack of its own with the native
   header, its title at the start of the bar. A conversation, a Bot and everything else opened from
   a tab open in the app's stack over the tabs, so the tab bar steps aside and the message box has
   the bottom to itself.
 - **Account is the settings list.** Under who is signed in, two groups of rows (`SettingRow`), as
-  the web app's settings group them: "You" (General, Notifications, Organization) and "Every Bot"
+  the web app's settings group them: "You" (General, Notifications, Organization, and the Chief of
+  Staff's settings where the server has one) and "Every Bot"
   (AI providers, Approvals, Routines, Memory, Skills, Connections). Each row opens its screen in
   the app's stack. Sign out and Delete account are the last rows, in red. What only a computer has
   (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
   app.
-- **Notifications is one place**, a tab: everything that waits on the person, by kind: approvals
-  and questions from their Bots, what the Bots' proactivity found, and the tasks that wait. While
-  this phone isn't told, its switch is the first row; once it is, the switch goes. Which kinds go
-  where is Account, Notifications. The address `needs-you`, which a ping's notification opens,
-  goes there.
+- **Tasks is one place**, a tab, the web app's Tasks tab at a phone's size: Needs you (approvals
+  and questions from the person's Bots, what their proactivity raised, and the tasks that wait on
+  the person, Now first), Being handled, and today's Done, folded. While this phone isn't told, its
+  switch is the first row; once it is, the switch goes. Which kinds go where is Account,
+  Notifications. Its header button opens the Chief of Staff's conversation. The addresses
+  `needs-you` and `tasks` go there; `chief-of-staff` opens the Chief of Staff's conversation, which
+  is what the morning brief's notification opens. It was Notifications; its route keeps that name.
 - **A tab's own list runs to the screen's edges, with no card** (`ListRow`): Chats, Bots,
-  Notifications, and Organizations, where an organization is a row with its letter and the one
+  Tasks, and Organizations, where an organization is a row with its letter and the one
   worked in has the tick. A
   card of rows with hairlines and icon tiles (`Rows`) is for a page of settings opened from one.
   What a row is about shows in its shape: a person is a circle, a Bot its orb, an organization a
@@ -259,6 +264,11 @@ Native's, and builds its own only when neither fits. The development build shows
 - **A row's own action is a swipe** (`SwipeRow`): the row slides left and one button, its glyph
   alone, is in the room it leaves, as in the phone's own lists. A swipe alone never does it, and what deletes still asks
   first. An organization swipes for Delete (its owner) or Leave (anybody else).
+- **What a Bot raised is a card that swipes both ways** (`SwipeCard`), as Claude Duet's cards do:
+  right, all the way, is Work on it; left, all the way, hides it, with Undo at the foot of the
+  screen for a few seconds before the hide is sent. Its buttons (Work on it, Hide, Useful, Not
+  useful) stay on the card, and a screen reader has both as actions, so the swipe is never the
+  only way.
 - **An empty list says so in the middle of the screen** (`EmptyState`): a glyph, its name, a line or
   two, and one button when the way on is right there. No box around it. A page (`ScrollScreen`) and a
   tab's list (`ScreenList`) are as tall as what the bars leave, so it centers in what the person
@@ -398,10 +408,10 @@ changes, for every screen at once, in a change agreed first.
    with its name alone. Under the pointer a row that opens something takes `muted`. A setting's
    row carries its icon: a 20px glyph on a 44px tile of `secondary` (`ItemMedia variant="icon"`).
    A row in a list of things, such as skills, keys or people, has none, unless the icon tells the
-   rows apart: an app's mark, a file's kind, an avatar. A list with nothing in it is the same
-   card with no fill (`PageEmpty`): the hairline where the rows will be, the kind's icon on the
-   tile, what is missing as its name, how the first one arrives as its line, and the button that
-   adds it at the end. A section's title heads its cards
+   rows apart: an app's mark, a file's kind, an avatar. A list with nothing in it is the
+   row without its card (`PageEmpty`): no fill and no hairline, the kind's icon on the tile at the
+   column's edge, what is missing as its name, how the first one arrives as its line, and the
+   button that adds it at the end. A section's title heads its cards
    (`PageSection`: `text-base`, semibold, `foreground`), 12px above them, with a count after it
    when it has one (`count`); sections are 36px apart. A page or a section says what it is for in
    one short sentence, 4px under its title. A longer explanation goes behind "Learn more"

@@ -45,6 +45,10 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  OFF_FOR_ALL_LABEL,
+  type ProactivityOff,
+} from "@/lib/bot-proactivity/looking";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { failureSaid } from "@/lib/load-failure";
@@ -159,8 +163,7 @@ export function useCheckInsBlocked(): string | null {
   return blockedLabel(useProactivityOff());
 }
 
-/** Who turned proactivity off for a person: their admin, or they themselves; null while it is on. */
-export type ProactivityOff = "admin" | "self" | null;
+export type { ProactivityOff };
 
 /**
  * Who turned proactivity off for this person, whatever each Bot's own setting says, or null while it
@@ -176,9 +179,7 @@ export function useProactivityOff(): ProactivityOff {
 
 /** What a proactive check's row says in place of when it runs next, while proactivity is off. */
 export function blockedLabel(off: ProactivityOff): string | null {
-  if (off === "admin") return "Turned off by your admin";
-  if (off === "self") return "Off for all your Bots";
-  return null;
+  return off ? OFF_FOR_ALL_LABEL[off] : null;
 }
 
 /**

@@ -1,5 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { findInPythonSource } from "../scripts/test-servers-on-loopback";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (36 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * The Python half of the rule (scripts/test_servers_on_loopback.py): every server a Python test

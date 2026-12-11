@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  deviceZoneDiffers,
   PERSON_TIME_ZONE_PROP,
   personTimeZone,
   runTimeZone,
+  zoneName,
 } from "./person-time-zone";
 
 /**
@@ -42,4 +44,39 @@ describe("the person's time zone a run carries", () => {
       expect(runTimeZone(forwardedProps)).toBeUndefined();
     },
   );
+});
+
+/**
+ * When a device is told it keeps a different clock from the person's zone, and offered the switch.
+ * Two names for one clock never ask; a device that can't say its zone never asks.
+ */
+describe("a device on another zone", () => {
+  const WINTER = new Date("2026-12-10T12:00:00Z");
+  test.each([
+    ["America/Los_Angeles", "UTC"],
+    ["America/Los_Angeles", "America/New_York"],
+    ["Europe/London", "Europe/Madrid"],
+    ["Asia/Tokyo", "Asia/Shanghai"],
+    // The same clock in winter, a different one in summer: British Summer Time.
+    ["Europe/London", "UTC"],
+  ])("%s kept, %s on the device: asked", (kept, device) => {
+    expect(deviceZoneDiffers(kept, device, WINTER)).toBe(true);
+  });
+  test.each([
+    ["UTC", "Etc/UTC"],
+    ["America/Los_Angeles", "US/Pacific"],
+    ["Asia/Tokyo", "Asia/Seoul"],
+    ["America/Los_Angeles", "America/Los_Angeles"],
+    ["America/Los_Angeles", undefined],
+    [undefined, "UTC"],
+    ["America/Los_Angeles", "+05:00"],
+  ])("%s kept, %s on the device: not asked", (kept, device) => {
+    expect(deviceZoneDiffers(kept, device, WINTER)).toBe(false);
+  });
+  test("a zone reads as a person says it", () => {
+    expect(zoneName("UTC", "en-US")).toBe("UTC");
+    expect(zoneName("Etc/UTC", "en-US")).toBe("UTC");
+    expect(zoneName("America/Los_Angeles", "en-US")).toBe("Pacific Time");
+    expect(zoneName("Mars/Olympus_Mons", "en-US")).toBe("Mars/Olympus Mons");
+  });
 });

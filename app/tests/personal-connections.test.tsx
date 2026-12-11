@@ -263,13 +263,35 @@ const tile = (view: ReturnType<typeof draw>["view"], key: string) =>
   view.getByTestId(`account-${key}`);
 
 describe("Connections in the personal edition", () => {
+  test("an empty personal account opens discovery separately", async () => {
+    servers = [];
+    const { view, user } = draw("personal");
+    await view.findByText("No connections yet");
+    expect(view.queryByTestId("account-notion")).toBeNull();
+    await user.click(view.getByRole("tab", { name: "Browse apps" }));
+    await view.findByTestId("account-notion");
+  });
+
+  /*
+   * An app added here and not connected yet is the person's, under Your apps, never among the apps
+   * nobody added (Sam, Deerfield on 1.2.9): in the team edition it is one an admin added for
+   * everybody, and in the personal edition the one person added it.
+   */
   for (const edition of ["personal", "team"] as const) {
-    test(`an empty ${edition} account opens discovery separately`, async () => {
+    test(`${edition}: an app added and not connected is under Your apps, Not connected`, async () => {
       const { view, user } = draw(edition);
-      await view.findByText("No connections yet");
-      expect(view.queryByTestId("account-notion")).toBeNull();
-      await user.click(view.getByRole("tab", { name: "Browse apps" }));
-      await view.findByTestId("account-notion");
+      const notion = await view.findByTestId("account-notion");
+      expect(within(notion).getByTestId("tile-not-connected")).toBeTruthy();
+      // In the team edition, with nothing left that nobody added, there is no Browse apps at all.
+      const browse = view.queryByRole("tab", { name: "Browse apps" });
+      if (edition === "team") expect(browse).toBeNull();
+      else {
+        if (!browse) throw new Error("no Browse apps");
+        await user.click(browse);
+        await waitFor(() =>
+          expect(view.queryByTestId("account-notion")).toBeNull(),
+        );
+      }
     });
 
     test(`${edition} shows reconnects before healthy accounts in one grid`, async () => {
@@ -302,12 +324,18 @@ describe("Connections in the personal edition", () => {
 
   test("Routines is not listed: it is on for every Bot and has its own page", async () => {
     servers = [server("notion"), server("routines")];
-    const { view } = draw("personal", "/connections?view=catalogue");
-    await view.findByTestId("account-notion");
-    expect(view.queryByTestId("account-routines")).toBeNull();
+    for (const at of ["/connections", "/connections?view=catalogue"]) {
+      const { view } = draw("personal", at);
+      await view.findByTestId(
+        at === "/connections" ? "account-notion" : "account-google-drive",
+      );
+      expect(view.queryByTestId("account-routines")).toBeNull();
+      cleanup();
+    }
   });
 
   test("links to the Vault, where saved logins and keys live", async () => {
+    servers = [];
     const { view } = draw("personal");
     await view.findByText("No connections yet");
     expect(
@@ -327,7 +355,8 @@ describe("Connections in the personal edition", () => {
   });
 
   test("Connect on an app with a client goes straight to your account", async () => {
-    const { view, user } = draw("personal", "/connections?view=catalogue");
+    // Added and not connected, so under Your apps; its press connects in place.
+    const { view, user } = draw("personal");
     await user.click(await view.findByTestId("account-notion"));
     await waitFor(() =>
       expect(writes).toEqual([`POST ${myConnectionPath("notion", "connect")}`]),
@@ -563,6 +592,7 @@ describe("when Connections can't list apps", () => {
 });
 
 test("while the apps and your accounts load, the page draws tiles' shape and no tile says Connect", async () => {
+  servers = [];
   const served = global.fetch;
   let release = () => {};
   const gate = new Promise<void>((resolve) => {

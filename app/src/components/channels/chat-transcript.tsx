@@ -200,6 +200,7 @@ import {
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { isDiffFile } from "@/lib/unified-diff";
 import { cn } from "@/lib/utils";
+import { isViewOnly } from "@/lib/view-only";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnotherAccountCard } from "./another-account-card";
 import { AppAccessCard } from "./app-access-card";
@@ -453,11 +454,14 @@ const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
  * stops React's and the DOM's own listeners below it (React's capture pass runs at the root,
  * before the event reaches its target). React carries an event up its own tree, so a menu a row
  * opened into a portal is held too. The text stays readable and selectable, since selecting is not
- * a click. Links still open: following one changes nothing in the conversation.
+ * a click. Links still open: following one changes nothing in the conversation. Nor do the controls
+ * that only change what is seen (a table's Full screen, Copy and Download, a picture's Open), which
+ * work as anywhere else (`lib/view-only.ts`).
  */
 function holdPress(event: React.SyntheticEvent) {
   if (event.target instanceof Element && event.target.closest("a[href]"))
     return;
+  if (isViewOnly(event.target)) return;
   event.preventDefault();
   event.stopPropagation();
 }
@@ -866,7 +870,7 @@ function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
     <Item
       aria-label="Note from OpenBot"
       className="w-full bg-card"
-      data-slot="model-fallback"
+      data-row="model-fallback"
       data-testid="model-fallback-notice"
       role="note"
       size="sm"
@@ -1860,7 +1864,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                  * closing token arrives, so the answer visibly rewrites itself as it lands. This
                  * closes them for the duration.
                  */
-                <div data-reply-prose="" ref={resultRef}>
+                <div ref={resultRef}>
                   {report ? (
                     /*
                      * A task the Bot handed out, saying how it went: its words, framed with the
@@ -2929,7 +2933,7 @@ export function ServerToolLine({
    *
    * The server says which it is rather than the browser inferring it from the wording, because the
    * wording is a policy message an administrator can rewrite and the first rephrasing would break
-   * any guess made here. See REFUSAL_MARKER in server/src/plugins/tools.ts.
+   * any guess made here. See REFUSAL_MARKER in the server.
    */
   const answer = result === undefined ? undefined : asText(result);
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.

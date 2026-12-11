@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useQuery } from "@tanstack/react-query";
 import { IconTerminal2 } from "@/components/icons";
 import { PageEmpty, PageRows } from "@/components/layout/page-shell";
@@ -100,8 +101,7 @@ function RecordedActions() {
                 {action.surface === "local"
                   ? "Member's machine"
                   : `Bot ${action.botId ?? "?"}`}{" "}
-                · {action.outcome} ·{" "}
-                {new Date(action.createdAt).toLocaleString()}
+                · {action.outcome} · {formatDateTime(action.createdAt)}
               </ItemDescription>
             </ItemContent>
           </Item>

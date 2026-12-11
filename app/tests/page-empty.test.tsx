@@ -6,9 +6,9 @@ import { PageEmpty } from "@/components/layout/page-parts";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * An empty list is a card the shape of the row that will be there, as the design draws it: the
- * row's card with its fill left out, its icon on the row's tile, its button at the row's end, and
- * no pattern behind it. How it measures in a real browser is empty-card-browser.test.tsx's.
+ * An empty list is the row that will be there without its card, as the design draws it: no fill
+ * and no hairline, its icon on the row's tile, its button at the row's end, and no pattern behind
+ * it. How it measures in a real browser is empty-card-browser.test.tsx's.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -44,14 +44,18 @@ test("renders its title and description", () => {
   ).not.toBeNull();
 });
 
-test("is a row's card with no fill and no pattern", () => {
+test("is a row with no card: no fill, no hairline, no inset, no pattern", () => {
   const view = renderEmpty();
   const element = card(view);
   expect(element.getAttribute("data-slot")).toBe("item");
   expect(element.getAttribute("data-variant")).toBe("card");
   const classes = element.className.split(/\s+/);
   expect(classes).toContain("bg-transparent");
+  expect(classes).toContain("border-0");
+  expect(classes).toContain("p-0");
   expect(classes).not.toContain("bg-card");
+  // The hairline's width is gone: `border-0` in place of the card's `border`.
+  expect(classes).not.toContain("border");
   expect(view.container.querySelector(".empty-pattern")).toBeNull();
 });
 

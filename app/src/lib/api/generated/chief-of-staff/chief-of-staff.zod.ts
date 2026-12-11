@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return the person's Chief of Staff in this organization, or null before they set one up, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run.
+ * Return the person's Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. A person allowed Proactivity has one without setting it up: the first read makes it, covering every Bot they use and every app they connected, and its first look runs live when they set it up or open its page (`setUpChiefOfStaff`). A server that predates this answers null until the person sets one up.
  * @summary Read a person's Chief of Staff
  */
 
@@ -35,6 +35,8 @@ export const getChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMin = 60;
 export const getChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMax = 1440;
 
 export const getChiefOfStaffResponseChiefOfStaffOneCoveredMin = 0;
+
+export const getChiefOfStaffResponseChiefOfStaffOneAppsMin = 0;
 
 export const GetChiefOfStaffResponse = zod
   .object({
@@ -135,12 +137,43 @@ export const GetChiefOfStaffResponse = zod
             .max(getChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMax)
             .optional()
             .describe(
-              "Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.",
+              "Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every 4 hours unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.",
             ),
           covered: zod
             .int()
             .min(getChiefOfStaffResponseChiefOfStaffOneCoveredMin)
             .describe("How many Bots it covers now."),
+          apps: zod
+            .int()
+            .min(getChiefOfStaffResponseChiefOfStaffOneAppsMin)
+            .optional()
+            .describe(
+              "How many of the apps the person connected it reads now. Absent from a server that predates it.",
+            ),
+          paused: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the person paused it: it doesn't look until they start it again. Absent from a server that predates it.",
+            ),
+          hasLooked: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether it has looked at least once. False for one a read made and nobody has opened yet: setting it up runs that first look live. Absent from a server that predates it.",
+            ),
+          builtIn: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True when it is the Bot OpenBot made for the role, false when the person chose one of their own Bots, a connected one included. Absent from a server that predates it.",
+            ),
+          builtInBotId: zod
+            .string()
+            .nullish()
+            .describe(
+              "The Bot OpenBot made for the role, whether it holds the role now or is kept while another of the person's Bots does. A picker of which Bot is the Chief of Staff lists it once, as OpenBot's own, never again among the person's Bots. Null when there is none. Absent from a server that predates it.",
+            ),
         })
         .describe("A person's Chief of Staff and when it runs."),
       zod.null(),
@@ -159,7 +192,214 @@ export const GetChiefOfStaffResponse = zod
   );
 
 /**
- * Make the person's Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every hour unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied. Refused while Proactivity is off for them.
+ * Pause the person's Chief of Staff, or start it again. Paused, it doesn't look on its schedule or wake for things in flight, and the Bots that report to it look on their own schedules; it is not removed, and everything it was set to stays. Started again, its next look is one schedule from now. Only the fields sent change.
+ * @summary Pause or resume the Chief of Staff
+ */
+
+export const updateChiefOfStaffPathPersonIdMax = 200;
+
+export const updateChiefOfStaffPathPersonIdRegExp = new RegExp("\\S");
+
+export const UpdateChiefOfStaffParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(updateChiefOfStaffPathPersonIdMax)
+    .regex(updateChiefOfStaffPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const updateChiefOfStaffHeaderIdempotencyKeyMax = 128;
+
+export const UpdateChiefOfStaffHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateChiefOfStaffHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UpdateChiefOfStaffBody = zod.object({
+  paused: zod
+    .boolean()
+    .optional()
+    .describe("True pauses it; false starts it again."),
+});
+
+export const updateChiefOfStaffResponseChiefOfStaffOneLastRunOneItemsRaisedMin = 0;
+
+export const updateChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMin = 60;
+export const updateChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMax = 1440;
+
+export const updateChiefOfStaffResponseChiefOfStaffOneCoveredMin = 0;
+
+export const updateChiefOfStaffResponseChiefOfStaffOneAppsMin = 0;
+
+export const UpdateChiefOfStaffResponse = zod
+  .object({
+    chiefOfStaff: zod.union([
+      zod
+        .object({
+          botId: zod
+            .string()
+            .describe("The Chief of Staff's own Bot, private to the person."),
+          name: zod.string().describe("Its name."),
+          conversationId: zod
+            .string()
+            .describe(
+              "The person's conversation with it. Its first run after setup runs there, live, so the person can open it and watch; later runs are quiet.",
+            ),
+          checkInId: zod
+            .string()
+            .describe("The check-in it runs as, whose runs are its own."),
+          createdAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When the person set it up."),
+          lastRun: zod
+            .union([
+              zod
+                .object({
+                  outcome: zod
+                    .enum(["running", "quiet", "raised", "failed", "skipped"])
+                    .describe(
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
+                    ),
+                  trigger: zod
+                    .enum(["schedule", "run_now"])
+                    .describe("What started it."),
+                  skipReason: zod.union([
+                    zod
+                      .enum([
+                        "off_admin",
+                        "off_person",
+                        "paused",
+                        "capped",
+                        "unreachable",
+                        "no_sources",
+                        "busy",
+                      ])
+                      .describe(
+                        "Why a check-in was skipped before the Bot looked: an administrator or the person turned check-ins off, the Bot is paused, it used its check-ins for the day, the Bot or its conversation is no longer reachable, there is nothing connected for it to read, or another check-in was still running.",
+                      ),
+                    zod.null(),
+                  ]),
+                  stopReason: zod
+                    .union([
+                      zod
+                        .string()
+                        .describe(
+                          "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                        ),
+                      zod.null(),
+                    ])
+                    .optional()
+                    .describe(
+                      "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it.",
+                    ),
+                  why: zod
+                    .string()
+                    .nullable()
+                    .describe(
+                      "One sentence on why it was skipped, could not finish or was stopped, or null.",
+                    ),
+                  itemsRaised: zod
+                    .int()
+                    .min(
+                      updateChiefOfStaffResponseChiefOfStaffOneLastRunOneItemsRaisedMin,
+                    )
+                    .describe("How many items it raised."),
+                  startedAt: zod.iso
+                    .datetime({ offset: true })
+                    .describe("When it started."),
+                  finishedAt: zod.iso
+                    .datetime({ offset: true })
+                    .nullable()
+                    .describe("When it ended, or null while it runs."),
+                })
+                .describe(
+                  "A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.",
+                ),
+              zod.null(),
+            ])
+            .describe("Its newest run, or null before the first."),
+          nextSweepAt: zod.iso
+            .datetime({ offset: true })
+            .nullable()
+            .describe(
+              "When it next runs on its schedule and has the Bots it covers look. Null while Proactivity is off.",
+            ),
+          intervalMinutes: zod
+            .int()
+            .min(updateChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMin)
+            .max(updateChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMax)
+            .optional()
+            .describe(
+              "Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every 4 hours unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.",
+            ),
+          covered: zod
+            .int()
+            .min(updateChiefOfStaffResponseChiefOfStaffOneCoveredMin)
+            .describe("How many Bots it covers now."),
+          apps: zod
+            .int()
+            .min(updateChiefOfStaffResponseChiefOfStaffOneAppsMin)
+            .optional()
+            .describe(
+              "How many of the apps the person connected it reads now. Absent from a server that predates it.",
+            ),
+          paused: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the person paused it: it doesn't look until they start it again. Absent from a server that predates it.",
+            ),
+          hasLooked: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether it has looked at least once. False for one a read made and nobody has opened yet: setting it up runs that first look live. Absent from a server that predates it.",
+            ),
+          builtIn: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True when it is the Bot OpenBot made for the role, false when the person chose one of their own Bots, a connected one included. Absent from a server that predates it.",
+            ),
+          builtInBotId: zod
+            .string()
+            .nullish()
+            .describe(
+              "The Bot OpenBot made for the role, whether it holds the role now or is kept while another of the person's Bots does. A picker of which Bot is the Chief of Staff lists it once, as OpenBot's own, never again among the person's Bots. Null when there is none. Absent from a server that predates it.",
+            ),
+        })
+        .describe("A person's Chief of Staff and when it runs."),
+      zod.null(),
+    ]),
+    off: zod
+      .union([
+        zod.string().describe("Who turned Proactivity off for the person."),
+        zod.null(),
+      ])
+      .describe(
+        "Null while Proactivity is on for the person. Otherwise who turned it off: an administrator, or the person themselves. While it is off, the Chief of Staff does not run and can't be set up.",
+      ),
+  })
+  .describe(
+    "A person's Chief of Staff, or null before they set one up, and whether Proactivity is off for them.",
+  );
+
+/**
+ * Make the person's Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one made by a read), runs that first look now, live, as a new one's does: a page opening it calls this. Refused while Proactivity is off for them.
  * @summary Set up a Chief of Staff
  */
 
@@ -211,7 +451,7 @@ export const SetUpChiefOfStaffBody = zod.object({
     .max(setUpChiefOfStaffBodyIntervalMinutesMax)
     .optional()
     .describe(
-      "How often it runs, in minutes. Left out, every hour. For a person who has one already, left out keeps its schedule.",
+      "How often it runs, in minutes. Left out, every 4 hours. For a person who has one already, left out keeps its schedule.",
     ),
   coverage: zod
     .array(
@@ -247,6 +487,8 @@ export const setUpChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMin = 60;
 export const setUpChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMax = 1440;
 
 export const setUpChiefOfStaffResponseChiefOfStaffOneCoveredMin = 0;
+
+export const setUpChiefOfStaffResponseChiefOfStaffOneAppsMin = 0;
 
 export const SetUpChiefOfStaffResponse = zod
   .object({
@@ -347,12 +589,43 @@ export const SetUpChiefOfStaffResponse = zod
             .max(setUpChiefOfStaffResponseChiefOfStaffOneIntervalMinutesMax)
             .optional()
             .describe(
-              "Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.",
+              "Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every 4 hours unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.",
             ),
           covered: zod
             .int()
             .min(setUpChiefOfStaffResponseChiefOfStaffOneCoveredMin)
             .describe("How many Bots it covers now."),
+          apps: zod
+            .int()
+            .min(setUpChiefOfStaffResponseChiefOfStaffOneAppsMin)
+            .optional()
+            .describe(
+              "How many of the apps the person connected it reads now. Absent from a server that predates it.",
+            ),
+          paused: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the person paused it: it doesn't look until they start it again. Absent from a server that predates it.",
+            ),
+          hasLooked: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether it has looked at least once. False for one a read made and nobody has opened yet: setting it up runs that first look live. Absent from a server that predates it.",
+            ),
+          builtIn: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True when it is the Bot OpenBot made for the role, false when the person chose one of their own Bots, a connected one included. Absent from a server that predates it.",
+            ),
+          builtInBotId: zod
+            .string()
+            .nullish()
+            .describe(
+              "The Bot OpenBot made for the role, whether it holds the role now or is kept while another of the person's Bots does. A picker of which Bot is the Chief of Staff lists it once, as OpenBot's own, never again among the person's Bots. Null when there is none. Absent from a server that predates it.",
+            ),
         })
         .describe("A person's Chief of Staff and when it runs."),
       zod.null(),
@@ -453,6 +726,12 @@ export const ListChiefOfStaffCoverageResponse = zod.object({
             .boolean()
             .describe(
               "Whether the Bot already has Proactivity on for the person.",
+            ),
+          paused: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the Bot's Proactivity paused for the person because nothing it raised got an answer for 14 days: it has Proactivity on, but doesn't look until they turn it back on. Missing from a server from before it, which reads as not paused.",
             ),
         })
         .describe(
@@ -568,6 +847,12 @@ export const UpdateChiefOfStaffCoverageResponse = zod.object({
             .describe(
               "Whether the Bot already has Proactivity on for the person.",
             ),
+          paused: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the Bot's Proactivity paused for the person because nothing it raised got an answer for 14 days: it has Proactivity on, but doesn't look until they turn it back on. Missing from a server from before it, which reads as not paused.",
+            ),
         })
         .describe(
           "A Bot the person uses, and how the Chief of Staff covers it.",
@@ -635,6 +920,8 @@ export const updateChiefOfStaffScheduleResponseChiefOfStaffOneIntervalMinutesMin
 export const updateChiefOfStaffScheduleResponseChiefOfStaffOneIntervalMinutesMax = 1440;
 
 export const updateChiefOfStaffScheduleResponseChiefOfStaffOneCoveredMin = 0;
+
+export const updateChiefOfStaffScheduleResponseChiefOfStaffOneAppsMin = 0;
 
 export const UpdateChiefOfStaffScheduleResponse = zod
   .object({
@@ -739,12 +1026,43 @@ export const UpdateChiefOfStaffScheduleResponse = zod
             )
             .optional()
             .describe(
-              "Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every hour unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.",
+              "Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every 4 hours unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.",
             ),
           covered: zod
             .int()
             .min(updateChiefOfStaffScheduleResponseChiefOfStaffOneCoveredMin)
             .describe("How many Bots it covers now."),
+          apps: zod
+            .int()
+            .min(updateChiefOfStaffScheduleResponseChiefOfStaffOneAppsMin)
+            .optional()
+            .describe(
+              "How many of the apps the person connected it reads now. Absent from a server that predates it.",
+            ),
+          paused: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the person paused it: it doesn't look until they start it again. Absent from a server that predates it.",
+            ),
+          hasLooked: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether it has looked at least once. False for one a read made and nobody has opened yet: setting it up runs that first look live. Absent from a server that predates it.",
+            ),
+          builtIn: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True when it is the Bot OpenBot made for the role, false when the person chose one of their own Bots, a connected one included. Absent from a server that predates it.",
+            ),
+          builtInBotId: zod
+            .string()
+            .nullish()
+            .describe(
+              "The Bot OpenBot made for the role, whether it holds the role now or is kept while another of the person's Bots does. A picker of which Bot is the Chief of Staff lists it once, as OpenBot's own, never again among the person's Bots. Null when there is none. Absent from a server that predates it.",
+            ),
         })
         .describe("A person's Chief of Staff and when it runs."),
       zod.null(),
@@ -1181,6 +1499,12 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
                 .describe(
                   "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
                 ),
+              speed: zod
+                .string()
+                .optional()
+                .describe(
+                  "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
+                ),
             })
             .describe(
               "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1196,6 +1520,12 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
             .describe(
               "The Chief of Staff's own item it became, when it was raised; null when held.",
             ),
+          why: zod
+            .string()
+            .nullish()
+            .describe(
+              'Why the Chief of Staff held it back, in its own words: the reason it gave for this item, or else what it said at the end of the look. "No reason given" when it said nothing; never blank. Null when it was raised. Absent from an older server.',
+            ),
           closedAt: zod.iso
             .datetime({ offset: true })
             .describe("When the Chief of Staff closed it."),
@@ -1209,4 +1539,612 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
     .string()
     .nullable()
     .describe("Pass as cursor for the next page; null on the last."),
+});
+
+/**
+ * Make one of the person's own Bots their Chief of Staff, a built-in Bot or one connected over AG-UI alike, or, with `botId` null, the one OpenBot makes for the role (made now if they have none). Its schedule, coverage, apps and instructions carry over; the Bot that held the role stays one of the person's Bots, and reports to the new one. A Bot chosen keeps its own instructions: the Chief of Staff's are given to it with every look. Only a Bot the person owns may be chosen; a Bot shared with them is refused, since the role's grants are written on the Bot itself.
+ * @summary Choose which Bot is the Chief of Staff
+ */
+
+export const chooseChiefOfStaffBotPathPersonIdMax = 200;
+
+export const chooseChiefOfStaffBotPathPersonIdRegExp = new RegExp("\\S");
+
+export const ChooseChiefOfStaffBotParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(chooseChiefOfStaffBotPathPersonIdMax)
+    .regex(chooseChiefOfStaffBotPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const chooseChiefOfStaffBotHeaderIdempotencyKeyMax = 128;
+
+export const ChooseChiefOfStaffBotHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(chooseChiefOfStaffBotHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const chooseChiefOfStaffBotBodyBotIdOneMax = 128;
+
+export const chooseChiefOfStaffBotBodyBotIdOneRegExp = new RegExp("\\S");
+
+export const ChooseChiefOfStaffBotBody = zod.object({
+  botId: zod
+    .union([
+      zod
+        .string()
+        .min(1)
+        .max(chooseChiefOfStaffBotBodyBotIdOneMax)
+        .regex(chooseChiefOfStaffBotBodyBotIdOneRegExp),
+      zod.null(),
+    ])
+    .describe(
+      "One of the person's own Bots, built in or connected over AG-UI, or null for the one OpenBot makes for the role.",
+    ),
+});
+
+export const chooseChiefOfStaffBotResponseChiefOfStaffOneLastRunOneItemsRaisedMin = 0;
+
+export const chooseChiefOfStaffBotResponseChiefOfStaffOneIntervalMinutesMin = 60;
+export const chooseChiefOfStaffBotResponseChiefOfStaffOneIntervalMinutesMax = 1440;
+
+export const chooseChiefOfStaffBotResponseChiefOfStaffOneCoveredMin = 0;
+
+export const chooseChiefOfStaffBotResponseChiefOfStaffOneAppsMin = 0;
+
+export const ChooseChiefOfStaffBotResponse = zod
+  .object({
+    chiefOfStaff: zod.union([
+      zod
+        .object({
+          botId: zod
+            .string()
+            .describe("The Chief of Staff's own Bot, private to the person."),
+          name: zod.string().describe("Its name."),
+          conversationId: zod
+            .string()
+            .describe(
+              "The person's conversation with it. Its first run after setup runs there, live, so the person can open it and watch; later runs are quiet.",
+            ),
+          checkInId: zod
+            .string()
+            .describe("The check-in it runs as, whose runs are its own."),
+          createdAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When the person set it up."),
+          lastRun: zod
+            .union([
+              zod
+                .object({
+                  outcome: zod
+                    .enum(["running", "quiet", "raised", "failed", "skipped"])
+                    .describe(
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
+                    ),
+                  trigger: zod
+                    .enum(["schedule", "run_now"])
+                    .describe("What started it."),
+                  skipReason: zod.union([
+                    zod
+                      .enum([
+                        "off_admin",
+                        "off_person",
+                        "paused",
+                        "capped",
+                        "unreachable",
+                        "no_sources",
+                        "busy",
+                      ])
+                      .describe(
+                        "Why a check-in was skipped before the Bot looked: an administrator or the person turned check-ins off, the Bot is paused, it used its check-ins for the day, the Bot or its conversation is no longer reachable, there is nothing connected for it to read, or another check-in was still running.",
+                      ),
+                    zod.null(),
+                  ]),
+                  stopReason: zod
+                    .union([
+                      zod
+                        .string()
+                        .describe(
+                          "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                        ),
+                      zod.null(),
+                    ])
+                    .optional()
+                    .describe(
+                      "Why OpenBot stopped it before the Bot finished looking, or null when it was not stopped. A stopped check-in could not finish, so its outcome is failed, `why` says in words that OpenBot stopped it, and `itemsRaised` counts what it raised before it stopped; an app that reads this shows it as stopped, not as a failure. Absent from a server that predates it.",
+                    ),
+                  why: zod
+                    .string()
+                    .nullable()
+                    .describe(
+                      "One sentence on why it was skipped, could not finish or was stopped, or null.",
+                    ),
+                  itemsRaised: zod
+                    .int()
+                    .min(
+                      chooseChiefOfStaffBotResponseChiefOfStaffOneLastRunOneItemsRaisedMin,
+                    )
+                    .describe("How many items it raised."),
+                  startedAt: zod.iso
+                    .datetime({ offset: true })
+                    .describe("When it started."),
+                  finishedAt: zod.iso
+                    .datetime({ offset: true })
+                    .nullable()
+                    .describe("When it ended, or null while it runs."),
+                })
+                .describe(
+                  "A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.",
+                ),
+              zod.null(),
+            ])
+            .describe("Its newest run, or null before the first."),
+          nextSweepAt: zod.iso
+            .datetime({ offset: true })
+            .nullable()
+            .describe(
+              "When it next runs on its schedule and has the Bots it covers look. Null while Proactivity is off.",
+            ),
+          intervalMinutes: zod
+            .int()
+            .min(chooseChiefOfStaffBotResponseChiefOfStaffOneIntervalMinutesMin)
+            .max(chooseChiefOfStaffBotResponseChiefOfStaffOneIntervalMinutesMax)
+            .optional()
+            .describe(
+              "Its schedule: how often it runs, in minutes, as a check-in's `intervalMinutes` says it (60 every hour, 240 every 4 hours, 720 twice a day, 1440 once a day). Every 4 hours unless the person chose otherwise. The Bots that report to it look on this schedule, not their own. Absent from a server that predates it.",
+            ),
+          covered: zod
+            .int()
+            .min(chooseChiefOfStaffBotResponseChiefOfStaffOneCoveredMin)
+            .describe("How many Bots it covers now."),
+          apps: zod
+            .int()
+            .min(chooseChiefOfStaffBotResponseChiefOfStaffOneAppsMin)
+            .optional()
+            .describe(
+              "How many of the apps the person connected it reads now. Absent from a server that predates it.",
+            ),
+          paused: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the person paused it: it doesn't look until they start it again. Absent from a server that predates it.",
+            ),
+          hasLooked: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether it has looked at least once. False for one a read made and nobody has opened yet: setting it up runs that first look live. Absent from a server that predates it.",
+            ),
+          builtIn: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True when it is the Bot OpenBot made for the role, false when the person chose one of their own Bots, a connected one included. Absent from a server that predates it.",
+            ),
+          builtInBotId: zod
+            .string()
+            .nullish()
+            .describe(
+              "The Bot OpenBot made for the role, whether it holds the role now or is kept while another of the person's Bots does. A picker of which Bot is the Chief of Staff lists it once, as OpenBot's own, never again among the person's Bots. Null when there is none. Absent from a server that predates it.",
+            ),
+        })
+        .describe("A person's Chief of Staff and when it runs."),
+      zod.null(),
+    ]),
+    off: zod
+      .union([
+        zod.string().describe("Who turned Proactivity off for the person."),
+        zod.null(),
+      ])
+      .describe(
+        "Null while Proactivity is on for the person. Otherwise who turned it off: an administrator, or the person themselves. While it is off, the Chief of Staff does not run and can't be set up.",
+      ),
+  })
+  .describe(
+    "A person's Chief of Staff, or null before they set one up, and whether Proactivity is off for them.",
+  );
+
+/**
+ * Return one page of the apps the person connected with their own account, each with whether their Chief of Staff reads it. It reads only what they connected, and only through actions that read: this gives it no access they didn't already give OpenBot. Every app is read unless they switched it off, and one they connect later is read too. By name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the apps the Chief of Staff reads
+ */
+
+export const listChiefOfStaffAppsPathPersonIdMax = 200;
+
+export const listChiefOfStaffAppsPathPersonIdRegExp = new RegExp("\\S");
+
+export const ListChiefOfStaffAppsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(listChiefOfStaffAppsPathPersonIdMax)
+    .regex(listChiefOfStaffAppsPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const listChiefOfStaffAppsQueryLimitDefault = 50;
+export const listChiefOfStaffAppsQueryLimitMax = 100;
+
+export const listChiefOfStaffAppsQueryCursorMax = 4096;
+
+export const listChiefOfStaffAppsQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListChiefOfStaffAppsQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(1)
+    .max(listChiefOfStaffAppsQueryLimitMax)
+    .default(listChiefOfStaffAppsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listChiefOfStaffAppsQueryCursorMax)
+    .regex(listChiefOfStaffAppsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const ListChiefOfStaffAppsResponse = zod.object({
+  apps: zod
+    .array(
+      zod
+        .object({
+          appId: zod.string().describe("The app."),
+          name: zod.string().describe("Its name, as the person knows it."),
+          enabled: zod
+            .boolean()
+            .describe(
+              "Whether the Chief of Staff reads it. Only through its actions that read, and only with the person's own account.",
+            ),
+          needsReconnect: zod
+            .boolean()
+            .describe(
+              "The person's connection to it was cut off and has to be made again before anything can read it.",
+            ),
+        })
+        .describe(
+          "An app the person connected, and whether the Chief of Staff reads it.",
+        ),
+    )
+    .describe("By name."),
+  nextCursor: zod
+    .string()
+    .nullable()
+    .describe("Pass as cursor for the next page; null on the last."),
+});
+
+/**
+ * Switch apps the person connected on or off for their Chief of Staff. Only the apps sent change. Off, it doesn't read that app from its next step on; the app stays connected for the person and their other Bots. An app the person hasn't connected is refused.
+ * @summary Switch apps on or off for the Chief of Staff
+ */
+
+export const updateChiefOfStaffAppsPathPersonIdMax = 200;
+
+export const updateChiefOfStaffAppsPathPersonIdRegExp = new RegExp("\\S");
+
+export const UpdateChiefOfStaffAppsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(updateChiefOfStaffAppsPathPersonIdMax)
+    .regex(updateChiefOfStaffAppsPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const updateChiefOfStaffAppsHeaderIdempotencyKeyMax = 128;
+
+export const UpdateChiefOfStaffAppsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateChiefOfStaffAppsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateChiefOfStaffAppsBodyAppsItemAppIdMax = 200;
+
+export const updateChiefOfStaffAppsBodyAppsItemAppIdRegExp = new RegExp("\\S");
+export const updateChiefOfStaffAppsBodyAppsMax = 200;
+
+export const UpdateChiefOfStaffAppsBody = zod.object({
+  apps: zod
+    .array(
+      zod.object({
+        appId: zod
+          .string()
+          .min(1)
+          .max(updateChiefOfStaffAppsBodyAppsItemAppIdMax)
+          .regex(updateChiefOfStaffAppsBodyAppsItemAppIdRegExp)
+          .describe("An app the person connected."),
+        enabled: zod
+          .boolean()
+          .describe("Switch the Chief of Staff's reading of it on or off."),
+      }),
+    )
+    .min(1)
+    .max(updateChiefOfStaffAppsBodyAppsMax),
+});
+
+export const UpdateChiefOfStaffAppsResponse = zod.object({
+  apps: zod
+    .array(
+      zod
+        .object({
+          appId: zod.string().describe("The app."),
+          name: zod.string().describe("Its name, as the person knows it."),
+          enabled: zod
+            .boolean()
+            .describe(
+              "Whether the Chief of Staff reads it. Only through its actions that read, and only with the person's own account.",
+            ),
+          needsReconnect: zod
+            .boolean()
+            .describe(
+              "The person's connection to it was cut off and has to be made again before anything can read it.",
+            ),
+        })
+        .describe(
+          "An app the person connected, and whether the Chief of Staff reads it.",
+        ),
+    )
+    .describe("Every app the person connected, as saved. By name."),
+});
+
+/**
+ * Return one page of what the Chief of Staff sees in OpenBot itself for the person, newest first: tasks that finished, failed, wait for them or stalled, approvals waiting too long, hand-offs that stalled, routines and checks that failed, and apps whose connection broke. Only what involves the Bots it covers, and the person's own apps. Each of these wakes it when it happens, at most once an hour, and it decides what reaches the Tasks list. Any Bot reads the same facts in its runs with the `openbot_read_in_flight` tool. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what is in flight in OpenBot
+ */
+
+export const listChiefOfStaffInFlightPathPersonIdMax = 200;
+
+export const listChiefOfStaffInFlightPathPersonIdRegExp = new RegExp("\\S");
+
+export const ListChiefOfStaffInFlightParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(listChiefOfStaffInFlightPathPersonIdMax)
+    .regex(listChiefOfStaffInFlightPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const listChiefOfStaffInFlightQueryLimitDefault = 50;
+export const listChiefOfStaffInFlightQueryLimitMax = 100;
+
+export const listChiefOfStaffInFlightQueryCursorMax = 4096;
+
+export const listChiefOfStaffInFlightQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListChiefOfStaffInFlightQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(1)
+    .max(listChiefOfStaffInFlightQueryLimitMax)
+    .default(listChiefOfStaffInFlightQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listChiefOfStaffInFlightQueryCursorMax)
+    .regex(listChiefOfStaffInFlightQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const ListChiefOfStaffInFlightResponse = zod.object({
+  facts: zod
+    .array(
+      zod
+        .object({
+          id: zod
+            .string()
+            .describe("The same for the same thing on every read, kind first."),
+          kind: zod
+            .string()
+            .describe(
+              "What happened: a task finished, failed, waits for the person or has done nothing for a while; an approval has waited too long; work a Bot handed on has done nothing for a while; a routine or check failed; a connection to an app was cut off.",
+            ),
+          title: zod.string().describe("What it is about, in a line."),
+          detail: zod
+            .string()
+            .nullable()
+            .describe("Why it may need the person, when there is more to say."),
+          botId: zod
+            .string()
+            .nullable()
+            .describe("The Bot it concerns, or null for an app."),
+          botName: zod.string().nullable().describe("That Bot's name."),
+          since: zod.iso
+            .datetime({ offset: true })
+            .describe("When it happened, or since when it has waited."),
+          taskId: zod
+            .string()
+            .nullable()
+            .describe("The task it concerns, when it is one."),
+          conversationId: zod
+            .string()
+            .nullable()
+            .describe("Where to open it, when it has a conversation."),
+          appId: zod
+            .string()
+            .nullable()
+            .describe("The app, for a connection that broke."),
+        })
+        .describe("One thing in flight in OpenBot that may need the person."),
+    )
+    .describe("Newest first."),
+  nextCursor: zod
+    .string()
+    .nullable()
+    .describe("Pass as cursor for the next page; null on the last."),
+});
+
+/**
+ * Return one page of what the person's Chief of Staff and the Bots it covers finished for them, newest first: each artifact one of those Bots made in a conversation with the person, and that the person owns. A Bot the Chief of Staff no longer covers drops out of the list. A missing cursor starts at the first page and nextCursor null ends the list. Before the person has a Chief of Staff, the list is empty.
+ * @summary List what the Chief of Staff and its Bots made
+ */
+
+export const listChiefOfStaffMadePathPersonIdMax = 200;
+
+export const listChiefOfStaffMadePathPersonIdRegExp = new RegExp("\\S");
+
+export const ListChiefOfStaffMadeParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(listChiefOfStaffMadePathPersonIdMax)
+    .regex(listChiefOfStaffMadePathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const listChiefOfStaffMadeQueryLimitDefault = 50;
+export const listChiefOfStaffMadeQueryLimitMax = 100;
+
+export const listChiefOfStaffMadeQueryCursorMax = 4096;
+
+export const listChiefOfStaffMadeQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListChiefOfStaffMadeQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(1)
+    .max(listChiefOfStaffMadeQueryLimitMax)
+    .default(listChiefOfStaffMadeQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listChiefOfStaffMadeQueryCursorMax)
+    .regex(listChiefOfStaffMadeQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listChiefOfStaffMadeResponseNextCursorMax = 4096;
+
+export const listChiefOfStaffMadeResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListChiefOfStaffMadeResponse = zod.object({
+  made: zod
+    .array(
+      zod
+        .object({
+          id: zod.string().describe("The entry's id, unique in the list."),
+          kind: zod
+            .string()
+            .describe(
+              "What an entry is. artifact is an artifact, opened at its own address. More kinds may follow; a client shows one it doesn't know by its title, and opens its conversation when it has one.",
+            ),
+          title: zod.string().describe("What it is called."),
+          botId: zod
+            .string()
+            .describe(
+              "The Bot that made it, the Chief of Staff or one it covers.",
+            ),
+          conversationId: zod
+            .string()
+            .nullable()
+            .describe("The conversation it was made in, when there is one."),
+          artifactId: zod
+            .string()
+            .nullable()
+            .describe(
+              "For an artifact, its id, which its address is built on. Null for any other kind.",
+            ),
+          artifactKind: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "What an artifact is, as the server answers it (see ArtifactKind). A later OpenBot may add a kind; show one you don't know as a page you can't open here.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "For an artifact, what kind of artifact it is. Null for any other kind.",
+            ),
+          madeAt: zod.iso
+            .datetime({ offset: true })
+            .describe(
+              "When it was last changed, which is when the list puts it.",
+            ),
+        })
+        .describe(
+          "One thing the Chief of Staff or a Bot it covers finished for the person.",
+        ),
+    )
+    .describe("Newest first."),
+  nextCursor: zod
+    .string()
+    .max(listChiefOfStaffMadeResponseNextCursorMax)
+    .regex(listChiefOfStaffMadeResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page; null on the last. Written in URL-safe base64.",
+    ),
 });

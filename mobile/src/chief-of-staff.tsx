@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { Button } from "heroui-native/button";
-
+import { useState } from "react";
 import { View } from "react-native";
 import type { ChiefOfStaffCoveredBot } from "./api/generated/model";
 import { BotOrb, Row, Rows, Section, Text, Toggle } from "./components";
@@ -9,6 +9,7 @@ import { Badge } from "./gallery/frame";
 import { IconHierarchy2, IconRoute } from "./icons";
 import { MenuRow } from "./menu-row";
 import {
+  coveredBotLooking,
   coversLine,
   offLine,
   ROUTES,
@@ -16,11 +17,16 @@ import {
   SCHEDULE_REACHES,
   SCHEDULES,
   scheduleLabel,
-  showsProactivityOn,
   usedLine,
   WHAT_IT_IS,
 } from "./proactivity";
 import { queries } from "./queries";
+import {
+  deviceTimeZone,
+  deviceZoneDiffers,
+  scheduleChoiceLabel,
+  zoneName,
+} from "./shared-copy/tool-name";
 import { useLoad } from "./use-load";
 
 /**
@@ -79,9 +85,10 @@ export function ScheduleRow({
       disabled={disabled}
       groups={[
         {
+          // The menu marks the default ("Every 4 hours (default)"), as the web app's list does.
           choices: SCHEDULES.map((schedule) => ({
             id: String(schedule.minutes),
-            title: schedule.label,
+            title: scheduleChoiceLabel(schedule.minutes),
             on: schedule.minutes === minutes,
           })),
         },
@@ -127,7 +134,65 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
 }
 
 /**
- * One Bot the Chief of Staff can cover: its orb and name, whether it already has proactivity on of its own, whose it
+ * A phone on another zone asks; it never moves the person's zone. The server keeps the first device's zone and
+ * changes it only when the person does (as the web app's Morning brief row asks, and as Google Calendar and Outlook
+ * ask before changing an account's zone). Keep hides it while this screen is open.
+ */
+export function TimeZoneNotice({
+  kept,
+  disabled,
+  onUpdate,
+}: {
+  kept: string;
+  disabled: boolean;
+  onUpdate: (zone: string) => void;
+}) {
+  const [hidden, setHidden] = useState(false);
+  const device = deviceTimeZone();
+  if (!device || hidden || !deviceZoneDiffers(kept, device)) return null;
+  const here = zoneName(device);
+  return (
+    <View
+      accessibilityRole="alert"
+      className="gap-2 rounded-lg border border-border bg-card px-3 py-2.5"
+    >
+      <Text variant="label" className="text-sm">
+        {`This device is on ${here}.`}
+      </Text>
+      <Text tone="muted" className="text-sm leading-5">
+        {`Your morning brief and your Bots use ${zoneName(kept)}. Update them to ${here}?`}
+      </Text>
+      <View className="flex-row gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          isDisabled={disabled}
+          onPress={() => onUpdate(device)}
+        >
+          Update
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          isDisabled={disabled}
+          onPress={() => setHidden(true)}
+        >
+          Keep
+        </Button>
+      </View>
+    </View>
+  );
+}
+
+/** Each answer's badge tone, as the web app colours it: on is success, paused needs the person, off is muted. */
+const LOOKING_TONE = {
+  on: "positive",
+  paused: "caution",
+  off: "neutral",
+} as const;
+
+/**
+ * One Bot the Chief of Staff can cover: its orb and name, whether it looks of its own (on, paused or off), whose it
  * is and when the person last used it, and a switch. Stacked for the phone: where what it raises goes is a row of its
  * own under it, asked only while it is covered, since a Bot switched off reports nowhere.
  */
@@ -146,6 +211,7 @@ function CoverageRow({
   off: string | null;
   onEnabled: (enabled: boolean) => void;
 }) {
+  const looking = coveredBotLooking(bot, off);
   return (
     <View className="min-h-14 flex-row items-center gap-3 px-3 py-2.5">
       <View className="size-8 items-center justify-center">
@@ -156,8 +222,8 @@ function CoverageRow({
           <Text variant="label" numberOfLines={1} className="shrink">
             {bot.name}
           </Text>
-          {showsProactivityOn(bot, off) ? (
-            <Badge tone="positive">Proactivity on</Badge>
+          {looking ? (
+            <Badge tone={LOOKING_TONE[looking.tone]}>{looking.label}</Badge>
           ) : null}
         </View>
         <Text variant="caption" tone="muted" numberOfLines={1}>

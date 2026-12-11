@@ -143,10 +143,36 @@ test("its status, what it closed and its instructions read as its pages do", asy
   // Status: the page's sections, in its words.
   expect(sections(status)).toEqual([
     "Schedule",
+    "Its Bot",
     "Instructions",
     "Bots it covers",
+    "Apps it reads",
   ]);
   const page = within(status);
+  // Not paused, OpenBot's own, as its page's Pause switch and Bot chooser say.
+  expect(
+    status.querySelector('[data-setting="Pause"] [data-value]')?.textContent,
+  ).toBe("Off");
+  expect(
+    status.querySelector(
+      '[data-setting="Which Bot is your Chief of Staff"] [data-value]',
+    )?.textContent,
+  ).toBe("OpenBot's own");
+  // The apps it reads: each on or off, and a cut-off connection says where to reconnect.
+  const apps = status.querySelector('[data-section="Apps it reads"]');
+  expect(
+    [...(apps?.querySelectorAll("[data-own]") ?? [])].map((row) => [
+      row.getAttribute("data-own"),
+      row.querySelector('[data-slot="item-actions"]')?.textContent,
+    ]),
+  ).toEqual([
+    ["gmail", "On"],
+    ["googledrive", "Off"],
+    ["slack", "Needs reconnecting"],
+  ]);
+  expect(apps?.querySelector('[data-own="slack"]')?.textContent).toContain(
+    "Reconnect it in Apps.",
+  );
   page.getByText("Checked 2 hours ago. Found 3 things for you.");
   page.getByText(/^Tomorrow at /);
   // How often it looks, as the page's Schedule section picks it (its Select's own words).
@@ -240,6 +266,30 @@ test("a change waits on the person with the lines that change, and each says wha
   within(refused).getByText(
     /only happens when you ask for it in a conversation/,
   );
+
+  // The apps it reads, which Bot it is, pause and start again: each its own title and done word.
+  const [apps, chosen, paused, resumed] = cardsOf(view.container).slice(4);
+  if (!apps || !chosen || !paused || !resumed)
+    throw new Error("missing a card");
+  for (const [card, title, done] of [
+    [apps, "Change which apps your Chief of Staff reads", "Changed"],
+    [chosen, "Choose which Bot is your Chief of Staff", "Changed"],
+    [paused, "Pause your Chief of Staff", "Paused"],
+    [resumed, "Start your Chief of Staff again", "Started again"],
+  ] as const) {
+    expect(card.getAttribute("data-state")).toBe("done");
+    // The header: what it did, then the done word on its badge.
+    const header = card.querySelector("figcaption");
+    expect(header?.querySelector("p")?.textContent).toBe(title);
+    expect(header?.textContent).toContain(`${title}${done}`);
+  }
+  const slack = apps.querySelector('[data-setting="Slack"]');
+  expect(slack?.textContent).toContain("Reads it");
+  expect(slack?.textContent).toContain("Doesn't read it");
+  expect(linksIn(paused)).toEqual([
+    ["Open Chief of Staff", "/settings/chief-of-staff"],
+    ["Open its conversation", "/channel/conv_cos"],
+  ]);
 });
 
 test("a long text's change shows the lines that change, with the rest counted", () => {

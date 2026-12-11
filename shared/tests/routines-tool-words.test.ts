@@ -15,6 +15,7 @@ test("each step says what it did, never the tool's own name", () => {
   expect(said("list_check_ins")).toBe("Checked check-ins");
   expect(said("update_check_in")).toBe("Changed a check-in");
   expect(said("delete_check_in", true)).toBe("Removing a check-in");
+  expect(said("run_check_in")).toBe("Started a look");
 });
 
 test("an approval asks by what it acts on, as the preview names it", () => {
@@ -34,6 +35,9 @@ test("an approval asks by what it acts on, as the preview names it", () => {
     "change the check-in “Vendor renewal”",
   );
   expect(asks("run_routine", "Morning brief")).toBe("run “Morning brief” now");
+  expect(asks("run_check_in", "Chief of Staff")).toBe(
+    "have “Chief of Staff” look now",
+  );
   // Without a name, still in plain words, never "Delete goal on Routines".
   expect(asks("delete_goal")).toBe("delete a goal");
 });

@@ -63,9 +63,25 @@ export const STATE = {
     nextSweepAt: NEXT_SWEEP,
     intervalMinutes: 240,
     covered: 3,
+    apps: 2,
+    paused: false,
+    hasLooked: true,
+    builtIn: true,
   },
   off: null,
 };
+
+/** The apps the person connected, as the apps route answers them: one cut off, one switched off. */
+export const APPS = [
+  { appId: "gmail", name: "Gmail", enabled: true, needsReconnect: false },
+  {
+    appId: "googledrive",
+    name: "Google Drive",
+    enabled: false,
+    needsReconnect: false,
+  },
+  { appId: "slack", name: "Slack", enabled: true, needsReconnect: true },
+];
 
 export const INSTRUCTIONS_TEXT =
   "Each morning, ask every Bot you cover what it found.\n\nRaise only what needs the person today. Start every detail with Decision, Action, or For information.\n\nHold back anything a Bot can finish without them.";
@@ -159,6 +175,10 @@ const CHIEF = {
   nextSweepAt: NEXT_SWEEP,
   intervalMinutes: 240,
   covered: 3,
+  apps: 2,
+  paused: false,
+  builtIn: true,
+  hasLooked: true,
 };
 
 const SCREEN = { label: "Chief of Staff", path: "/settings/chief-of-staff" };
@@ -173,8 +193,12 @@ export const STATUS_OUTPUT = {
     "Your Chief of Staff covers 3 Bots and looks at 7:00 each morning, on your own clock.",
   setUp: true,
   off: null,
+  paused: false,
+  builtIn: true,
+  hasLooked: true,
   chiefOfStaff: CHIEF,
   coverage: COVERAGE.map(coveredOut),
+  apps: APPS,
   instructions: {
     text: INSTRUCTIONS_TEXT,
     version: 3,
@@ -316,6 +340,43 @@ const INSTRUCTIONS_CHANGE: Change = {
   affected: "Only you.",
 };
 
+const APPS_CHANGE: Change = {
+  before: { slack: { enabled: true } },
+  after: { slack: { enabled: false } },
+  summary:
+    "Stop your Chief of Staff reading Slack. Slack stays connected for you and your other Bots.",
+  changes: [{ label: "Slack", before: "Reads it", after: "Doesn't read it" }],
+  affected: "Only you.",
+};
+
+const CHOOSE_BOT_CHANGE: Change = {
+  before: { botId: "cos", builtIn: true },
+  after: { botId: "sales", builtIn: false },
+  summary:
+    "Make Sales your Chief of Staff. Its schedule, Bots, apps and instructions carry over.",
+  changes: [
+    { label: "Chief of Staff", before: "OpenBot's own", after: "Sales" },
+  ],
+  affected: "Only you.",
+};
+
+const PAUSE_CHANGE: Change = {
+  before: { paused: false },
+  after: { paused: true },
+  summary:
+    "Pause your Chief of Staff. It won't look until you start it again, and the Bots that report to it look on their own schedules.",
+  changes: [{ label: "Pause", before: "Off", after: "Paused" }],
+  affected: "Only you.",
+};
+
+const RESUME_CHANGE: Change = {
+  before: { paused: true },
+  after: { paused: false },
+  summary: "Start your Chief of Staff again. Its next look is in 4 hours.",
+  changes: [{ label: "Pause", before: "Paused", after: "Off" }],
+  affected: "Only you.",
+};
+
 const ran = (
   call: Omit<ChiefOfStaffCall, "state" | "result">,
 ): ChiefOfStaffCall => ({
@@ -429,6 +490,78 @@ export const CHIEF_OF_STAFF_CALLS: ChiefOfStaffCall[] = [
     result:
       "Refused. This changes what your Chief of Staff does on its own each morning, so it only happens when you ask for it in a conversation. Nobody asked for it here, so it wasn't done. Your Bot won't try it another way, through OpenBot's screens or anything else, so ask for it in a conversation.",
   },
+  ran({
+    id: "call-apps",
+    scene: "changes",
+    ask: "Stop my Chief of Staff reading Slack.",
+    args: { action: "change_apps", apps: [{ app: "Slack", enabled: false }] },
+    change: APPS_CHANGE,
+    output: {
+      action: "change_apps",
+      summary: "Your Chief of Staff now reads 1 of your apps.",
+      setUp: true,
+      off: null,
+      apps: APPS.map((app) =>
+        app.appId === "slack" ? { ...app, enabled: false } : app,
+      ),
+      screen: SCREEN,
+    },
+  }),
+  ran({
+    id: "call-choose-bot",
+    scene: "changes",
+    ask: "Make Sales my Chief of Staff.",
+    args: { action: "choose_bot", bot: "Sales" },
+    change: CHOOSE_BOT_CHANGE,
+    output: {
+      action: "choose_bot",
+      summary: "Sales is now your Chief of Staff.",
+      setUp: true,
+      off: null,
+      builtIn: false,
+      chiefOfStaff: {
+        ...CHIEF,
+        botId: "sales",
+        name: "Sales",
+        conversationId: "conv_sales",
+        builtIn: false,
+      },
+      screen: SCREEN,
+    },
+  }),
+  ran({
+    id: "call-pause",
+    scene: "changes",
+    ask: "Pause my Chief of Staff for now.",
+    args: { action: "pause" },
+    change: PAUSE_CHANGE,
+    output: {
+      action: "pause",
+      summary:
+        "Your Chief of Staff is paused. It won't look until you start it again.",
+      setUp: true,
+      off: null,
+      paused: true,
+      chiefOfStaff: { ...CHIEF, paused: true, nextSweepAt: null },
+      screen: SCREEN,
+    },
+  }),
+  ran({
+    id: "call-resume",
+    scene: "changes",
+    ask: "Start my Chief of Staff again.",
+    args: { action: "resume" },
+    change: RESUME_CHANGE,
+    output: {
+      action: "resume",
+      summary: "Your Chief of Staff looks again, every 4 hours.",
+      setUp: true,
+      off: null,
+      paused: false,
+      chiefOfStaff: CHIEF,
+      screen: SCREEN,
+    },
+  }),
 ];
 
 /** Why its approval asks every time, as the server says it. */
@@ -477,10 +610,87 @@ export function cosApi(path: string): unknown {
   if (path.endsWith("/people/me/chief-of-staff")) return STATE;
   if (path.endsWith("/chief-of-staff/coverage"))
     return { coverage: COVERAGE, nextCursor: null };
+  if (path.endsWith("/chief-of-staff/apps"))
+    return { apps: APPS, nextCursor: null };
   if (path.endsWith("/chief-of-staff/instructions")) return INSTRUCTIONS;
   if (path.endsWith("/chief-of-staff/instructions/versions"))
     return { versions: VERSIONS, nextCursor: null };
   if (path.endsWith("/chief-of-staff/closed-items"))
     return { items: CLOSED, nextCursor: null };
+  if (path.endsWith("/people/me/proactivity/activity"))
+    return { looks: [ACTIVITY_LOOK], nextCursor: null };
+  if (path.endsWith("/people/me/proactivity/usage")) return USAGE;
+  if (path.endsWith("/people/me/morning-brief")) return MORNING_BRIEF;
+  if (path.endsWith("/event-wake-ups"))
+    return { eventWakeUps: [], nextCursor: null };
   return undefined;
 }
+
+const COS_BOT = { id: "cos", name: "Chief of Staff", avatarSeed: "cos-seed" };
+
+/**
+ * The same closed items as the Activity screen reads them (listProactivityActivity): the look that
+ * weighed them, raising one and holding back the rest, each held one under Held back.
+ */
+const ACTIVITY_LOOK = {
+  id: "run_cos",
+  kind: "look",
+  bot: COS_BOT,
+  chiefOfStaff: true,
+  checkInId: "chk_cos",
+  startedAt: ago(3),
+  finishedAt: ago(3),
+  wake: { source: "schedule", event: null, fromBots: [], inFlight: null },
+  round: null,
+  reads: { total: 12, apps: [{ app: "Gmail", count: 12 }] },
+  outcome: {
+    state: "raised",
+    raised: CLOSED.filter((entry) => entry.outcome === "raised").length,
+    heldBack: CLOSED.filter((entry) => entry.outcome === "held").length,
+    skipReason: null,
+    why: null,
+  },
+  looks: 1,
+  runNow: false,
+  heldBack: CLOSED.filter((entry) => entry.outcome === "held").map((entry) => ({
+    itemId: entry.item.id,
+    title: entry.item.title,
+    fromBot: {
+      id: entry.item.botId,
+      name: BOT_NAMES.get(entry.item.botId) ?? "A Bot",
+      avatarSeed: `${entry.item.botId}-seed`,
+    },
+    raisedAnyway: false,
+  })),
+};
+
+const USAGE = {
+  looksPerDay: 24,
+  timeZone: "Europe/London",
+  today: {
+    from: ago(10),
+    to: ago(0),
+    looks: 1,
+    checkedNotWoken: 0,
+    byBot: [],
+    byWake: [],
+  },
+  week: {
+    from: ago(168),
+    to: ago(0),
+    looks: 6,
+    checkedNotWoken: 0,
+    byBot: [],
+    byWake: [],
+  },
+};
+
+const MORNING_BRIEF = {
+  enabled: true,
+  time: "08:00",
+  timeZone: "Europe/London",
+  weekdays: [1, 2, 3, 4, 5],
+  nextAt: null,
+  lastAt: null,
+  lastBriefId: null,
+};

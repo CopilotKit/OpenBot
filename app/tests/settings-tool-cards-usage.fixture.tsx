@@ -15,7 +15,7 @@ import { queryClient } from "@/query-client";
  * bundle and load in a real browser: a person's own usage, the organization's with more after it,
  * by team, the page after the first, none yet, still running, refused and failed. Each is drawn as
  * the transcript draws it, from the call's name and the result as the server writes it: the tool's
- * output (server/src/plugins/builtin-settings/tools/usage.ts), inside the envelope every app answer
+ * output (the server), inside the envelope every app answer
  * comes in. The export the card's button asks for is the test's to answer.
  */
 setCurrentOrganization("default");

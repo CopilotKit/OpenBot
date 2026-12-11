@@ -1,6 +1,10 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test, setDefaultTimeout } from "bun:test";
 import type { Browser } from "playwright-core";
 import { ensureServer, HOOK_START_MS, HOOK_STOP_MS } from "./server";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
+
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 let browser: Browser | undefined;
 let server: Awaited<ReturnType<typeof ensureServer>> | undefined;

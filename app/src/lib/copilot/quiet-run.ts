@@ -286,6 +286,16 @@ export const WAKE_ASK_MS = 5_000;
 export const TROUBLE_ASK_MS = 1_000;
 
 /**
+ * How long the server is given to answer that ask. NOT THE QUIET WATCH'S MINUTE
+ * ({@link LIVENESS_ANSWER_MS}): an ask on trouble that goes unanswered changes nothing. The quiet
+ * watch goes on, and a socket still gone is trouble again a few seconds later
+ * (`realtime-trouble.ts`) and asked about again, so this ask waits only as long as a server that is
+ * up takes to answer, and the next ask is the one that hears it. Found through a wedged port
+ * forward: one ask held for its whole minute was a minute with "Thinking" up and nothing else asked.
+ */
+export const TROUBLE_ANSWER_MS = 10_000;
+
+/**
  * The times the asks here wait, read as each is asked. Always the values above in the app; a test of
  * the whole screen shortens them with the quiet period (`quietRunPeriod`), at the same scale.
  */
@@ -295,6 +305,7 @@ export const askTimes = {
   endingRetryMs: RUN_ENDING_RETRY_MS,
   wakeMs: WAKE_ASK_MS,
   troubleMs: TROUBLE_ASK_MS,
+  troubleAnswerMs: TROUBLE_ANSWER_MS,
 };
 
 /**
@@ -486,7 +497,11 @@ export async function lastRunFailure({
  * {@link WAKE_ASK_MS}.
  */
 export function watchQuietRun(options: {
-  ask: () => Promise<RunLiveness>;
+  /**
+   * Ask the server whether the run is going. An ask on trouble says how long it waits for the
+   * answer (`answerMs`: {@link TROUBLE_ANSWER_MS}); the quiet watch's own asks wait the usual time.
+   */
+  ask: (asked?: { answerMs?: number }) => Promise<RunLiveness>;
   quietMs?: number;
   /** How long after an ask the server could not answer it is asked again. */
   retryMs?: number;
@@ -513,6 +528,8 @@ export function watchQuietRun(options: {
   realtime?: RealtimeTrouble;
   /** How long after the socket is found gone the server is asked ({@link TROUBLE_ASK_MS}). */
   troubleMs?: number;
+  /** How long an ask on trouble waits for its answer ({@link TROUBLE_ANSWER_MS}). */
+  troubleAnswerMs?: number;
 }): {
   heard: () => void;
   /**
@@ -618,6 +635,8 @@ export function watchQuietRun(options: {
   // Whether anything arrived, or the run came to rest, since the socket was last found gone.
   let heardSinceTrouble = false;
   const troubleMs = () => options.troubleMs ?? askTimes.troubleMs;
+  const troubleAnswerMs = () =>
+    options.troubleAnswerMs ?? askTimes.troubleAnswerMs;
   const end = (outcome: QuietEnding) => {
     stopped = true;
     clearTimeout(timer);
@@ -633,7 +652,7 @@ export function watchQuietRun(options: {
     if (!realtime.down()) return;
     troubleAsking = true;
     void options
-      .ask()
+      .ask({ answerMs: troubleAnswerMs() })
       .catch(() => "unreachable" as const)
       .then((answer) => {
         troubleAsking = false;

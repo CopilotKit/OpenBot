@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
@@ -96,7 +97,7 @@ const SOURCE_VENDORS: Partial<Record<ModelSource, string>> = {
   openai: "openai",
   anthropic: "anthropic",
   google: "google",
-  xai: "xai",
+  // xAI's models have no mark: SpaceXSI gives none for this use (shared/ai-provider-brands.ts).
   chatgpt: "openai",
   claude: "claude",
 };
@@ -943,7 +944,7 @@ export function ModelUsageSection({ team }: { team: boolean }) {
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-sm">
-                    {new Date(row.lastUsedAt).toLocaleDateString()}
+                    {formatDate(row.lastUsedAt)}
                   </span>
                 </ItemActions>
               </Item>

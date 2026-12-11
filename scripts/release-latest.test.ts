@@ -2,7 +2,7 @@
  * Which release `releases/latest` serves, and what a re-run of the publish workflow may replace.
  * The scripts run as the workflows run them, against a pretend `gh`.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -13,6 +13,9 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { type FakeRepo, fakeRepo, runScript } from "./release-fakes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (223 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 const becomesLatest = join(root, "scripts/release-becomes-latest.sh");
@@ -335,7 +338,7 @@ test("publish-release.yml publishes a stable release not Latest and hands the de
   expect(publish).not.toMatch(/flags=\(--latest\)/);
   expect(publish).toContain(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own shell text, unexpanded.
-    'gh release edit "$VERSION" --title "$VERSION" --notes-file notes.md "${edit_flags[@]}"',
+    'bash scripts/gh.sh release edit "$VERSION" --title "$VERSION" --notes-file notes.md "${edit_flags[@]}"',
   );
   // The release attaches no installer itself: a stable release carries only the signing runs'
   // builds, and a candidate's unsigned ones come from the `installers` job, for a candidate only.
@@ -353,7 +356,9 @@ test("publish-release.yml publishes a stable release not Latest and hands the de
   const signWindows =
     steps.find((step) => step.name === "Start signing the Windows build")
       ?.run ?? "";
-  expect(signWindows).toContain("gh workflow run desktop-signing.yml");
+  expect(signWindows).toContain(
+    "bash scripts/gh.sh workflow run desktop-signing.yml",
+  );
   expect(signWindows).toContain(
     '-f signing-mode=keyvault -f release-tag="$VERSION"',
   );

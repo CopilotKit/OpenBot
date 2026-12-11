@@ -1,5 +1,5 @@
 {
-  "note": "Cut from Composio's catalogues as recorded read-only on 2026-11-24 (openbot-backend server/tests/fixtures/composio-catalogues): each action's slug and the name Composio shows people. Gmail and Slack whole; GitHub's first 120 with its GITHUB_DOWNLOAD_* actions and GITHUB_GET_THE_AUTHENTICATED_USER, each with its description as Composio wrote it. Regenerate rather than hand-edit.",
+  "note": "Cut from Composio's catalogues as recorded read-only on 2026-11-24 (the server's recorded catalogues): each action's slug and the name Composio shows people. Gmail and Slack whole; GitHub's first 120 with its GITHUB_DOWNLOAD_* actions and GITHUB_GET_THE_AUTHENTICATED_USER, each with its description as Composio wrote it. Regenerate rather than hand-edit.",
   "apps": {
     "composio-gmail": [
       {

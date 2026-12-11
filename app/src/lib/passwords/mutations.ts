@@ -5,6 +5,7 @@ import {
   purgeSavedLogins,
 } from "@/lib/api/generated/saved-logins/saved-logins";
 import {
+  backToSignInForm,
   cancelSignIn,
   checkSignIn,
   createSignInRequest,
@@ -147,6 +148,20 @@ export function takeOverSignInMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (id: string) =>
       (await takeOverSignIn(organizationId(), ME, id, once(), said))
+        .signInRequest,
+    // The request as the server left it, at once; everything else read again behind it.
+    onSuccess: (request) => {
+      show(queryClient)(request);
+      refresh(queryClient);
+    },
+  });
+}
+
+/** Leave a take-over for the private form again, at the step it was taken from. */
+export function backToSignInFormMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (id: string) =>
+      (await backToSignInForm(organizationId(), ME, id, once(), said))
         .signInRequest,
     // The request as the server left it, at once; everything else read again behind it.
     onSuccess: (request) => {

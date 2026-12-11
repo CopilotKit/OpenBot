@@ -1,3 +1,4 @@
+import { appName, brokeredApp } from "./app-name";
 import {
   ARTIFACT_COMMENT_REPLY_TOOL,
   ARTIFACT_COMMENT_RESOLVE_TOOL,
@@ -170,14 +171,8 @@ const ROUTINES_SCREEN_TOOLS: Readonly<
     running: "Removing a check-in",
     done: "Removed a check-in",
   },
-};
-
-/**
- * OpenBot's own apps whose names are not their keys in words: `openbot-settings` would read
- * "Openbot Settings". Named as the catalogue names them.
- */
-const OWN_APP_NAMES: Readonly<Record<string, string>> = {
-  "openbot-settings": "OpenBot settings",
+  // Look now on the Chief of Staff's page, or Run now on any proactive check.
+  run_check_in: { running: "Starting a look", done: "Started a look" },
 };
 
 /**
@@ -256,19 +251,16 @@ export function appToolName(server: string, tool: string): ToolName {
   const said = nameInWords(label);
   return named
     ? { label: said }
-    : { label: said, detail: OWN_APP_NAMES[server] ?? server };
+    : { label: said, detail: connectorName(server) };
 }
 
 /**
  * The connector a server key names, the way a person would say it: "google-drive" as "Google
- * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone.
+ * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone. The one naming
+ * rule, `appName` in `./app-name`, from the key alone.
  */
 export function connectorName(server: string): string {
-  const own = OWN_APP_NAMES[server];
-  if (own) return own;
-  return wordsOf(brokeredApp(server) ?? server)
-    .map((word) => word[0]?.toUpperCase() + word.slice(1))
-    .join(" ");
+  return appName(server);
 }
 
 /**
@@ -276,7 +268,7 @@ export function connectorName(server: string): string {
  * on {place}", and "{Bot} wants to {action}" over the place on a list.
  *
  * An app's tool is asked about as `<app>/<tool>` on the app itself (`toolRef` and `scope` in
- * server/src/plugins/plugin-store/calls.ts), so it read "requests/get request on requests": the app's
+ * the server), so it read "requests/get request on requests": the app's
  * key twice and the tool's raw name. It is named the way the conversation names the same call, the
  * action in words and the app by its name, so the card reads "get request on Requests". Every other
  * action keeps the words it had: a computer's on the site or folder it acts on, a command on the
@@ -557,6 +549,15 @@ function settingsAsk(
           reset_instructions: "reset your Chief of Staff's instructions",
         }[String(asked)] ?? "change your Chief of Staff"
       );
+    case "manage_tasks_list":
+      return (
+        {
+          mark_done: "mark a task done",
+          keep_open: "keep a task open",
+        }[String(asked)] ?? "change your Tasks list"
+      );
+    case "manage_morning_brief":
+      return "change your morning brief";
     case "manage_enterprise_history":
       return (
         {
@@ -623,6 +624,8 @@ function routinesAsk(tool: string, target: unknown): string | undefined {
       return name ? `change the check-in ${name}` : "change a check-in";
     case "delete_check_in":
       return name ? `remove the check-in ${name}` : "remove a check-in";
+    case "run_check_in":
+      return name ? `have ${name} look now` : "have a check-in look now";
     default:
       return undefined;
   }
@@ -1613,7 +1616,7 @@ function goalTools(names: {
  *
  * EVERY ONE OF THEM, including those the app draws a card for. A card is the usual picture, but the
  * same call is also a step inside a subtask, a line in a conversation opened where its card is not
- * registered, and a line in a run with no browser at all. `server/tests/built-in-tool-labels.test.ts`
+ * registered, and a line in a run with no browser at all. The server's own test
  * reads every tool OpenBot registers and fails on one missing here.
  */
 const OWN_TOOLS: Record<string, OwnTool> = {
@@ -1673,6 +1676,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [READ_BOT_FINDINGS_TOOL]: {
     running: "Reading what your Bots found",
     done: "Read what your Bots found",
+  },
+  // What is under way for the person: tasks finished, failed or stalled, approvals waiting, failed runs
+  // and broken app connections (`openbot_read_in_flight`, offered where the tool above is).
+  openbot_read_in_flight: {
+    running: "Reading what's under way",
+    done: "Read what's under way",
   },
   [DELEGATE_TOOL]: { running: "Starting a task", done: "Started a task" },
   [FOLLOW_UP_TOOL]: {
@@ -1876,6 +1885,25 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   clear_next_step: {
     running: "Clearing a next step",
     done: "Cleared a next step",
+  },
+  // A Chief of Staff keeping back something its Bots raised, with the reason Activity shows.
+  openbot_hold_back_next_step: {
+    running: "Holding back a next step",
+    done: "Held back a next step",
+  },
+  // The morning brief: the Chief of Staff writing it, and its card, which OpenBot says.
+  openbot_post_morning_brief: {
+    running: "Writing the morning brief",
+    done: "Wrote the morning brief",
+  },
+  openbot_morning_brief: {
+    running: "Posting the morning brief",
+    done: "Morning brief",
+  },
+  // A look that raised something: its card, which OpenBot says in the Chief of Staff's conversation.
+  openbot_look_raised: {
+    running: "Posting what the look found",
+    done: "What the look found",
   },
 
   // Goals. The `*_responsibility` names are what a goal's tools were called before they said goal,
@@ -2131,18 +2159,8 @@ export function answersTheModel(name: string): boolean {
  * broker a deployment buys through is an administrator's fact, on the Bot's access page.
  *
  * Only the prefix is removed, never the app. "Gmail" is what was acted upon and stays legible.
+ * `brokeredApp` lives with the one naming rule, in `./app-name`.
  */
-function brokeredApp(server: string): string | null {
-  for (const prefix of BROKER_PREFIXES) {
-    if (!server.startsWith(prefix)) continue;
-    const app = server.slice(prefix.length);
-    return app.length > 0 ? app : null;
-  }
-  return null;
-}
-
-/** The brokers whose apps this deployment keys `<broker>-<app>`. See `server/src/plugins/access.ts`. */
-const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
 
 /**
  * `routines` and `routine` are the same word for this purpose.

@@ -7,7 +7,7 @@ or `release-policy.json`. OpenBot is live: anything a released app uses keeps wo
 and a migration never breaks a running server.
 
 **A change to the API spec, or to the routes and words of the app's screens, merges only once the
-server serves it.** CI's `server serves this commit` check holds it in the merge queue until the
+server serves it.** CI's `server serves this commit` check fails on the pull request until the
 server change that serves it is paired with it. Steps: [CONTRIBUTING.md, "Changes the server must
 serve"](CONTRIBUTING.md#changes-the-server-must-serve).
 

@@ -38,7 +38,11 @@ afterEach(() => {
 afterAll(() => GlobalRegistrator.unregister());
 
 /** The page, with an API that refuses the person's browser, as it does without the token. */
-function show(app: string | undefined, status?: string) {
+function show(
+  app: string | undefined,
+  status?: string,
+  failure?: { reason: string; code?: string; ref?: string },
+) {
   const asked: string[] = [];
   const opened: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -58,6 +62,7 @@ function show(app: string | undefined, status?: string) {
         component: () => (
           <DesktopReturn
             app={app}
+            failure={failure}
             openDesktop={(link) => opened.push(link)}
             status={status}
           />
@@ -118,6 +123,34 @@ test("a sign-in the broker reports as failed says nothing was connected", async 
     view.getByText("Nothing was connected. You can try again in OpenBot."),
   ).toBeTruthy();
 });
+
+/*
+ * A sign-in the app itself refused, started in OpenBot Desktop: the server's callback names the step
+ * and the app's code. The page says why and waits to be read, where a countdown would hand back
+ * before the reason could be read, which is the bare failure this exists to end.
+ */
+test("a sign-in the app refused says why, with its reference, and waits for the person", async () => {
+  const { opened, view } = show("composio-slack", "failed", {
+    reason: "refused",
+    code: "access_denied",
+    ref: "cf_0123456789ab",
+  });
+
+  expect(
+    await view.findByRole("heading", { name: "Couldn't connect Slack" }),
+  ).toBeTruthy();
+  expect(view.getByText(/Slack said no/)).toBeTruthy();
+  expect(
+    view.getByText("Reference cf_0123456789ab (access_denied)"),
+  ).toBeTruthy();
+  expect(view.queryByTestId("return-countdown")).toBeNull();
+  await new Promise((resolve) =>
+    setTimeout(resolve, (CONSENT_COUNTDOWN_SECONDS + 1) * 1_000),
+  );
+  expect(opened).toEqual([]);
+  fireEvent.click(view.getByText("Back to OpenBot"));
+  expect(opened).toEqual([DESKTOP_LINK]);
+}, 15_000);
 
 test("with no app named, Back to OpenBot now hands back at once", async () => {
   const { asked, opened, view } = show(undefined);
