@@ -88,6 +88,17 @@ export function PreviewBar({
         />
         Has an AI
       </label>
+      {current === "ai" ? (
+        <label className="flex items-center gap-1.5" htmlFor="preview-sign-in">
+          <Switch
+            checked={preview.signIn === true}
+            id="preview-sign-in"
+            onCheckedChange={(signIn) => onPreview({ ...preview, signIn })}
+            size="sm"
+          />
+          Preview sign-in
+        </label>
+      ) : null}
       <Select
         items={stepItems}
         onValueChange={(value) => {

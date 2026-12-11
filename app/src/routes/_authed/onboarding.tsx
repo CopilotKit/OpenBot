@@ -379,7 +379,13 @@ function OnboardingSteps({
         return <AboutStep {...props} />;
       case "ai":
         return (
-          <AiOnboardingStep {...props} holdsBack={holdsBack} kind={aiKind} />
+          <AiOnboardingStep
+            {...props}
+            holdsBack={holdsBack}
+            key={preview?.signIn === true ? "sign-in-preview" : "server"}
+            kind={aiKind}
+            previewSignIn={preview?.signIn === true}
+          />
         );
       case "apps":
         return <AppsStep {...props} />;
@@ -419,9 +425,10 @@ function OnboardingSteps({
         />
       )}
       {/* Outside `_app` on purpose: no sidebar and no app frame until onboarding is done. */}
+      {/* Clip the step's animated overflow so its entrance can't grow the document. */}
       <motion.div
         animate={{ opacity: leaving ? 0 : 1 }}
-        className={`min-h-dvh w-full bg-background ${leaving ? "pointer-events-none" : ""}`}
+        className={`min-h-dvh w-full overflow-clip bg-background ${leaving ? "pointer-events-none" : ""}`}
         initial={false}
         transition={{ duration: reduced ? 0 : 0.3, ease: "easeOut" }}
       >

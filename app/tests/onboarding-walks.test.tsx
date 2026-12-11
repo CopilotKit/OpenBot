@@ -124,7 +124,7 @@ async function walk(
         await press(view, "Continue");
         break;
       case "business":
-        await press(view, "Not now");
+        await press(view, "Maybe later");
         break;
       case "task": {
         seen.said.task = body?.textContent ?? "";
@@ -165,17 +165,30 @@ async function walk(
   throw new Error("the walk never reached a first task");
 }
 
-test("OpenBot Cloud, an owner: About you, Your AI for everyone, apps, preferences, the task", async () => {
+test("OpenBot Cloud, an owner: About you, Your AI for everyone, apps, preferences, OpenBot for Business, the task", async () => {
   const server = serveOnboarding("cloud-owner");
   const seen = await walk(openOnboarding("/onboarding"), server);
-  expect(seen.steps).toEqual(["about", "ai", "apps", "preferences", "task"]);
+  expect(seen.steps).toEqual([
+    "about",
+    "ai",
+    "apps",
+    "preferences",
+    "business",
+    "task",
+  ]);
   expect(seen.said.about).toContain("Organization");
 });
 
-test("OpenBot Cloud, a member with the organization's AI: no Your AI", async () => {
+test("OpenBot Cloud, a member with the organization's AI: no Your AI, OpenBot for Business", async () => {
   const server = serveOnboarding("cloud-member");
   const seen = await walk(openOnboarding("/onboarding"), server);
-  expect(seen.steps).toEqual(["about", "apps", "preferences", "task"]);
+  expect(seen.steps).toEqual([
+    "about",
+    "apps",
+    "preferences",
+    "business",
+    "task",
+  ]);
   expect(seen.said.task).toContain("General Assistant");
 });
 

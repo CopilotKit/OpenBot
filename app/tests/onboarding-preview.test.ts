@@ -56,6 +56,7 @@ test("OpenBot Cloud starts at the terms, and a member with no AI connects their 
     "ai",
     "apps",
     "preferences",
+    "business",
     "task",
   ]);
   expect(aiStepFor(facts)).toBe("personal");
@@ -77,13 +78,22 @@ test("a self-hosted member who may not connect an AI of their own has no Your AI
   ]);
 });
 
-test("someone trying OpenBot alone is offered OpenBot for Business; the personal edition isn't", () => {
-  expect(
-    stepsFor(previewFacts(fromServer, { edition: "trying-alone", ai: true })),
-  ).toContain("business");
-  expect(
-    stepsFor(previewFacts(fromServer, { edition: "personal", ai: true })),
-  ).not.toContain("business");
+test("every edition but a company's own OpenBot is offered OpenBot for Business", () => {
+  for (const edition of [
+    "cloud-member",
+    "cloud-admin",
+    "personal",
+    "trying-alone",
+  ] as const) {
+    expect(stepsFor(previewFacts(fromServer, { edition, ai: true }))).toContain(
+      "business",
+    );
+  }
+  for (const edition of ["team-admin", "team-member"] as const) {
+    expect(
+      stepsFor(previewFacts(fromServer, { edition, ai: true })),
+    ).not.toContain("business");
+  }
 });
 
 test("AI connected takes Your AI away in every edition", () => {

@@ -122,9 +122,13 @@ test("OpenBot Desktop connects for this computer, with no Only for me", async ()
 test("on OpenBot Cloud, Continue waits for an AI", async () => {
   const server = serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
-  await chooser(view);
-  expect((await button(view, "Continue")).disabled).toBe(true);
+  await view.findByRole("button", { name: "Anthropic" });
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   expect(view.queryByRole("button", { name: "Skip for now" })).toBeNull();
+  fireEvent.click(await button(view, "Anthropic"));
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+  fireEvent.click(await button(view, "Back"));
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   server.state.organizationAi = {
     ready: true,
     editable: true,
@@ -139,6 +143,9 @@ test("on OpenBot Cloud, Continue waits for an AI", async () => {
   await waitFor(async () =>
     expect((await button(view, "Continue")).disabled).toBe(false),
   );
+  fireEvent.click(await button(view, "Anthropic"));
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+  fireEvent.click(await button(view, "Back"));
   fireEvent.click(await button(view, "Continue"));
   await atStep(view, "apps");
 });
@@ -170,30 +177,39 @@ test("the step has no Signed in as, and no Sign out", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
   await chooser(view);
-  await button(view, "Continue");
   expect(view.queryByRole("button", { name: "Sign out" })).toBeNull();
   expect(view.queryByText(/^Signed in as/)).toBeNull();
 });
 
-test("every provider is in one list that scrolls, with no Show more", async () => {
+test("providers appear in one flat scrolling list without descriptions", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
   const scope = await chooser(view);
-  await view.findByRole("button", { name: /^OpenAI/ });
+  const openAi = await view.findByRole("button", { name: "OpenAI" });
   expect(view.queryByRole("button", { name: /^Show (more|less)$/ })).toBeNull();
   // The rows Show more used to hide are in the list, which scrolls inside the card.
   const list = scope.querySelector<HTMLElement>("[data-ai-providers-scroll]");
   expect(list).not.toBeNull();
   expect(list?.querySelector("button")).not.toBeNull();
+  expect(openAi.getAttribute("data-variant")).toBe("default");
+  expect(
+    openAi
+      .querySelector("[data-slot=item-media]")
+      ?.getAttribute("data-variant"),
+  ).toBe("default");
+  expect(list?.querySelector("[data-slot=separator]")).not.toBeNull();
+  expect(list?.querySelector("[data-slot=item-description]")).toBeNull();
   expect(
     (list?.querySelectorAll("[data-slot=item]") ?? []).length,
   ).toBeGreaterThan(6);
 });
 
-test("a chosen provider has Back, which goes back to the list", async () => {
+test("a chosen provider is a heading and Back returns to the list", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
   fireEvent.click(await view.findByRole("button", { name: /^Anthropic/ }));
+  await view.findByRole("heading", { level: 2, name: "Anthropic" });
+  expect(view.queryByRole("button", { name: /^Anthropic/ })).toBeNull();
   fireEvent.click(await button(view, "Back"));
   await view.findByRole("button", { name: /^OpenAI/ });
   expect(view.queryByRole("button", { name: "Back" })).toBeNull();

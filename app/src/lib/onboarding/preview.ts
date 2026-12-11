@@ -6,9 +6,8 @@ import type { OnboardingFacts } from "./steps";
  * steps are decided from that. Only the dev server has it (`previewAvailable`), so no build a
  * person runs reads any of this.
  *
- * It changes which steps there are and what each is told. A step still reads and writes this
- * server, so connecting an AI for everyone on a personal-edition server does what that server
- * does.
+ * It changes which steps there are and what each is told. Steps use this server's data. The AI
+ * step can also show a read-only example with provider sign-in.
  */
 
 export type PreviewEditionId =
@@ -24,6 +23,8 @@ export type Preview = {
   edition: PreviewEditionId;
   /** The person's runs already have an AI. */
   ai: boolean;
+  /** Show the connection form with sample provider sign-ins. */
+  signIn?: boolean;
 };
 
 type Edition = Omit<
@@ -160,6 +161,7 @@ export function readPreview(): Preview | null {
     return {
       edition: value.edition as PreviewEditionId,
       ai: value.ai === true,
+      ...(value.signIn === true ? { signIn: true } : {}),
     };
   } catch {
     return null;

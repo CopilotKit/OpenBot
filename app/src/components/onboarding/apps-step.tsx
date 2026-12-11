@@ -40,16 +40,16 @@ import { TextEffect } from "./text-effect";
 /** How often a card that sent someone to a sign-in asks whether it is connected yet. */
 const CHECK_EVERY_MS = 2000;
 
-/** A small colored tile with the glyph in the page's own background color, set in a line like a word. */
+/** A small colored tile with a white glyph, set in a line like a word. */
 function WordIcon({ icon: Glyph, tone }: { icon: Icon; tone: string }) {
   return (
     <span
       className={cn(
-        "inline-flex size-6 items-center justify-center rounded-md align-middle text-background",
+        "inline-flex size-6 items-center justify-center rounded-md align-middle text-white",
         tone,
       )}
     >
-      <Glyph className="size-4" />
+      <Glyph className="size-4" stroke={2} />
     </span>
   );
 }

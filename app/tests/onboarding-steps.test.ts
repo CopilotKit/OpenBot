@@ -5,6 +5,7 @@ import {
   type OnboardingFacts,
   STEP_NUMBER,
   STEP_ORDER,
+  selfHosted,
   stepForNumber,
   stepsFor,
 } from "@/lib/onboarding/steps";
@@ -154,6 +155,7 @@ test("About you and First task are always there", () => {
       customRules: false,
       notificationsSupported: false,
     }),
+    { business: false },
   );
   expect(fewest).toEqual(["about", "task"]);
 });
@@ -168,18 +170,39 @@ test("no apps to offer skips Your apps; no rows skips Your preferences", () => {
   ).toContain("preferences");
 });
 
-test("OpenBot for Business only for people trying OpenBot alone, before First task", () => {
-  expect(stepsFor(facts({ localEvaluation: false }))).not.toContain("business");
-  expect(stepsFor(facts({ localEvaluation: true })).slice(-2)).toEqual([
+test("OpenBot for Business for everybody but a company's own OpenBot, before First task", () => {
+  // OpenBot Cloud, an owner and a member.
+  expect(stepsFor(facts()).slice(-2)).toEqual(["business", "task"]);
+  expect(stepsFor(facts({ role: "member" }))).toContain("business");
+  // OpenBot Desktop and the personal edition.
+  expect(
+    stepsFor(facts({ terms: false, edition: "personal", inDesktop: true })),
+  ).toContain("business");
+  expect(stepsFor(facts({ terms: false, edition: "personal" }))).toContain(
     "business",
-    "task",
-  ]);
+  );
+  // Somebody trying OpenBot alone.
+  expect(stepsFor(facts({ terms: false, localEvaluation: true }))).toContain(
+    "business",
+  );
+  // A company's own OpenBot, an admin and a member.
+  expect(stepsFor(facts({ terms: false }))).not.toContain("business");
+  expect(stepsFor(facts({ terms: false, role: "member" }))).not.toContain(
+    "business",
+  );
+});
+
+test("a company's own OpenBot is the team edition with no terms", () => {
+  expect(selfHosted(facts({ terms: false }))).toBe(true);
+  expect(selfHosted(facts())).toBe(false);
+  expect(selfHosted(facts({ terms: false, edition: "personal" }))).toBe(false);
+  expect(selfHosted(facts({ terms: false, localEvaluation: true }))).toBe(
+    false,
+  );
 });
 
 test("OpenBot for Business is left out for everyone when it is turned off", () => {
-  expect(
-    stepsFor(facts({ localEvaluation: true }), { business: false }),
-  ).not.toContain("business");
+  expect(stepsFor(facts(), { business: false })).not.toContain("business");
 });
 
 test("the steps keep the fixed order", () => {

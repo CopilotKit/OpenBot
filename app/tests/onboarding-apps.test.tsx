@@ -104,6 +104,10 @@ test("as in the prototype: as wide as every other step, its icons, and Connect a
         .find((name) => name.startsWith("icon-")),
     ),
   ).toEqual(["icon-repeat", "icon-history", "icon-bolt"]);
+  for (const icon of line.querySelectorAll("svg")) {
+    expect(icon.parentElement?.classList.contains("text-white")).toBe(true);
+    expect(icon.getAttribute("stroke-width")).toBe("2");
+  }
   expect((await card(view, "Gmail")).textContent).toMatch(/Connect$/);
 });
 

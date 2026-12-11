@@ -1014,7 +1014,7 @@ const YOUR_AI = "Bring your own AI, we won't restrict your usage.";
 async function connectAi(page: Page) {
   const chooser = page.locator("[data-ai-chooser]");
   await chooser.getByRole("button", { name: /^Anthropic/ }).click();
-  await chooser.getByRole("tab", { name: "Use an API key" }).click();
+  await chooser.getByRole("button", { name: "Use an API key" }).click();
   await chooser.getByLabel("Anthropic API key").fill(GOOD_KEY);
   await chooser.getByRole("button", { name: "Connect" }).click();
   await chooser.getByRole("status").waitFor();

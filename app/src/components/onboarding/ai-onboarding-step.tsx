@@ -14,6 +14,7 @@ import {
   desktopAiSupportQueryOptions,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
+import type { AiConnectionProvider } from "@/lib/api/generated/model";
 import type { AiStepKind } from "@/lib/onboarding/steps";
 import { AiWayOut } from "./ai-way-out";
 import { SETTLE_EASE, Stage } from "./stage";
@@ -24,6 +25,7 @@ import { TextEffect } from "./text-effect";
 const PROVIDERS_AFTER_MS = 2000;
 /** How long the providers' room takes to open. */
 const OPEN_S = 0.7;
+const PREVIEW_SIGN_INS: AiConnectionProvider[] = ["openai", "anthropic", "xai"];
 
 /**
  * Your AI. One sentence, at the pace of every step, then, two seconds after it ends, the
@@ -36,15 +38,20 @@ const OPEN_S = 0.7;
  * - `personal`: the person's own AI.
  * - `desktop`: OpenBot Desktop on this computer, through the Desktop window, with no "Only for me".
  *
- * `holdsBack` (OpenBot Cloud, nothing connected): Continue waits for a connection. Anywhere else
- * the button reads "Skip for now" until one is connected. Another organization with an AI for
- * everyone is the way out; Sign out is the account menu's, not this step's.
+ * `holdsBack` (OpenBot Cloud, nothing connected): Continue appears once a provider connects.
+ * On deployments that allow skipping, "Skip for now" is offered on the provider list.
+ * Another organization with an AI for everyone is the way out.
  */
 export function AiOnboardingStep({
   next,
   kind,
   holdsBack,
-}: StepProps & { kind: AiStepKind; holdsBack: boolean }) {
+  previewSignIn = false,
+}: StepProps & {
+  kind: AiStepKind;
+  holdsBack: boolean;
+  previewSignIn?: boolean;
+}) {
   const reduce = useReducedMotionConfig() ?? false;
   const personal = useQuery(personalAiConnectionQueryOptions());
   const organization = useQuery({
@@ -76,16 +83,24 @@ export function AiOnboardingStep({
   const [connected, setConnected] = React.useState<DescribedConnection | null>(
     null,
   );
+  const [hasSelection, setHasSelection] = React.useState(false);
   const own = personal.data ?? null;
   const has = connected !== null || (own !== null && own.uses !== "none");
-  const onlyForMe = kind === "organization" && own?.available === true;
+  const addingProvider = hasSelection && !connected;
+  const showNext = !addingProvider && (has || !holdsBack);
+  const canSwitchScope =
+    kind === "organization" &&
+    own?.available === true &&
+    !connected &&
+    !addingProvider;
 
   const inDesktop = kind === "desktop" && support.data === "in-place";
   // On OpenBot Cloud the organization's AI sits beside each person's own, and an admin may share
   // their own sign-in as it, as in Settings.
   const organizationWide = own?.available === true;
-  const share =
-    organizationWide && !inDesktop && own
+  const share = previewSignIn
+    ? { signIns: PREVIEW_SIGN_INS, mine: null }
+    : organizationWide && !inDesktop && own
       ? {
           signIns: own.signIns,
           mine:
@@ -97,20 +112,34 @@ export function AiOnboardingStep({
 
   const chooser =
     scope === "personal" ? (
-      own ? (
+      own || previewSignIn ? (
         <ChooseConnection
-          connection={own.connection}
+          connection={own?.connection}
+          key="personal"
           list="scroll"
-          mode={{ kind: "personal", signIns: own.signIns }}
+          mode={{
+            kind: "personal",
+            signIns: previewSignIn ? PREVIEW_SIGN_INS : (own?.signIns ?? []),
+          }}
           onConnected={(result) => setConnected(result.connection)}
+          onProviderSelectionChange={setHasSelection}
+          previewOnly={previewSignIn}
         />
       ) : null
-    ) : organization.data ? (
+    ) : organization.data || previewSignIn ? (
       <ChooseConnection
-        connection={organization.data}
+        connection={organization.data ?? undefined}
+        key="organization"
         list="scroll"
-        mode={{ kind: "organization", inDesktop, organizationWide, share }}
+        mode={{
+          kind: "organization",
+          inDesktop: inDesktop && !previewSignIn,
+          organizationWide,
+          share,
+        }}
         onConnected={(result) => setConnected(result.connection)}
+        onProviderSelectionChange={setHasSelection}
+        previewOnly={previewSignIn}
       />
     ) : null;
 
@@ -161,8 +190,10 @@ export function AiOnboardingStep({
                       />
                       <div className="flex justify-end">
                         <Button
-                          onClick={() => setConnected(null)}
-                          size="sm"
+                          onClick={() => {
+                            setConnected(null);
+                            setHasSelection(false);
+                          }}
                           variant="ghost"
                         >
                           Change
@@ -174,23 +205,32 @@ export function AiOnboardingStep({
                   )}
                 </ChooserCard>
               </div>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {onlyForMe && !connected ? (
-                  <Button
-                    onClick={() =>
-                      setScope(
-                        scope === "organization" ? "personal" : "organization",
-                      )
-                    }
-                    variant="ghost"
-                  >
-                    {scope === "organization" ? "Only for me" : "For everyone"}
-                  </Button>
-                ) : null}
-                <Button disabled={holdsBack && !has} onClick={next}>
-                  {has || holdsBack ? "Continue" : "Skip for now"}
-                </Button>
-              </div>
+              {canSwitchScope || showNext ? (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {canSwitchScope ? (
+                    <Button
+                      onClick={() => {
+                        setHasSelection(false);
+                        setScope(
+                          scope === "organization"
+                            ? "personal"
+                            : "organization",
+                        );
+                      }}
+                      variant="ghost"
+                    >
+                      {scope === "organization"
+                        ? "Only for me"
+                        : "For everyone"}
+                    </Button>
+                  ) : null}
+                  {showNext ? (
+                    <Button onClick={next}>
+                      {has ? "Continue" : "Skip for now"}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
               <AiWayOut />
             </div>
           ) : null}

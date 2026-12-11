@@ -4,6 +4,7 @@ import {
   beforeAll,
   beforeEach,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -14,9 +15,10 @@ import { atStep, type OnboardingView, openOnboarding } from "./onboarding-open";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * OpenBot for Business, for somebody trying OpenBot alone: what it adds, with Book a demo and Not
- * now. Book a demo opens the booking calendar in the step; once a call is booked Not now reads
- * Continue. A calendar that can't load gives Book a call, which opens the business page in a new tab.
+ * OpenBot for Business: one card, the light across its top and what it adds under it, with Maybe
+ * later and Book a demo. Book a demo opens the booking calendar in place of the card; there Not now
+ * is the way on until a call is booked, when it reads Continue. A calendar that can't load brings
+ * the card back with Book a call, which opens the business page in a new tab.
  */
 
 /** Book a call opens the OpenBot for Business page, with its booking calendar. */
@@ -78,16 +80,43 @@ const buttons = (view: OnboardingView) =>
 async function arrive() {
   serveOnboarding("desktop");
   const view = openOnboarding("/onboarding?step=business");
-  await view.findByRole("heading", { level: 1, name: "OpenBot for Business" });
-  await view.findByRole("button", { name: "Not now" });
+  await view.findByRole("heading", {
+    level: 1,
+    name: "Make your teammates move at lightspeed",
+  });
+  await view.findByRole("button", { name: "Maybe later" });
   return view;
 }
 
-test("what it adds comes first, with Book a demo and Not now, and no calendar yet", async () => {
+test("one card: the light, the name, what it adds, then Maybe later and Book a demo, and no calendar yet", async () => {
   const view = await arrive();
+  const card = view.container.querySelector("[data-business-offer]");
+  if (!card) throw new Error("no card");
+  // The light is a picture only: hidden from screen readers, drawn on a canvas.
+  const light = card.querySelector("canvas")?.parentElement;
+  expect(light?.getAttribute("aria-hidden")).toBe("true");
+  expect(card.textContent).toContain("OpenBot for Business");
   await view.findByText(/Bring OpenBot to your whole organization/);
-  expect(buttons(view)).toEqual(["Book a demo", "Not now"]);
+  expect(buttons(view)).toEqual(["Maybe later", "Book a demo"]);
   expect(view.container.querySelector("iframe")).toBeNull();
+});
+
+test("the business offer stays usable when WebGL2 is unavailable", async () => {
+  const getContext = spyOn(
+    HTMLCanvasElement.prototype,
+    "getContext",
+  ).mockImplementation(() => {
+    throw new Error("Canvas rendering unavailable");
+  });
+  try {
+    const view = await arrive();
+    expect(getContext.mock.calls.some(([kind]) => kind === "webgl2")).toBe(
+      true,
+    );
+    expect(view.getByRole("button", { name: "Book a demo" })).toBeDefined();
+  } finally {
+    getContext.mockRestore();
+  }
 });
 
 test("Book a demo opens the calendar in the step, and Not now is the only way on", async () => {
@@ -97,9 +126,9 @@ test("Book a demo opens the calendar in the step, and Not now is the only way on
   expect(buttons(view)).toEqual(["Not now"]);
 });
 
-test("Not now moves on without opening anything", async () => {
+test("Maybe later moves on without opening anything", async () => {
   const view = await arrive();
-  fireEvent.click(view.getByRole("button", { name: "Not now" }));
+  fireEvent.click(view.getByRole("button", { name: "Maybe later" }));
   await atStep(view, "task");
   expect(opened).toEqual([]);
 });
@@ -122,7 +151,7 @@ test("a booking made in the calendar turns Not now into Continue", async () => {
   await atStep(view, "task");
 });
 
-test("a calendar that can't load gives Book a call, which opens the business page in a new tab and moves on", async () => {
+test("a calendar that can't load brings the card back with Book a call, which opens the business page in a new tab and moves on", async () => {
   const view = await arrive();
   fireEvent.click(view.getByRole("button", { name: "Book a demo" }));
   fireEvent.error(await calendar(view));
@@ -130,7 +159,8 @@ test("a calendar that can't load gives Book a call, which opens the business pag
     "Couldn't load the calendar. Book a call opens it in your browser.",
   );
   expect(view.container.querySelector("iframe")).toBeNull();
-  expect(buttons(view)).toEqual(["Book a call", "Not now"]);
+  expect(view.container.querySelector("[data-business-offer]")).not.toBeNull();
+  expect(buttons(view)).toEqual(["Maybe later", "Book a call"]);
   fireEvent.click(view.getByRole("button", { name: "Book a call" }));
   expect(opened).toEqual([
     [OPENBOT_FOR_BUSINESS, "_blank", "noopener,noreferrer"],

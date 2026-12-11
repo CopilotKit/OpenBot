@@ -206,7 +206,8 @@ test("a step saved by the old wizard starts again at the first step", async () =
 });
 
 test("a step this person doesn't have reads as the next one they have", async () => {
-  server = serveOnboarding("cloud-member");
+  // A company's own OpenBot has no OpenBot for Business.
+  server = serveOnboarding("company-member");
   const view = open("/onboarding?step=business");
   await onStep(view, "task");
   await waitFor(() => expect(searchOf(view).step).toBe("task"));
@@ -222,13 +223,7 @@ test("on OpenBot Cloud, no step after Your AI is reachable until an AI is connec
   server = serveOnboarding("cloud-owner");
   const view = open("/onboarding?step=apps");
   await onStep(view, "ai");
-  expect(
-    Array.from(
-      view.container.querySelectorAll<HTMLButtonElement>(
-        "[data-onboarding-step] button",
-      ),
-    ).find((button) => button.textContent === "Continue")?.disabled,
-  ).toBe(true);
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
 });
 
 test("until the deployment answers nothing is drawn; a failure says so and Try again goes on", async () => {

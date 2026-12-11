@@ -1,10 +1,10 @@
+import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 import {
   IconClipboard,
   IconExternalLink,
   IconInfoCircle,
   IconMoodSad,
 } from "@/components/icons";
-import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 import { IllustrationFrame } from "@/components/onboarding/illustration-frame";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -74,29 +74,35 @@ export function ChatGptSettingsLink({
  */
 export function ChatGptCodeSteps() {
   return (
-    <ol className="flex flex-col gap-2.5 text-sm">
+    <ol className="flex flex-col gap-5 text-sm leading-relaxed">
       <Step number={1}>
-        <span className="flex flex-col gap-1">
-          <span>
-            Turn on device code sign-in in ChatGPT. Under Security and login,
-            switch on “Enable device code sign-in”.
+        <span className="grid gap-1">
+          <strong className="font-semibold">Turn on device code sign-in</strong>
+          <span className="text-muted-foreground">
+            In ChatGPT, open Security and login and turn on “Enable device code
+            sign-in”. For Team or Enterprise, your workspace admin turns it on.
           </span>
           <span>
             <ChatGptSettingsLink />
           </span>
+        </span>
+      </Step>
+      <Step number={2}>
+        <span className="grid gap-1">
+          <strong className="font-semibold">Get a sign-in code</strong>
           <span className="text-muted-foreground">
-            On a Team or Enterprise workspace, your ChatGPT workspace admin
-            turns it on.
-          </span>
-          <span className="text-muted-foreground">
-            If OpenAI's page asks for this later and mentions a command, you
-            only need the switch. Then get a new code here.
+            Click “Sign in with ChatGPT” below to get a code.
           </span>
         </span>
       </Step>
-      <Step number={2}>Sign in with ChatGPT below to get a code.</Step>
       <Step number={3}>
-        Enter the code on OpenAI's page and approve. It finishes on its own.
+        <span className="grid gap-1">
+          <strong className="font-semibold">Approve in your browser</strong>
+          <span className="text-muted-foreground">
+            Enter the code on OpenAI's page and approve. OpenBot picks up the
+            sign-in automatically.
+          </span>
+        </span>
       </Step>
     </ol>
   );

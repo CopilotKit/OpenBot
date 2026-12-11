@@ -38,8 +38,8 @@ export const STEP_ORDER: StepId[] = [
 ];
 
 /**
- * OpenBot for Business, for people trying OpenBot alone. Off, the step is left out for everyone
- * and nothing else changes. A constant, not a setting: the build-time config carries only the
+ * OpenBot for Business, for everybody but a company's own OpenBot (`selfHosted`), which already
+ * runs it. Off, the step is left out for everyone and nothing else changes. A constant, not a setting: the build-time config carries only the
  * brand, and a server setting would be an API change.
  */
 export const BUSINESS_STEP = true;
@@ -72,6 +72,14 @@ export type OnboardingFacts = {
   /** This browser or window can notify. */
   notificationsSupported: boolean;
 };
+
+/**
+ * A company's own OpenBot: the team edition with no terms to agree to. OpenBot Cloud has terms, and
+ * OpenBot Desktop, the personal edition and somebody trying OpenBot alone aren't a company's.
+ */
+export function selfHosted(facts: OnboardingFacts): boolean {
+  return facts.edition === "team" && !facts.terms && !facts.localEvaluation;
+}
 
 export type AiStepKind = "organization" | "personal" | "desktop";
 
@@ -109,7 +117,7 @@ export function stepsFor(
     ai: aiStepFor(facts) !== null,
     apps: facts.appsToOffer > 0,
     preferences: facts.customRules || facts.notificationsSupported,
-    business: business && facts.localEvaluation,
+    business: business && !selfHosted(facts),
     task: true,
   };
   return STEP_ORDER.filter((step) => has[step]);
