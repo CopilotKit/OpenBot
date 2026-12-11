@@ -787,6 +787,10 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
   expect(calls.indexOf(dispatch)).toBe(
     calls.indexOf("gh release edit v0.3.0 -R CopilotKit/OpenBot --latest") + 1,
   );
+  // And the release freeze its cut put on main is lifted (scripts/release-freeze.test.ts).
+  const unfreeze =
+    "gh workflow run release-freeze.yml -R CopilotKit/OpenBot --ref main -f action=sync";
+  expect(calls.indexOf(unfreeze)).toBe(calls.indexOf(dispatch) + 1);
 
   // Still waiting for a signed installer: not Latest, and nothing to mirror.
   const waiting = fakeRepo("v0.2.0");
@@ -794,6 +798,7 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
   waiting.attach("latest.json", "OpenBot-mac-arm64.dmg", "OpenBot-mac-x64.dmg");
   expect(promote(waiting).code).toBe(0);
   expect(waiting.calls()).not.toContain(dispatch);
+  expect(waiting.calls()).not.toContain(unfreeze);
 
   // A newer release is Latest already.
   const newer = fakeRepo("v0.4.0");
@@ -801,6 +806,7 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
   complete(newer);
   expect(promote(newer).code).toBe(0);
   expect(newer.calls()).not.toContain(dispatch);
+  expect(newer.calls()).not.toContain(unfreeze);
 
   // Signed again by hand, without asking for Latest.
   const byHand = fakeRepo("v0.2.0");
@@ -808,6 +814,7 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
   complete(byHand);
   expect(promote(byHand, "false").code).toBe(0);
   expect(byHand.calls()).not.toContain(dispatch);
+  expect(byHand.calls()).not.toContain(unfreeze);
   // Four runs of the script, each spawning several processes.
 }, 20_000);
 
