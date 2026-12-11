@@ -65,7 +65,8 @@ connected.
 
 To carry on, reply in the conversation: say what to try differently, or ask the Bot to carry on. Your
 reply starts a new turn. A routine or a task that nobody is watching also stops after 100 steps, and
-so does your own request once you have closed every OpenBot app while the Bot works; see
+so does a request you made in an OpenBot app once you have closed every OpenBot app while the Bot
+works. A request you made in Slack or Teams does not; see
 [Routines, "A run that stops by itself"](routines.md#a-run-that-stops-by-itself).
 
 ## When the model declines to answer
