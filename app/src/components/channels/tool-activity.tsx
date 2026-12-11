@@ -333,7 +333,7 @@ export function useDrawnTool(): (name: string) => boolean {
   );
   return useMemo(() => {
     const names = new Set(renderers.map((renderer) => renderer.name));
-    return names.has("*") ? () => true : (name) => names.has(name);
+    return names.has("*") ? () => true : (name: string) => names.has(name);
   }, [renderers]);
 }
 

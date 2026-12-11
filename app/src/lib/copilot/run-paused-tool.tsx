@@ -95,6 +95,7 @@ export function RunPausedTool() {
 export function makeRunPausedRender(
   respond: (result: unknown, toolCallId: string) => Promise<void>,
 ) {
+  // biome-ignore lint/correctness/noComponentHookFactories: made once, in useState, and handed to the SDK as the card's type.
   return function RunPausedRender(props: Record<string, unknown>) {
     const toolCallId =
       typeof props.toolCallId === "string" ? props.toolCallId : "";
