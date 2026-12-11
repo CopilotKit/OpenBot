@@ -1,0 +1,452 @@
+#!/usr/bin/env bun
+/**
+ * GUARDS ON MAIN'S TIP: A PULL REQUEST'S FILE-SCANNING GUARDS PASS ON MAIN AS IT IS NOW.
+ *
+ * Some tests read the whole tree, not their own code: every workflow's runner, every test file's
+ * timeout, every download's retries. With no merge queue and no up-to-date rule, a pull request
+ * merges on a run against the main it branched from, so a guard and the files it scans can meet
+ * for the first time on main, which goes red:
+ *
+ * - a guard lands or tightens on main, and an open pull request that never saw it merges
+ *   (11 December 2026: one pull request's new downloads merged after the guard that requires their
+ *   retries; another's new workflow merged after the guard that bans its runner);
+ * - a pull request that changes a guard merges after main gained files the new guard rejects.
+ *
+ * So `guards.yml` runs these tests on the pull request merged onto main's current tip, as its own
+ * required check, and this sweep runs that check again (a fresh run, `workflow_dispatch` on the pull
+ * request's branch) whenever a push to main could change its answer: for every open pull request
+ * when the push changed a guard, and otherwise only for the open pull requests that change a guard
+ * themselves, and only those guards (main's own passed on main). Guards change rarely, so most
+ * pushes start nothing. Chromium's commit queue tests a
+ * change rebased on the tip; Ramp keeps "up to date" only for the narrow kind of change that can
+ * conflict without touching the same lines. This is both, for this kind.
+ *
+ * A guard is found, not listed: the whole CI-of-CI set (scripts/ci-of-ci.ts), and every test file
+ * (not a live one) in GUARD_DIRS whose source, or a module it imports from beside it, walks the tree
+ * (SCAN). A new guard is one the day it lands.
+ *
+ * Usage:
+ *   bun scripts/guards-on-tip.ts list                     the guard test files, one per line
+ *   bun scripts/guards-on-tip.ts run                      runs them, PARALLEL (default 4) at a time
+ *   bun scripts/guards-on-tip.ts sweep [--all] [--dry-run] (GITHUB_REPOSITORY, GH_TOKEN, BEFORE, AFTER)
+ */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, normalize, relative } from "node:path";
+import { ciOfCi } from "./ci-of-ci";
+
+/**
+ * Source that walks the tree (lists files it does not name) rather than reading its own module or a
+ * file it names: the mark of a file-scanning guard. A file another pull request adds is one it reads.
+ */
+export const SCAN = /\bls-files\b|\bGlob\(|\breaddirSync\(|\bwalk\(/;
+
+const TEST = /\.test\.(ts|tsx)$/;
+const LIVE = /\.live\.test\.|-live\.test\./;
+/**
+ * Tests that need more than the tree and its packages (a chart rendered by helm, a database, a
+ * container) run in CI's own suite, not here: guards.yml sets up bun and nothing else. Judged by
+ * what a test runs (a spawn whose command is helm, docker or podman, or a database's URL), never by
+ * the words: a guard that checks how CI calls `docker pull` names it without running it.
+ */
+export const NEEDS_SETUP =
+  /\[\s*["'`](helm|docker|podman)["'`]\s*,|\$`(helm|docker|podman)\s|DATABASE_URL/;
+
+/** The local modules a source imports from beside it ("./x", "../scripts/x"), as repository paths. */
+export function localImports(file: string, source: string): string[] {
+  const found = new Set<string>();
+  for (const match of source.matchAll(/from\s+"(\.{1,2}\/[^"]+)"/g)) {
+    const spec = match[1] as string;
+    const base = normalize(join(dirname(file), spec));
+    for (const candidate of [base, `${base}.ts`, `${base}.tsx`])
+      if (/\.tsx?$/.test(candidate)) {
+        found.add(candidate);
+        break;
+      }
+  }
+  return [...found];
+}
+
+/** Whether a test file is a guard, from its source and the sources of the modules it imports. */
+export function isGuard(
+  file: string,
+  source: string,
+  read: (path: string) => string | undefined,
+): boolean {
+  if (!TEST.test(file) || LIVE.test(file) || NEEDS_SETUP.test(source))
+    return false;
+  if (SCAN.test(source)) return true;
+  return localImports(file, source).some((path) => {
+    const imported = read(path);
+    return imported !== undefined && SCAN.test(imported);
+  });
+}
+
+export const guardDirs = (root: string) =>
+  (process.env.GUARD_DIRS ?? "scripts tests")
+    .split(/\s+/)
+    .filter((dir) => dir && existsSync(join(root, dir)));
+
+/**
+ * The guard test files: the whole CI-of-CI set (scripts/ci-of-ci.ts, every test that reads what CI
+ * runs on) and every test in GUARD_DIRS that walks the tree, less those that need more than bun to
+ * run. And every path whose change can change a guard's answer: each guard and the modules it
+ * imports from beside it.
+ */
+export function guards(root: string): {
+  tests: string[];
+  paths: Set<string>;
+  /** Each guard path, and the guard tests that change when it does (a test, or its importers). */
+  testsOf: Map<string, string[]>;
+} {
+  const read = (path: string) =>
+    existsSync(join(root, path))
+      ? readFileSync(join(root, path), "utf8")
+      : undefined;
+  const found = new Set<string>();
+  for (const file of ciOfCi(root)) {
+    const source = read(file);
+    if (source !== undefined && !LIVE.test(file) && !NEEDS_SETUP.test(source))
+      found.add(file);
+  }
+  for (const dir of guardDirs(root))
+    for (const name of readdirSync(join(root, dir))) {
+      const file = `${dir}/${name}`;
+      const source = TEST.test(name) ? read(file) : undefined;
+      if (source !== undefined && isGuard(file, source, read)) found.add(file);
+    }
+  const tests = [...found].sort();
+  const testsOf = new Map<string, string[]>(tests.map((t) => [t, [t]]));
+  for (const file of tests)
+    for (const path of localImports(file, read(file) ?? ""))
+      if (read(path) !== undefined && !found.has(path))
+        testsOf.set(path, [...(testsOf.get(path) ?? []), file]);
+  return { tests, paths: new Set(testsOf.keys()), testsOf };
+}
+
+/** The nearest folder above a file with a package.json: where its tests run from (its bunfig). */
+function packageOf(root: string, file: string): string {
+  let at = dirname(join(root, file));
+  while (at.startsWith(root) && !existsSync(join(at, "package.json")))
+    at = dirname(at);
+  return at.startsWith(root) ? at : root;
+}
+
+/**
+ * Runs the guards, each from its own package, PARALLEL processes at a time (each a slice of one
+ * package's files), and says which failed. Exit 1 when any did.
+ */
+async function runGuards(root: string, tests: string[]) {
+  const parallel = Math.max(1, Number(process.env.PARALLEL ?? 4));
+  const groups = new Map<string, string[]>();
+  for (const file of tests) {
+    const pkg = packageOf(root, file);
+    groups.set(pkg, [
+      ...(groups.get(pkg) ?? []),
+      relative(pkg, join(root, file)),
+    ]);
+  }
+  const slices: { pkg: string; files: string[] }[] = [];
+  for (const [pkg, files] of groups) {
+    const size = Math.ceil(files.length / parallel);
+    for (let i = 0; i < files.length; i += size)
+      slices.push({ pkg, files: files.slice(i, i + size) });
+  }
+  let failed = false;
+  const queue = [...slices];
+  await Promise.all(
+    Array.from({ length: parallel }, async () => {
+      for (let slice = queue.shift(); slice; slice = queue.shift()) {
+        const proc = Bun.spawn(
+          ["bun", "test", ...slice.files.map((f) => `./${f}`)],
+          { cwd: slice.pkg, stdout: "pipe", stderr: "pipe" },
+        );
+        const [out, err, code] = await Promise.all([
+          new Response(proc.stdout).text(),
+          new Response(proc.stderr).text(),
+          proc.exited,
+        ]);
+        const where = relative(root, slice.pkg) || ".";
+        process.stdout.write(
+          `::group::${where}: ${slice.files.join(" ")} (${code === 0 ? "passed" : "FAILED"})\n${out}${err}\n::endgroup::\n`,
+        );
+        if (code !== 0) {
+          failed = true;
+          for (const line of `${out}\n${err}`.split("\n"))
+            if (line.startsWith("(fail)"))
+              console.log(
+                `::error title=Guard failed on main's tip::${where}: ${line}`,
+              );
+        }
+      }
+    }),
+  );
+  return failed;
+}
+
+export interface OpenPull {
+  number: number;
+  headRefName: string;
+  isCrossRepository: boolean;
+  isDraft: boolean;
+  files: string[];
+  /** More files than were read: treated as changing a guard. */
+  truncated: boolean;
+  /** Test files the pull request adds that are guards themselves (read at its head). */
+  addsGuards: string[];
+}
+
+export interface Target {
+  pull: OpenPull;
+  why: string;
+  /**
+   * The guards to run, when only some can have changed their answer: the pull request's own (main's
+   * guards passed on main, and the pull request's run saw them). Undefined: every guard.
+   */
+  only?: string[];
+}
+
+/**
+ * The open pull requests whose guards check a push to main can change, and which guards: every
+ * guard on every open pull request when the push changed one; otherwise, on the pull requests that
+ * change or add a guard themselves, just those guards. Drafts are left until they are ready (that
+ * event runs the check), and a fork's branch cannot be dispatched on.
+ */
+export function sweepTargets(
+  changedOnMain: string[],
+  pulls: OpenPull[],
+  testsOf: Map<string, string[]>,
+  all = false,
+): Target[] {
+  const mainGuard = changedOnMain.find((path) => testsOf.has(path));
+  const targets: Target[] = [];
+  for (const pull of pulls) {
+    if (pull.isDraft || pull.isCrossRepository) continue;
+    if (all) targets.push({ pull, why: "every open pull request, by hand" });
+    else if (mainGuard)
+      targets.push({ pull, why: `main changed the guard ${mainGuard}` });
+    else if (pull.truncated)
+      targets.push({
+        pull,
+        why: "it changes more files than were read, and main moved",
+      });
+    else {
+      const own = pull.files.filter((path) => testsOf.has(path));
+      const only = [
+        ...new Set([
+          ...own.flatMap((path) => testsOf.get(path) ?? []),
+          ...pull.addsGuards,
+        ]),
+      ].sort();
+      if (only.length)
+        targets.push({
+          pull,
+          why: `it changes the guards ${[...own, ...pull.addsGuards].join(", ")}, and main moved`,
+          only,
+        });
+    }
+  }
+  return targets;
+}
+
+// --- GitHub ------------------------------------------------------------------------------------
+
+function gh(args: string[]): string {
+  for (let attempt = 1; ; attempt++) {
+    const result = Bun.spawnSync(["gh", ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (result.exitCode === 0) return result.stdout.toString();
+    const said = result.stderr.toString().trim();
+    if (attempt >= 3 || !/HTTP 5\d\d|timeout|502|503/i.test(said))
+      throw new Error(`gh ${args[0]} ${args[1] ?? ""} failed: ${said}`);
+    Bun.sleepSync(attempt * 2000);
+  }
+}
+
+const QUERY = `query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, baseRefName: "main", first: 50, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number headRefName headRefOid isCrossRepository isDraft
+        files(first: 100) { totalCount nodes { path changeType } }
+      }
+    }
+  }
+}`;
+
+interface PullNode {
+  number: number;
+  headRefName: string;
+  headRefOid: string;
+  isCrossRepository: boolean;
+  isDraft: boolean;
+  files: { totalCount: number; nodes: { path: string; changeType: string }[] };
+}
+
+function openPulls(owner: string, name: string, root: string): OpenPull[] {
+  const nodes: PullNode[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = JSON.parse(
+      gh([
+        "api",
+        "graphql",
+        "-f",
+        `query=${QUERY}`,
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `name=${name}`,
+        ...(after ? ["-f", `after=${after}`] : []),
+      ]),
+    ).data.repository.pullRequests as {
+      pageInfo: { hasNextPage: boolean; endCursor: string };
+      nodes: PullNode[];
+    };
+    nodes.push(...page.nodes);
+    if (!page.pageInfo.hasNextPage) break;
+    after = page.pageInfo.endCursor;
+  }
+  const dirs = guardDirs(root);
+  // Test files a pull request adds in the guard directories, read at its head in one query.
+  const added = nodes.flatMap((pull) =>
+    pull.files.nodes
+      .filter(
+        (file) =>
+          file.changeType === "ADDED" &&
+          TEST.test(file.path) &&
+          dirs.some((dir) => file.path.startsWith(`${dir}/`)),
+      )
+      .map((file) => ({
+        pull: pull.number,
+        oid: pull.headRefOid,
+        path: file.path,
+      })),
+  );
+  const adds = new Map<number, string[]>();
+  if (added.length) {
+    const fields = added
+      .map(
+        (file, i) =>
+          `f${i}: object(expression: ${JSON.stringify(`${file.oid}:${file.path}`)}) { ... on Blob { text } }`,
+      )
+      .join("\n");
+    const repository = JSON.parse(
+      gh([
+        "api",
+        "graphql",
+        "-f",
+        `query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`,
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `name=${name}`,
+      ]),
+    ).data.repository as Record<string, { text?: string } | null>;
+    added.forEach((file, i) => {
+      const text = repository[`f${i}`]?.text;
+      const read = (path: string) =>
+        existsSync(join(root, path))
+          ? readFileSync(join(root, path), "utf8")
+          : undefined;
+      if (text && isGuard(file.path, text, read))
+        adds.set(file.pull, [...(adds.get(file.pull) ?? []), file.path]);
+    });
+  }
+  return nodes.map((pull) => ({
+    number: pull.number,
+    headRefName: pull.headRefName,
+    isCrossRepository: pull.isCrossRepository,
+    isDraft: pull.isDraft,
+    files: pull.files.nodes.map((file) => file.path),
+    truncated: pull.files.totalCount > pull.files.nodes.length,
+    addsGuards: adds.get(pull.number) ?? [],
+  }));
+}
+
+function changedOnMain(repository: string, before: string, after: string) {
+  // A new branch or a force push has no usable `before`: treat every guard as changed.
+  if (!/^[0-9a-f]{40}$/.test(before) || /^0+$/.test(before)) return null;
+  const compare = JSON.parse(
+    gh(["api", `repos/${repository}/compare/${before}...${after}`]),
+  ) as { files?: { filename: string }[] };
+  return (compare.files ?? []).map((file) => file.filename);
+}
+
+async function main() {
+  const root = join(import.meta.dir, "..");
+  const command = process.argv[2];
+  const { tests, paths, testsOf } = guards(root);
+  if (command === "list") {
+    console.log(tests.join("\n"));
+    return;
+  }
+  if (command === "run") {
+    // ONLY (from the sweep): just the pull request's own guards, each one that is in this tree.
+    const only = (process.env.ONLY ?? "").split(/\s+/).filter(Boolean);
+    const chosen = only.length
+      ? only.filter(
+          (file) =>
+            TEST.test(file) &&
+            !file.split("/").includes("..") &&
+            existsSync(join(root, file)),
+        )
+      : tests;
+    console.log(
+      `${chosen.length} ${only.length ? "of the pull request's own " : ""}guards on ${process.env.TIP ?? "this tree"}.`,
+    );
+    if (await runGuards(root, chosen)) process.exit(1);
+    return;
+  }
+  if (command !== "sweep")
+    throw new Error(
+      "Usage: bun scripts/guards-on-tip.ts list | run | sweep [--all] [--dry-run]",
+    );
+  const dryRun = process.argv.includes("--dry-run");
+  const all = process.argv.includes("--all");
+  const repository = process.env.GITHUB_REPOSITORY ?? "";
+  const [owner, name] = repository.split("/");
+  if (!owner || !name) throw new Error("GITHUB_REPOSITORY must be owner/name.");
+  const changed = all
+    ? []
+    : changedOnMain(
+        repository,
+        process.env.BEFORE ?? "",
+        process.env.AFTER ?? "",
+      );
+  const pulls = openPulls(owner, name, root);
+  const targets = sweepTargets(changed ?? [...paths], pulls, testsOf, all);
+  console.log(
+    `${tests.length} guards; ${changed === null ? "no usable before" : `${changed.length} files changed on main`}; ${pulls.length} open pull requests; ${targets.length} to check again.`,
+  );
+  for (const { pull, why, only } of targets) {
+    console.log(
+      `#${pull.number} (${pull.headRefName}): ${why}${only ? `; runs ${only.join(" ")}` : ""}.`,
+    );
+    if (!dryRun)
+      gh([
+        "workflow",
+        "run",
+        "guards.yml",
+        "--repo",
+        repository,
+        "--ref",
+        pull.headRefName,
+        "-f",
+        `pull=${pull.number}`,
+        "-f",
+        `only=${(only ?? []).join(" ")}`,
+      ]);
+  }
+}
+
+if (import.meta.main) {
+  main().catch((error) => {
+    console.error(
+      `::error::${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exit(1);
+  });
+}

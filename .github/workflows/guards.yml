@@ -1,0 +1,69 @@
+name: Guards on main's tip
+
+# A pull request's guards, on the pull request merged onto main as main is now
+# (scripts/guards-on-tip.ts). A guard is a test that reads the whole tree rather than its own code:
+# the CI-of-CI set (scripts/ci-of-ci.ts) and every test that walks the files. With no merge queue and
+# no up-to-date rule, a pull request merges on a run against the main it branched from, so a guard
+# that landed since, or the files main gained since its own guard changed, first meet on main, which
+# goes red (11 December 2026, four times in one night).
+#
+# This is its own required check (.github/required-checks.json). It runs on the pull request's events,
+# and again, as a fresh run on the pull request's branch, whenever a push to main could change its
+# answer (guards-sweep.yml): every open pull request when main's guards change, and otherwise only
+# those that change a guard themselves. A newer run on the branch ends the older one.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pull:
+        description: The pull request whose branch this runs on (guards-sweep.yml names it).
+        required: true
+        type: string
+      only:
+        description: Just these guards (the pull request's own, when main's did not change); empty runs every guard.
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guards-${{ github.head_ref || github.ref_name }}
+  # A newer run on a pull request's branch ends the older one; a run on main is never cancelled.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  guards:
+    name: guards on main's tip
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request's own head (on a dispatch, its branch's head), merged onto main below.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: The pull request on main's tip
+        run: |
+          set -euo pipefail
+          git fetch --quiet --filter=blob:none origin main
+          tip=$(git rev-parse FETCH_HEAD)
+          if ! git -c user.name=guards -c user.email=guards@users.noreply.github.com merge --quiet --no-edit "$tip"; then
+            echo "::error title=Guards on main's tip::The pull request does not merge cleanly onto main's tip (${tip:0:9}). Update the branch."
+            exit 1
+          fi
+          echo "TIP=the pull request merged onto main at ${tip:0:9}" >> "$GITHUB_ENV"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - name: The packages
+        run: timeout 5m bun install --frozen-lockfile --ignore-scripts
+      - name: The guards
+        env:
+          PARALLEL: "4"
+          ONLY: ${{ inputs.only }}
+        run: bun scripts/guards-on-tip.ts run
