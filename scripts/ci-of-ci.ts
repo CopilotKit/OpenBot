@@ -4,8 +4,8 @@
  * action, the budgets, the shared CI config under .github/, or a scripts/ci-* script. It reads one
  * itself, or through a module it imports (a helper that loads the workflows), at any depth.
  *
- * A hand-picked list missed e2e/harness/journeys-action.test.ts, which pins e2e.yml's runners, and
- * main's End to end went red on a CI-only change that had passed the list (10 December 2026).
+ * A hand-picked list missed a test that pins a workflow's runners, and main went red on a CI-only
+ * change that had passed the list (10 December 2026).
  *
  *   bun scripts/ci-of-ci.ts          lists the set, one path per line
  *   bun scripts/ci-of-ci.ts run      runs the set, each file from its own package (its bunfig), then
