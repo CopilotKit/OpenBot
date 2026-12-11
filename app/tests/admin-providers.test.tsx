@@ -503,13 +503,8 @@ test("cancelling allowlist edits restores the saved choices when reopened", asyn
     name: "Allow GPT-6 Sol",
   });
   expect(reopened.getAttribute("aria-checked")).toBe("false");
+  // Saved with nothing changed since it opened, the list is left as the server holds it.
   fireEvent.click(view.getByRole("button", { name: "Save" }));
-  await waitFor(() =>
-    expect(writes).toContainEqual({
-      path: SETTINGS_PATH,
-      body: {
-        modelAllowlist: { enabled: true, models: ["openai/gpt-5.6-terra"] },
-      },
-    }),
-  );
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(writes.filter((write) => write.path === SETTINGS_PATH)).toEqual([]);
 });

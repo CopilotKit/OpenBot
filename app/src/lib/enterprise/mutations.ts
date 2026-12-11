@@ -17,12 +17,15 @@ import {
 import {
   stopInactiveComputers,
   updateAppsSetting,
+  updateMcpAllowlist,
+  updateModelAllowlist,
   updateOrganizationSettings,
   updateWindowsAllowlist,
 } from "@/lib/api/generated/organization-settings/organization-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
+import { takesListEntryChanges } from "@/lib/list-change";
 import { modelKeys } from "@/lib/models/queries";
 import { optimistically } from "@/lib/optimistic";
 import { invalidatePlugins } from "@/lib/plugins/mutations";
@@ -174,26 +177,78 @@ const CONFIRMED_FIRST: ReadonlySet<keyof EnterpriseSettings> = new Set([
   "ssoRequired",
 ]);
 
+/**
+ * What changed in an allowlist: the switch, and the entries put on and taken off. Every part left
+ * out, and every entry not named, keeps what the server holds.
+ */
+export type AllowlistChange = {
+  enabled?: boolean;
+  add?: string[];
+  remove?: string[];
+};
+
 export type EnterpriseSettingChange = {
   key: keyof EnterpriseSettings;
+  /** The setting as the screen draws it once changed: what is drawn while the write is out. */
   value: unknown;
+  /**
+   * For the model and connector allowlists: only what changed. Sent in place of `value` where the
+   * server takes a list an entry at a time (`listEntryChanges`), so the list as this screen read it
+   * is never written back over an entry another admin added or took off since (a lost update).
+   */
+  change?: AllowlistChange;
 };
+
+/** The entries of a change, each named only when it names any. */
+function entries(
+  change: AllowlistChange,
+  add: string,
+  remove: string,
+): Record<string, unknown> {
+  return {
+    ...(change.enabled === undefined ? {} : { enabled: change.enabled }),
+    ...(change.add?.length ? { [add]: change.add } : {}),
+    ...(change.remove?.length ? { [remove]: change.remove } : {}),
+  };
+}
 
 /**
  * One of the organization's settings. Drawn in its new place from the frame it is pressed in, as a
  * switch is (`optimistically`), except a setting about who may sign in (`CONFIRMED_FIRST`). The
  * answer is every setting as saved, and the one written is drawn from it: another write still out
  * keeps its own pressed value.
+ *
+ * The model and connector allowlists send only what changed (`change`), applied by the server to
+ * the list as it is stored now, as Jira's add and remove and Linear's added and removed labels are.
+ * Only a server that doesn't say `listEntryChanges` gets the whole list, as every change was sent
+ * before.
  */
 export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (variables: EnterpriseSettingChange) =>
-      updateOrganizationSettings(
+    mutationFn: async (variables: EnterpriseSettingChange) => {
+      const { key, value, change } = variables;
+      const byEntry = change && (await takesListEntryChanges(queryClient));
+      if (byEntry && key === "modelAllowlist")
+        return updateModelAllowlist(
+          organizationId(),
+          entries(change, "addModels", "removeModels"),
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: FALLBACK },
+        );
+      if (byEntry && key === "mcpAllowlist")
+        return updateMcpAllowlist(
+          organizationId(),
+          entries(change, "addServers", "removeServers"),
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: FALLBACK },
+        );
+      return updateOrganizationSettings(
         organizationId(),
-        { [variables.key]: variables.value },
+        { [key]: value },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
-      ),
+      );
+    },
     ...optimistically<EnterpriseSettingChange, EnterpriseOverview>(
       queryClient,
       {
