@@ -1269,7 +1269,7 @@ jobs:
     if: needs.changes.outputs.partial == 'true'
     # A standard runner: a few files, already run there for forks (scripts/ci-runners.test.ts).
     runs-on: ubuntu-latest
-    timeout-minutes: 25 # installs the browsers it needs, then runs a few files
+    timeout-minutes: 25 # pulls Playwright's image when a browser test changed, then runs a few files
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1290,18 +1290,16 @@ jobs:
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
-      - name: Install Chromium
-        if: needs.changes.outputs.browser_tests != '[]' || needs.changes.outputs.desktop_browser_tests != '[]'
-        run: bunx playwright-core install --with-deps --no-shell chromium
-      - name: Install WebKit
-        if: needs.changes.outputs.webkit_tests != '[]' || contains(fromJSON(needs.changes.outputs.desktop_browser_tests), 'desktop/src/setupLayout.browser.test.ts')
-        run: bunx playwright-core install --with-deps webkit
       # The print-page test serves the shipped HTML, styles and assets from app/dist.
       - name: Build the print page and app assets
         if: contains(fromJSON(needs.changes.outputs.browser_tests), 'app/tests/artifact-print-browser.test.ts')
         run: bun run --cwd app build
+      # Browser tests run in Playwright's own image (scripts/ci-run-tests.ts), which has the browsers
+      # and their system packages: nothing comes from the Ubuntu mirror, whose stalls failed jobs
+      # before a test ran (scripts/playwright-apt.test.ts).
       - name: Run the changed tests
         env:
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
           TESTS: ${{ needs.changes.outputs.tests }}
           BROWSER_TESTS: ${{ needs.changes.outputs.browser_tests }}
           WEBKIT_TESTS: ${{ needs.changes.outputs.webkit_tests }}
