@@ -48,19 +48,29 @@ export function useTypedReveal(summary: string | undefined): TypedReveal {
     let frame = 0;
     const started = performance.now();
     const total = typingSeconds(summary.length) * 1000;
+    // Null, not the full length, so later renders draw the string rather than re-slicing it.
+    const finish = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(deadline);
+      setTyped(null);
+    };
     // Linear, because this is constant motion. An eased typewriter reads as a machine hesitating.
     const step = (now: number) => {
       const progress = Math.min((now - started) / total, 1);
+      if (progress >= 1) return finish();
       setTyped(Math.round(progress * summary.length));
-      if (progress < 1) {
-        frame = requestAnimationFrame(step);
-        return;
-      }
-      // Null, not the full length, so later renders draw the string rather than re-slicing it.
-      setTyped(null);
+      frame = requestAnimationFrame(step);
     };
+    /*
+     * ENDS ON THE WHOLE NAME, WHATEVER HAPPENS ON THE WAY. Frames are not promised (a hidden tab or a
+     * busy page skips them), so a timer ends the reveal at its own length too. And stopped part-way
+     * (the effect cleaned up and run again with no new name, which is not a naming and so does not
+     * type again), the reveal finishes rather than holding the letters it had: a row once stayed
+     * "Typical" of "Typical Rocky Coast Lighthouse Height" for good.
+     */
+    const deadline = setTimeout(finish, total);
     frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
+    return finish;
   }, [summary, reduce]);
 
   if (typed === null || !summary) return { text: summary, typing: false };

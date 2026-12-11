@@ -120,6 +120,8 @@ test("Helm plan pins the chart and images while leaving customer values separate
   const plan = await planKubernetesPromotion(f.options);
   expect(plan.allowed).toBe(true);
   expect(plan.values.image.digest).toBe(`sha256:${"b".repeat(64)}`);
+  // The image carries no commit, so the chart is told the release's, for the server to report.
+  expect(plan.values.image.commit).toBe(f.options.candidate.source.commit);
   expect(readFileSync(f.options.customerValues[0] ?? "", "utf8")).toContain(
     "customer-secrets",
   );

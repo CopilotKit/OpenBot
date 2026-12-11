@@ -89,7 +89,7 @@ jobs:
       # setup-bun fails instead of downloading Bun (see the startup job in ci.yml).
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: ${{ inputs.channel == 'release' || runner.os == 'Windows' }}
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
