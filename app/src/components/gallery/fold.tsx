@@ -228,7 +228,8 @@ export function ChatFold({
         className={cn("relative", folded && "overflow-hidden", className)}
         data-folded={folded ? "" : undefined}
         data-slot="chat-fold"
-        id={id}
+        // Named only for the button that opens it, so a card that fits draws the same every time.
+        id={long ? id : undefined}
         // A control reached by Tab below the fold opens it, so the keyboard never lands out of sight.
         onFocusCapture={(event) => {
           const element = box.current;
