@@ -231,14 +231,55 @@ describe.skipIf(!asked)("the built app under Trusted Types", () => {
     // Static imports only: `import ... from "./x.js"` and `import "./x.js"`.
     const imports = [
       ...code.matchAll(/(?:\bfrom|\bimport)\s*"\.\/([^"]+\.js)"/g),
-    ].map((match) => match[1]);
+    ].map((match) => match[1] ?? "");
+    const importsOf = (file: string) => [
+      ...readFileSync(join(dist, "assets", file), "utf8").matchAll(
+        /(?:\bfrom|\bimport)\s*"\.\//g,
+      ),
+    ];
+    // Rolldown's runtime may come first: a chunk of its own, of helpers that import nothing and
+    // run none of the app's code.
+    if (/^rolldown-runtime-[\w-]+\.js$/.test(imports[0] ?? "")) {
+      expect(importsOf(imports[0] ?? "")).toEqual([]);
+      imports.shift();
+    }
     expect(imports[0]).toMatch(/^trusted-types-[\w-]+\.js$/);
     const policies = readFileSync(
       join(dist, "assets", imports[0] ?? ""),
       "utf8",
     );
-    expect(policies).toContain('createPolicy("openbot"');
-    expect([...policies.matchAll(/(?:\bfrom|\bimport)\s*"\.\//g)]).toEqual([]);
+    expect(policies).toMatch(/createPolicy\(["'`]openbot["'`]/);
+    expect(importsOf(imports[0] ?? "")).toEqual([]);
+  });
+
+  test("the app page starts with a few scripts, and without an icon set loaded only later", () => {
+    const assets = join(dist, "assets");
+    const importsOf = (file: string) =>
+      [
+        ...readFileSync(join(assets, file), "utf8").matchAll(
+          /(?:\bfrom|\bimport)\s*"\.\/([^"]+\.js)"/g,
+        ),
+      ].map((match) => match[1] ?? "");
+    const loads = (file: string, into = new Set<string>()) => {
+      if (into.has(file)) return into;
+      into.add(file);
+      for (const next of importsOf(file)) loads(next, into);
+      return into;
+    };
+    const html = readFileSync(join(dist, "index.html"), "utf8");
+    const entry =
+      /<script type="module"[^>]*src="\/assets\/([^"]+)"/.exec(html)?.[1] ?? "";
+    const start = loads(entry);
+    // Rollup started the app with 8; Rolldown, left to itself with a chunk named, with 210.
+    expect(start.size).toBeLessThanOrEqual(10);
+    // Every one of them is a script the page asks for up front.
+    expect(html.match(/rel="modulepreload"/g)?.length ?? 0).toBeLessThan(10);
+    // CopilotKit loads all of lucide-react later, to draw an icon by name; none of the start needs
+    // the first icon of the set.
+    const holdingTheSet = [...start].filter((file) =>
+      /[`"']a-arrow-down[`"']/.test(readFileSync(join(assets, file), "utf8")),
+    );
+    expect(holdingTheSet).toEqual([]);
   });
 
   test("the sign-in page loads with no Trusted Types violation", async () => {
