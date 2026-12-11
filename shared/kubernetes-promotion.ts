@@ -152,7 +152,9 @@ export interface PromotionTarget {
 /** The values a promotion pins on top of the customer's: the image by digest and the release's
  * identity, which verification reads back from the server Deployment. */
 export interface PromotionValues {
-  image: { repository: string; tag: string; digest: string };
+  /** `commit` is the release's public commit, which the chart hands the server to report: the image
+   * carries none. A chart from before it ignores it. */
+  image: { repository: string; tag: string; digest: string; commit?: string };
   commonAnnotations: Record<string, string>;
   server: { podAnnotations: Record<string, string> };
 }
@@ -189,7 +191,7 @@ export function promotionValues(
     "openbot.ai/source-commit": candidate.source.commit,
   };
   return {
-    image,
+    image: { ...image, commit: candidate.source.commit },
     commonAnnotations: annotations,
     server: { podAnnotations: annotations },
   };
