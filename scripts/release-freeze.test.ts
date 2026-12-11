@@ -192,6 +192,22 @@ describe("the check's answer", () => {
         "v1.2.17",
       ),
     ).toEqual([]);
+    // A bot's pull request: its pull_request run waits for approval and never ran, newer than the
+    // dispatched run that gave it its check (scripts/bot-pr-checks.ts). The dispatch is re-run.
+    expect(
+      stale(
+        pulls,
+        [
+          run(ciOnly, "success", 6),
+          {
+            ...run(ciOnly, "action_required", 7),
+            created_at: "2099-01-01T00:00:00Z",
+          },
+        ],
+        REPO,
+        "v1.2.17",
+      ).map((s) => s.run.id),
+    ).toEqual([6]);
   });
 });
 
@@ -610,7 +626,10 @@ describe("the release PR merges the moment what it publishes is there", () => {
     const waits = (head_ref: string, head = REPO) =>
       evaluateWith(String(wait.if), {
         github: {
+          event_name: "pull_request",
           head_ref,
+          // A pull request's run is on its merge ref, never on the branch itself.
+          ref_name: "3536/merge",
           repository: REPO,
           event: { pull_request: { head: { repo: { full_name: head } } } },
         },
@@ -619,6 +638,20 @@ describe("the release PR merges the moment what it publishes is there", () => {
     expect(waits("release/publish/v1.2.18", "someone/fork")).toBe(false);
     expect(waits("ci/a-change")).toBe(false);
     expect(waits("main-images/v1.2.17")).toBe(false);
+    // The release opens its pull request with GITHUB_TOKEN, so its check comes from a dispatch on the
+    // branch (scripts/bot-pr-checks.ts): no head_ref and no pull_request in the event. It waits too.
+    const dispatched = (ref_name: string) =>
+      evaluateWith(String(wait.if), {
+        github: {
+          event_name: "workflow_dispatch",
+          head_ref: "",
+          ref_name,
+          repository: REPO,
+          event: { inputs: { pull_request: "3536" } },
+        },
+      });
+    expect(dispatched("release/publish/v1.2.18")).toBe(true);
+    expect(dispatched("main-images/v1.2.18")).toBe(false);
     // It waits inside the job's time limit, and the sweep takes over after.
     const seconds = Number(/--wait (\d+)/.exec(wait.run ?? "")?.[1]);
     expect(seconds).toBeGreaterThan(0);
