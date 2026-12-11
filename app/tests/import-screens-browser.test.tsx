@@ -35,6 +35,7 @@ import { packFiles } from "@/lib/imports/pack";
 import { PROJECT_PROMPT } from "@/lib/imports/project-prompt";
 import { personBody } from "./accounts-api";
 import { answerAppsApi } from "./apps-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -809,7 +810,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The page at `path`, its server answering from `server`. */
 async function open(

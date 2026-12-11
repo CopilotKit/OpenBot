@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   CONVERSATIONS_PATH,
   ORGANIZATION_PATH,
@@ -539,7 +540,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Theme = "light" | "dark";
 

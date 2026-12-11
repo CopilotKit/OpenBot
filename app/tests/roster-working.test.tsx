@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page, WebSocketRoute } from "playwright-core";
 import { compile } from "tailwindcss";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -173,7 +174,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** What the server holds while a test runs, and how many times the list has been read. */
 type Server = {

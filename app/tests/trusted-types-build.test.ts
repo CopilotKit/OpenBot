@@ -15,6 +15,7 @@ import {
   getGetArtifactVersionResponseMock,
 } from "@/lib/api/generated/artifacts/artifacts.msw";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -99,7 +100,7 @@ afterAll(async () => {
   await browser?.close();
   server?.stop(true);
   if (made) rmSync(made, { recursive: true, force: true });
-});
+}, BROWSER_TEARDOWN_MS);
 
 const UNAUTHENTICATED = {
   type: "https://open.bot/errors/auth-unauthenticated",

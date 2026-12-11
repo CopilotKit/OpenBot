@@ -23,6 +23,7 @@ import {
   type Theme,
 } from "./artifacts-screens.harness";
 import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -280,7 +281,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   path: string,

@@ -384,6 +384,14 @@ const BUILTIN = new Set(
 );
 // A static import or export starts its line: one written inside a string (a test's fixture source) is
 // not this file's.
+/**
+ * A file's text with every template literal emptied: a test's fixture source written in one, with
+ * imports at the start of its lines (app/tests/artifacts-kit.test.ts's pages), is not this file's.
+ */
+function withoutTemplates(text: string): string {
+  return text.replace(/`(?:\\[\s\S]|[^`\\])*`/g, "``");
+}
+
 const SPECIFIER =
   /^\s*(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)|\brequire\(\s*["']([^"']+)["']\s*\)/gm;
 
@@ -443,9 +451,9 @@ function dependencies(root: string, files: string[]): Check {
     if (pkg === root || members.has(pkg))
       for (const n of together) allowed.add(n);
     const alias = aliases(root, file);
-    for (const m of code(readFileSync(join(root, file), "utf8")).matchAll(
-      SPECIFIER,
-    )) {
+    for (const m of withoutTemplates(
+      code(readFileSync(join(root, file), "utf8")),
+    ).matchAll(SPECIFIER)) {
       const spec = (m[1] ?? m[2] ?? m[3] ?? m[4]) as string;
       const name = packageName(spec);
       if (

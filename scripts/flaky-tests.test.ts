@@ -304,6 +304,31 @@ describe("a CI test step wrapped by scripts/flaky-tests.ts", () => {
     expect(run.stdout).toContain("error(s) outside a test");
   }, 60_000);
 
+  test("a teardown that runs out of time after every test in its file passed is named, and does not fail the run", async () => {
+    // CI run 48636293759: move-to-cloud-settings.test.tsx's afterAll closing WebKit ran past its
+    // 5 s on a loaded runner, every test in it having passed, and failed the job.
+    const run = await wrapped(["teardown-slow.fixture.ts"], false);
+    expect(run.exitCode).toBe(0);
+    expect(notesIn(run.stdout)).toEqual([
+      {
+        outcome: "teardown",
+        name: `teardown of ${FIXTURES}/teardown-slow.fixture.ts`,
+        file: `${FIXTURES}/teardown-slow.fixture.ts`,
+      },
+    ]);
+  }, 60_000);
+
+  test("a setup that runs out of time, or a teardown beside a failing test, still fails the run", async () => {
+    const setup = await wrapped(["setup-slow.fixture.ts"], false);
+    expect(setup.exitCode).toBe(1);
+    const failing = await wrapped(
+      ["teardown-slow.fixture.ts", "broken.fixture.ts"],
+      false,
+    );
+    expect(failing.exitCode).toBe(1);
+    expect(failing.stdout).toContain("1 failing test(s) are not set aside");
+  }, 60_000);
+
   test("an issue from before the watch, without its mark, sets nothing aside; one the watch marked does", async () => {
     // The open "Flaky test:" issues ci-watch.ts filed before this keep blocking.
     openIssues = [older(101, "a broken test > fails every time")];

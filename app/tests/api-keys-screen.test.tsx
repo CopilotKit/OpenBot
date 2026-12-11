@@ -31,13 +31,14 @@ import {
   CreateApiKeyBody,
   ListApiKeysResponse,
 } from "@/lib/api/generated/api-keys/api-keys.zod";
+import type { ApiKey } from "@/lib/api/generated/model";
 import {
   getGetDeploymentMockHandler,
   getGetDeploymentResponseMock,
 } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { getListOrganizationsMockHandler } from "@/lib/api/generated/organizations/organizations.msw";
-import type { ApiKey } from "@/lib/api/generated/model";
 import { queryClient as appQueryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -76,7 +77,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function draw() {
   const rootRoute = createRootRoute();

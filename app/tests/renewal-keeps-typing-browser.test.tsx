@@ -6,6 +6,7 @@ import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-s
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { meBody } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -261,7 +262,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const search = (page: Page) =>
   page.getByRole("searchbox", { name: "Search members" });

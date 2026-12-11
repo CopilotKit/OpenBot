@@ -16,6 +16,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { scheme, TOKENS } from "../../tokens/src/scheme";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -620,7 +621,7 @@ describe.if(browserAsked)("a page built from the kit, in a browser", () => {
 
   afterAll(async () => {
     await browser?.close();
-  });
+  }, BROWSER_TEARDOWN_MS);
 
   test.each(["light", "dark"] as const)(
     "%s: the Button and Card look as they do in the app",

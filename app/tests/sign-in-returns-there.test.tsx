@@ -10,6 +10,7 @@ import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings
 import { GetServiceTermsResponse } from "@/lib/api/generated/people/people.zod";
 import { resumeUrlFor, signInReturnPath } from "@/lib/auth/resume";
 import { personBody } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -459,7 +460,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * A browser opening `path` on this OpenBot, signed out unless `signedIn`, and the servers behind

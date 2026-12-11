@@ -12,6 +12,7 @@ import { ConversationIntro } from "../src/components/channels/conversation-intro
 import { agentListQueryOptions } from "../src/lib/agents/queries";
 import { deploymentKeys } from "../src/lib/deployment/queries";
 import { ORB_PALETTES, orbPalette } from "../src/lib/orb-palette";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * A Bot's orb is one color wherever it is drawn: in the sidebar, at the top of its own page and at
@@ -156,7 +157,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Theme = "light" | "dark";
 type Lab = [number, number, number];

@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -142,7 +143,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   await webkitBrowser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The skins a person can pick (`src/skins/registry.ts`), each laid over the scheme's tokens. */
 const SKINS = ["opendots", "openduet", "openfuse"] as const;

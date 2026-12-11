@@ -1,7 +1,7 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Browser, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
@@ -12,6 +12,7 @@ import {
   OnboardingFrame,
   StepIntro,
 } from "../src/components/onboarding/onboarding-frame";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * Onboarding's Back stays clear of the window's buttons in OpenBot Desktop on macOS.
@@ -121,7 +122,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The frame in a window of this width, marked as the macOS desktop marks it, or not. */
 async function open(width: number, macDesktop: boolean): Promise<Page> {
