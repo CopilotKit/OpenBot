@@ -15,12 +15,19 @@ import {
   CloudIcon,
   CloudServerIcon,
   ComputerIcon,
+  ComputerTerminal01Icon,
+  CpuIcon,
+  Database01Icon,
   File02Icon,
   Files01Icon,
+  FlashIcon,
+  Globe02Icon,
   HistoryIcon,
   LaptopIcon,
+  Layers01Icon,
   Login01Icon,
   Message02Icon,
+  Moon02Icon,
   Mortarboard02Icon,
   Notification01Icon,
   Plug01Icon,
@@ -84,6 +91,7 @@ export const IconArrowUpRight = defineIcon(
   ArrowUpRight01Icon,
 );
 export const IconBell = defineIcon("bell", Notification01Icon);
+export const IconBolt = defineIcon("bolt", FlashIcon);
 export const IconBook = defineIcon("book", BookOpen01Icon);
 export const IconBrain = defineIcon("brain", AiBrain01Icon);
 export const IconBuilding = defineIcon("building", Building03Icon);
@@ -99,6 +107,8 @@ export const IconCloudComputing = defineIcon(
   CloudServerIcon,
 );
 export const IconCode = defineIcon("code", SourceCodeIcon);
+export const IconCpu = defineIcon("cpu", CpuIcon);
+export const IconDatabase = defineIcon("database", Database01Icon);
 export const IconDeviceDesktop = defineIcon("device-desktop", ComputerIcon);
 export const IconDeviceLaptop = defineIcon("device-laptop", LaptopIcon);
 export const IconEye = defineIcon("eye", ViewIcon);
@@ -109,12 +119,16 @@ export const IconHistory = defineIcon("history", HistoryIcon);
 export const IconListCheck = defineIcon("list-check", CheckListIcon);
 export const IconLogin2 = defineIcon("login-2", Login01Icon);
 export const IconMessages = defineIcon("messages", Message02Icon);
+export const IconMoon = defineIcon("moon", Moon02Icon);
 export const IconPlug = defineIcon("plug", Plug01Icon);
 export const IconRobot = defineIcon("robot", Robot01Icon);
 export const IconSchool = defineIcon("school", Mortarboard02Icon);
 export const IconServer2 = defineIcon("server-2", ServerStack01Icon);
 export const IconSparkles = defineIcon("sparkles", SparklesIcon);
+export const IconStack2 = defineIcon("stack-2", Layers01Icon);
 export const IconTarget = defineIcon("target", Target01Icon);
+export const IconTerminal2 = defineIcon("terminal-2", ComputerTerminal01Icon);
 export const IconUser = defineIcon("user", UserIcon);
 export const IconUsers = defineIcon("users", UserGroupIcon);
 export const IconUsersGroup = defineIcon("users-group", UserMultipleIcon);
+export const IconWorld = defineIcon("world", Globe02Icon);
