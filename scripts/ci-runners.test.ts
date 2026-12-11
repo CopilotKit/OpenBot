@@ -47,6 +47,7 @@ const SMALL: Record<string, string[]> = {
     "budget",
     "component-list",
     "server",
+    "release-policy",
   ],
   "desktop.yml": ["changes", "app-failed"],
   "release-note.yml": ["release-note"],

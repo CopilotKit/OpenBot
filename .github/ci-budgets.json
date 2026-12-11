@@ -69,6 +69,7 @@
       "python harness (agent-microsoft)": 5,
       "compose config": 2,
       "build": 3,
+      "release policy": 2,
       "component list": 1,
       "component dockerfile (*)": 8,
       "server serves this commit": 8,

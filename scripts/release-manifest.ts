@@ -716,6 +716,13 @@ export interface PublishedDatabases {
   release?: string;
   /** A folder of earlier releases' manifests, each saved as `<version>.json`. */
   manifests?: string;
+  /**
+   * A pull request's check of a policy written ahead of its release (`--before-release-files`):
+   * the OpenBot images of the version it names are not published yet, so nothing says the
+   * database it migrates to. Only then is `to` left for the release; `from` is checked all the
+   * same.
+   */
+  beforeReleaseFiles?: boolean;
 }
 /** The last migration in the journal at a revision, or undefined when that tree has no journal. */
 function lastMigration(
@@ -781,11 +788,11 @@ export function checkDatabaseTransition(
   const { database } = policy.compatibility;
   const inTree = lastMigration(repositoryRoot, commit);
   const to = inTree ?? published.release;
-  if (!to)
+  if (!to && !published.beforeReleaseFiles)
     throw new Error(
       `Nothing says which database this release migrates to: ${commit} has no ${MIGRATION_JOURNAL}, and no published release files were given. Fetch them with scripts/release-files.sh and name the folder in OPENBOT_RELEASE_FILES.`,
     );
-  if (database.to !== to)
+  if (to && database.to !== to)
     throw new Error(
       `${RELEASE_POLICY_FILE} says this release migrates the database to ${JSON.stringify(database.to)}, but the last migration ${inTree ? `in ${MIGRATION_JOURNAL} at ${commit}` : `the published OpenBot images of this release apply`} is ${JSON.stringify(to)}. Set compatibility.database.to to ${JSON.stringify(to)}.`,
     );
@@ -964,11 +971,14 @@ if (import.meta.main) {
           ...(process.env.OPENBOT_RELEASE_MANIFESTS
             ? { manifests: resolve(process.env.OPENBOT_RELEASE_MANIFESTS) }
             : {}),
+          ...(!files && process.argv.includes("--before-release-files")
+            ? { beforeReleaseFiles: true }
+            : {}),
         },
       );
       if (files) checkDowntime(policy, files);
       console.log(
-        `${RELEASE_POLICY_FILE} at ${configuration.commit} describes ${configuration.version}.`,
+        `${RELEASE_POLICY_FILE} at ${configuration.commit} describes ${configuration.version}.${files ? "" : process.argv.includes("--before-release-files") ? " The OpenBot images of it are not published yet, so its database transition's `to` and its downtime are checked when they are." : ""}`,
       );
     } else {
       const imageManifest = resolve(

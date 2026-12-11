@@ -306,6 +306,27 @@ export const CI_RULES: Rule[] = [
     reads: isCode,
   },
   {
+    // The release's own policy check (Publish release's `verify`, scripts/release-manifest.ts
+    // --validate-policy), on the pull request that changes what it reads, not first on the day of
+    // the release: the policy, the version it is held to, the images it reads the database from,
+    // and the check itself. 1.2.16's policy upgraded databases from where no release had left them,
+    // and only the publish found it.
+    output: "release_policy",
+    checks: ["release policy"],
+    reads: (path) =>
+      matcher(
+        "release-policy.json",
+        "shared/release-policy.schema.json",
+        "package.json",
+        "backend-images.env",
+        "docs/cosign.pub",
+        "scripts/release-manifest.ts",
+        "shared/release-manifest.ts",
+        "scripts/release-files.sh",
+        "scripts/retry.sh",
+      )(path) || ciInputs(path),
+  },
+  {
     // The published images' Dockerfiles, and the check that the list and the tree agree. Each
     // Dockerfile copies only its own directory and shared/ (the build context is the root, trimmed by
     // .dockerignore), and `component list` reads every Dockerfile one level down. A pull request

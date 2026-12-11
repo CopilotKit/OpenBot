@@ -41,13 +41,24 @@ function git(cwd: string, ...args: string[]): string {
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 }
-function validate(cwd: string, env: Record<string, string>) {
-  const run = Bun.spawnSync([process.execPath, cli, "--validate-policy"], {
-    cwd,
-    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+function validate(
+  cwd: string,
+  env: Record<string, string>,
+  ...flags: string[]
+) {
+  const run = Bun.spawnSync(
+    [process.execPath, cli, "--validate-policy", ...flags],
+    {
+      cwd,
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        ...env,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
   return { exitCode: run.exitCode, output: `${run.stdout}${run.stderr}` };
 }
 function commit(repo: string, message: string) {
@@ -350,6 +361,52 @@ describe("release policy", () => {
         "Nothing says which database this release migrates to",
       );
       expect(result.output).toContain("scripts/release-files.sh");
+    });
+
+    /**
+     * CI's `release policy` job, on a pull request that writes the next release's policy before
+     * that release's OpenBot images are out: the database it migrates to is not known yet, so it is
+     * left for the release's own pull request, and everything else is held to the same rules.
+     */
+    describe("written ahead of its release (--before-release-files)", () => {
+      test("passes without the release files, saying what it left for the release", () => {
+        const { repo, env } = publisher(forVersion("v0.4.0"), {
+          migration: null,
+        });
+        const result = validate(repo, env, "--before-release-files");
+        expect(result.exitCode).toBe(0);
+        expect(result.output).toContain("not published yet");
+      });
+
+      test("still stops on a starting database no starting release left", () => {
+        const { repo, env } = publisher(forVersion("v0.4.0"), {
+          tags: { "v0.3.0": "0060_shipped_in_v0_3_0" },
+          migration: null,
+        });
+        const result = validate(repo, env, "--before-release-files");
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain(
+          'Set compatibility.database.from to ["0060_shipped_in_v0_3_0"].',
+        );
+      });
+
+      test("still holds the release files to the policy when they are given", () => {
+        const { repo, env } = publisher(forVersion("v0.4.0"), {
+          migration: null,
+        });
+        const result = validate(
+          repo,
+          {
+            ...env,
+            OPENBOT_RELEASE_FILES: published("0099_shipped_in_the_image"),
+          },
+          "--before-release-files",
+        );
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain(
+          'Set compatibility.database.to to "0099_shipped_in_the_image".',
+        );
+      });
     });
 
     test("reads a starting release with no migrations at its tag from the manifest it attached", () => {
