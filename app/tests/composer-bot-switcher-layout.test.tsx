@@ -220,8 +220,8 @@ describe.skipIf(!asked)("the composer's Bot switcher", () => {
               reducedMotion: "reduce",
             });
             page.on("pageerror", (error) => console.error(error));
-            const figtree = join(
-              packageDir("@fontsource-variable/figtree"),
+            const inter = join(
+              packageDir("@fontsource-variable/inter"),
               "files",
             );
             await page.route(`${ORIGIN}/**`, (route) => {
@@ -231,7 +231,7 @@ describe.skipIf(!asked)("the composer's Bot switcher", () => {
                   contentType: "text/javascript",
                   body: script,
                 });
-              const font = join(figtree, path.split("/").pop() ?? "");
+              const font = join(inter, path.split("/").pop() ?? "");
               if (path.startsWith("/files/") && existsSync(font))
                 return route.fulfill({ path: font });
               return route.fulfill({

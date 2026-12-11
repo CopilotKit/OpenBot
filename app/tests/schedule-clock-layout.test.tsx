@@ -107,12 +107,12 @@ async function open(
   // The page's Date says this moment, before anything on it reads the clock; its timers run as usual.
   await page.clock.setFixedTime(MOMENTS[moment]);
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/schedule-clock.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (at.startsWith("/api/"))
