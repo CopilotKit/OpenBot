@@ -14,6 +14,7 @@ import { AppsStep } from "@/components/onboarding/apps-step";
 import { BusinessStep } from "@/components/onboarding/business-step";
 import { FirstTaskStep } from "@/components/onboarding/first-task-step";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
+import { PreviewBar } from "@/components/onboarding/preview-bar";
 import { FollowSystemMotion, Stage } from "@/components/onboarding/stage";
 import type { StepProps } from "@/components/onboarding/step-props";
 import { WelcomeStep } from "@/components/onboarding/welcome-step";
@@ -33,6 +34,13 @@ import {
   advanceOnboardingMutationOptions,
   completeOnboardingMutationOptions,
 } from "@/lib/onboarding/mutations";
+import {
+  type Preview,
+  previewAvailable,
+  previewFacts,
+  readPreview,
+  writePreview,
+} from "@/lib/onboarding/preview";
 import {
   type AiStepKind,
   aiHoldsBack,
@@ -63,7 +71,7 @@ export const Route = createFileRoute("/_authed/onboarding")({
    */
   validateSearch: (
     search: Record<string, unknown>,
-  ): { step?: StepId; next?: string } => ({
+  ): { step?: StepId; next?: string; preview?: true } => ({
     // Named even when absent: the router lays this over the raw search, so a key left out would
     // keep whatever was typed into the address.
     step: isStepId(search.step) ? search.step : undefined,
@@ -72,6 +80,9 @@ export const Route = createFileRoute("/_authed/onboarding")({
      * and followed when onboarding is done. Only a page of this app.
      */
     next: onboardingDestination(search.next),
+    // The dev server's preview (`lib/onboarding/preview.ts`): `?preview` turns it on in this tab.
+    preview:
+      previewAvailable && search.preview !== undefined ? true : undefined,
   }),
   beforeLoad: async ({ context, search }) => {
     const user = await context.queryClient.ensureQueryData(
@@ -83,6 +94,10 @@ export const Route = createFileRoute("/_authed/onboarding")({
      * somebody who finished onboarding before it existed.
      */
     if (!user) throw redirect({ to: "/" });
+    if (search.preview && !readPreview())
+      writePreview({ edition: "server", ai: true });
+    // Previewing, somebody who finished sees onboarding again.
+    if (previewAvailable && readPreview()) return;
     const aiRequired = await aiConnectionRequired(context.queryClient);
     if (!needsOnboarding(user) && !aiRequired) {
       throw redirect({ href: afterOnboarding(search.next) });
@@ -109,10 +124,19 @@ function RouteComponent() {
    */
   const organization = useCurrentOrganizationId() ?? "";
   if (startedIn === undefined && organization !== "") startedIn = organization;
+  const [preview, setPreview] = React.useState(() =>
+    previewAvailable ? readPreview() : null,
+  );
+  const choose = (next: Preview | null) => {
+    writePreview(next);
+    setPreview(next);
+  };
   return (
     <FollowSystemMotion>
       <DecidedSteps
         key={organization}
+        onPreview={choose}
+        preview={preview}
         switched={startedIn !== undefined && organization !== startedIn}
       />
     </FollowSystemMotion>
@@ -125,11 +149,29 @@ function RouteComponent() {
  */
 let startedIn: string | undefined;
 
-function DecidedSteps({ switched }: { switched: boolean }) {
+function DecidedSteps({
+  switched,
+  preview,
+  onPreview,
+}: {
+  switched: boolean;
+  preview: Preview | null;
+  onPreview: (preview: Preview | null) => void;
+}) {
   const { facts, error, retry } = useOnboardingFacts();
   const [decided, setDecided] = React.useState<OnboardingFacts>();
   if (facts && !decided) setDecided(facts);
-  if (decided) return <OnboardingSteps facts={decided} switched={switched} />;
+  if (decided)
+    return (
+      <OnboardingSteps
+        // Another edition in the preview decides the steps again.
+        facts={preview ? previewFacts(decided, preview) : decided}
+        key={preview ? `${preview.edition}:${preview.ai}` : "server"}
+        onPreview={onPreview}
+        preview={preview}
+        switched={switched}
+      />
+    );
   if (!error) return null;
   return (
     <Stage>
@@ -159,10 +201,15 @@ function withoutAi(facts: OnboardingFacts): OnboardingFacts {
 function OnboardingSteps({
   facts,
   switched,
+  preview,
+  onPreview,
 }: {
   facts: OnboardingFacts;
   /** Working in another organization than the one this page started in. */
   switched: boolean;
+  /** The dev server's preview, or null. */
+  preview: Preview | null;
+  onPreview: (preview: Preview | null) => void;
 }) {
   const navigate = useNavigate();
   const router = useRouter();
@@ -182,10 +229,12 @@ function OnboardingSteps({
    * address written before a switch, is somebody who went to work in another organization, whose
    * AI everyone there uses, and they go on past it.
    */
-  const [onboarded] = React.useState(
+  const [finished] = React.useState(
     () =>
       me.data !== undefined && me.data !== null && !needsOnboarding(me.data),
   );
+  // Previewing, somebody who finished walks every step again, and nothing of it is saved.
+  const onboarded = finished && !preview;
   const [ids] = React.useState<StepId[]>(() => {
     if (onboarded) return ["ai"];
     const list = stepsFor(facts);
@@ -249,7 +298,7 @@ function OnboardingSteps({
   const { mutate: save } = advance;
   React.useEffect(() => {
     // Somebody who finished onboarding has no place in it to keep.
-    if (onboarded) return;
+    if (finished) return;
     if (savedStep === undefined || savedStep === STEP_NUMBER[current]) return;
     /*
      * A save that fails is tried again on the next move, since the saved step still differs. It is
@@ -260,7 +309,7 @@ function OnboardingSteps({
       onError: (error) =>
         console.warn("Your place in onboarding was not saved.", error),
     });
-  }, [current, savedStep, save, onboarded]);
+  }, [current, savedStep, save, finished]);
 
   /*
    * CONTINUE PUSHES, AND BACK RETURNS THROUGH HISTORY WHEN IT CAN. Continue adds an entry carrying
@@ -294,7 +343,7 @@ function OnboardingSteps({
   const reduced = useReducedMotionConfig() === true;
   const [leaving, setLeaving] = React.useState(false);
   const finish = async (then: () => void) => {
-    if (!onboarded) await complete.mutateAsync(undefined);
+    if (!finished) await complete.mutateAsync(undefined);
     setLeaving(true);
     // A timer, not the animation's end: navigation must also happen in a background tab.
     await new Promise((resolve) => setTimeout(resolve, reduced ? 0 : 300));
@@ -341,16 +390,36 @@ function OnboardingSteps({
   })();
 
   return (
-    // Outside `_app` on purpose: no sidebar and no app frame until onboarding is done.
-    <motion.div
-      animate={{ opacity: leaving ? 0 : 1 }}
-      className={`min-h-dvh w-full bg-background ${leaving ? "pointer-events-none" : ""}`}
-      initial={false}
-      transition={{ duration: reduced ? 0 : 0.3, ease: "easeOut" }}
-    >
-      <div data-onboarding-step={current} key={current}>
-        {screen}
-      </div>
-    </motion.div>
+    <>
+      {preview && (
+        <PreviewBar
+          current={current}
+          onLeave={() => {
+            onPreview(null);
+            void navigate({ href: afterOnboarding(next) });
+          }}
+          onPreview={onPreview}
+          onStep={(step) =>
+            void navigate({
+              to: "/onboarding",
+              search: next ? { step, next } : { step },
+            })
+          }
+          preview={preview}
+          steps={ids}
+        />
+      )}
+      {/* Outside `_app` on purpose: no sidebar and no app frame until onboarding is done. */}
+      <motion.div
+        animate={{ opacity: leaving ? 0 : 1 }}
+        className={`min-h-dvh w-full bg-background ${leaving ? "pointer-events-none" : ""}`}
+        initial={false}
+        transition={{ duration: reduced ? 0 : 0.3, ease: "easeOut" }}
+      >
+        <div data-onboarding-step={current} key={current}>
+          {screen}
+        </div>
+      </motion.div>
+    </>
   );
 }
