@@ -66,6 +66,7 @@ const DONE =
 const DM_ASKED = "Send each organizer a DM with their meeting's decisions.";
 const DIED_ASKED = "Draft the launch announcement.";
 const DIED_PART = "Here's a first draft of the";
+const DIED_GONE_ASKED = "Draft the launch announcement, short.";
 const CARRIED_ON = "I sent Ana the decisions, and I'm on to the next meeting.";
 
 const BOT = {
@@ -200,6 +201,34 @@ function run(input: {
    * run's events, after its grace for the runner to come back, ends the run as it does in production;
    * the turn stays on the server's queue for another server to carry on.
    */
+  /*
+   * The same, but another server has already carried the turn to its answer and let it go by the
+   * time the page first asks: the page never sees the turn held, nor the run that carried it going.
+   */
+  if (person.at(-1)?.content === DIED_GONE_ASKED) {
+    scene.stored = [
+      ...person,
+      { id: "done", role: "assistant", content: DONE },
+    ];
+    scene.endings.set("carried-on", "succeeded");
+    scene.recorded = [
+      { type: "RUN_STARTED", threadId: input.threadId, runId: "carried-on" },
+      { type: "MESSAGES_SNAPSHOT", messages: scene.stored },
+      { type: "RUN_FINISHED", threadId: input.threadId, runId: "carried-on" },
+    ];
+    scene.lastRun = {
+      id: "carried-on",
+      outcome: "succeeded",
+      endedAt: "2026-12-02T06:01:00.000Z",
+    };
+    scene.held = [];
+    return sse([
+      { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+      { type: "TEXT_MESSAGE_START", messageId: "part", role: "assistant" },
+      { type: "TEXT_MESSAGE_CONTENT", messageId: "part", delta: DIED_PART },
+      { type: "RUN_ERROR", message: "Runner connection dropped" },
+    ]);
+  }
   if (person.at(-1)?.content === DIED_ASKED) {
     scene.stored = [...person];
     // Its server died: the run never ends on the server, so it is still the last run, with no outcome.
@@ -826,6 +855,48 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
                 .getByRole("button", { name: "Carry on", exact: true })
                 .count(),
             ).toBe(0);
+            expect(scene.runs).toHaveLength(1);
+            await fits(page);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        test(`a turn whose server died, carried to its answer before the page first looks, ends on its answer with no notice, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          scene = freshScene();
+          const { page, name } = await open("died-gone");
+          try {
+            await page.goto(
+              `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
+            );
+            const box = page.getByRole("textbox", { name: "Message" });
+            await box.click();
+            await box.fill(DIED_GONE_ASKED);
+            await page.getByRole("button", { name: "Send message" }).click();
+            await page.getByText(DONE).first().waitFor({ timeout: 15_000 });
+            // How the carrying run ended is asked once the page has heard the turn was let go.
+            await page
+              .waitForResponse(
+                (response) =>
+                  /\/conversations\/[^/]+\/runs\/carried-on$/.test(
+                    new URL(response.url()).pathname,
+                  ),
+                { timeout: 15_000 },
+              )
+              .catch(() => undefined);
+            await page
+              .getByRole("button", { name: "Stop the Bot" })
+              .waitFor({ state: "detached", timeout: 15_000 });
+            await shoot(page, name("1-answered"));
+            expect(await page.getByTestId("transcript-stopped").count()).toBe(
+              0,
+            );
+            expect(
+              await page
+                .getByRole("button", { name: "Carry on", exact: true })
+                .count(),
+            ).toBe(0);
+            expect(await page.getByText(DIED_PART).count()).toBe(0);
             expect(scene.runs).toHaveLength(1);
             await fits(page);
           } finally {

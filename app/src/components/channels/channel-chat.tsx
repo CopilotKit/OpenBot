@@ -2985,6 +2985,8 @@ export function ChannelChat({
             conversationId: channel.id,
             stopped: stoppedSince(stops),
             onHeld: setHeldTurn,
+            // The run cut off here, as this browser heard it start: any newer one carried the turn.
+            cut: heardRunId,
           });
           try {
             if (held.state === "going") {

@@ -214,7 +214,10 @@ export type HeldTurn =
  * carried the turn to its answer took 0.6 s, between two of the page's asks five seconds apart. The
  * page heard the turn let go with no run going and said it was interrupted, under the answer. So when
  * the server lets the turn go, the last run it names is asked about: one newer than the run the page
- * was waiting after is the run that carried the turn on.
+ * was waiting after is the run that carried the turn on. In the same test the carrying run had come
+ * and gone before the page looked at all, while it was still asking how the run cut off here ended;
+ * so the run the turn was cut off in (`cut`), not whatever ran last when the page started waiting,
+ * is what a newer run is told from.
  */
 export async function awaitHeldTurn({
   conversationId,
@@ -223,6 +226,7 @@ export async function awaitHeldTurn({
   ask = askRunGoing,
   work = conversationWorkNow,
   wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  cut = null,
 }: {
   conversationId: string;
   stopped: () => boolean;
@@ -231,12 +235,20 @@ export async function awaitHeldTurn({
   ask?: typeof askRunGoing;
   work?: (conversationId: string) => Promise<readonly ChannelWork[] | null>;
   wait?: (ms: number) => Promise<void>;
+  /**
+   * The run this page's turn was cut off in, when the page heard it start. Any other run the server
+   * names as the thread's last since is one that carried the turn on, however soon it ended.
+   */
+  cut?: string | null;
 }): Promise<HeldTurn> {
   const NONE = { state: "none" } as const;
   let held = false;
   let unanswered = 0;
-  // The last run the server named when the page started waiting: the run that was cut off, or before.
-  let before: string | null | undefined;
+  /*
+   * The run a newer one is told from: the one the turn was cut off in, or, when the page never heard
+   * it start, the last run the server named when the page started waiting.
+   */
+  let before: string | null | undefined = cut ?? undefined;
   for (let waitMs = HELD_FIRST_LOOK_MS; ; ) {
     if (stopped()) return NONE;
     const going = await ask(conversationId);
@@ -251,8 +263,13 @@ export async function awaitHeldTurn({
       unanswered = 0;
       const turn = now.find(isTurnWork);
       if (!turn) {
-        if (!held || stopped()) return NONE;
-        // Let go: asked once more, as the run that carried it may have ended since the last look.
+        /*
+         * Not held (any more): asked once more, as the run that carried it may have ended since the
+         * last look, or before the page looked at all, while it was still asking about the run cut
+         * off here. Only against the run it was cut off in when the page never saw it held: a run
+         * named when the page started waiting may itself be the one that carried it.
+         */
+        if (stopped() || (!held && !cut)) return NONE;
         const after = await ask(conversationId);
         if (after.liveness === "live") return { state: "going" };
         const last = after.lastRun?.id;
