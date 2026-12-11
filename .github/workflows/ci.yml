@@ -1761,7 +1761,8 @@ jobs:
   # What a push to a pull request costs, priced from the workflow files with each leg at its job's
   # budget (scripts/ci-budget.ts): over `pull request cost` in .github/ci-budgets.json, or over any
   # other limit there, fails, so a change that adds a job, a leg or a slower budget cannot merge.
-  # Every event, on its own runner beside the others (it needs nothing), and no API request.
+  # Every event, on its own runner beside the others (it needs nothing), and no API request but the
+  # required-checks step's on main.
   budget:
     name: budget (cost of a push)
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
@@ -1780,6 +1781,17 @@ jobs:
       # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions.
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun scripts/ci-budget.ts
+      # On main only: .github/required-checks.json (the checks main requires, and the workflows
+      # whose failure stops a pull request's checks) still matches the ruleset that requires them
+      # (scripts/required-checks.ts). The ruleset changes in the repository's settings, not in a
+      # pull request, so a pull request never runs it. One API request.
+      - name: The required checks match main's ruleset
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # "main: required checks".
+          RULESET_ID: "28439267"
+        run: bun scripts/required-checks.ts check
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
