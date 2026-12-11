@@ -34,7 +34,10 @@
  * lock refresh refuses it (scripts/model-compat.ts `lock --lifecycle`) the day it is retired.
  *
  *   bun scripts/model-lifecycle.ts [--env-file .env] [--out lifecycle.json] [--summary file.md]
- *     [--listed] [--exit-zero]
+ *     [--listed] [--exit-zero] [--lock another-model-lock.json ...]
+ *
+ * --lock adds another model lock in the same format, whose verified models are shipped too: the
+ * backend runs this against its built-in agent's `server/model-lock.json`.
  *
  * --listed also classifies every chat model each provider lists, for the lock refresh: a model the
  * check's grandfathered key still gets an answer from is refused when its provider has retired it.
@@ -121,7 +124,14 @@ export function providerOfModel(
   return provider ? { provider, id } : undefined;
 }
 
-export function shippedModels(root: string = ROOT): Shipped[] {
+/**
+ * Every model ID OpenBot ships. `locks` are more model locks in the same format, such as the
+ * backend's `server/model-lock.json` for the built-in agent, whose verified models are shipped too.
+ */
+export function shippedModels(
+  root: string = ROOT,
+  locks: readonly string[] = [],
+): Shipped[] {
   const found = new Map<string, Shipped>();
   const add = (
     provider: LockProvider,
@@ -137,13 +147,13 @@ export function shippedModels(root: string = ROOT): Shipped[] {
     found.set(key, row);
   };
 
-  const lock = JSON.parse(
-    readFileSync(join(root, "shared/model-lock.json"), "utf8"),
-  ) as ModelLock;
-  for (const [engine, entry] of Object.entries(lock.engines))
-    for (const [provider, pair] of Object.entries(entry.providers))
-      for (const id of pair?.verified ?? [])
-        add(provider as LockProvider, id, `model lock: ${engine}`, false);
+  for (const path of [join(root, "shared/model-lock.json"), ...locks]) {
+    const lock = JSON.parse(readFileSync(path, "utf8")) as ModelLock;
+    for (const [engine, entry] of Object.entries(lock.engines))
+      for (const [provider, pair] of Object.entries(entry.providers))
+        for (const id of pair?.verified ?? [])
+          add(provider as LockProvider, id, `model lock: ${engine}`, false);
+  }
 
   const spec = JSON.parse(
     readFileSync(join(root, "shared/model-providers.json"), "utf8"),
@@ -755,11 +765,12 @@ export async function run(options: {
   envFile?: string;
   listed?: boolean;
   now?: number;
+  locks?: readonly string[];
 }): Promise<Report> {
   const now = options.now ?? Date.now();
   const keys = readKeys(options.envFile);
   const scrub = scrubber(keys);
-  const shipped = shippedModels();
+  const shipped = shippedModels(ROOT, options.locks);
   const notes: string[] = [];
   const errors: string[] = [];
   const rows: Row[] = [];
@@ -922,9 +933,11 @@ if (import.meta.main) {
   let alert: string | undefined;
   let listed = false;
   let exitZero = false;
+  const locks: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === "--env-file") envFile = argv[++i];
+    else if (flag === "--lock") locks.push(argv[++i]);
     else if (flag === "--out") out = argv[++i];
     else if (flag === "--summary") summary = argv[++i];
     else if (flag === "--alert") alert = argv[++i];
@@ -932,7 +945,7 @@ if (import.meta.main) {
     else if (flag === "--exit-zero") exitZero = true;
     else throw new Error(`Unknown option ${flag}`);
   }
-  const report = await run({ envFile, listed });
+  const report = await run({ envFile, listed, locks });
   const markdown = renderReport(report);
   // `retired` is what `bun scripts/model-compat.ts lock --lifecycle <out>` refuses.
   if (out)

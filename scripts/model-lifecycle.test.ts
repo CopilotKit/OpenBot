@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { retiredByProvider } from "./model-compat";
 import {
@@ -235,6 +236,34 @@ test("every model ID OpenBot ships is collected, defaults marked", () => {
       w.startsWith("model lock: "),
     ),
   ).toBe(true);
+});
+
+test("another model lock's verified models are shipped too (the backend's built-in agent)", () => {
+  // The backend's server/model-lock.json, in the same format, as it stood on 2026-12-11: still
+  // verifying models OpenAI shut down that day.
+  const dir = mkdtempSync(join(tmpdir(), "model-lifecycle-"));
+  const extra = join(dir, "model-lock.json");
+  writeFileSync(
+    extra,
+    JSON.stringify({
+      checkedAt: "2026-11-20",
+      engines: {
+        openbot: {
+          clients: {},
+          providers: { openai: { verified: ["o3-pro"], refused: {} } },
+        },
+      },
+    }),
+  );
+  try {
+    const find = (shipped: ReturnType<typeof shippedModels>) =>
+      shipped.find((one) => one.provider === "openai" && one.id === "o3-pro");
+    expect(find(shippedModels(ROOT, [extra]))?.where).toContain(
+      "model lock: openbot",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("each source file named for defaults still holds one", () => {
