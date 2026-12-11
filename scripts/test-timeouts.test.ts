@@ -3,11 +3,14 @@
  * (scripts/test-timeouts.ts): bun's default of 5 seconds a test is sized for work in one process,
  * and a busy runner tipped scripts/ci-fast-path.test.ts over it at 5,003 ms.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { missingTimeout, missingTimeouts } from "./test-timeouts";
+
+// It runs git and parses every test file in the tree (3.6 s on a laptop): its own rule applies.
+setDefaultTimeout(30_000);
 
 const dir = mkdtempSync(join(tmpdir(), "openbot-test-timeouts-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

@@ -21,7 +21,8 @@
     "scripts/flaky-tests.ts",
     "scripts/real-clock-bounds.ts",
     "scripts/ci-affected.ts",
-    "scripts/fake-gh-runs.ts"
+    "scripts/fake-gh-runs.ts",
+    "scripts/required-checks.ts"
   ],
   "pending": {
     "scripts/real-clock-bounds.ts": 3401,

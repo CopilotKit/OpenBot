@@ -22,6 +22,7 @@ import {
   botSettings,
   providerSpec,
 } from "../../../shared/model-providers";
+import { reasoningTagsFetch } from "../../../shared/reasoning-tags";
 import { signingFetch } from "./gemini-signatures";
 import { progressReminder } from "./progress-reminder";
 import { withPromptCache } from "./prompt-cache";
@@ -96,11 +97,17 @@ async function buildModel(runPass?: RunPass) {
         ? apiKeyOrPlaceholder(process.env[spec.keyVariable])
         : undefined),
     // A compatible address may stream tool calls without the index the SDK requires
-    // (tool-call-index.ts), and may serve Gemini, which refuses a handed-back call without its
-    // thought signature (gemini-signatures.ts). OpenAI's own Responses path needs neither. The
-    // run's pass is the innermost, so a call sent again after a renewal is the signed one.
+    // (tool-call-index.ts), may serve Gemini, which refuses a handed-back call without its
+    // thought signature (gemini-signatures.ts), and may serve a model that writes its reasoning
+    // into its answer text, as Gemma 4 does on Google's endpoint (shared/reasoning-tags.ts).
+    // OpenAI's own Responses path needs none of them. The run's pass is the innermost, so a call
+    // sent again after a renewal is the signed one.
     ...(compatible
-      ? { fetch: withDefaultToolCallIndexes(signingFetch(passing)) }
+      ? {
+          fetch: withDefaultToolCallIndexes(
+            reasoningTagsFetch(signingFetch(passing)),
+          ),
+        }
       : passing
         ? { fetch: passing }
         : {}),

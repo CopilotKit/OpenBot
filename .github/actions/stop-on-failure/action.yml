@@ -26,6 +26,14 @@ inputs:
       default (a standard runner), and the dispatch passes none.
     required: false
     default: ""
+  required:
+    description: >-
+      The calling repository's required checks (`{"checks": [{"context", "workflow", "job"}]}`, the
+      list its ruleset requires), read from the pull request's head through the API, so a sparse
+      checkout needs no copy of it. Only a failure in one of their workflows stops anything; a check
+      marked `"stops": false` is required but stops nothing.
+    required: false
+    default: .github/required-checks.json
 
 # Shared action: other repositories use this same file; change it here first. The
 # stop-on-failure-cascade and stop-on-failure-runs tests hold the workflows and this script to it,
@@ -37,11 +45,18 @@ inputs:
 # watcher workflow (ci-stop.yml) that held a runner for the whole of every pull request's checks,
 # polling for a failure.
 #
-# Any workflow's failure stops every workflow of the head, whichever failed first. The pull request
-# cannot merge on a red head, so whatever else is still running or queued on it is spent for
-# nothing. The runs are found by listing, not by a list of workflow files, so a new workflow is
-# stopped too. The one exception is OPT_OUT below: a workflow whose result is an outside system's
-# live state.
+# A required workflow's failure stops every workflow of the head, whichever failed first. The pull
+# request cannot merge on a red required check, so whatever else is still running or queued on it is
+# spent for nothing. The runs are found by listing, not by a list of workflow files, so a new
+# workflow is stopped too.
+#
+# Only a required workflow's failure stops anything: the workflow of a check the calling
+# repository's list names (`required`, .github/required-checks.json by default, the same list its
+# ruleset requires). An advisory workflow (a check against another repository's main, an outside
+# system's live state, anything not required) can fail without blocking a merge, so its failure
+# cancels nothing, and the start check ignores it. On 10 Dec 2026 an advisory check failed on every
+# pull request and cancelled the required end-to-end tests with it. A list that cannot be read makes
+# every workflow's failure stop the head, as this action did before the list.
 #
 # A run that only starts after the failure (GitHub created it late, or it was queued behind a
 # concurrency group) is stopped by its own first job: `at: start` looks at the head's other runs and
@@ -104,29 +119,28 @@ runs:
         STOP_RUNNER: ${{ inputs.runner }}
         # Seconds between the stop's two listings of the head's runs.
         RELIST_AFTER: "10"
-        # The workflows whose result is an outside system's live state (a model provider's), not
-        # this change's: their failure stops nothing and does not turn the head red, so a
-        # provider's outage never blocks a merge. They carry no stop, and the start check ignores
-        # their failures. And the release note, which reads the description, not the code: a note
-        # that is missing is fixed by an edit, which runs it alone, so it never stops CI. Every
-        # other workflow a pull request starts stops everything (the cascade test holds every one
-        # to one or the other).
-        OPT_OUT: .github/workflows/model-lock.yml .github/workflows/*-live.yml .github/workflows/release-note.yml
+        # The calling repository's required checks: only a failure in one of their workflows stops
+        # anything (one marked `"stops": false` excepted: the release note, which reads the
+        # description, not the code, and is fixed by an edit that runs it alone).
+        REQUIRED: ${{ inputs.required }}
       run: |
         set -uo pipefail
-        set -f # OPT_OUT's globs are matched against paths, never expanded against files
         workflow=".github/workflows/${WORKFLOW_REF#*/.github/workflows/}"
         workflow="${workflow%%@*}"
-        opted_out() {
-          local pattern
-          for pattern in $OPT_OUT; do
-            # shellcheck disable=SC2254 # the list's entries are globs
-            case "$1" in $pattern) return 0 ;; esac
-          done
-          return 1
+        # The workflows that stop, from the list as the pull request's head has it. A list that
+        # cannot be read, or holds no checks, makes every workflow one that stops.
+        stopping=$(gh api "repos/$REPOSITORY/contents/$REQUIRED?ref=$HEAD_SHA" \
+          -H "Accept: application/vnd.github.raw+json" 2>/dev/null \
+          | jq -ce '[.checks[] | select(.stops != false) | .workflow] | select(length > 0)' 2>/dev/null) || stopping=""
+        if [ -z "$stopping" ]; then
+          echo "::warning::Could not read the required checks ($REQUIRED), so every workflow's failure stops the pull request's checks."
+        fi
+        # Advisory: a workflow a readable list does not name as one that stops.
+        advisory() {
+          [ -n "$stopping" ] && ! jq -e --arg file "${1#.github/workflows/}" 'index($file) != null' <<< "$stopping" >/dev/null 2>&1
         }
-        if opted_out "$workflow"; then
-          echo "::notice::$workflow is on the stop's opt-out list (an outside system's live state), so it stops nothing."
+        if [ "$AT" != start ] && advisory "$workflow"; then
+          echo "::notice::$workflow is advisory (no required check of $REQUIRED stops on it), so its failure stops nothing."
           exit 0
         fi
         # This pull request's other runs, every workflow and every status (queued, waiting, pending,
@@ -162,8 +176,8 @@ runs:
             # Not this workflow's own other runs: one this run replaced (a re-run, a label) was
             # cancelled by it, not failed.
             [ -n "${id:-}" ] && [ "$path" != "$workflow" ] || continue
-            # Nor a workflow on the opt-out list: its failure is not this change's.
-            opted_out "$path" && continue
+            # Nor an advisory workflow: its failure stops nothing.
+            advisory "$path" && continue
             # A job that failed, or has a failed step (a stopped job is recorded as cancelled, its
             # failed step as failed). A cancelled step is never a failure: a newer push, or a stop.
             # Nor is `verify`, which runs always() and reports a cancelled run red.

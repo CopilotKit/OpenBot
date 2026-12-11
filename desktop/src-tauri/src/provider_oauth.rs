@@ -51,6 +51,12 @@ const CLOUDFLARE_PORTS: [u16; 3] = [47823, 47824, 47825];
 const CLOUDFLARE_CLIENT_ID: &str = "3c01c6ce4175c6d14165de77a18fc1d0";
 const CLOUDFLARE_UNREGISTERED: &str =
     "Cloudflare sign-in isn't set up in this version of OpenBot. Choose another provider.";
+/// A provider that stops a sign-in on its own side: said in OpenBot's words, with the one press that
+/// carries on from where the person is (the sign-in button, which starts a new one). Never the
+/// provider's own text or a status number. The server says the same for its own sign-ins.
+const GROK_REFUSED_AT_START: &str = "Grok didn't start a sign-in. Try again in a moment.";
+const GROK_STOPPED: &str = "Grok stopped this sign-in. Sign in again here to get a new code.";
+const CLOUDFLARE_STOPPED: &str = "Cloudflare stopped this sign-in. Sign in again here.";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -141,16 +147,9 @@ fn response_json(response: reqwest::blocking::Response) -> Result<serde_json::Va
     let value: serde_json::Value = response
         .json()
         .map_err(|_| "The provider returned an unreadable sign-in response.".to_string())?;
+    // Said in OpenBot's words, as the server says it: never the provider's own text or a status.
     if !status.is_success() {
-        return Err(format!(
-            "Provider sign-in failed ({}): {}",
-            status.as_u16(),
-            value
-                .get("error_description")
-                .or_else(|| value.get("error"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("request refused")
-        ));
+        return Err(GROK_REFUSED_AT_START.into());
     }
     Ok(value)
 }
@@ -379,11 +378,7 @@ fn cloudflare_tokens(
     if !status.is_success() {
         return Err(match body.get("error").and_then(|v| v.as_str()) {
             Some("invalid_client") => CLOUDFLARE_UNREGISTERED.into(),
-            _ => format!(
-                "Cloudflare sign-in failed ({}): {}. Sign in again.",
-                status.as_u16(),
-                refusal_reason(&body)
-            ),
+            _ => CLOUDFLARE_STOPPED.into(),
         });
     }
     // Without a refresh token the session would end with its first access token, about an hour in.
@@ -455,12 +450,24 @@ fn cloudflare_account(api: &str, access_token: &str) -> Result<String, String> {
     }
 }
 
-/// The platform's reason for a refusal, as RFC 6749 §5.2 has it say it.
-fn refusal_reason(body: &serde_json::Value) -> &str {
-    body.get("error_description")
-        .or_else(|| body.get("error"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("request refused")
+/// What xAI's answer to an unapproved device code poll means (RFC 8628 §3.5).
+#[derive(Debug, PartialEq)]
+enum XaiPoll {
+    Wait,
+    SlowDown,
+    /// Over, with what to say: in OpenBot's words, whatever xAI sent.
+    Stop(&'static str),
+}
+
+fn xai_poll(body: &serde_json::Value) -> XaiPoll {
+    match body.get("error").and_then(|v| v.as_str()) {
+        Some("authorization_pending") => XaiPoll::Wait,
+        Some("slow_down") => XaiPoll::SlowDown,
+        Some("access_denied") => XaiPoll::Stop("Grok sign-in was not approved."),
+        Some("expired_token") => XaiPoll::Stop("Grok sign-in expired. Try signing in again."),
+        // xAI ended it on its side, for a reason RFC 8628 doesn't name.
+        _ => XaiPoll::Stop(GROK_STOPPED),
+    }
 }
 
 /// Finish an xAI or Cloudflare sign-in and save its refreshable session in the private credential file.
@@ -654,22 +661,13 @@ fn finish_flow(flow: &Flow, pending: Pending) -> Result<(), String> {
                 if status.is_success() {
                     break body;
                 }
-                match body.get("error").and_then(|v| v.as_str()) {
-                    Some("authorization_pending") => continue,
-                    Some("slow_down") => {
+                match xai_poll(&body) {
+                    XaiPoll::Wait => continue,
+                    XaiPoll::SlowDown => {
                         interval = interval.saturating_add(5);
                         continue;
                     }
-                    Some("access_denied") => return Err("Grok sign-in was not approved.".into()),
-                    Some("expired_token") => {
-                        return Err("Grok sign-in expired. Try signing in again.".into())
-                    }
-                    _ => {
-                        return Err(format!(
-                            "Grok sign-in failed ({}). Try signing in again.",
-                            status.as_u16()
-                        ))
-                    }
+                    XaiPoll::Stop(said) => return Err(said.into()),
                 }
             };
             ("xai", client_id, XAI_SCOPE, tokens)
@@ -1105,6 +1103,21 @@ mod tests {
         assert_eq!(saved.provider, "xai");
         assert!(saved.expires_at > 0);
         assert_ne!(saved.proxy_token, saved.access_token);
+    }
+    #[test]
+    fn xai_poll_waits_only_on_its_waiting_answers_and_says_any_other_in_openbots_words() {
+        let answer = |error: &str| xai_poll(&serde_json::json!({ "error": error }));
+        // xAI's real waiting answer, read live (400 authorization_pending).
+        assert_eq!(answer("authorization_pending"), XaiPoll::Wait);
+        assert_eq!(answer("slow_down"), XaiPoll::SlowDown);
+        // Anything else xAI ends it with: said in OpenBot's words, never xAI's or a status.
+        for error in ["unauthorized_client", "invalid_grant", "server_error"] {
+            assert_eq!(answer(error), XaiPoll::Stop(GROK_STOPPED), "{error}");
+        }
+        assert_eq!(
+            xai_poll(&serde_json::json!({ "error_description": "Account suspended" })),
+            XaiPoll::Stop(GROK_STOPPED)
+        );
     }
     #[test]
     fn xai_tokens_accept_documented_missing_expiry() {

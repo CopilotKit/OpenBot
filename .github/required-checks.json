@@ -1,11 +1,16 @@
 {
-  "why": "The checks main's ruleset requires before a pull request merges, each the name of a job that runs on every pull request (scripts/required-checks.test.ts). With no merge queue, a check that runs only in a merge group is never required in practice: it never runs. Keep this list and the ruleset's required_status_checks the same.",
+  "why": "The checks main's ruleset requires before a pull request merges, each the name of a job that runs on every pull request (scripts/required-checks.test.ts). With no merge queue, a check that runs only in a merge group is never required in practice: it never runs. Keep this list and the ruleset's required_status_checks the same. A check marked \"stops\": false is required but its failure stops no other check (.github/actions/stop-on-failure): the release note reads the description, not the code, and an edit runs it alone.",
   "checks": [
-    { "context": "verify", "workflow": "ci.yml", "job": "verify" },
+    {
+      "context": "verify",
+      "workflow": "ci.yml",
+      "job": "verify"
+    },
     {
       "context": "release note",
       "workflow": "release-note.yml",
-      "job": "release-note"
+      "job": "release-note",
+      "stops": false
     }
   ]
 }
