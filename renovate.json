@@ -7,7 +7,7 @@
   "prBodyTemplate": "{{{header}}}{{{table}}}{{{warnings}}}{{{notes}}}\n\n## Changelog\n\nnone\n\n## Upstream release notes\n\n{{{changelogs}}}{{{configDescription}}}{{{controls}}}{{{footer}}}",
   "packageRules": [
     {
-      "description": "The shared preset turns on automerge for GitHub Actions, which makes Renovate rebase the branch every time main moves. main needs a review and dismisses it on every push, so the pull request never merged and ran full CI on every push to main: 1,087 rebases of one pull request in November. Rebase only on a conflict, touch the branch only inside the preset's schedule, and let GitHub's auto-merge put it in the merge queue once it has its review.",
+      "description": "The shared preset turns on automerge for GitHub Actions, which makes Renovate rebase the branch every time main moves. main needs a review and dismisses it on every push, so the pull request never merged and ran full CI on every push to main: 1,087 rebases of one pull request in November. Rebase only on a conflict, touch the branch only inside the preset's schedule, and let GitHub's auto-merge merge it once it has its review and its checks pass.",
       "matchManagers": ["github-actions"],
       "rebaseWhen": "conflicted",
       "updateNotScheduled": false,
@@ -30,7 +30,7 @@
       "enabled": false
     },
     {
-      "description": "One pull request a week that moves the CopilotKit packages and the Vercel AI SDK to their newest minor or patch release, three days old at least so we are never the first to take one, with bun.lock. Labelled full-ci so CI plans every job, and the merge queue runs everything again before it lands. Majors stay a decision for a person: ai 7 needs @ai-sdk/* 4 and code changes.",
+      "description": "One pull request a week that moves the CopilotKit packages and the Vercel AI SDK to their newest minor or patch release, three days old at least so we are never the first to take one, with bun.lock. Labelled full-ci so CI plans every job, and main's push runs everything again once it lands. Majors stay a decision for a person: ai 7 needs @ai-sdk/* 4 and code changes.",
       "matchManagers": ["bun"],
       "matchFileNames": [
         "package.json",

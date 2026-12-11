@@ -12,7 +12,7 @@
  *   with its reason;
  * - every ref the publish makes is made by `release refs`, the first job after `classify`, and
  *   every other job comes after it;
- * - the merge queue waits for a release's tag before a workflow change merges past it.
+ * - a pull request's `verify` waits for a release's tag before a workflow change merges past it.
  *
  * The second half runs scripts/release-refs.ts against a stand-in for `gh api` that answers as
  * GitHub does, the 403 included.
@@ -118,9 +118,9 @@ const BRANCH_READS: Record<
   // Starts the server repository's check of a candidate on that repository's own main, never in
   // the release's call of CI, which is a push.
   "ci.yml server": {
-    reason: "runs on a merge group or a pull request only",
+    reason: "runs on a pull request only",
     holds: (job) =>
-      /merge_group/.test(job.if ?? "") && !/'push'/.test(job.if ?? ""),
+      /pull_request/.test(job.if ?? "") && !/'push'/.test(job.if ?? ""),
   },
   // Cutting a release checks that the commit it starts from is on main. That is before the cut.
   "release.yml create": {
@@ -230,7 +230,7 @@ describe("the release's refs are made the moment its PR merges", () => {
       `bun scripts/release-refs.ts create "$GITHUB_SHA" "$\{refs[@]}"`,
     );
     expect(run).toContain('refs+=("refs/heads/main-images/$VERSION")');
-    // The tag goes last: the merge queue waits for it, so the other refs exist by then.
+    // The tag goes last: a pull request's `verify` waits for it, so the other refs exist by then.
     expect(run.lastIndexOf("refs+=(")).toBe(
       run.indexOf('refs+=("refs/tags/$VERSION")'),
     );
@@ -271,17 +271,21 @@ describe("the release's refs are made the moment its PR merges", () => {
   });
 });
 
-test("the merge queue holds a workflow change behind an untagged release", () => {
+test("a pull request's verify holds a workflow change behind an untagged release", () => {
   const verify = workflow("ci.yml").jobs.verify as Job;
   const step = (verify.steps ?? []).find((candidate) =>
     candidate.run?.includes("scripts/release-refs.ts freeze"),
   );
-  expect(step?.if).toBe("github.event_name == 'merge_group'");
+  expect(step?.if).toContain("github.event_name == 'pull_request'");
+  expect(step?.if ?? "").not.toContain("merge_group");
   expect(step?.run).toBe(
     'bun scripts/release-refs.ts freeze "$BASE_SHA" "$HEAD_SHA"',
   );
-  expect(step?.env?.BASE_SHA).toBe(`$\{{ github.event.merge_group.base_sha }}`);
-  expect(step?.env?.HEAD_SHA).toBe(`$\{{ github.event.merge_group.head_sha }}`);
+  // main's tip when the check runs, not the pull request's base, which is main when it was pushed:
+  // a release that merged since then is what a workflow change must wait behind.
+  expect(step?.env?.BASE_SHA).toBeTruthy();
+  expect(String(step?.env?.BASE_SHA)).not.toContain("pull_request.base");
+  expect(step?.env?.HEAD_SHA).toBe(`$\{{ github.sha }}`);
   // Room for the script's 10-minute wait.
   expect(verify["timeout-minutes"]).toBeGreaterThan(10);
 });
@@ -491,10 +495,11 @@ describe("release-refs.ts freeze", () => {
     const result = gh.run("freeze", RELEASE, CHANGE);
     expect(result.status).toBe(1);
     expect(result.out).toContain("release refs");
+    expect(result.out).not.toContain("queue");
     gh.done();
   });
 
-  test("a title that only looks like a release does not hold the queue", () => {
+  test("a title that only looks like a release does not hold a pull request", () => {
     const gh = behindRelease({
       pulls: {
         "3413": {

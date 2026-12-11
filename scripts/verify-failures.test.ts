@@ -52,7 +52,6 @@ function verify(results: string, fixture?: string) {
       HOME: process.env.HOME ?? work,
       RESULTS: results,
       CHANGES: "success",
-      QUEUE_RUN: "",
       REPOSITORY: "CopilotKit/OpenBot",
       RUN_ID: "1",
       RUN_ATTEMPT: "1",
@@ -137,7 +136,7 @@ describe("verify names what failed", () => {
     );
     expect(run.code).toBe(1);
     expect(run.errors).toEqual([
-      "No job failed: the run was cancelled from outside it, by a failure in another of the pull request's checks, a newer push, the merge queue or a person.",
+      "No job failed: the run was cancelled from outside it, by a failure in another of the pull request's checks, a newer push or a person.",
       "A required check reported cancelled",
     ]);
   });

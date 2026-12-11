@@ -38,7 +38,7 @@ import {
   pkg,
   policy,
   publishRun,
-  queueRun,
+  oldQueueRun,
   REPOSITORY,
   release,
   git as run,
@@ -192,7 +192,7 @@ test("a revert back to a tree CI passed reruns nothing", () => {
   write(repo, { "server/src/index.ts": "export const answer = 42;\n" });
   commit(repo, "Take the change back out");
   const { decision } = gate(repo, {
-    [released]: [queueRun({ head_sha: released })],
+    [released]: [ciRun({ head_sha: released })],
     [broke]: [ciRun({ head_sha: broke, conclusion: "failure" })],
   });
   expect(decision.mode).toBe("reuse");
@@ -207,7 +207,7 @@ test("the release commit's own passing run means nothing runs again", () => {
   const sha = release(repo, { "server/src/index.ts": "export const x = 1;\n" });
   const { decision } = gate(repo, {
     [parent]: [ciRun({ head_sha: parent })],
-    [sha]: [queueRun({ head_sha: sha })],
+    [sha]: [ciRun({ head_sha: sha })],
   });
   expect(decision.mode).toBe("reuse");
   expect(decision.baseline).toBe(sha);
@@ -427,7 +427,9 @@ test("a run marked success with a job that did not pass does not stand in", () =
 });
 
 // A pull request's run tests a merge of the PR, not the commit; another workflow tests something else.
-test("a run that is not main's CI, main's queue or a publish's checks at the commit does not count", () => {
+// With no merge queue, main's push run is the only run of ci.yml that tested main's tree: a run left
+// from the old queue may have skipped checks main's push then ran, so it is no proof either.
+test("a run that is not main's own CI push run or a publish's checks at the commit does not count", () => {
   const parent = "p".repeat(40);
   const jobsOf = () => GREEN_CI;
   for (const other of [
@@ -447,10 +449,10 @@ test("a run that is not main's CI, main's queue or a publish's checks at the com
     ).toBe("none");
   }
   expect(
-    ciAt([ciRun({ head_sha: parent })], parent, REPOSITORY, jobsOf).state,
-  ).toBe("passed");
+    ciAt([oldQueueRun({ head_sha: parent })], parent, REPOSITORY, jobsOf).state,
+  ).toBe("none");
   expect(
-    ciAt([queueRun({ head_sha: parent })], parent, REPOSITORY, jobsOf).state,
+    ciAt([ciRun({ head_sha: parent })], parent, REPOSITORY, jobsOf).state,
   ).toBe("passed");
   // The run deciding never stands in for itself.
   const own = ciRun({ head_sha: parent });
