@@ -16590,17 +16590,25 @@ mod relaunch_in_place_tests {
     #[test]
     fn every_restart_on_a_mac_opens_the_installed_bundle_once_openbot_has_exited() {
         let main = include_str!("main.rs");
-        let code = &main[..main.find("#[cfg(test)]\nmod relaunch_in_place_tests").unwrap()];
+        let code = &main[..main
+            .find("#[cfg(test)]\nmod relaunch_in_place_tests")
+            .unwrap()];
         for (restart, tauris) in [
             ("\nfn restart_into_update<", "app.restart()"),
-            ("\nfn open_again_after_quit<", "tauri::process::restart(&env)"),
+            (
+                "\nfn open_again_after_quit<",
+                "tauri::process::restart(&env)",
+            ),
         ] {
             let body = body(code, restart);
             let in_place = body
                 .find("if open_in_place_once_exited(")
                 .unwrap_or_else(|| panic!("{restart} opens the bundle once OpenBot has exited"));
             let fallback = body.find(tauris).unwrap();
-            assert!(in_place < fallback, "{restart}: Tauri's restart only as the fallback");
+            assert!(
+                in_place < fallback,
+                "{restart}: Tauri's restart only as the fallback"
+            );
             assert!(
                 body[..in_place].ends_with("#[cfg(target_os = \"macos\")]\n    "),
                 "{restart}"
@@ -16612,7 +16620,10 @@ mod relaunch_in_place_tests {
             ".request_restart()",
             "tauri::process::restart(",
         ] {
-            assert!(code.matches(tauris).count() <= 1, "{tauris} outside the two restarts");
+            assert!(
+                code.matches(tauris).count() <= 1,
+                "{tauris} outside the two restarts"
+            );
         }
         let helper = body(code, "\nfn open_in_place_once_exited(");
         assert!(helper.contains("relaunch::open_once_exited("));
@@ -16624,7 +16635,10 @@ mod relaunch_in_place_tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn outside_a_bundle_the_restart_is_left_to_tauri() {
-        assert!(!super::open_in_place_once_exited(&tauri::Env::default(), &[]));
+        assert!(!super::open_in_place_once_exited(
+            &tauri::Env::default(),
+            &[]
+        ));
     }
 }
 

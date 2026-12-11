@@ -83,10 +83,8 @@ mod tests {
 
     impl Scratch {
         fn new(name: &str) -> Self {
-            let folder = std::env::temp_dir().join(format!(
-                "openbot-relaunch-{name}-{}",
-                std::process::id()
-            ));
+            let folder = std::env::temp_dir()
+                .join(format!("openbot-relaunch-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&folder);
             std::fs::create_dir_all(&folder).unwrap();
             Self(folder.canonicalize().unwrap())
@@ -247,7 +245,11 @@ mod tests {
 
         let mut helper = open_once_exited(first, &bundle, &[], Path::new("/usr/bin/open")).unwrap();
         std::thread::sleep(Duration::from_millis(600));
-        assert_eq!(lines().len(), 1, "nothing opens while the first instance runs");
+        assert_eq!(
+            lines().len(),
+            1,
+            "nothing opens while the first instance runs"
+        );
 
         // The first instance exits; the second must start only after it, and stay the only one.
         std::fs::write(&stop, "").unwrap();
@@ -255,21 +257,30 @@ mod tests {
             lines().iter().any(|l| l == &format!("exit {first}"))
         });
         std::fs::remove_file(&stop).unwrap();
-        let started_again =
-            |l: &String| l.starts_with("start ") && *l != format!("start {first}");
+        let started_again = |l: &String| l.starts_with("start ") && *l != format!("start {first}");
         let mut most = 0;
         let until = Instant::now() + Duration::from_secs(20);
         while !lines().iter().any(started_again) {
             most = most.max(instances());
-            assert!(Instant::now() < until, "the second instance never started: {:?}", lines());
+            assert!(
+                Instant::now() < until,
+                "the second instance never started: {:?}",
+                lines()
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(helper.wait().unwrap().success());
         most = most.max(instances());
         let order = lines();
-        let exited = order.iter().position(|l| l == &format!("exit {first}")).unwrap();
+        let exited = order
+            .iter()
+            .position(|l| l == &format!("exit {first}"))
+            .unwrap();
         let second = order.iter().position(started_again).unwrap();
-        assert!(exited < second, "the second started before the first exited: {order:?}");
+        assert!(
+            exited < second,
+            "the second started before the first exited: {order:?}"
+        );
         assert!(most <= 1, "LaunchServices listed {most} instances at once");
 
         // Stop the second instance, and leave nothing running.
