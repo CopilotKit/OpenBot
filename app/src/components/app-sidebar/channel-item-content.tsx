@@ -132,9 +132,26 @@ export function ChannelItemContent({
       {lastMessageAt}
     </span>
   ) : null;
-  const caret = revealing ? (
-    <span className="ml-0.5 inline-block h-3 w-px translate-y-px bg-foreground/70 align-middle" />
-  ) : null;
+  /*
+   * THE NAME AS DRAWN, AND THE NAME AS SAID. While a new name types in, the letters landing so far
+   * and the caret are drawn only (`aria-hidden`), and the whole name is what a screen reader reads,
+   * as Motion's own Typewriter labels itself with its full text: read mid-reveal, the row's name was
+   * a fragment ("Typical"), and a reveal that stopped short left the row named that for good.
+   */
+  const titleText =
+    revealing || displayedTitle !== title ? (
+      <>
+        <span className="sr-only">{title}</span>
+        <span aria-hidden="true" data-slot="typed-title">
+          {displayedTitle}
+          {revealing ? (
+            <span className="ml-0.5 inline-block h-3 w-px translate-y-px bg-foreground/70 align-middle" />
+          ) : null}
+        </span>
+      </>
+    ) : (
+      title
+    );
 
   if (view === "compact") {
     return (
@@ -174,8 +191,7 @@ export function ChannelItemContent({
                 className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
                 title={title}
               >
-                {displayedTitle}
-                {caret}
+                {titleText}
               </span>
               {time}
               {imported}
@@ -196,8 +212,7 @@ export function ChannelItemContent({
               className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
               title={title}
             >
-              {displayedTitle}
-              {caret}
+              {titleText}
             </span>
             {time}
             {imported}
@@ -240,8 +255,7 @@ export function ChannelItemContent({
           className={`mt-px truncate ${emphasis === "thread" ? primaryText : secondaryText}`}
           title={title}
         >
-          {displayedTitle}
-          {caret}
+          {titleText}
         </div>
       </div>
     </div>

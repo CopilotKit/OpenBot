@@ -68,6 +68,8 @@ const RELEASE_ONLY: Record<string, string> = {
     "attaches the release's own installers to its GitHub release",
   "scripts/release-main-images.sh":
     "moves main back to main's images once the release is out",
+  "scripts/bot-pr-checks.ts":
+    "starts the checks of a pull request the release itself opened; scripts/bot-pr-checks.test.ts holds it on every pull request",
   "desktop/scripts/cli-bundle.ts":
     "bundles the release's CLI for its image list; desktop.yml builds it on a pull request",
   "scripts/release-signed-at-cut.ts":
