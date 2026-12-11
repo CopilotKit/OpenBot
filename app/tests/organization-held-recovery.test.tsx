@@ -58,7 +58,7 @@ function pathOf(page: Page): string {
   return new URL(page.url()).pathname;
 }
 
-describe.skipIf(!asked)("a hold longer than one Retry-After", () => {
+describe.concurrent.skipIf(!asked)("a hold longer than one Retry-After", () => {
   for (const engine of engines)
     for (const hold of HOLDS)
       for (const look of LOOKS) {

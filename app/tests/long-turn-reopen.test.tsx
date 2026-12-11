@@ -1296,7 +1296,7 @@ async function newPage(engine: string): Promise<Page> {
   return page;
 }
 
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "a conversation with one very long turn, opened again",
   () => {
     for (const engine of engines) {
@@ -1357,177 +1357,183 @@ describe.skipIf(!asked)(
  * - the turn's line, opened while it runs, lists the steps taken so far;
  * - and the answer is on screen once the turn ends.
  */
-describe.skipIf(!asked)("a very long turn, followed while it runs", () => {
-  for (const engine of engines) {
-    test(`keeps its page the same size however many steps it takes, and shows its answer, in ${engine}`, async () => {
-      startRunning();
-      const page = await newPage(engine);
-      let crashed = "";
-      page.on("crash", () => {
-        crashed = "The page crashed following the turn.";
-      });
-      const memory = watchMemory(engine);
-      let most = 0;
-      let heldBytes: number | null = null;
-      const sizes: { at: string; elements: number; peakMiB: number }[] = [];
-      const measure = async (at: string) => {
-        if (crashed) return;
-        const { elements } = await pageSize(page);
-        most = Math.max(most, elements);
-        sizes.push({
-          at,
-          elements,
-          peakMiB: Math.round(memory.peak() / 1024 ** 2),
+describe.concurrent.skipIf(!asked)(
+  "a very long turn, followed while it runs",
+  () => {
+    for (const engine of engines) {
+      test(`keeps its page the same size however many steps it takes, and shows its answer, in ${engine}`, async () => {
+        startRunning();
+        const page = await newPage(engine);
+        let crashed = "";
+        page.on("crash", () => {
+          crashed = "The page crashed following the turn.";
         });
-      };
-      try {
-        await page.goto(`${origin()}/channel/running-turn`);
-        // Until the join has heard what is stored and listens for the rest, as the Bot goes on.
-        const listening = Date.now() + 60_000;
-        while (running.open.size === 0 && !crashed && Date.now() < listening)
-          await Bun.sleep(100);
-        expect(crashed).toBe("");
-        expect(running.open.size).toBeGreaterThan(0);
-        await measure("opened");
-        await runTheRest([
-          [0.25, () => measure("a quarter")],
-          [0.5, () => measure("half")],
-          [0.75, () => measure("three quarters")],
-          [
-            0.95,
-            async () => {
-              await measure("near the end");
-              await shoot(page, `following-${engine}`);
-              // What the page holds of the turn, its garbage collected (Chromium's DevTools protocol).
-              if (engine === "chromium") {
-                const devtools = await page.context().newCDPSession(page);
-                await devtools.send("HeapProfiler.collectGarbage");
-                heldBytes = (await devtools.send("Runtime.getHeapUsage"))
-                  .usedSize;
-                await devtools.detach();
-              }
-              // The turn's line, opened while it runs: the steps it has taken, every one.
-              await page
-                .getByRole("region", { name: "Messages" })
-                .locator("[data-slot=worked-for] > * > details > summary")
-                .first()
-                .click();
-              await page.waitForFunction(
-                () =>
-                  document.querySelectorAll(
-                    "[data-slot=worked-for] details[open] li",
-                  ).length > 100,
-                undefined,
-                { timeout: 15_000 },
-              );
-              await shoot(page, `following-opened-${engine}`);
-            },
-          ],
-        ]);
-        await answerShown(page, RUNNING_NEWEST, 30_000);
-        await shoot(page, `followed-${engine}`);
-        const peak = memory.stop();
-        console.log(
-          `${engine}, followed: ${sizes.map((each) => `${each.at} ${each.elements} (peak so far ${each.peakMiB} MiB)`).join(", ")} elements; renderer peak ${(peak / 1024 ** 2).toFixed(0)} MiB${heldBytes === null ? "" : `; JavaScript held near the end ${(heldBytes / 1024 ** 2).toFixed(0)} MiB`}`,
-        );
-        expect(crashed).toBe("");
-        expect(most).toBeLessThan(FOLLOW_MOST_ELEMENTS);
-        const half = sizes.find((each) => each.at === "half")?.elements ?? 0;
-        const nearEnd =
-          sizes.find((each) => each.at === "near the end")?.elements ?? 0;
-        expect(nearEnd - half).toBeLessThan(FOLLOW_MOST_GROWTH);
-        if (engine === "chromium")
-          expect(heldBytes ?? Number.POSITIVE_INFINITY).toBeLessThan(
-            FOLLOW_MOST_HEAP,
-          );
-        expect(peak).toBeLessThan(FOLLOW_MOST_MEMORY);
-      } finally {
-        memory.stop();
-        running.finished = true;
-        running.open.clear();
-        await page.close().catch(() => {});
-      }
-    }, 300_000);
-  }
-});
-
-describe.skipIf(!asked)("an ordinary conversation, opened again", () => {
-  for (const engine of engines) {
-    test(`shows its folded line, each step once it is opened, and each step's result once that is, in ${engine}`, async () => {
-      const page = await newPage(engine);
-      try {
-        await page.goto(`${origin()}/channel/short-turn`);
-        await answerShown(page, SHORT_NEWEST, 30_000);
-        const messages = page.getByRole("region", { name: "Messages" });
-        await expect(
-          messages.getByText(SHORT_NEWEST).isVisible(),
-        ).resolves.toBe(true);
-        // The turn's work, folded, as it always was: one line, its steps not shown.
-        const steps = messages.getByRole("list", { name: "Tool steps" });
-        const result = messages.getByText(SHORT_RESULT_WORDS).first();
-        await shoot(page, `ordinary-folded-${engine}`);
-        await expect(steps.isVisible()).resolves.toBe(false);
-        await messages.getByText("Worked through 2 steps").click();
-        // Opened, each step's line, and nothing a step got back until it is opened.
-        await steps.waitFor({ timeout: 5_000 });
-        // Drawn at rest, as history: not faded or slid in as a row arriving live does.
-        await expect(
-          page.evaluate(() => {
-            const rows = [
-              ...document.querySelectorAll(
-                "[data-slot=worked-for] [data-slot=message-arriving]",
-              ),
-            ];
-            return (
-              rows.length > 0 &&
-              rows.every((row) => {
-                const style = getComputedStyle(row);
-                return (
-                  style.opacity === "1" &&
-                  (style.transform === "none" ||
-                    style.transform === "matrix(1, 0, 0, 1, 0, 0)")
+        const memory = watchMemory(engine);
+        let most = 0;
+        let heldBytes: number | null = null;
+        const sizes: { at: string; elements: number; peakMiB: number }[] = [];
+        const measure = async (at: string) => {
+          if (crashed) return;
+          const { elements } = await pageSize(page);
+          most = Math.max(most, elements);
+          sizes.push({
+            at,
+            elements,
+            peakMiB: Math.round(memory.peak() / 1024 ** 2),
+          });
+        };
+        try {
+          await page.goto(`${origin()}/channel/running-turn`);
+          // Until the join has heard what is stored and listens for the rest, as the Bot goes on.
+          const listening = Date.now() + 60_000;
+          while (running.open.size === 0 && !crashed && Date.now() < listening)
+            await Bun.sleep(100);
+          expect(crashed).toBe("");
+          expect(running.open.size).toBeGreaterThan(0);
+          await measure("opened");
+          await runTheRest([
+            [0.25, () => measure("a quarter")],
+            [0.5, () => measure("half")],
+            [0.75, () => measure("three quarters")],
+            [
+              0.95,
+              async () => {
+                await measure("near the end");
+                await shoot(page, `following-${engine}`);
+                // What the page holds of the turn, its garbage collected (Chromium's DevTools protocol).
+                if (engine === "chromium") {
+                  const devtools = await page.context().newCDPSession(page);
+                  await devtools.send("HeapProfiler.collectGarbage");
+                  heldBytes = (await devtools.send("Runtime.getHeapUsage"))
+                    .usedSize;
+                  await devtools.detach();
+                }
+                // The turn's line, opened while it runs: the steps it has taken, every one.
+                await page
+                  .getByRole("region", { name: "Messages" })
+                  .locator("[data-slot=worked-for] > * > details > summary")
+                  .first()
+                  .click();
+                await page.waitForFunction(
+                  () =>
+                    document.querySelectorAll(
+                      "[data-slot=worked-for] details[open] li",
+                    ).length > 100,
+                  undefined,
+                  { timeout: 15_000 },
                 );
-              })
+                await shoot(page, `following-opened-${engine}`);
+              },
+            ],
+          ]);
+          await answerShown(page, RUNNING_NEWEST, 30_000);
+          await shoot(page, `followed-${engine}`);
+          const peak = memory.stop();
+          console.log(
+            `${engine}, followed: ${sizes.map((each) => `${each.at} ${each.elements} (peak so far ${each.peakMiB} MiB)`).join(", ")} elements; renderer peak ${(peak / 1024 ** 2).toFixed(0)} MiB${heldBytes === null ? "" : `; JavaScript held near the end ${(heldBytes / 1024 ** 2).toFixed(0)} MiB`}`,
+          );
+          expect(crashed).toBe("");
+          expect(most).toBeLessThan(FOLLOW_MOST_ELEMENTS);
+          const half = sizes.find((each) => each.at === "half")?.elements ?? 0;
+          const nearEnd =
+            sizes.find((each) => each.at === "near the end")?.elements ?? 0;
+          expect(nearEnd - half).toBeLessThan(FOLLOW_MOST_GROWTH);
+          if (engine === "chromium")
+            expect(heldBytes ?? Number.POSITIVE_INFINITY).toBeLessThan(
+              FOLLOW_MOST_HEAP,
             );
-          }),
-        ).resolves.toBe(true);
-        await expect(steps.locator(":scope > li").count()).resolves.toBe(2);
-        await expect(result.isVisible()).resolves.toBe(false);
-        await shoot(page, `ordinary-opened-${engine}`);
-        // A step opened: what it got back, cut short with Show all under it.
-        const first = steps.locator(":scope > li").first();
-        const line = first.locator("summary").getByText("Get transcript");
-        await line.click();
-        await result.waitFor({ timeout: 5_000 });
-        // Cut to its box (`max-h-40`, 160 px), all of it once Show all is pressed.
-        const box = async () =>
-          (await result.evaluate((said) => {
-            const cut = said.closest(".relative");
-            return cut ? cut.getBoundingClientRect().height : 0;
-          })) ?? 0;
-        expect(await box()).toBeLessThanOrEqual(161);
-        await shoot(page, `ordinary-step-cut-${engine}`);
-        await first
-          .getByRole("button", { name: "Show all" })
-          .click({ timeout: 5_000 });
-        await page.waitForFunction(
-          (words) =>
-            [...document.querySelectorAll("p")]
-              .filter((p) => p.textContent === words)
-              .some((p) => (p.closest(".relative")?.clientHeight ?? 0) > 400),
-          SHORT_RESULT_WORDS,
-          { timeout: 5_000 },
-        );
-        await shoot(page, `ordinary-step-open-${engine}`);
-        // Folded and opened again, the step keeps what the person opened in it: all of it.
-        await line.click();
-        await expect(result.isVisible()).resolves.toBe(false);
-        await line.click();
-        await result.waitFor({ timeout: 5_000 });
-        expect(await box()).toBeGreaterThan(400);
-      } finally {
-        await page.close();
-      }
-    }, 120_000);
-  }
-});
+          expect(peak).toBeLessThan(FOLLOW_MOST_MEMORY);
+        } finally {
+          memory.stop();
+          running.finished = true;
+          running.open.clear();
+          await page.close().catch(() => {});
+        }
+      }, 300_000);
+    }
+  },
+);
+
+describe.concurrent.skipIf(!asked)(
+  "an ordinary conversation, opened again",
+  () => {
+    for (const engine of engines) {
+      test(`shows its folded line, each step once it is opened, and each step's result once that is, in ${engine}`, async () => {
+        const page = await newPage(engine);
+        try {
+          await page.goto(`${origin()}/channel/short-turn`);
+          await answerShown(page, SHORT_NEWEST, 30_000);
+          const messages = page.getByRole("region", { name: "Messages" });
+          await expect(
+            messages.getByText(SHORT_NEWEST).isVisible(),
+          ).resolves.toBe(true);
+          // The turn's work, folded, as it always was: one line, its steps not shown.
+          const steps = messages.getByRole("list", { name: "Tool steps" });
+          const result = messages.getByText(SHORT_RESULT_WORDS).first();
+          await shoot(page, `ordinary-folded-${engine}`);
+          await expect(steps.isVisible()).resolves.toBe(false);
+          await messages.getByText("Worked through 2 steps").click();
+          // Opened, each step's line, and nothing a step got back until it is opened.
+          await steps.waitFor({ timeout: 5_000 });
+          // Drawn at rest, as history: not faded or slid in as a row arriving live does.
+          await expect(
+            page.evaluate(() => {
+              const rows = [
+                ...document.querySelectorAll(
+                  "[data-slot=worked-for] [data-slot=message-arriving]",
+                ),
+              ];
+              return (
+                rows.length > 0 &&
+                rows.every((row) => {
+                  const style = getComputedStyle(row);
+                  return (
+                    style.opacity === "1" &&
+                    (style.transform === "none" ||
+                      style.transform === "matrix(1, 0, 0, 1, 0, 0)")
+                  );
+                })
+              );
+            }),
+          ).resolves.toBe(true);
+          await expect(steps.locator(":scope > li").count()).resolves.toBe(2);
+          await expect(result.isVisible()).resolves.toBe(false);
+          await shoot(page, `ordinary-opened-${engine}`);
+          // A step opened: what it got back, cut short with Show all under it.
+          const first = steps.locator(":scope > li").first();
+          const line = first.locator("summary").getByText("Get transcript");
+          await line.click();
+          await result.waitFor({ timeout: 5_000 });
+          // Cut to its box (`max-h-40`, 160 px), all of it once Show all is pressed.
+          const box = async () =>
+            (await result.evaluate((said) => {
+              const cut = said.closest(".relative");
+              return cut ? cut.getBoundingClientRect().height : 0;
+            })) ?? 0;
+          expect(await box()).toBeLessThanOrEqual(161);
+          await shoot(page, `ordinary-step-cut-${engine}`);
+          await first
+            .getByRole("button", { name: "Show all" })
+            .click({ timeout: 5_000 });
+          await page.waitForFunction(
+            (words) =>
+              [...document.querySelectorAll("p")]
+                .filter((p) => p.textContent === words)
+                .some((p) => (p.closest(".relative")?.clientHeight ?? 0) > 400),
+            SHORT_RESULT_WORDS,
+            { timeout: 5_000 },
+          );
+          await shoot(page, `ordinary-step-open-${engine}`);
+          // Folded and opened again, the step keeps what the person opened in it: all of it.
+          await line.click();
+          await expect(result.isVisible()).resolves.toBe(false);
+          await line.click();
+          await result.waitFor({ timeout: 5_000 });
+          expect(await box()).toBeGreaterThan(400);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+    }
+  },
+);
