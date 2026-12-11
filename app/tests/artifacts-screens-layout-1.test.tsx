@@ -19,7 +19,10 @@ import { test } from "./renderer-crash";
 const asked = ownBrowsersAsked();
 withArtifactsBrowser(asked);
 
-describe.skipIf(!asked)("the artifact screens hold their layout", () => {
-  for (const layout of layoutPart(1))
-    test(layout.name, () => holdsItsLayout(layout), 60_000);
-});
+describe.concurrent.skipIf(!asked)(
+  "the artifact screens hold their layout",
+  () => {
+    for (const layout of layoutPart(1))
+      test(layout.name, () => holdsItsLayout(layout), 60_000);
+  },
+);

@@ -68,7 +68,7 @@ export const SHARDS = 3;
  * shard runs past the 8-minute job budget by its engine's recorded durations
  * (scripts/browser-timings.ts, `shardBudgets`): with three, Chromium's shards took 9 to 10 minutes.
  */
-export const WEBKIT_SHARDS = 6;
+export const WEBKIT_SHARDS = 8;
 
 const matcher = (...patterns: string[]) => {
   const globs = patterns.map((pattern) => new Bun.Glob(pattern));
@@ -658,9 +658,13 @@ const isModule = (path: string) => /\.(?:[cm]?[jt]sx?)$/.test(path);
  * one after another (scripts/test-timings.json, scripts/browser-timings/). The suite's files there run
  * side by side on 16 cores (scripts/ci-run-tests.ts, SUITE_PARALLEL), so up to one shard's share of
  * the whole suite (about 2,500 s over 5 shards) finishes no later than the sharded run; more, and
- * the shards are the faster way, so they run instead. The browser files there run one after another.
+ * the shards are the faster way, so they run instead. The browser files there run side by side as a
+ * shard runs them (scripts/ci-run-tests.ts, browserParallel), where a shard's recorded file-minutes
+ * pass about six to a minute (scripts/browser-timings.ts, RECORDED_MINUTES_PER_MINUTE): 720 s of
+ * them is about two minutes, under one shard's test step. One after another, as they ran before,
+ * the budget was 300 s and took five.
  */
-export const NARROW_BUDGET_MS = { suite: 480_000, browser: 300_000 };
+export const NARROW_BUDGET_MS = { suite: 480_000, browser: 720_000 };
 
 /** A test's recorded duration when it has none: a new file. */
 const UNKNOWN_MS = { suite: 2_000, browser: 30_000 };
@@ -1143,7 +1147,7 @@ function decideSuite(
   // A changed file in the cross-browser list runs there, in each engine it asks for, when that job
   // runs; running it again in `tests (changed files)` repeats work.
   const coveredByCrossBrowser = run.app_browser_webkit
-    ? fullBrowserFiles(deps, ["app-browser-webkit"])
+    ? fullBrowserFiles(deps, ["app-browser-webkit", "app-browser-soak"])
     : new Set<string>();
   Object.assign(
     decision,
@@ -1177,13 +1181,18 @@ function decideSuite(
 /** The real-browser jobs each browser rule's output runs, by job id in ci.yml. */
 const BROWSER_JOBS: Record<string, string[]> = {
   app_browser: ["app-browser", "app-browser-desktop"],
-  app_browser_webkit: ["app-browser-webkit"],
+  app_browser_webkit: ["app-browser-webkit", "app-browser-soak"],
 };
 
 /** Only literal full arrays in the current browser jobs prove file coverage. Unknown is no proof. */
 function fullBrowserFiles(
   deps: Pick<Deps, "read">,
-  jobs = ["app-browser", "app-browser-webkit", "app-browser-desktop"],
+  jobs = [
+    "app-browser",
+    "app-browser-webkit",
+    "app-browser-soak",
+    "app-browser-desktop",
+  ],
 ): Set<string> {
   const files = new Set<string>();
   try {
@@ -1251,6 +1260,11 @@ function fullBrowserFiles(
                     flag,
                   ) ||
                   /^--timeout=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(flag) ||
+                  // A file's tests side by side change how long it takes, never which files run.
+                  flag === "--concurrent" ||
+                  /^--max-concurrency=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(
+                    flag,
+                  ) ||
                   // A failed test run once more still runs every file (scripts/flaky-tests.ts).
                   /^--retry=[1-9]\d*$/.test(flag) ||
                   (completeShards && flag === '--shard="$TEST_SHARD"') ||

@@ -12,6 +12,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
+import { addStyle } from "./page-style";
 
 /**
  * The Chief of Staff's screens and the card `suggest_next_step` draws, laid out in a real browser:
@@ -505,9 +506,10 @@ async function open(
       /[\s"'`]+/,
     ),
   );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set([...classes, ...primitives])]),
-  });
+  await addStyle(
+    page,
+    await stylesheet([...new Set([...classes, ...primitives])]),
+  );
   await page.evaluate(() => document.fonts.ready);
   /*
    * The stylesheet lands after the page drew, so every control with a transition (a switch's
@@ -566,189 +568,194 @@ const shot = (engine: string, theme: string, width: number, screen: string) =>
   shots ? join(shots, `${engine}-${theme}-${width}-${screen}.png`) : undefined;
 
 for (const engine of engines)
-  describe.skipIf(!asked)(`the Chief of Staff, laid out in ${engine}`, () => {
-    for (const width of COLUMN_WIDTHS)
-      test(`at ${width}px, the card and the row it matches stay in the column`, async () => {
-        for (const theme of shots ? THEMES : (["light"] as const)) {
-          const page = await open(
-            engine,
-            "column",
-            width + 40,
-            "Work on it",
-            theme,
-            width,
-          );
-          try {
-            expect(await overflowing(page, '[data-slot="cos-column"]')).toEqual(
-              [],
-            );
-            // Every state, each in place of the buttons it replaced.
-            for (const said of [
-              "Started. Any change asks you first.",
-              "Hidden. It won't be raised again for 30 days.",
-              "Cleared. This no longer needs you.",
-              "You asked it to work on",
-            ])
-              await page.getByText(said).waitFor();
-            /*
-             * NOTHING IN THE PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08): the first look is
-             * the Bot's own message and its cards, and Work on it opens with the item as the app's
-             * chip.
-             */
-            expect(
-              await page.locator('[data-slot="live-check-in"]').count(),
-            ).toBe(0);
-            expect(
-              await page
-                .locator('[data-slot="turn-origin"][data-kind="item"]')
-                .count(),
-            ).toBe(1);
-            // The row, and the two cards raised from the same two Bots.
-            expect(await page.getByText("From Sales, Support").count()).toBe(3);
-            const path = shot(engine, theme, width, "column");
-            if (path) {
-              mkdirSync(dirname(path), { recursive: true });
-              await page.locator('[data-slot="cos-column"]').screenshot({
-                path,
-                animations: "disabled",
-              });
-            }
-          } finally {
-            await page.close();
-          }
-        }
-      }, 120_000);
-
-    /*
-     * FOUND ON THE TEST BOX (Proactivity 2): Look now, refused, wrote red text under the header's
-     * buttons and pushed the whole page down. What it answers is a toast now: the header and the
-     * page under it stay exactly where they were, and a look already running opens in Chat.
-     */
-    test("Look now's answer moves nothing on the page, at a phone's width and a desktop's", async () => {
-      for (const width of PAGE_WIDTHS)
-        for (const theme of shots ? THEMES : (["light"] as const)) {
-          const page = await open(
-            engine,
-            "look-recent",
-            width,
-            "Look now",
-            theme,
-          );
-          try {
-            const boxes = () =>
-              page.evaluate(() =>
-                [
-                  "[data-look-now]",
-                  '[data-slot="page-header"]',
-                  '[role="tablist"], nav',
-                ]
-                  .map((selector) => document.querySelector(selector))
-                  .map((element) => {
-                    const box = element?.getBoundingClientRect();
-                    return box
-                      ? [Math.round(box.top), Math.round(box.height)]
-                      : null;
-                  }),
-              );
-            const before = await boxes();
-            await page.locator("[data-look-now]").click();
-            await page
-              .getByText(
-                "Looked 3 minutes ago. You can look again in 7 minutes.",
-              )
-              .waitFor();
-            await page.getByRole("button", { name: "Open" }).waitFor();
-            await still(page);
-            expect({ width, theme, boxes: await boxes() }).toEqual({
-              width,
-              theme,
-              boxes: before,
-            });
-            expect((await pastTheWindow(page)).out).toEqual([]);
-            const path = shot(engine, theme, width, "look-now-toast");
-            if (path) {
-              mkdirSync(dirname(path), { recursive: true });
-              await page.screenshot({ path, animations: "disabled" });
-            }
-          } finally {
-            await page.close();
-          }
-          const running = await open(
-            engine,
-            "look-running",
-            width,
-            "Look now",
-            theme,
-          );
-          try {
-            await running.locator("[data-look-now]").click();
-            await running.locator('[data-slot="cos-chat"]').waitFor();
-            await running
-              .getByText("Already looking, started 1 minute ago.")
-              .waitFor();
-            await still(running);
-            const path = shot(engine, theme, width, "look-now-running");
-            if (path)
-              await running.screenshot({ path, animations: "disabled" });
-          } finally {
-            await running.close();
-          }
-        }
-    }, 240_000);
-
-    for (const [name, screen] of Object.entries(SCREENS))
-      test(`the ${name} screen fits a phone and a desktop window, its controls there by name`, async () => {
-        for (const width of PAGE_WIDTHS)
+  describe.concurrent.skipIf(!asked)(
+    `the Chief of Staff, laid out in ${engine}`,
+    () => {
+      for (const width of COLUMN_WIDTHS)
+        test(`at ${width}px, the card and the row it matches stay in the column`, async () => {
           for (const theme of shots ? THEMES : (["light"] as const)) {
-            const page = await open(engine, name, width, screen.ready, theme);
+            const page = await open(
+              engine,
+              "column",
+              width + 40,
+              "Work on it",
+              theme,
+              width,
+            );
             try {
-              const drawn = await pastTheWindow(page);
-              expect({ width, theme, ...drawn }).toEqual({
-                width,
-                theme,
-                scrolls: false,
-                out: [],
-              });
-              await screen.check(page);
-              expect(await rowsOffTheColumn(page)).toEqual([]);
-              if (WHOLE.has(name))
-                expect({ width, cut: await cutRowWords(page) }).toEqual({
-                  width,
-                  cut: [],
-                });
-              const path = shot(engine, theme, width, name);
+              expect(
+                await overflowing(page, '[data-slot="cos-column"]'),
+              ).toEqual([]);
+              // Every state, each in place of the buttons it replaced.
+              for (const said of [
+                "Started. Any change asks you first.",
+                "Hidden. It won't be raised again for 30 days.",
+                "Cleared. This no longer needs you.",
+                "You asked it to work on",
+              ])
+                await page.getByText(said).waitFor();
+              /*
+               * NOTHING IN THE PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08): the first look is
+               * the Bot's own message and its cards, and Work on it opens with the item as the app's
+               * chip.
+               */
+              expect(
+                await page.locator('[data-slot="live-check-in"]').count(),
+              ).toBe(0);
+              expect(
+                await page
+                  .locator('[data-slot="turn-origin"][data-kind="item"]')
+                  .count(),
+              ).toBe(1);
+              // The row, and the two cards raised from the same two Bots.
+              expect(await page.getByText("From Sales, Support").count()).toBe(
+                3,
+              );
+              const path = shot(engine, theme, width, "column");
               if (path) {
                 mkdirSync(dirname(path), { recursive: true });
-                await page.screenshot({
+                await page.locator('[data-slot="cos-column"]').screenshot({
                   path,
-                  fullPage: true,
                   animations: "disabled",
                 });
-              }
-              // The schedule picker, opened once: its four choices, inside the window.
-              if (name === "schedule") {
-                await page
-                  .getByRole("combobox", { name: "How often it looks" })
-                  .click();
-                // Waited for: the list opens with a short animation. The default is marked in the list.
-                for (const choice of CHIEF_OF_STAFF_SCHEDULES.map((schedule) =>
-                  scheduleChoiceLabel(schedule.minutes),
-                ))
-                  await page
-                    .getByRole("option", { name: choice, exact: true })
-                    .waitFor({ state: "visible", timeout: 5_000 });
-                await still(page);
-                expect((await pastTheWindow(page)).out).toEqual([]);
-                const picker = shot(engine, theme, width, "schedule-picker");
-                if (picker)
-                  await page.screenshot({
-                    path: picker,
-                    animations: "disabled",
-                  });
               }
             } finally {
               await page.close();
             }
           }
+        }, 120_000);
+
+      /*
+       * FOUND ON THE TEST BOX (Proactivity 2): Look now, refused, wrote red text under the header's
+       * buttons and pushed the whole page down. What it answers is a toast now: the header and the
+       * page under it stay exactly where they were, and a look already running opens in Chat.
+       */
+      test("Look now's answer moves nothing on the page, at a phone's width and a desktop's", async () => {
+        for (const width of PAGE_WIDTHS)
+          for (const theme of shots ? THEMES : (["light"] as const)) {
+            const page = await open(
+              engine,
+              "look-recent",
+              width,
+              "Look now",
+              theme,
+            );
+            try {
+              const boxes = () =>
+                page.evaluate(() =>
+                  [
+                    "[data-look-now]",
+                    '[data-slot="page-header"]',
+                    '[role="tablist"], nav',
+                  ]
+                    .map((selector) => document.querySelector(selector))
+                    .map((element) => {
+                      const box = element?.getBoundingClientRect();
+                      return box
+                        ? [Math.round(box.top), Math.round(box.height)]
+                        : null;
+                    }),
+                );
+              const before = await boxes();
+              await page.locator("[data-look-now]").click();
+              await page
+                .getByText(
+                  "Looked 3 minutes ago. You can look again in 7 minutes.",
+                )
+                .waitFor();
+              await page.getByRole("button", { name: "Open" }).waitFor();
+              await still(page);
+              expect({ width, theme, boxes: await boxes() }).toEqual({
+                width,
+                theme,
+                boxes: before,
+              });
+              expect((await pastTheWindow(page)).out).toEqual([]);
+              const path = shot(engine, theme, width, "look-now-toast");
+              if (path) {
+                mkdirSync(dirname(path), { recursive: true });
+                await page.screenshot({ path, animations: "disabled" });
+              }
+            } finally {
+              await page.close();
+            }
+            const running = await open(
+              engine,
+              "look-running",
+              width,
+              "Look now",
+              theme,
+            );
+            try {
+              await running.locator("[data-look-now]").click();
+              await running.locator('[data-slot="cos-chat"]').waitFor();
+              await running
+                .getByText("Already looking, started 1 minute ago.")
+                .waitFor();
+              await still(running);
+              const path = shot(engine, theme, width, "look-now-running");
+              if (path)
+                await running.screenshot({ path, animations: "disabled" });
+            } finally {
+              await running.close();
+            }
+          }
       }, 240_000);
-  });
+
+      for (const [name, screen] of Object.entries(SCREENS))
+        test(`the ${name} screen fits a phone and a desktop window, its controls there by name`, async () => {
+          for (const width of PAGE_WIDTHS)
+            for (const theme of shots ? THEMES : (["light"] as const)) {
+              const page = await open(engine, name, width, screen.ready, theme);
+              try {
+                const drawn = await pastTheWindow(page);
+                expect({ width, theme, ...drawn }).toEqual({
+                  width,
+                  theme,
+                  scrolls: false,
+                  out: [],
+                });
+                await screen.check(page);
+                expect(await rowsOffTheColumn(page)).toEqual([]);
+                if (WHOLE.has(name))
+                  expect({ width, cut: await cutRowWords(page) }).toEqual({
+                    width,
+                    cut: [],
+                  });
+                const path = shot(engine, theme, width, name);
+                if (path) {
+                  mkdirSync(dirname(path), { recursive: true });
+                  await page.screenshot({
+                    path,
+                    fullPage: true,
+                    animations: "disabled",
+                  });
+                }
+                // The schedule picker, opened once: its four choices, inside the window.
+                if (name === "schedule") {
+                  await page
+                    .getByRole("combobox", { name: "How often it looks" })
+                    .click();
+                  // Waited for: the list opens with a short animation. The default is marked in the list.
+                  for (const choice of CHIEF_OF_STAFF_SCHEDULES.map(
+                    (schedule) => scheduleChoiceLabel(schedule.minutes),
+                  ))
+                    await page
+                      .getByRole("option", { name: choice, exact: true })
+                      .waitFor({ state: "visible", timeout: 5_000 });
+                  await still(page);
+                  expect((await pastTheWindow(page)).out).toEqual([]);
+                  const picker = shot(engine, theme, width, "schedule-picker");
+                  if (picker)
+                    await page.screenshot({
+                      path: picker,
+                      animations: "disabled",
+                    });
+                }
+              } finally {
+                await page.close();
+              }
+            }
+        }, 240_000);
+    },
+  );
