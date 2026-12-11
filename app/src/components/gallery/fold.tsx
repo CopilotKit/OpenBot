@@ -47,8 +47,12 @@ import { cn } from "@/lib/utils";
 
 /** The share of the conversation's visible height a card's folded part may take. */
 export const SHARE = 0.6;
-/** Never folded shorter than this, so a short window still shows a card's first rows. */
-export const FLOOR_PX = 160;
+/**
+ * Never folded shorter than this, so a short window still shows a card's first rows. Low on
+ * purpose: a long question at a phone's width stands five lines tall over its answers, and a higher
+ * floor held a choice card past what the chat shows (419px in 410px, found by the size guard).
+ */
+export const FLOOR_PX = 96;
 
 /** The nearest ancestor that scrolls up and down: the conversation's viewport. */
 function scrollerOf(element: HTMLElement): HTMLElement | null {
