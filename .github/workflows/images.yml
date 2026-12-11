@@ -232,9 +232,9 @@ jobs:
           # 16 Depot cores: these builds are CPU-bound, and a release waits on them.
           - arch: amd64
             runner: depot-ubuntu-24.04-16
-          # Depot's Arm runner, with the 4 cores GitHub's standard Arm runner had.
+          # 16 Depot Arm cores, as amd64 has (scripts/runner-class.test.ts).
           - arch: arm64
-            runner: depot-ubuntu-24.04-arm-4
+            runner: depot-ubuntu-24.04-arm-16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
