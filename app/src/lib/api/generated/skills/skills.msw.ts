@@ -6,6 +6,7 @@ import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
   Skill,
+  SkillChange,
   SkillInput,
   SkillPage,
   SkillTeamGrants,
@@ -54,6 +55,18 @@ export const getGetSkillResponseMock = (): Skill => ({
 });
 
 export const getReplaceSkillResponseMock = (): Skill => ({
+  slug: "standup",
+  title: "Standup",
+  summary: "Write today's standup from my calendar and my pull requests.",
+  instructions:
+    "Read my calendar for today and my open pull requests, then write three short lines.",
+  tools: ["google-calendar/list_events"],
+  ownerId: "user_3f1c9a",
+  botIds: ["general-assistant"],
+  usableOnYourBots: true,
+});
+
+export const getUpdateSkillResponseMock = (): Skill => ({
   slug: "standup",
   title: "Standup",
   summary: "Write today's standup from my calendar and my pull requests.",
@@ -178,6 +191,42 @@ export const getReplaceSkillMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getReplaceSkillResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateSkillMockHandler = (
+  overrideResponse?:
+    | Skill
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; skillId: string },
+            SkillChange
+          >
+        >[0],
+      ) => Promise<Skill> | Skill),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string; skillId: string }, SkillChange>(
+    "*/api/v2/organizations/:organizationId/skills/:skillId",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; skillId: string },
+          SkillChange
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateSkillResponseMock(),
         { status: 200 },
       );
     },
@@ -314,6 +363,7 @@ export const getSkillsMock = () => [
   getListSkillsMockHandler(),
   getGetSkillMockHandler(),
   getReplaceSkillMockHandler(),
+  getUpdateSkillMockHandler(),
   getDeleteSkillMockHandler(),
   getGetSkillTeamGrantsMockHandler(),
   getReplaceSkillTeamGrantsMockHandler(),
