@@ -250,8 +250,9 @@ jobs:
           context: .
           file: ${{ matrix.image }}/Dockerfile
           platforms: linux/${{ matrix.platform.arch }}
+          # No release version: an image is the same whichever release names it, so the image
+          # built for a commit can be published as any release of it.
           build-args: |
-            OPENBOT_BUILD_VERSION=${{ inputs.manifest_version }}
             OPENBOT_BUILD_COMMIT=${{ inputs.ref }}
             OPENBOT_BUILD_DISTRIBUTION_ID=${{ env.OPENBOT_DISTRIBUTION_ID }}
             OPENBOT_BUILD_REPOSITORY=${{ github.repository }}

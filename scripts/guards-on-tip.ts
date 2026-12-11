@@ -15,9 +15,10 @@
  * So `guards.yml` runs these tests on the pull request merged onto main's current tip, as its own
  * required check, and this sweep runs that check again (a fresh run, `workflow_dispatch` on the pull
  * request's branch) whenever a push to main could change its answer: for every open pull request
- * when the push changed a guard, and otherwise only for the open pull requests that change a guard
- * themselves, and only those guards (main's own passed on main). Guards change rarely, so most
- * pushes start nothing. Chromium's commit queue tests a
+ * when the push changed a guard or anything under .github/ or scripts/, and otherwise for the open
+ * pull requests that change one themselves. Each run runs every guard: a run of some reported the
+ * same required check as a run of all, and ended it (11 December 2026, #3540). Most product pushes
+ * start nothing. Chromium's commit queue tests a
  * change rebased on the tip; Ramp keeps "up to date" only for the narrow kind of change that can
  * conflict without touching the same lines. This is both, for this kind.
  *
@@ -101,11 +102,66 @@ export const guardDirs = (root: string) =>
     .split(/\s+/)
     .filter((dir) => dir && existsSync(join(root, dir)));
 
+/** A test that needs a real browser: it runs in CI's real-browser jobs, not here. */
+const BROWSER = /\.browser\.test\./;
+
+/**
+ * Code (its comments left out) that reads CI's files: a path into .github/ or the repository's
+ * scripts/, a file it opens or a module it imports.
+ */
+export const READS_CI =
+  /\.github\/|["'`]\.github["'`]|["'`]scripts\/|["'`]scripts["'`]/;
+
+/** A source with its comments blanked, its strings kept: the paths it names in code. */
+export function withoutComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+}
+
+/** Whether a test's code reads .github/ or scripts/: a path it names, or a module it imports. */
+export function readsCi(file: string, source: string): boolean {
+  return (
+    READS_CI.test(withoutComments(source)) ||
+    localImports(file, source).some(
+      (path) => path.startsWith("scripts/") || path.startsWith(".github/"),
+    )
+  );
+}
+
+/**
+ * Whether a test must run on main's tip, besides the CI-of-CI set and the tree walkers: every test
+ * under scripts/ (CI's own code, all of it; the ones that look like they need docker or a database
+ * fake them), and every other test that reads .github/ or scripts/, unless it needs a browser,
+ * helm, docker or a database, which CI's own suite gives it. On 11 December 2026 a pull request's
+ * guards ran one test of the 93, and scripts/fetched-by-other-repos.test.ts, which checks what
+ * other repositories fetch from scripts/, first ran on main, red.
+ */
+export function mustRun(file: string, source: string): boolean {
+  if (!TEST.test(file) || LIVE.test(file)) return false;
+  if (file.startsWith("scripts/")) return true;
+  if (BROWSER.test(file) || needsSetup(source)) return false;
+  return readsCi(file, source);
+}
+
+/** Every test file in the repository, from git (what a pull request merged onto main holds). */
+function testFiles(root: string): string[] {
+  const listed = Bun.spawnSync(
+    ["git", "ls-files", "--", "*.test.ts", "*.test.tsx"],
+    { cwd: root, stdout: "pipe", stderr: "pipe" },
+  );
+  if (listed.exitCode !== 0)
+    throw new Error(`git ls-files failed: ${listed.stderr.toString().trim()}`);
+  return listed.stdout
+    .toString()
+    .split("\n")
+    .filter((file) => file && !file.split("/").includes("node_modules"));
+}
+
 /**
  * The guard test files: the whole CI-of-CI set (scripts/ci-of-ci.ts, every test that reads what CI
- * runs on) and every test in GUARD_DIRS that walks the tree, less those that need more than bun to
- * run. And every path whose change can change a guard's answer: each guard and the modules it
- * imports from beside it.
+ * runs on), every test in GUARD_DIRS that walks the tree, and every test mustRun names. And every
+ * path whose change can change a guard's answer: each guard and the modules it imports from beside it.
  */
 export function guards(root: string): {
   tests: string[];
@@ -129,6 +185,10 @@ export function guards(root: string): {
       const source = TEST.test(name) ? read(file) : undefined;
       if (source !== undefined && isGuard(file, source, read)) found.add(file);
     }
+  for (const file of testFiles(root)) {
+    const source = read(file);
+    if (source !== undefined && mustRun(file, source)) found.add(file);
+  }
   const tests = [...found].sort();
   const testsOf = new Map<string, string[]>(tests.map((t) => [t, [t]]));
   for (const file of tests)
@@ -215,12 +275,16 @@ export interface OpenPull {
 export interface Target {
   pull: OpenPull;
   why: string;
-  /**
-   * The guards to run, when only some can have changed their answer: the pull request's own (main's
-   * guards passed on main, and the pull request's run saw them). Undefined: every guard.
-   */
-  only?: string[];
 }
+
+/**
+ * A path whose change can change a guard's answer: a guard or a module one imports, or anything
+ * under .github/ or scripts/, which the guards read without importing (a manifest, a workflow).
+ */
+export const changesGuards = (path: string, testsOf: Map<string, string[]>) =>
+  testsOf.has(path) ||
+  path.startsWith(".github/") ||
+  path.startsWith("scripts/");
 
 /**
  * The open pull requests whose guards check a push to main can change, and which guards: every
@@ -234,7 +298,7 @@ export function sweepTargets(
   testsOf: Map<string, string[]>,
   all = false,
 ): Target[] {
-  const mainGuard = changedOnMain.find((path) => testsOf.has(path));
+  const mainGuard = changedOnMain.find((path) => changesGuards(path, testsOf));
   const targets: Target[] = [];
   for (const pull of pulls) {
     if (pull.isDraft || pull.isCrossRepository) continue;
@@ -247,18 +311,14 @@ export function sweepTargets(
         why: "it changes more files than were read, and main moved",
       });
     else {
-      const own = pull.files.filter((path) => testsOf.has(path));
-      const only = [
-        ...new Set([
-          ...own.flatMap((path) => testsOf.get(path) ?? []),
-          ...pull.addsGuards,
-        ]),
-      ].sort();
-      if (only.length)
+      const own = [
+        ...pull.files.filter((path) => changesGuards(path, testsOf)),
+        ...pull.addsGuards,
+      ];
+      if (own.length)
         targets.push({
           pull,
-          why: `it changes the guards ${[...own, ...pull.addsGuards].join(", ")}, and main moved`,
-          only,
+          why: `it changes ${[...new Set(own)].slice(0, 5).join(", ")}${own.length > 5 ? " and more" : ""}, and main moved`,
         });
     }
   }
@@ -614,7 +674,7 @@ export function sweep(options: SweepOptions): SweepResult {
     reset = core.reset * 1000;
   };
   readQuota();
-  for (const [i, { pull, why, only }] of targets.entries()) {
+  for (const [i, { pull, why }] of targets.entries()) {
     if (remaining <= reserve) {
       const wait = reset - now() + 1000;
       if (wait > maxWait) {
@@ -637,9 +697,7 @@ export function sweep(options: SweepOptions): SweepResult {
         break;
       }
     }
-    log(
-      `#${pull.number} (${pull.headRefName}): ${why}${only ? `; runs ${only.join(" ")}` : ""}.`,
-    );
+    log(`#${pull.number} (${pull.headRefName}): ${why}.`);
     // One pull request's refusal never ends the sweep: note it and go on to the next.
     let done: string | undefined;
     try {
@@ -653,8 +711,6 @@ export function sweep(options: SweepOptions): SweepResult {
         pull.headRefName,
         "-f",
         `pull=${pull.number}`,
-        "-f",
-        `only=${(only ?? []).join(" ")}`,
       ]);
     } catch (error) {
       remaining--;
@@ -695,21 +751,11 @@ async function main() {
     return;
   }
   if (command === "run") {
+    // Every guard, every time. A run of some of them reported the same required check as a run of
+    // all of them, and cancelled it (11 December 2026: #3540 merged on a run of 1 guard of 93).
     const { tests } = guards(root);
-    // ONLY (from the sweep): just the pull request's own guards, each one that is in this tree.
-    const only = (process.env.ONLY ?? "").split(/\s+/).filter(Boolean);
-    const chosen = only.length
-      ? only.filter(
-          (file) =>
-            TEST.test(file) &&
-            !file.split("/").includes("..") &&
-            existsSync(join(root, file)),
-        )
-      : tests;
-    console.log(
-      `${chosen.length} ${only.length ? "of the pull request's own " : ""}guards on ${process.env.TIP ?? "this tree"}.`,
-    );
-    if (await runGuards(root, chosen)) process.exit(1);
+    console.log(`${tests.length} guards on ${process.env.TIP ?? "this tree"}.`);
+    if (await runGuards(root, tests)) process.exit(1);
     return;
   }
   if (command !== "sweep")
