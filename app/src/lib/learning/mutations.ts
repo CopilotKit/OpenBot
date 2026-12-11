@@ -22,10 +22,13 @@ import {
 import type {
   LearningReview,
   LearningRun,
+  LearningTarget,
   PersonLearningChoices,
   SkillSharingOutcomeSharing,
+  UpdateLearningSettingsRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { sameValue } from "@/lib/changed-fields";
 import { inBackground } from "@/lib/in-background";
 import { optimistically } from "@/lib/optimistic";
 import {
@@ -57,21 +60,130 @@ export type LearningParticipation = Pick<
   "enabled" | "defaultTarget" | "bots"
 >;
 
+/** How one Bot takes part: a space of its own, none (null), or the default space. */
+export type BotParticipation = LearningTarget | null | "default";
+
+/** One answer the admin changed: what it was when they changed it, and what it is now. */
+type Edit<T> = { from: T; to: T };
+
 /**
- * Save Participation. Who approves is saved from its own dialog, so it is never sent from here: a draft copied before
- * would overwrite a newer choice.
+ * What the admin changed on Participation, and nothing else: each answer they touched, with what it
+ * was when they first touched it. Everything they left alone is never sent, so it follows what is
+ * saved, whoever saved it (lib/changed-fields.ts): another admin's change to another Bot, or to the
+ * switch, in a tab or by a Bot, is kept.
+ */
+export type ParticipationEdits = {
+  enabled?: Edit<boolean>;
+  defaultTarget?: Edit<LearningTarget | null>;
+  bots: Record<string, Edit<BotParticipation>>;
+};
+
+export const NO_EDITS: ParticipationEdits = { bots: {} };
+
+/** How a Bot takes part as `settings` say. */
+export function botParticipation(
+  settings: LearningParticipation,
+  botId: string,
+): BotParticipation {
+  return Object.hasOwn(settings.bots, botId)
+    ? (settings.bots[botId] ?? null)
+    : "default";
+}
+
+/** The edits with one more answer, remembering what it was as saved the first time it changed. */
+export function edited(
+  edits: ParticipationEdits,
+  saved: LearningParticipation,
+  change:
+    | { enabled: boolean }
+    | { defaultTarget: LearningTarget | null }
+    | { botId: string; to: BotParticipation },
+): ParticipationEdits {
+  if ("enabled" in change)
+    return {
+      ...edits,
+      enabled: { from: edits.enabled?.from ?? saved.enabled, to: change.enabled },
+    };
+  if ("defaultTarget" in change)
+    return {
+      ...edits,
+      defaultTarget: {
+        from: edits.defaultTarget
+          ? edits.defaultTarget.from
+          : saved.defaultTarget,
+        to: change.defaultTarget,
+      },
+    };
+  const was = edits.bots[change.botId];
+  return {
+    ...edits,
+    bots: {
+      ...edits.bots,
+      [change.botId]: {
+        from: was ? was.from : botParticipation(saved, change.botId),
+        to: change.to,
+      },
+    },
+  };
+}
+
+/** Participation as the page shows it: what is saved, with the admin's answers over it. */
+export function shownParticipation(
+  saved: LearningParticipation,
+  edits: ParticipationEdits,
+): LearningParticipation {
+  const bots = { ...saved.bots };
+  for (const [botId, edit] of Object.entries(edits.bots)) {
+    if (edit.to === "default") delete bots[botId];
+    else bots[botId] = edit.to;
+  }
+  return {
+    enabled: edits.enabled ? edits.enabled.to : saved.enabled,
+    defaultTarget: edits.defaultTarget
+      ? edits.defaultTarget.to
+      : saved.defaultTarget,
+    bots,
+  };
+}
+
+/**
+ * The save: only the answers that differ from what they were when the admin changed them. Each Bot
+ * whose answer changed is named on its own (`botChanges`, `botsToDefault`), never the whole map.
+ */
+export function participationChange(
+  edits: ParticipationEdits,
+): UpdateLearningSettingsRequest {
+  const change: UpdateLearningSettingsRequest = {};
+  if (edits.enabled && !sameValue(edits.enabled.from, edits.enabled.to))
+    change.enabled = edits.enabled.to;
+  if (
+    edits.defaultTarget &&
+    !sameValue(edits.defaultTarget.from, edits.defaultTarget.to)
+  )
+    change.defaultTarget = edits.defaultTarget.to;
+  const botChanges: Record<string, LearningTarget | null> = {};
+  const botsToDefault: string[] = [];
+  for (const [botId, edit] of Object.entries(edits.bots)) {
+    if (sameValue(edit.from, edit.to)) continue;
+    if (edit.to === "default") botsToDefault.push(botId);
+    else botChanges[botId] = edit.to;
+  }
+  if (Object.keys(botChanges).length > 0) change.botChanges = botChanges;
+  if (botsToDefault.length > 0) change.botsToDefault = botsToDefault;
+  return change;
+}
+
+/**
+ * Save Participation: only what the admin changed (`participationChange`). Who approves is saved
+ * from its own dialog, so it is never sent from here.
  */
 export async function saveLearningSettings(
-  participation: LearningParticipation,
+  change: UpdateLearningSettingsRequest,
 ): Promise<LearningSettings> {
-  const { enabled, defaultTarget, bots } = participation;
   return (
-    await updateLearningSettings(
-      organizationId(),
-      { enabled, defaultTarget, bots },
-      once(),
-      { fallback: "Learning settings could not be saved." },
-    )
+    await updateLearningSettings(organizationId(), change, once(), {
+      fallback: "Learning settings could not be saved.",
+    })
   ).settings;
 }
 
