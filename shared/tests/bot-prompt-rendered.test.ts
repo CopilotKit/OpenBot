@@ -52,8 +52,9 @@ const TOOLS = [
 ] as const;
 
 /** Every subset of `TOOLS`, in a fixed order. */
-const toolSets: string[][] = Array.from({ length: 2 ** TOOLS.length }, (_, mask) =>
-  TOOLS.filter((_, bit) => mask & (1 << bit)),
+const toolSets: string[][] = Array.from(
+  { length: 2 ** TOOLS.length },
+  (_, mask) => TOOLS.filter((_, bit) => mask & (1 << bit)),
 );
 
 const named = (tools: readonly string[]) => tools.map((name) => ({ name }));
@@ -113,7 +114,10 @@ function cases(): [string, string[]][] {
   for (const tools of toolSets) {
     add(`artifactsGuidance, ${label(tools)}`, artifactsGuidance(named(tools)));
     add(`subagentsGuidance, ${label(tools)}`, subagentsGuidance(named(tools)));
-    add(`delegatingGuidance, ${label(tools)}`, delegatingGuidance(named(tools)));
+    add(
+      `delegatingGuidance, ${label(tools)}`,
+      delegatingGuidance(named(tools)),
+    );
   }
 
   for (const [name, holding] of HOLDINGS)
