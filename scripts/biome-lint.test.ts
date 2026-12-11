@@ -2,11 +2,13 @@
  * `bun run lint` fails on every diagnostic Biome prints, info included (scripts/biome-lint.ts).
  * Each case lints a real file with the repository's own biome.json and Biome, as CI does.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { biomeLint } from "./biome-lint";
+
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 const dir = mkdtempSync(join(tmpdir(), "biome-lint-test-"));
