@@ -174,7 +174,7 @@ For a team deployment, follow the Helm guide (`helm show readme` on the chart) t
 
 ### CopilotKit management, on by default
 
-From the release after v1.1.2, both charts install a management agent into the namespace `openbot-system` (`management.enabled`). With a team licence, the OpenBot server asks to connect the install to CopilotKit's management service by itself, and an admin of the licence's organization approves it once at CopilotKit's approval page (Admin → Managed updates shows the code). It never connects on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team licence.
+From the release after v1.1.2, both charts install a management agent into the namespace `openbot-system` (`management.enabled`). With a team licence, the OpenBot server asks to connect the install to CopilotKit's management service by itself. On a server that asks for approval, an admin of the licence's organization approves it once at CopilotKit's approval page (Admin → Managed updates shows the code); 1.2.16 and earlier connect with the licence alone. It never connects on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team licence.
 
 - **What it sends.** A heartbeat every minute over mutual TLS: OpenBot's version, chart and image digests, the last database migration, pod readiness counts, and upgrade state. No conversations, messages, files, prompts, names, secrets or logs.
 - **What it does.** It can restart a workload and write a support bundle to a volume in your cluster, on commands CopilotKit signs. It upgrades nothing until you set managed upgrades up, and then only in a maintenance window, after a verified backup.
