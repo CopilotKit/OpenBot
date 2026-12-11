@@ -635,20 +635,22 @@ export const SCREENS: Screen[] = [
       ["card-page", "Pricing calculator"],
       ["card-page-making", "Mortgage calculator"],
     ] as const
-  ).map(([name, title]): Screen => ({
-    name,
-    entry: "conversation",
-    path: conversation(),
-    ready: cardsReady,
-    press: async (page) => {
-      const card = cardOf(page, title);
-      await card.scrollIntoViewIfNeeded();
-      await card.locator(DRAWN).first().waitFor({ state: "attached" });
-      await card.evaluate((element) =>
-        element.scrollIntoView({ block: "center" }),
-      );
-    },
-  })),
+  ).map(
+    ([name, title]): Screen => ({
+      name,
+      entry: "conversation",
+      path: conversation(),
+      ready: cardsReady,
+      press: async (page) => {
+        const card = cardOf(page, title);
+        await card.scrollIntoViewIfNeeded();
+        await card.locator(DRAWN).first().waitFor({ state: "attached" });
+        await card.evaluate((element) =>
+          element.scrollIntoView({ block: "center" }),
+        );
+      },
+    }),
+  ),
   {
     name: "artifacts-grid",
     entry: "app",

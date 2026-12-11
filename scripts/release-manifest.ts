@@ -194,7 +194,7 @@ function manifest(
 
 function paxRecords(body: Buffer, archive: string): Record<string, string> {
   const records: Record<string, string> = {};
-  for (let offset = 0; offset < body.length;) {
+  for (let offset = 0; offset < body.length; ) {
     const space = body.indexOf(0x20, offset);
     const length = Number.parseInt(
       body.subarray(offset, space).toString("utf8"),
@@ -254,7 +254,7 @@ function archiveEntries(path: string): ArchiveEntry[] {
   let pax: Record<string, string> = {};
   let longName: string | undefined;
   let longLink: string | undefined;
-  for (let offset = 0; offset + 512 <= tar.length;) {
+  for (let offset = 0; offset + 512 <= tar.length; ) {
     const header = tar.subarray(offset, offset + 512);
     if (header.every((byte) => byte === 0)) break;
     const text = (start: number, length: number) => {
