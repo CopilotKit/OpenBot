@@ -8,6 +8,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -316,7 +317,9 @@ describe("`run` checks the format, lint and types of what changed", () => {
         "scripts/old.ts": `${debt}function anotherUnused() {}\nexport const wrong: number = "x";\n`,
       },
     );
-    const links = mkdtempSync(join(tmpdir(), "ci-of-ci-link-"));
+    // The link sits in the real temp folder (on a Mac, /private/var), so tsc, run from the checkout's
+    // real folder, names the file through `..`, as it does on Linux.
+    const links = mkdtempSync(join(realpathSync(tmpdir()), "ci-of-ci-link-"));
     try {
       const link = join(links, "checkout");
       symlinkSync(root, link);

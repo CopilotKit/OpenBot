@@ -159,7 +159,10 @@ function inRoot(root: string, reported: string): string {
       return path;
     }
   };
-  return relative(real(root), real(resolve(root, reported)));
+  // A relative path is relative to the tool's working folder, which the system holds resolved: from
+  // a link, `..` is the real folder's parent, not the link's (tsc names files that way).
+  const cwd = real(root);
+  return relative(cwd, real(resolve(cwd, reported)));
 }
 const BIOME_FILES = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|jsonc|css)$/;
 const TS_FILES = /\.(ts|tsx|mts|cts)$/;
