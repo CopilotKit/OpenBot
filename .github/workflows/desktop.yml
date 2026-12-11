@@ -77,7 +77,7 @@ jobs:
           at: start
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - id: decide
         name: Decide what runs
         env:
@@ -212,7 +212,7 @@ jobs:
       # noted as flaky, and a test set aside does not fail the job. Bun runs the wrapper.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # The tests set aside, read once for this leg with the run's token: one request. A read that
       # fails sets nothing aside, and every failure counts.

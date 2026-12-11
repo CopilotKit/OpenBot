@@ -42,6 +42,7 @@ class ScrollObserver implements IntersectionObserver {
   static active = new Set<ScrollObserver>();
   readonly root;
   readonly rootMargin;
+  readonly scrollMargin;
   readonly thresholds = [0];
   private targets = new Set<Element>();
   constructor(
@@ -50,6 +51,7 @@ class ScrollObserver implements IntersectionObserver {
   ) {
     this.root = options.root ?? null;
     this.rootMargin = options.rootMargin ?? "0px";
+    this.scrollMargin = options.scrollMargin ?? "0px";
     ScrollObserver.active.add(this);
   }
   observe(target: Element) {

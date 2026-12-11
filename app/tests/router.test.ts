@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { router } from "../src/router";
 import {
-  routeBuildRollupOutputOptions,
+  routeBuildOutputOptions,
   routeCodeSplittingOptions,
   selectedRouteSplitBehavior,
   selectOpenBotManualChunk,
@@ -45,7 +45,12 @@ test("splits route components without splitting loaders or providers", () => {
 });
 
 test("uses explicit manual chunks for route components", () => {
-  expect(routeBuildRollupOutputOptions.onlyExplicitManualChunks).toBe(true);
+  expect(
+    routeBuildOutputOptions.codeSplitting.includeDependenciesRecursively,
+  ).toBe(false);
+  expect(routeBuildOutputOptions.codeSplitting.groups[0]?.name).toBe(
+    selectOpenBotManualChunk,
+  );
   expect(
     selectOpenBotManualChunk(
       "/repo/app/src/routes/sign.tsx?tsr-split=component",

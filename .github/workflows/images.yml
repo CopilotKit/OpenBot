@@ -5,7 +5,9 @@ name: Images
 # and only the tags differ. The caller decides what the images are called; this decides how they
 # are made.
 #
-# Built here: the Bots and harnesses in .github/published-images.json. The server, computer and
+# Built here, or taken by digest from an earlier build of the same inputs (the `reuse` job): the Bots
+# and harnesses in .github/published-images.json. Commit images builds them on every push to main, so
+# a release normally tags what main already built instead of building it. The server, computer and
 # supervisor images, and the all-in-one `openbot` image, are the published OpenBot images at the tag
 # in backend-images.env at this commit, or at the tag the caller names; the manifest pins them by the
 # digest that tag names.
@@ -179,7 +181,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # Anonymous reads of public images: no login, and no GitHub API quota.
       - name: Pin each image by digest
@@ -189,6 +191,119 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: manifest-openbot-images
+          path: manifests/
+          retention-days: 1
+
+  # Build once, promote by digest. A Bot image whose inputs have not changed since an earlier build
+  # from main or a release branch is that build: its digest is tagged again here instead of being
+  # built again, after its provenance verifies and its inputs are checked (scripts/image-reuse.ts).
+  # Only the rest go to the builds below, and the run's summary says why each one was built.
+  reuse:
+    name: reuse
+    needs: components
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15 # verifies and tags, in about a minute
+    permissions:
+      contents: read
+      packages: write
+      # The promotion is attested with the workflow's own identity, as a build is.
+      id-token: write
+      attestations: write
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      # The whole first-parent history, without file contents: the plan compares trees, not files.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: plan
+        name: Find the images an earlier build already made
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGES: ${{ needs.components.outputs.components }}
+          COMMIT: ${{ inputs.ref }}
+          PREFIX: ${{ needs.components.outputs.repository }}
+        run: bun scripts/image-reuse.ts "$COMMIT" "$PREFIX"
+      # One source makes `imagetools create` a carbon copy: the same index, byte for byte, under new
+      # tags. Each tag is read back and must name the digest that was verified.
+      - name: Tag them for this commit
+        if: steps.plan.outputs.reuse != '[]'
+        env:
+          REUSE: ${{ steps.plan.outputs.reuse }}
+          TAGS: ${{ needs.components.outputs.tags }}
+        run: |
+          set -euo pipefail
+          mkdir -p manifests
+          # Each image side by side: one after another took 140 s for sixteen on CI (run 48827196088),
+          # longer than building them.
+          tag() {
+            local image="$1" repository="$2" digest="$3" tag named
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            local tag_args=()
+            while IFS= read -r tag; do
+              [ -z "$tag" ] && continue
+              tag_args+=(--tag "$repository:$tag")
+            done <<< "$TAGS"
+            docker buildx imagetools create "${tag_args[@]}" "$repository@$digest"
+            while IFS= read -r tag; do
+              [ -z "$tag" ] && continue
+              named="$(docker buildx imagetools inspect "$repository:$tag" --format '{{.Manifest.Digest}}')"
+              if [ "$named" != "$digest" ]; then
+                echo "::error::$repository:$tag names $named, not the verified $digest."
+                return 1
+              fi
+            done <<< "$TAGS"
+            jq -n --arg name "$image" --arg repository "$repository" --arg digest "$digest" \
+              '{name: $name, repository: $repository, digest: $digest}' > "manifests/$image.json"
+          }
+          pids=()
+          while IFS=$'\t' read -r image repository digest; do
+            (set -euo pipefail; tag "$image" "$repository" "$digest") &
+            pids+=("$!")
+          done < <(jq -r '.[] | [.image, .repository, .digest] | @tsv' <<< "$REUSE")
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          [ "$failed" = 0 ]
+          jq -r '.[] | "\(.digest | ltrimstr("sha256:"))  \(.repository)"' <<< "$REUSE" > subjects.txt
+      # What a name now means and where its bytes came from, signed, for a release or any build that
+      # moves a tag beyond `sha-<commit>`: verify with `gh attestation verify --predicate-type`.
+      - name: Write the promotion
+        if: steps.plan.outputs.reuse != '[]' && (inputs.tags != '' || inputs.latest)
+        env:
+          REUSE: ${{ steps.plan.outputs.reuse }}
+          TAGS: ${{ needs.components.outputs.tags }}
+          COMMIT: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          jq -n --arg commit "$COMMIT" --arg tags "$TAGS" --argjson reuse "$REUSE" \
+            '{commit: $commit, tags: ($tags | split("\n") | map(select(length > 0))),
+              images: [$reuse[] | {name: .image, repository, digest, builtFrom: .commit, reusedTag: .tag}]}' \
+            > promotion.json
+          cat promotion.json
+      # Tried again when Sigstore fails for a moment (.github/actions/attest).
+      - if: steps.plan.outputs.reuse != '[]' && (inputs.tags != '' || inputs.latest)
+        uses: $/.github/actions/attest
+        with:
+          subject-checksums: subjects.txt
+          predicate-type: https://open.bot/attestations/promotion/v1
+          predicate-path: promotion.json
+      - if: steps.plan.outputs.reuse != '[]'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manifest-reused
           path: manifests/
           retention-days: 1
 
@@ -203,7 +318,8 @@ jobs:
   # would be the slower and less reliable option at no saving.
   component-images:
     name: ${{ matrix.image }} ${{ matrix.platform.arch }}
-    needs: components
+    needs: [components, reuse]
+    if: needs.reuse.outputs.build != '[]'
     runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 60 # one image on one architecture
     permissions:
@@ -215,7 +331,7 @@ jobs:
       # below only once both architectures of an image exist.
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(needs.components.outputs.components) }}
+        image: ${{ fromJSON(needs.reuse.outputs.build) }}
         platform:
           # 16 Depot cores: these builds are CPU-bound, and a release waits on them.
           - arch: amd64
@@ -289,7 +405,8 @@ jobs:
   # the manifest list and gets its own architecture without being told which one it is.
   component-manifests:
     name: ${{ matrix.image }} manifest
-    needs: [components, component-images]
+    needs: [components, reuse, component-images]
+    if: needs.reuse.outputs.build != '[]'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20 # joins the architectures, in minutes
     permissions:
@@ -302,7 +419,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(needs.components.outputs.components) }}
+        image: ${{ fromJSON(needs.reuse.outputs.build) }}
     steps:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -399,9 +516,20 @@ jobs:
   # or a rollback names an exact image rather than a tag somebody could move. Handed back as an
   # artifact; what to do with it, attach it to a release or publish it somewhere else, is the
   # caller's decision.
+  #
+  # It runs when every image was either reused or built: with nothing to build, the builds are
+  # skipped, and a skipped build is only accepted then.
   manifest:
     name: manifest
-    needs: [components, backend-images, component-manifests]
+    needs: [components, backend-images, reuse, component-images, component-manifests]
+    if: >-
+      !cancelled() &&
+      needs.components.result == 'success' &&
+      needs.backend-images.result == 'success' &&
+      needs.reuse.result == 'success' &&
+      ((needs.component-images.result == 'success' && needs.component-manifests.result == 'success') ||
+       (needs.reuse.outputs.build == '[]' && needs.component-images.result == 'skipped' &&
+        needs.component-manifests.result == 'skipped'))
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20 # writes the release manifest, in minutes
     outputs:

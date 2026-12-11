@@ -52,8 +52,13 @@ jobs:
       contents: read
       pull-requests: read
     steps:
+      # The rule as it is on main now, never as the pull request's branch or merge ref has it: a fix
+      # on main reaches every open pull request at its next run, a re-run included (a re-run replays
+      # its event's commit, so a checkout of that commit would replay the old rule). Nothing of the
+      # pull request's is checked out; the release PR's pin is read as data below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           persist-credentials: false
           sparse-checkout: |
             scripts/release-freeze.ts
@@ -64,12 +69,11 @@ jobs:
             scripts/retry.sh
             scripts/gh.ts
             scripts/gh.sh
-            backend-images.env
             docs/cosign.pub
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Is this pull request part of a release in progress
         env:
@@ -92,11 +96,20 @@ jobs:
       # Waits for the images and their release files, then checks the files' signature with the
       # same command Publish release fetches them with (scripts/release-files.sh). A signature that
       # is there but is not OpenBot's fails at once: that never fixes itself.
+      # The tag is the release PR's own pin (backend-images.env at its head; a dispatch runs on that
+      # branch, so its commit is the head), read through the API as data and held to a tag's shape.
       - name: Is what this release publishes there
         if: startsWith(github.head_ref || github.ref_name, 'release/publish/') && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          tag="$(sed -n 's/^OPENBOT_BACKEND_TAG=//p' backend-images.env | tail -1)"
+          tag="$(bash scripts/gh.sh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/backend-images.env?ref=$HEAD_SHA" | sed -n 's/^OPENBOT_BACKEND_TAG=//p' | tail -1)"
+          if ! [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::backend-images.env at $HEAD_SHA names no OPENBOT_BACKEND_TAG this check can read: '$tag'."
+            exit 1
+          fi
           bun scripts/release-images.ts published "$tag" --wait 1500
           bash scripts/release-files.sh --check "$tag"
           echo "The OpenBot images and release files at $tag are published: this release can merge."
