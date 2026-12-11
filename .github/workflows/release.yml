@@ -182,7 +182,7 @@ jobs:
           # Publishing tags the release commit the moment its PR merges (publish-release.yml's
           # `release refs`), so a publish that failed later leaves its tag without a release.
           if git rev-parse --verify --quiet "refs/tags/v$version" >/dev/null; then
-            if ! gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if ! bash scripts/gh.sh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "::error::v$version is tagged but was never released: its publish failed. Re-run that publish's failed jobs, or delete the tag to cut v$version again from a new commit."
             else
               echo "::error::v$version is already tagged."
@@ -302,7 +302,7 @@ jobs:
           SHA: ${{ steps.prepare.outputs.sha }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$SHA"
+          bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$SHA"
 
       # A pull request opened by a workflow does not trigger the pull_request workflows, so the
       # release PR arrives without its own checks, and main's rules require them to merge. The next
@@ -341,6 +341,6 @@ jobs:
           VERSION: v${{ steps.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          gh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main \
+          bash scripts/gh.sh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main \
             -f action=on -f version="$VERSION"
           echo "Started the release freeze for $VERSION: main takes only its own pull requests until it is Latest."

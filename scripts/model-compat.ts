@@ -857,7 +857,14 @@ async function prepare(harness: Harness, tag: string) {
         imageOf(harness, tag),
         ROOT,
       ])
-    : exec(["docker", "pull", "--quiet", imageOf(harness, tag)]);
+    : exec([
+        "bash",
+        join(ROOT, "scripts/retry.sh"),
+        "docker",
+        "pull",
+        "--quiet",
+        imageOf(harness, tag),
+      ]);
 }
 
 /**

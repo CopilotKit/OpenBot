@@ -81,7 +81,7 @@ function releasePath() {
         );
         if (local) actions.add(local[1] as string);
         for (const dispatched of (step.run ?? "").matchAll(
-          /gh workflow run ([\w.-]+\.ya?ml)/g,
+          /\bgh(?:\.sh"?)? workflow run ([\w.-]+\.ya?ml)/g,
         ))
           queue.push(dispatched[1] as string);
       }
@@ -194,7 +194,7 @@ describe("the release reads nothing from a branch", () => {
           }
           const run = step.run ?? "";
           for (const dispatch of run.matchAll(
-            /gh workflow run [^\n]*--ref ("?)([^\s"]+)\1/g,
+            /\bgh(?:\.sh"?)? workflow run [^\n]*--ref ("?)([^\s"]+)\1/g,
           ))
             if (dispatch[2] !== "$VERSION")
               found.push(`dispatch on ${dispatch[2]}`);
@@ -267,7 +267,7 @@ describe("the release's refs are made the moment its PR merges", () => {
   test("the signing runs are dispatched on the tag, after it exists", () => {
     for (const [name, job] of Object.entries(jobs))
       for (const step of job.steps ?? [])
-        if (/gh workflow run/.test(step.run ?? "")) {
+        if (/\bgh(?:\.sh"?)? workflow run/.test(step.run ?? "")) {
           expect(step.run).toContain('--ref "$VERSION"');
           expect(after(name).has("refs")).toBe(true);
         }

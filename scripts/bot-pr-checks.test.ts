@@ -59,7 +59,8 @@ describe("a bot's pull request gets main's required checks", () => {
 
   test("every workflow and script that opens a pull request starts its checks", () => {
     const opensPr =
-      /gh pr create|peter-evans\/create-pull-request|"pr",\s*"create"/;
+      // gh itself, or through scripts/gh.sh (its retries).
+      /gh(\.sh)? pr create|peter-evans\/create-pull-request|"pr",\s*"create"/;
     const missing: string[] = [];
     for (const { file, text } of readWorkflows(root)) {
       if (!opensPr.test(text)) continue;

@@ -391,10 +391,10 @@ describe("the release workflow", () => {
     const publish = steps[index("Tag and publish")]!.run!;
     expect(publish).toContain('elif ! cmp -s "$artifact" "$published"; then');
     expect(publish).toContain(
-      'gh release upload "$VERSION" "$artifact" --clobber',
+      'bash scripts/gh.sh release upload "$VERSION" "$artifact" --clobber',
     );
     expect(publish).toContain(
-      'gh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
+      'bash scripts/gh.sh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
     );
   });
 });

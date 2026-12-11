@@ -111,6 +111,7 @@ export function readFileAt(
 ): string | undefined {
   if (!has(git, ref))
     throw new Error(
+      // not a download: the message names the fetch a person runs
       `${ref} is not in this checkout. A test reads git only: fetch it in a CI step before the tests (fetchRefs in scripts/git-file.ts, retried), or locally with \`git fetch origin ${ref}\`.`,
     );
   const shown = git(["show", `${ref}:${path}`]);

@@ -211,21 +211,21 @@ jobs:
               echo "No harness job wrote results. See the run."
             fi
           } > "$body"
-          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$ISSUE_TITLE\" in:title" \
+          number=$(bash scripts/gh.sh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$ISSUE_TITLE\" in:title" \
             --json number,title --jq "map(select(.title == env.ISSUE_TITLE)) | .[0].number // empty")
           if [ -n "$number" ]; then
-            gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file "$body"
+            bash scripts/gh.sh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file "$body"
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body-file "$body"
+            bash scripts/gh.sh issue create --repo "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body-file "$body"
           fi
       - name: Close the issue when everything passes
         if: steps.summary.outputs.code == '0'
         run: |
           set -euo pipefail
-          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$ISSUE_TITLE\" in:title" \
+          number=$(bash scripts/gh.sh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$ISSUE_TITLE\" in:title" \
             --json number,title --jq "map(select(.title == env.ISSUE_TITLE)) | .[0].number // empty")
           if [ -n "$number" ]; then
-            gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Passing again: $RUN_URL"
+            bash scripts/gh.sh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Passing again: $RUN_URL"
           fi
       - name: Fail when a model failed
         if: steps.summary.outputs.code != '0'
@@ -336,14 +336,14 @@ jobs:
               echo "Opened with \`GITHUB_TOKEN\`, whose pushes start no checks of their own: the refresh starts this pull request's required checks itself (scripts/bot-pr-checks.ts)."
             fi
           } > "$body"
-          number=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq ".[0].number // empty")
+          number=$(bash scripts/gh.sh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq ".[0].number // empty")
           if [ -n "$number" ]; then
-            gh pr edit "$number" --repo "$GITHUB_REPOSITORY" --body-file "$body"
+            bash scripts/gh.sh pr edit "$number" --repo "$GITHUB_REPOSITORY" --body-file "$body"
           else
-            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+            bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
               --title "Refresh the model lock" --body-file "$body"
           fi
-          url=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json url --jq ".[0].url // empty")
+          url=$(bash scripts/gh.sh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json url --jq ".[0].url // empty")
           echo "url=$url" >> "$GITHUB_OUTPUT"
       # A push with GITHUB_TOKEN starts no pull_request run (its runs wait for approval instead), so
       # the refresh sat with no checks: the required ones are dispatched on its branch, every push.

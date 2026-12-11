@@ -27,6 +27,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { GH } from "./gh";
 
 export interface WorkflowFile {
   file: string;
@@ -144,18 +145,15 @@ export function readWorkflows(root = "."): WorkflowFile[] {
     .map((file) => ({ file, text: readFileSync(join(dir, file), "utf8") }));
 }
 
+/** gh through scripts/gh.sh, which tries a 5xx, a rate limit or a dropped connection again. */
 function gh(args: string[]): string {
-  for (let attempt = 1; ; attempt++) {
-    const result = Bun.spawnSync(["gh", ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const out = `${result.stdout.toString()}${result.stderr.toString()}`.trim();
-    if (result.exitCode === 0) return result.stdout.toString().trim();
-    if (attempt >= 3 || !/HTTP 5\d\d|timeout/i.test(out))
-      throw new Error(`gh ${args.join(" ")} failed: ${out}`);
-    Bun.sleepSync(attempt * 2000);
-  }
+  const result = Bun.spawnSync([...GH, ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode === 0) return result.stdout.toString().trim();
+  const out = `${result.stdout.toString()}${result.stderr.toString()}`.trim();
+  throw new Error(`gh ${args.join(" ")} failed: ${out}`);
 }
 
 /** The workflow files at a commit, read through the API. */

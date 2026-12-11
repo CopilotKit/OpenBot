@@ -16,6 +16,7 @@
  * branch of this repository named the way the release workflows name theirs.
  */
 
+import { GH } from "./gh";
 import { type Group, parseNote } from "./release-notes";
 import { parseVersion } from "./release-version";
 
@@ -243,7 +244,7 @@ export function liveCollectDeps(root: string, repository: string): CollectDeps {
       JSON.parse(
         exec(
           [
-            "gh",
+            ...GH,
             "api",
             `repos/${repository}/commits/${sha}/pulls?per_page=100`,
           ],

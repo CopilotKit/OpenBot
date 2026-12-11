@@ -35,6 +35,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { GH_TRANSIENT } from "./gh";
 
 export const CHECK_NAME = "release freeze";
 export const CHECK_WORKFLOW = "release-freeze-check.yml";
@@ -221,7 +222,10 @@ let waited = 0;
 function api(path: string, method = "GET", body?: unknown): unknown {
   const call = ["api", "-i", "-X", method, path];
   if (body !== undefined) call.push("--input", "-");
+  // Not through scripts/gh.sh: this loop reads GitHub's own rate-limit headers (`gh api -i`), and
+  // tries a blip again the way gh.sh does.
   for (let attempt = 0; ; attempt++) {
+    // retried: this loop, a rate limit by its headers and a blip as scripts/gh.sh
     const run = spawnSync("gh", call, {
       encoding: "utf8",
       input: body === undefined ? undefined : JSON.stringify(body),
@@ -248,13 +252,20 @@ function api(path: string, method = "GET", body?: unknown): unknown {
         .filter((m): m is RegExpExecArray => Boolean(m))
         .map((m) => [(m[1] as string).toLowerCase(), m[2] as string]),
     );
-    const wait = rateLimitWait(
+    const rateLimit = rateLimitWait(
       status,
       headers,
       `${text} ${run.stderr ?? ""}`,
       attempt,
       Math.floor(Date.now() / 1000),
     );
+    // A 5xx or a dropped connection: tried again GH_FIRST_DELAY (5), then 10 and 20 seconds later,
+    // as scripts/gh.sh does.
+    const wait =
+      rateLimit ??
+      (attempt < 3 && GH_TRANSIENT.test(`HTTP ${status} ${run.stderr ?? ""}`)
+        ? Number(process.env.GH_FIRST_DELAY ?? 5) * 2 ** attempt
+        : undefined);
     if (wait === undefined)
       fail(
         `${method} ${path}: ${(run.stderr ?? "").trim() || `gh exited ${run.status}`}`,
@@ -307,6 +318,7 @@ function markerRefs(): { ref: string }[] {
     );
     if (run.status === 0) return lsRemoteRefs(run.stdout);
     console.log(
+      // not a download: the message names the read this loop tries 3 times
       `git ls-remote ${markerRepository}: ${(run.stderr ?? "").trim() || `exited ${run.status}`}`,
     );
     if (attempt < 2) Bun.sleepSync(5000 * (attempt + 1));

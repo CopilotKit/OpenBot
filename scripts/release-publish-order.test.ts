@@ -199,7 +199,7 @@ test("the release is created right after the images, and the signing runs are st
   expect(names.indexOf("Start signing the Windows build")).toBe(publishAt + 2);
   const tag = release.steps?.[publishAt]?.run ?? "";
   expect(tag).toContain(
-    'gh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
+    'bash scripts/gh.sh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
   );
   // Nothing in this job waits for, or attaches, a desktop build.
   expect(JSON.stringify(release)).not.toContain("openbot-desktop-");
@@ -270,7 +270,7 @@ test("a stable release from main opens the PR that runs main's images again", ()
   const steps = job("main-images").steps ?? [];
   const run = steps.find((step) => step.run)?.run ?? "";
   expect(run).toContain("FILE=backend-images.env");
-  expect(run).toContain("gh pr create");
+  expect(run).toContain("bash scripts/gh.sh pr create");
 });
 
 // 1.2.4's post-release PR went unmerged, so the commit 1.2.5 and 1.2.6 merged onto still said
@@ -284,7 +284,7 @@ test("the PR that runs main's images writes `main`, never a line copied from an 
     step.uses?.startsWith("actions/checkout@"),
   );
   expect(checkout?.with?.["sparse-checkout"]).toBe(
-    "scripts/release-main-images.sh\nscripts/release-refs.ts\nscripts/bot-pr-checks.ts\n",
+    "scripts/release-main-images.sh\nscripts/release-refs.ts\nscripts/bot-pr-checks.ts\nscripts/gh.ts\nscripts/gh.sh\n",
   );
 });
 

@@ -208,6 +208,23 @@ function ApprovalDetails({
 }
 
 /**
+ * What every control that answers an approval carries: the answer it sends, as `data-decision`, so
+ * what it does is read from the same value it sends and never from its words, which change (#3426
+ * renamed "Always allow here"). The approval card's rows carry the same value as their radio's
+ * `value` (DecisionCard).
+ */
+function answerProps(
+  pending: boolean,
+  decide: (choice: ApprovalDecision) => void,
+) {
+  return (choice: ApprovalDecision) => ({
+    "data-decision": choice,
+    disabled: pending,
+    onClick: () => decide(choice),
+  });
+}
+
+/**
  * An action waiting on a decision, decided on the row's own footer line, in from the edge by the
  * icon and its gap so the buttons line up with the text, as a task's and an item's do beside it.
  */
@@ -219,6 +236,9 @@ function RequestRow({
   botName: string;
 }) {
   const decision = useMutation(decideApprovalMutationOptions(queryClient));
+  const answerWith = answerProps(decision.isPending, (choice) =>
+    decision.mutate({ id: request.id, choice }),
+  );
   const words = approvalWords(request.action);
   // A share says who it goes to in its title, as its card does: "wants to hand this to Ledger Bot".
   const share = shareOf(request.action) !== null;
@@ -249,61 +269,29 @@ function RequestRow({
       </ItemContent>
       {request.action.policy?.behaviour === "hand_off" ? (
         <ItemFooter className="flex-wrap justify-start pl-11">
-          <Button
-            disabled={decision.isPending}
-            onClick={() =>
-              decision.mutate({ id: request.id, choice: "handled" })
-            }
-            size="sm"
-          >
+          <Button {...answerWith("handled")} size="sm">
             I did it myself
           </Button>
-          <Button
-            disabled={decision.isPending}
-            onClick={() => decision.mutate({ id: request.id, choice: "deny" })}
-            size="sm"
-            variant="outline"
-          >
+          <Button {...answerWith("deny")} size="sm" variant="outline">
             Don't do it
           </Button>
         </ItemFooter>
       ) : (
         <ItemFooter className="flex-wrap justify-start pl-11">
-          <Button
-            disabled={decision.isPending}
-            onClick={() =>
-              decision.mutate({
-                id: request.id,
-                choice: "allow_once",
-              })
-            }
-            size="sm"
-          >
+          <Button {...answerWith("allow_once")} size="sm">
             {APPROVAL_CHOICES.allow_once.label}
           </Button>
           {offersStandingRule(request.action) ? (
             <>
               <Button
-                disabled={decision.isPending}
-                onClick={() =>
-                  decision.mutate({
-                    id: request.id,
-                    choice: "allow_conversation",
-                  })
-                }
+                {...answerWith("allow_conversation")}
                 size="sm"
                 variant="outline"
               >
                 {APPROVAL_CHOICES.allow_conversation.label}
               </Button>
               <Button
-                disabled={decision.isPending}
-                onClick={() =>
-                  decision.mutate({
-                    id: request.id,
-                    choice: "allow_always",
-                  })
-                }
+                {...answerWith("allow_always")}
                 size="sm"
                 variant="outline"
               >
@@ -311,12 +299,7 @@ function RequestRow({
               </Button>
             </>
           ) : null}
-          <Button
-            disabled={decision.isPending}
-            onClick={() => decision.mutate({ id: request.id, choice: "deny" })}
-            size="sm"
-            variant="outline"
-          >
+          <Button {...answerWith("deny")} size="sm" variant="outline">
             Deny
           </Button>
         </ItemFooter>
@@ -558,8 +541,9 @@ function RequestAnswers({
   const decision = useMutation(decideApprovalMutationOptions(queryClient));
   const words = approvalWords(request.action);
   const handOff = request.action.policy?.behaviour === "hand_off";
-  const decide = (choice: ApprovalDecision) =>
-    decision.mutate({ id: request.id, choice });
+  const answerWith = answerProps(decision.isPending, (choice) =>
+    decision.mutate({ id: request.id, choice }),
+  );
   return (
     <>
       {decision.error ? (
@@ -569,37 +553,19 @@ function RequestAnswers({
       ) : null}
       {handOff ? (
         <>
-          <Button
-            disabled={decision.isPending}
-            onClick={() => decide("deny")}
-            size="sm"
-            variant="outline"
-          >
+          <Button {...answerWith("deny")} size="sm" variant="outline">
             Don't do it
           </Button>
-          <Button
-            disabled={decision.isPending}
-            onClick={() => decide("handled")}
-            size="sm"
-          >
+          <Button {...answerWith("handled")} size="sm">
             I did it myself
           </Button>
         </>
       ) : (
         <>
-          <Button
-            disabled={decision.isPending}
-            onClick={() => decide("deny")}
-            size="sm"
-            variant="outline"
-          >
+          <Button {...answerWith("deny")} size="sm" variant="outline">
             Deny
           </Button>
-          <Button
-            disabled={decision.isPending}
-            onClick={() => decide("allow_once")}
-            size="sm"
-          >
+          <Button {...answerWith("allow_once")} size="sm">
             Allow
           </Button>
           {offersStandingRule(request.action) ? (
@@ -616,16 +582,10 @@ function RequestAnswers({
                 <IconDots />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className={ROW_MENU_WIDTH}>
-                <DropdownMenuItem
-                  disabled={decision.isPending}
-                  onClick={() => decide("allow_conversation")}
-                >
+                <DropdownMenuItem {...answerWith("allow_conversation")}>
                   {APPROVAL_CHOICES.allow_conversation.label}
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  disabled={decision.isPending}
-                  onClick={() => decide("allow_always")}
-                >
+                <DropdownMenuItem {...answerWith("allow_always")}>
                   {APPROVAL_CHOICES.allow_always.label}
                 </DropdownMenuItem>
                 {more ? (

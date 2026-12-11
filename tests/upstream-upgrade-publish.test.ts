@@ -482,11 +482,11 @@ describe("the upstream upgrade workflow", () => {
         expression("steps.app-token.outputs.token || secrets.GITHUB_TOKEN"),
       );
     const propose = publish.steps.find((step) =>
-      step.run?.includes("gh pr create"),
+      step.run?.includes("bash scripts/gh.sh pr create"),
     )!.run!;
-    // Said plainly in the PR body and the job summary when falling back.
+    // Falling back to GITHUB_TOKEN, whose pushes start no checks, the workflow starts them itself.
     expect(propose).toContain('if [ "$TOKEN_KIND" != app ]; then');
-    expect(propose.match(/CI must be started by hand/g)).toHaveLength(2);
+    expect(propose).toContain('bun scripts/bot-pr-checks.ts "$url"');
     expect(propose).toContain("cannot push changes to");
     expect(propose).toContain("GITHUB_STEP_SUMMARY");
   });
