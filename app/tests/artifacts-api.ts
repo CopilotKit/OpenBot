@@ -10,18 +10,7 @@
  * a new version, a restore copies an old one to the top), pins, who it is shared with, invitations
  * and exports.
  */
-import {
-  DuplicateArtifactBody,
-  DuplicateArtifactResponse,
-  GetArtifactContentResponse,
-  GetArtifactResponse,
-  GetArtifactVersionResponse,
-  ListArtifactsResponse,
-  ListArtifactVersionsResponse,
-  RestoreArtifactVersionResponse,
-  UpdateArtifactBody,
-  UpdateArtifactResponse,
-} from "@/lib/api/generated/artifacts/artifacts.zod";
+
 import {
   CreateArtifactExportBody,
   CreateArtifactExportResponse,
@@ -44,6 +33,18 @@ import {
   UnshareArtifactWithPersonResponse,
   UnshareArtifactWithTeamResponse,
 } from "@/lib/api/generated/artifact-sharing/artifact-sharing.zod";
+import {
+  DuplicateArtifactBody,
+  DuplicateArtifactResponse,
+  GetArtifactContentResponse,
+  GetArtifactResponse,
+  GetArtifactVersionResponse,
+  ListArtifactsResponse,
+  ListArtifactVersionsResponse,
+  RestoreArtifactVersionResponse,
+  UpdateArtifactBody,
+  UpdateArtifactResponse,
+} from "@/lib/api/generated/artifacts/artifacts.zod";
 import type {
   Artifact,
   ArtifactAuthor,
