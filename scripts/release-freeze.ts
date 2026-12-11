@@ -34,7 +34,8 @@
  *                                     run uses another, so it never freezes main)
  */
 import { spawnSync } from "node:child_process";
-import { GH } from "./gh";
+import { readFileSync } from "node:fs";
+import { GH_TRANSIENT } from "./gh";
 
 export const CHECK_NAME = "release freeze";
 export const CHECK_WORKFLOW = "release-freeze-check.yml";
@@ -161,7 +162,42 @@ export function stale(
   return out;
 }
 
-// ---- GitHub, through `gh api` ----
+/**
+ * How long to wait before calling again, when a response is a rate limit (GitHub's REST rate
+ * limits, docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api, read 11
+ * December 2026): `retry-after` when it is given; `x-ratelimit-reset` when the quota is spent
+ * (`x-ratelimit-remaining: 0`); otherwise at least a minute, doubling on each retry. A 403 or 429
+ * that is neither is not a rate limit: undefined.
+ */
+export function rateLimitWait(
+  status: number,
+  headers: Record<string, string>,
+  body: string,
+  attempt: number,
+  nowSeconds: number,
+): number | undefined {
+  if (status !== 403 && status !== 429) return undefined;
+  const after = Number(headers["retry-after"]);
+  if (headers["retry-after"] !== undefined && Number.isFinite(after))
+    return Math.max(after, 1);
+  if (headers["x-ratelimit-remaining"] === "0") {
+    const reset = Number(headers["x-ratelimit-reset"]);
+    if (Number.isFinite(reset)) return Math.max(reset - nowSeconds, 1);
+  }
+  if (status === 429 || /rate limit/i.test(body)) return 60 * 2 ** attempt;
+  return undefined;
+}
+
+/** The refs `git ls-remote` printed: one `<sha>\t<ref>` a line. */
+export function lsRemoteRefs(out: string): { ref: string }[] {
+  return out
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/)[1])
+    .filter((ref): ref is string => Boolean(ref))
+    .map((ref) => ({ ref }));
+}
+
+// ---- GitHub, through `gh api` and `git` ----
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
@@ -171,24 +207,76 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+/** GitHub's REST quota stayed spent past the time this run may wait for it. */
+class RateLimited extends Error {}
+
+/** The most seconds a run waits, in all, for a rate limit to clear (less than the job's limit). */
+const RATE_LIMIT_WAIT = Number(
+  process.env.RELEASE_FREEZE_RATE_LIMIT_WAIT ?? 180,
+);
+let waited = 0;
+
 function api(path: string, method = "GET", body?: unknown): unknown {
-  const call = ["api", "-X", method, path];
+  const call = ["api", "-i", "-X", method, path];
   if (body !== undefined) call.push("--input", "-");
-  const [bash, ...gh] = GH as [string, ...string[]];
-  const run = spawnSync(bash, [...gh, ...call], {
-    encoding: "utf8",
-    input: body === undefined ? undefined : JSON.stringify(body),
-    // A page of 100 open pull requests is several megabytes.
-    maxBuffer: 256 * 1024 * 1024,
-  });
-  if (run.status !== 0) {
-    const status = /\(HTTP (\d{3})\)/.exec(run.stderr ?? "")?.[1];
-    if (status === "404") return undefined;
-    fail(
-      `${method} ${path}: ${(run.stderr ?? "").trim() || `gh exited ${run.status}`}`,
+  // Not through scripts/gh.sh: this loop reads GitHub's own rate-limit headers (`gh api -i`), and
+  // tries a blip again the way gh.sh does.
+  for (let attempt = 0; ; attempt++) {
+    // retried: this loop, a rate limit by its headers and a blip as scripts/gh.sh
+    const run = spawnSync("gh", call, {
+      encoding: "utf8",
+      input: body === undefined ? undefined : JSON.stringify(body),
+      // A page of 100 open pull requests is several megabytes.
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    // `gh api -i` prints the status line and headers, a blank line, then the body, on an error too.
+    const out = run.stdout ?? "";
+    const split = /\r?\n\r?\n/.exec(out);
+    const head = split ? out.slice(0, split.index) : "";
+    const text = split ? out.slice(split.index + split[0].length) : out;
+    const status = Number(
+      /^HTTP\/[\d.]+ (\d{3})/.exec(head)?.[1] ??
+        /\(HTTP (\d{3})\)/.exec(run.stderr ?? "")?.[1] ??
+        0,
     );
+    if (run.status === 0) return text.trim() ? JSON.parse(text) : null;
+    if (status === 404) return undefined;
+    const headers = Object.fromEntries(
+      head
+        .split(/\r?\n/)
+        .slice(1)
+        .map((line) => /^([^:]+):\s*(.*)$/.exec(line))
+        .filter((m): m is RegExpExecArray => Boolean(m))
+        .map((m) => [(m[1] as string).toLowerCase(), m[2] as string]),
+    );
+    const rateLimit = rateLimitWait(
+      status,
+      headers,
+      `${text} ${run.stderr ?? ""}`,
+      attempt,
+      Math.floor(Date.now() / 1000),
+    );
+    // A 5xx or a dropped connection: tried again GH_FIRST_DELAY (5), then 10 and 20 seconds later,
+    // as scripts/gh.sh does.
+    const wait =
+      rateLimit ??
+      (attempt < 3 && GH_TRANSIENT.test(`HTTP ${status} ${run.stderr ?? ""}`)
+        ? Number(process.env.GH_FIRST_DELAY ?? 5) * 2 ** attempt
+        : undefined);
+    if (wait === undefined)
+      fail(
+        `${method} ${path}: ${(run.stderr ?? "").trim() || `gh exited ${run.status}`}`,
+      );
+    if (waited + wait > RATE_LIMIT_WAIT || attempt >= 5)
+      throw new RateLimited(
+        `${method} ${path}: GitHub's rate limit (HTTP ${status}) has not cleared within ${RATE_LIMIT_WAIT} seconds.`,
+      );
+    console.log(
+      `${method} ${path}: GitHub's rate limit (HTTP ${status}); calling again in ${wait} seconds.`,
+    );
+    waited += wait;
+    Bun.sleepSync(wait * 1000);
   }
-  return run.stdout.trim() ? JSON.parse(run.stdout) : null;
 }
 
 /** A write, or with --dry-run what it would have been. */
@@ -207,9 +295,48 @@ const markerRepository =
   process.env.RELEASE_FREEZE_MARKER_REPOSITORY || repository;
 const prefix = process.env.RELEASE_FREEZE_MARKER_PREFIX || MARKER_PREFIX;
 
+/**
+ * The marker branches, read over git, not the REST API: the marker's repository is public, so
+ * this spends none of the token's REST quota (1,000 requests an hour for a repository's workflow
+ * token), and the check on a pull request with no freeze makes no REST call at all. Git retries a
+ * failed read; only if git keeps failing does it read through the API.
+ */
 function markerRefs(): { ref: string }[] {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const run = spawnSync(
+      "git",
+      [
+        "ls-remote",
+        `https://github.com/${markerRepository}.git`,
+        `refs/heads/${prefix}*`,
+      ],
+      // Never a prompt for credentials: the repository is public.
+      { encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
+    );
+    if (run.status === 0) return lsRemoteRefs(run.stdout);
+    console.log(
+      // not a download: the message names the read this loop tries 3 times
+      `git ls-remote ${markerRepository}: ${(run.stderr ?? "").trim() || `exited ${run.status}`}`,
+    );
+    if (attempt < 2) Bun.sleepSync(5000 * (attempt + 1));
+  }
   return (api(`repos/${markerRepository}/git/matching-refs/heads/${prefix}`) ??
     []) as { ref: string }[];
+}
+
+/**
+ * The pull request, from the event that started this run when it is that pull request's (its
+ * number, head, base and labels, as GitHub sent them: no REST call). A label change starts a run
+ * of its own, so its labels are the ones that run sees, and the sweep starts again the latest run
+ * for a head. Only without that payload (run by hand) does it read through the API.
+ */
+function readPull(number: string): Pull | undefined {
+  const path = process.env.GITHUB_EVENT_PATH;
+  const event = path
+    ? (JSON.parse(readFileSync(path, "utf8")) as { pull_request?: Pull })
+    : {};
+  if (event.pull_request?.number === Number(number)) return event.pull_request;
+  return api(`repos/${repository}/pulls/${number}`) as Pull | undefined;
 }
 
 function frozenFor(): string | undefined {
@@ -293,14 +420,36 @@ if (import.meta.main) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository))
     fail("GITHUB_REPOSITORY is not set.");
   const [command, ...rest] = args.filter((arg) => arg !== "--dry-run");
+  try {
+    main(command, rest);
+  } catch (error) {
+    if (!(error instanceof RateLimited)) throw error;
+    // GitHub's quota, not the freeze: never a held pull request. The check fails only when it has
+    // neither the API nor the event's copy (it says why, and a rerun decides it). Switching the
+    // freeze on or off fails loudly, so nobody takes it as done. The sweep and sync run again
+    // within 15 minutes.
+    if (command === "check")
+      fail(
+        `${error.message} The freeze is on, and this could not read the pull request to decide; run the check again.`,
+      );
+    if (command === "on" || command === "off")
+      fail(`${error.message} The freeze was not switched; run it again.`);
+    console.log(`::warning::${error.message} The next sweep tries again.`);
+  }
+}
+
+function main(command: string | undefined, rest: string[]) {
   if (command === "check" && rest.length === 1) {
-    // Read now, not from the event: a run started again by the sweep keeps its first payload, and
-    // the labels may have changed since.
-    const pull = api(`repos/${repository}/pulls/${rest[0]}`) as
-      | Pull
-      | undefined;
+    // The marker first, over git: with no freeze the check passes with no REST call at all.
+    const version = frozenFor();
+    if (!version) {
+      console.log(verdict({} as Pull, repository, undefined).message);
+      return;
+    }
+    // From the event on a pull request's own run: no REST call there either.
+    const pull = readPull(rest[0] as string);
     if (!pull) fail(`${repository}#${rest[0]} does not exist.`);
-    const result = verdict(pull, repository, frozenFor());
+    const result = verdict(pull, repository, version);
     if (!result.pass) fail(result.message);
     console.log(result.message);
   } else if (command === "on" && rest.length === 1) {

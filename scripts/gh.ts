@@ -6,3 +6,10 @@
 import { join } from "node:path";
 
 export const GH: readonly string[] = ["bash", join(import.meta.dir, "gh.sh")];
+
+/**
+ * gh's words when GitHub's API failed for a moment, as scripts/gh.sh reads them, for a script that
+ * runs gh in a retry loop of its own (scripts/ci-downloads.test.ts holds this copy to its words).
+ */
+export const GH_TRANSIENT =
+  /HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i\/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error/i;

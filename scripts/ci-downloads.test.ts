@@ -830,6 +830,8 @@ ${env}        run: bash scripts/gh.sh api repos/x/y
       ".github/workflows/stop-run.yml",
       ".github/workflows/supersede.yml",
       "desktop/scripts/signed-build.ts",
+      // For a script with a retry loop of its own (scripts/release-freeze.ts).
+      "scripts/gh.ts",
     ]);
     for (const path of copies) {
       const text = readFileSync(join(ROOT, path), "utf8");

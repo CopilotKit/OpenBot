@@ -12,8 +12,14 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+import gemini_signatures
+from model_providers import bot_settings, openai_api
 from run_model_key import RunModelKey
+
+# A tool call the server ran goes back to Gemini 3 with a thought signature, or Gemini refuses the
+# run that brings its result. Pydantic AI's AG-UI adapter drops a call's `provider_details`, where
+# the real one rides, between runs. See gemini_signatures.py.
+gemini_signatures.install()
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -31,11 +37,22 @@ def _model_id() -> str:
     A colon in `BOT_MODEL` names the provider only when it follows the provider's own name. Any
     other colon is part of the model's name: Ollama tags every model with one, as in `llama3.1:8b`,
     and Pydantic AI read the part before it as a provider, refused an unknown one and started no Bot.
+
+    For OpenAI and every OpenAI-compatible endpoint, THE MODEL DECIDES WHICH API, by the rule every
+    Bot in the box and the server share (`openai_api` in model_providers.py). Pydantic AI reads
+    `openai:` as the Responses API, which many compatible endpoints do not serve: Google's answers
+    404 with an empty body, so a Gemini key saved in Settings failed every run. A model that takes
+    Chat Completions is named `openai-chat:`, one that needs Responses `openai-responses:`.
     """
     settings = bot_settings("agent-pydantic-ai")
     provider = settings.provider
     model = settings.model
-    return model if model.startswith(f"{provider}:") else f"{provider}:{model}"
+    if model.startswith(f"{provider}:"):
+        model = model[len(provider) + 1 :]
+    if provider == "openai":
+        api = openai_api(model)
+        return f"openai-{api}:{model}"
+    return f"{provider}:{model}"
 
 
 def _drop_blank_base_urls() -> None:
