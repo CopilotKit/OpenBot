@@ -20,9 +20,9 @@ import { TextEffect } from "./text-effect";
 
 const GREETING = "Welcome! Let's create your first task";
 /** How long the greeting stays in the middle once said, before the Bot moves to the top. */
-const HOLD_MS = 700;
+const HOLD_MS = 900;
 /** How long the move to the top takes. */
-const MOVE_S = 0.5;
+const MOVE_S = 0.8;
 
 /**
  * Your first task. The starter Bot (the one home offers its starter tasks to: General Assistant on

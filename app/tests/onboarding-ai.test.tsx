@@ -14,7 +14,7 @@ import { atStep, type OnboardingView, openOnboarding } from "./onboarding-open";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * Your AI: "Bring your own AI, we won't restrict your usage.", at half speed, then the providers.
+ * Your AI: "Bring your own AI, we won't restrict your usage.", then the providers.
  * An owner or admin connects the organization's AI for everyone, or only their own; a member their
  * own; OpenBot Desktop for this computer. Only OpenBot Cloud holds someone here until an AI is
  * connected; anywhere else the button reads "Skip for now" until one is.
@@ -54,11 +54,11 @@ const chooser = (view: OnboardingView) =>
 const button = (view: OnboardingView, name: string) =>
   view.findByRole("button", { name }) as Promise<HTMLButtonElement>;
 
-test("the sentence comes in at half speed, then nothing for two seconds, then the providers", async () => {
+test("the sentence comes in, then nothing for two seconds, then the providers", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai", { motion: true });
   await view.findByRole("heading", { level: 1, name: SENTENCE });
-  // Nine words at half speed take two seconds, and the providers wait two more.
+  // Nine words take two seconds, and the providers wait two more.
   await Bun.sleep(3_000);
   expect(view.container.querySelector("[data-ai-scope]")).toBeNull();
   await waitFor(

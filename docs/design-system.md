@@ -68,6 +68,9 @@ line never carries a control on its own.
   as a hole. A menu's highlight differs from the menu and from the panel.
 - **No level in between.** A surface that needs a shade or a shadow the levels don't have is a
   change to the system (below), not a `bg-card/80`, a `color-mix()` or a `shadow-md` in a screen.
+- **One exception, agreed: onboarding's business card** (`components/onboarding/business-card.tsx`).
+  It is a card held in the hand, not a group on the panel: a faint wash of `primary` toward one
+  corner and `shadow-2xl`. Nothing else borrows it.
 
 [`app/tests/design-tokens.test.ts`](../app/tests/design-tokens.test.ts) holds the order of the
 colors, and [`app/tests/ui-look-guard.test.ts`](../app/tests/ui-look-guard.test.ts) the shadows.

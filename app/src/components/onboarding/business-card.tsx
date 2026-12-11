@@ -6,14 +6,23 @@ import {
 } from "motion/react";
 import type { PointerEvent } from "react";
 import { Card } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 
 /** How far the card leans toward the pointer, in degrees. */
 const TILT = 8;
 
 /**
- * The person on a business card: a letter tile for their organization (or them), their name, their
- * organization and their email. It shows what is typed as it is typed, and leans a little toward
- * the pointer. With "reduce motion" it stays still. Long names are cut short inside the card.
+ * The person on a business card, as the prototype draws it: the organization's letter tile and name
+ * along the top, the person's name large at the bottom and their email under it. It shows what is
+ * typed as it is typed. While a name or the organization is still empty, the card says what goes
+ * there in gray, and the tile waits outlined. It leans a little toward the pointer; with "reduce
+ * motion" it stays still. Long names are cut short inside the card.
+ *
+ * The personal edition has no organization: the tile takes the person's letter, alone on top.
+ *
+ * ONE EXCEPTION TO THE LEVELS (docs/design-system.md): a faint wash of `primary` toward one corner
+ * and the `shadow-2xl` of something held over the page. It is a card in the hand, not a group of
+ * fields, and this is the only place that draws one.
  */
 export function BusinessCard({
   name,
@@ -40,35 +49,55 @@ export function BusinessCard({
     x.set(0);
     y.set(0);
   };
-  const letter = (organization || name || email).trim().charAt(0).toUpperCase();
+  const team = organization !== undefined;
+  const typedName = name.trim();
+  const typedOrganization = organization?.trim() ?? "";
+  const letter = (team ? typedOrganization : typedName).charAt(0).toUpperCase();
   return (
     <div
-      className="[perspective:900px]"
+      className="w-full max-w-md [perspective:900px]"
       onPointerLeave={rest}
       onPointerMove={lean}
     >
       <motion.div style={reduce ? undefined : { rotateX, rotateY }}>
         <Card
-          className="aspect-[1.75] w-full justify-between gap-4 p-5 shadow-lg sm:p-6"
+          className="aspect-[1.75] w-full justify-between gap-3 rounded-xl bg-linear-to-br from-card from-40% to-primary/10 px-6 py-5 shadow-2xl"
           data-business-card=""
         >
-          <div
-            aria-hidden="true"
-            className="flex size-11 items-center justify-center rounded-lg bg-primary text-lg font-semibold text-primary-foreground"
-          >
-            {letter}
-          </div>
-          <div className="flex min-w-0 flex-col gap-1">
-            <p className="truncate text-xl font-semibold">{name || " "}</p>
-            {organization !== undefined ? (
-              <p className="truncate text-muted-foreground">
-                {organization || " "}
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div
+              aria-hidden="true"
+              className={cn(
+                "flex size-8 shrink-0 items-center justify-center rounded-lg text-sm font-semibold transition-colors duration-300",
+                letter
+                  ? "bg-primary text-primary-foreground"
+                  : "border border-dashed bg-muted text-muted-foreground",
+              )}
+              data-card-logo=""
+              data-empty={letter ? undefined : ""}
+            >
+              {letter}
+            </div>
+            {team ? (
+              <p className="truncate text-sm font-semibold">
+                {typedOrganization || (
+                  <Placeholder>Your organization</Placeholder>
+                )}
               </p>
             ) : null}
+          </div>
+          <div className="flex min-w-0 flex-col">
+            <p className="truncate text-2xl font-semibold tracking-tight">
+              {typedName || <Placeholder>Your name</Placeholder>}
+            </p>
             <p className="truncate text-sm text-muted-foreground">{email}</p>
           </div>
         </Card>
       </motion.div>
     </div>
   );
+}
+
+function Placeholder({ children }: { children: string }) {
+  return <span className="font-normal text-muted-foreground">{children}</span>;
 }

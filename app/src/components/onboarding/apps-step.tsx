@@ -26,7 +26,14 @@ import {
 } from "@/lib/onboarding/apps";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { cn } from "@/lib/utils";
-import { Part, Reveal, Stage, usePlaying, useSequence } from "./stage";
+import {
+  Part,
+  Reveal,
+  SETTLE_EASE,
+  Stage,
+  usePlaying,
+  useSequence,
+} from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
 
@@ -85,14 +92,15 @@ export function AppsStep({ next }: StepProps) {
           as="h1"
           className="text-xl font-medium"
           icons={ICONS}
-          onDone={then}
+          // The prototype's pause: the sentence settles, and 0.4s later the next line comes.
+          onDone={() => setTimeout(then, SENTENCE_PAUSE_MS)}
           text={sentence}
         />
         <Part shown={shown(1)}>
           <TextEffect
             as="h2"
             className="text-xl text-muted-foreground"
-            onDone={then}
+            onStarted={then}
             text="Bots work better with your apps"
           />
         </Part>
@@ -113,6 +121,9 @@ export function AppsStep({ next }: StepProps) {
 
 /** Each card's own lead-in, after the one before it. */
 const CARD_STAGGER = 0.06;
+/** From the first card's start to Continue's. */
+const GRID_NEXT_MS = 1000;
+const SENTENCE_PAUSE_MS = 400;
 
 function AppGrid({
   apps,
@@ -123,30 +134,38 @@ function AppGrid({
 }) {
   const reduce = useReducedMotionConfig() ?? false;
   const playing = usePlaying();
-  // Continue comes once the last card is in.
+  // Continue comes a second after the cards start, as the last ones settle.
   React.useEffect(() => {
     if (!playing) return;
     if (reduce) {
       onShown();
       return;
     }
-    const timer = setTimeout(
-      onShown,
-      (apps.length * CARD_STAGGER + 0.4) * 1000,
-    );
+    const timer = setTimeout(onShown, GRID_NEXT_MS);
     return () => clearTimeout(timer);
-  }, [reduce, onShown, apps.length, playing]);
+  }, [reduce, onShown, playing]);
   return (
     <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-apps>
       {apps.map((app, index) => (
         <motion.li
-          animate={playing ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
-          initial={reduce ? false : { opacity: 0, y: 12 }}
+          animate={playing ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
+          initial={reduce ? false : { opacity: 0, y: 8 }}
           key={app.key}
           transition={
             reduce
               ? { duration: 0 }
-              : { duration: 0.4, delay: index * CARD_STAGGER }
+              : {
+                  opacity: {
+                    duration: 0.5,
+                    ease: "easeOut",
+                    delay: index * CARD_STAGGER,
+                  },
+                  y: {
+                    duration: 0.6,
+                    ease: SETTLE_EASE,
+                    delay: index * CARD_STAGGER,
+                  },
+                }
           }
         >
           <AppCard app={app} />

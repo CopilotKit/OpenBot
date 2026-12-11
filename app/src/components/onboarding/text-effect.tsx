@@ -1,20 +1,29 @@
 import { motion, useReducedMotionConfig } from "motion/react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
-import { usePlaying } from "./stage";
+import { SETTLE_EASE, usePlaying } from "./stage";
 
 /**
- * Onboarding's words, coming in one by one: each rises 20px out of a 12px blur, 0.05s after the
- * one before, in 0.6s. `speed` 0.5 is half that pace (the AI sentence). A screen reader reads the
- * sentence whole (a heading's `aria-label`, a paragraph's screen-reader text); the words
- * themselves are hidden from it.
+ * Onboarding's words, coming in one by one at the prototype's pace (TextEffect's "fade-in-blur"
+ * at half speed): each rises 20px out of a 12px blur, 0.1s after the one before, fading in over
+ * 0.9s and settling in 1.2s. A screen reader reads the sentence whole (a heading's `aria-label`, a
+ * paragraph's screen-reader text); the words themselves are hidden from it.
+ *
+ * Two cues for what comes next. `onStarted` comes half a second after the last word starts, while
+ * it still rises, so the next part overlaps it, as the prototype's parts do. `onDone` comes once
+ * the last word has settled.
  *
  * `text` may hold icon tokens, `[name]`, drawn from `icons` like a word and left out of the label.
- * With "reduce motion" every word is there at once and `onDone` comes on the first frame.
+ * With "reduce motion" every word is there at once and both cues come on the first frame.
  */
 
-const STAGGER = 0.05;
-const DURATION = 0.6;
+const STAGGER = 0.1;
+/** How long a word takes to settle: its rise, the longest of its three changes. */
+const DURATION = 1.2;
+const FADE = 0.9;
+const UNBLUR = 1;
+/** From the last word's start to `onStarted`. */
+const OVERLAP = 0.5;
 
 /** An icon token, `[name]`, with the stop that may follow it. */
 const TOKEN = /^\[([a-z0-9-]+)\]([.,!?;:]?)$/i;
@@ -33,17 +42,17 @@ function labelOf(parts: string[]): string {
 export function TextEffect({
   text,
   icons,
-  speed = 1,
   delay = 0,
   className,
+  onStarted,
   onDone,
   as = "p",
 }: {
   text: string;
   icons?: Record<string, ReactNode>;
-  speed?: 1 | 0.5;
   delay?: number;
   className?: string;
+  onStarted?: () => void;
   onDone?: () => void;
   as?: "p" | "h1" | "h2";
 }) {
@@ -52,22 +61,28 @@ export function TextEffect({
   const playing = usePlaying();
   const parts = text.split(/\s+/).filter(Boolean);
   const label = labelOf(parts);
-  const stagger = STAGGER / speed;
-  const duration = DURATION / speed;
-
+  const started = useRef(onStarted);
+  started.current = onStarted;
   const done = useRef(onDone);
   done.current = onDone;
-  const total = delay + Math.max(parts.length - 1, 0) * stagger + duration;
+  const last = delay + Math.max(parts.length - 1, 0) * STAGGER;
 
   useEffect(() => {
     if (!playing) return;
     if (reduce) {
+      started.current?.();
       done.current?.();
       return;
     }
-    const timer = setTimeout(() => done.current?.(), Math.round(total * 1000));
-    return () => clearTimeout(timer);
-  }, [reduce, total, playing]);
+    const timers = [
+      setTimeout(
+        () => started.current?.(),
+        Math.round((last + OVERLAP) * 1000),
+      ),
+      setTimeout(() => done.current?.(), Math.round((last + DURATION) * 1000)),
+    ];
+    return () => timers.forEach(clearTimeout);
+  }, [reduce, last, playing]);
 
   const Tag = as;
   /*
@@ -111,9 +126,21 @@ export function TextEffect({
                 reduce
                   ? { duration: 0 }
                   : {
-                      delay: delay + index * stagger,
-                      duration,
-                      ease: "easeOut",
+                      opacity: {
+                        delay: delay + index * STAGGER,
+                        duration: FADE,
+                        ease: "easeOut",
+                      },
+                      y: {
+                        delay: delay + index * STAGGER,
+                        duration: DURATION,
+                        ease: SETTLE_EASE,
+                      },
+                      filter: {
+                        delay: delay + index * STAGGER,
+                        duration: UNBLUR,
+                        ease: "easeOut",
+                      },
                     }
               }
             >

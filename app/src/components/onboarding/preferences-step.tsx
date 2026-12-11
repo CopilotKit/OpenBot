@@ -46,11 +46,11 @@ export function PreferencesStep({
         <TextEffect
           as="h1"
           className="text-xl font-medium"
-          onDone={then}
+          onStarted={then}
           text="What about your preferences?"
         />
         <Part shown={shown(1)}>
-          <Reveal className="flex flex-col gap-3" onShown={then}>
+          <Reveal after={600} className="flex flex-col gap-3" onShown={then}>
             {vigilant ? <AskFirstSwitch /> : null}
             {notifications ? <NotificationsSwitch /> : null}
           </Reveal>

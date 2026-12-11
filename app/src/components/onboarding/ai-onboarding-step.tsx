@@ -24,7 +24,7 @@ import { TextEffect } from "./text-effect";
 const PROVIDERS_AFTER_MS = 2000;
 
 /**
- * Your AI. One sentence, at half the pace of the other steps, then, two seconds after it ends, the
+ * Your AI. One sentence, at the pace of every step, then, two seconds after it ends, the
  * providers: the rows of Settings' chooser, connecting in place.
  *
  * What it connects comes from `kind` (lib/onboarding/steps.ts):
@@ -114,8 +114,8 @@ export function AiOnboardingStep({
         <TextEffect
           as="h1"
           className="text-xl font-medium"
+          delay={0.1}
           onDone={() => setSaid(true)}
-          speed={0.5}
           text="Bring your own AI, we won't restrict your usage."
         />
         {open ? (

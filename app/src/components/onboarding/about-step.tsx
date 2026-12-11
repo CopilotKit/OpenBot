@@ -87,14 +87,14 @@ export function AboutStep({ next }: StepProps) {
     }
   };
 
-  const { shown, next: then } = useSequence(3);
+  const { shown, next: then } = useSequence(4);
   return (
     <Stage>
       <div className="flex flex-col gap-8">
         <TextEffect
           as="h1"
           className="text-3xl font-semibold tracking-tight"
-          onDone={then}
+          onStarted={then}
           text="Tell us about yourself"
         />
         <Part shown={shown(1)}>
@@ -106,16 +106,21 @@ export function AboutStep({ next }: StepProps) {
             />
           </Reveal>
         </Part>
-        <Part shown={shown(2)}>
-          <Reveal className="flex flex-col gap-6">
-            <form
-              className="contents"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (ready && !saving) void save();
-              }}
-            >
-              <FieldGroup>
+        <form
+          className="contents"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (ready && !saving) void save();
+          }}
+        >
+          <Part shown={shown(2)}>
+            <Reveal after={400} onShown={then}>
+              {/* Side by side, as on the prototype's card: the name, then the organization. */}
+              <FieldGroup
+                className={
+                  team ? "grid items-start gap-3 sm:grid-cols-2" : undefined
+                }
+              >
                 <Field>
                   <FieldLabel htmlFor="onboarding-name">Your name</FieldLabel>
                   <Input
@@ -147,6 +152,10 @@ export function AboutStep({ next }: StepProps) {
                   </Field>
                 ) : null}
               </FieldGroup>
+            </Reveal>
+          </Part>
+          <Part shown={shown(3)}>
+            <Reveal className="flex flex-col gap-6">
               {failed ? (
                 <p className="text-sm text-destructive" role="alert">
                   {failed}
@@ -157,9 +166,9 @@ export function AboutStep({ next }: StepProps) {
                   Continue
                 </Button>
               </div>
-            </form>
-          </Reveal>
-        </Part>
+            </Reveal>
+          </Part>
+        </form>
       </div>
     </Stage>
   );

@@ -37,7 +37,7 @@ export function BusinessStep({ next }: StepProps) {
         <TextEffect
           as="h1"
           className="text-3xl font-semibold tracking-tight"
-          onDone={then}
+          onStarted={then}
           text={`${PRODUCT} for Business`}
         />
         <Part shown={shown(1)}>

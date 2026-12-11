@@ -57,13 +57,13 @@ test("draws icon tokens inline and leaves them out of the label", () => {
   expect(page().getByTestId("i")).toBeTruthy();
 });
 
-test("calls onDone after the last word", () => {
+test("calls onDone once the last word has settled, at the prototype's pace", () => {
   jest.useFakeTimers();
   try {
     let done = 0;
     render(<TextEffect text="one two three" onDone={() => done++} />);
-    // Three words at full speed: the last starts 2 × 50 ms in and takes 600 ms.
-    act(() => jest.advanceTimersByTime(699));
+    // Three words: the last starts 2 × 100 ms in and takes 1200 ms to settle.
+    act(() => jest.advanceTimersByTime(1399));
     expect(done).toBe(0);
     act(() => jest.advanceTimersByTime(1));
     expect(done).toBe(1);
@@ -72,17 +72,16 @@ test("calls onDone after the last word", () => {
   }
 });
 
-test("at half speed the words take twice as long", () => {
+test("calls onStarted once the last word is on its way, so the next part overlaps it", () => {
   jest.useFakeTimers();
   try {
-    let done = 0;
-    render(
-      <TextEffect text="one two three" speed={0.5} onDone={() => done++} />,
-    );
-    act(() => jest.advanceTimersByTime(1399));
-    expect(done).toBe(0);
+    let started = 0;
+    render(<TextEffect text="one two three" onStarted={() => started++} />);
+    // The last word starts 200 ms in; the next part comes 500 ms after that.
+    act(() => jest.advanceTimersByTime(699));
+    expect(started).toBe(0);
     act(() => jest.advanceTimersByTime(1));
-    expect(done).toBe(1);
+    expect(started).toBe(1);
   } finally {
     jest.useRealTimers();
   }

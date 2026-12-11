@@ -17,7 +17,12 @@ import { PreferencesStep } from "@/components/onboarding/preferences-step";
 import { PreviewBar } from "@/components/onboarding/preview-bar";
 import {
   FollowSystemMotion,
+  SETTLE_EASE,
+  STEP_COMING,
+  STEP_ENTER_S,
   STEP_FADE_MS,
+  STEP_HERE,
+  STEP_LEAVING,
   Stage,
 } from "@/components/onboarding/stage";
 import type { StepProps } from "@/components/onboarding/step-props";
@@ -426,16 +431,21 @@ function OnboardingSteps({
          */}
         <AnimatePresence initial={false} mode="wait">
           <motion.div
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-            data-onboarding-step={current}
-            exit={{ opacity: 0, y: -8, filter: "blur(4px)" }}
-            initial={{ opacity: 0, y: 12, filter: "blur(4px)" }}
-            key={current}
-            transition={
-              reduced
+            animate={{
+              ...STEP_HERE,
+              transition: reduced
                 ? { duration: 0 }
-                : { duration: STEP_FADE_MS / 1000, ease: "easeOut" }
-            }
+                : { duration: STEP_ENTER_S, ease: SETTLE_EASE },
+            }}
+            data-onboarding-step={current}
+            exit={{
+              ...STEP_LEAVING,
+              transition: reduced
+                ? { duration: 0 }
+                : { duration: STEP_FADE_MS / 1000, ease: "easeIn" },
+            }}
+            initial={STEP_COMING}
+            key={current}
           >
             {screen}
           </motion.div>

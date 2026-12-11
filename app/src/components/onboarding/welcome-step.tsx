@@ -24,13 +24,13 @@ export function WelcomeStep({ next }: StepProps) {
         <TextEffect
           as="h1"
           className="text-3xl font-semibold tracking-tight sm:text-4xl"
-          onDone={then}
+          onStarted={then}
           text={`Welcome to ${appConfig.brand.productName}`}
         />
         <Part shown={shown(1)}>
           <TextEffect
             className="text-xl text-muted-foreground"
-            onDone={then}
+            onStarted={then}
             text={where}
           />
         </Part>

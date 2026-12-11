@@ -105,17 +105,20 @@ export function Part({
 }
 
 /**
- * A part of a step that is not words (a card, a list, the buttons): it fades and rises in, then
- * calls `onShown`, so the part after it can come in. In a `Part`, it waits for its turn. With
+ * A part of a step that is not words (a card, a list, the buttons): it rises 20px out of a 12px
+ * blur as a word does, and `after` ms in (700 unless said) calls `onShown`, so the part after it
+ * comes in while it still settles, as in the prototype. In a `Part`, it waits for its turn. With
  * "reduce motion" it is there at once.
  */
 export function Reveal({
   children,
   onShown,
+  after = REVEAL_NEXT_MS,
   className,
 }: {
   children: ReactNode;
   onShown?: () => void;
+  after?: number;
   className?: string;
 }) {
   const reduce = useReducedMotionConfig() ?? false;
@@ -128,28 +131,55 @@ export function Reveal({
       shown.current?.();
       return;
     }
-    const timer = setTimeout(() => shown.current?.(), REVEAL_MS);
+    const timer = setTimeout(() => shown.current?.(), after);
     return () => clearTimeout(timer);
-  }, [reduce, playing]);
+  }, [reduce, playing, after]);
   return (
     <motion.div
-      animate={playing ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
+      animate={playing ? REVEAL_IN : REVEAL_OUT}
       className={className}
-      initial={reduce ? false : { opacity: 0, y: 12 }}
-      transition={{ duration: reduce ? 0 : REVEAL_MS / 1000, ease: "easeOut" }}
+      initial={reduce ? false : REVEAL_OUT}
+      transition={
+        reduce
+          ? { duration: 0 }
+          : {
+              opacity: { duration: 0.9, ease: "easeOut" },
+              y: { duration: 1.2, ease: SETTLE_EASE },
+              filter: { duration: 1, ease: "easeOut" },
+            }
+      }
     >
       {children}
     </motion.div>
   );
 }
 
-const REVEAL_MS = 400;
+/** The rise's ease, the prototype's: fast out, long settle. */
+export const SETTLE_EASE = [0.2, 0.8, 0.2, 1] as const;
+
+const REVEAL_OUT = { opacity: 0, y: 20, filter: "blur(12px)" };
+const REVEAL_IN = { opacity: 1, y: 0, filter: "blur(0px)" };
+const REVEAL_NEXT_MS = 700;
 
 /**
- * How long a screen of onboarding takes to fade out before the next comes in, and the next to
- * come in: a step, and the terms before the first step.
+ * A screen of onboarding (a step, and the terms before the first step) leaves in 0.3s, rising 8px
+ * into a 4px blur, and the next comes in over 0.5s from 12px below: the prototype's.
  */
 export const STEP_FADE_MS = 300;
+export const STEP_ENTER_S = 0.5;
+export const STEP_LEAVING = {
+  opacity: 0,
+  y: -8,
+  scale: 0.985,
+  filter: "blur(4px)",
+};
+export const STEP_COMING = {
+  opacity: 0,
+  y: 12,
+  scale: 0.985,
+  filter: "blur(4px)",
+};
+export const STEP_HERE = { opacity: 1, y: 0, scale: 1, filter: "blur(0px)" };
 
 /**
  * THE SYSTEM'S REDUCE MOTION, FOR EVERY ONBOARDING PAGE. Motion ignores it unless told to

@@ -155,6 +155,26 @@ test("the personal edition has no organization", async () => {
   expect((await card(view)).textContent).toContain("maya@example.com");
 });
 
+test("an empty card says what goes where, as the prototype's does", async () => {
+  serveOnboarding("cloud-owner", {
+    user: { name: "maya@example.com", needsName: true },
+  });
+  const view = openOnboarding("/onboarding?step=about");
+  const field = await organizationField(view);
+  // Cleared once the organization's own name is in, as a person would.
+  await waitFor(() => expect(field.value).not.toBe(""));
+  await typeInto(field, "  ");
+  const shown = await card(view);
+  expect(shown.textContent).toContain("Your name");
+  expect(shown.textContent).toContain("Your organization");
+  // The organization's tile waits, outlined, for a name to take its letter from.
+  expect(shown.querySelector("[data-card-logo][data-empty]")).not.toBeNull();
+  await typeInto(await organizationField(view), "Acme Labs");
+  expect(shown.textContent).not.toContain("Your organization");
+  expect(shown.querySelector("[data-card-logo]")?.textContent).toBe("A");
+  expect(shown.querySelector("[data-card-logo][data-empty]")).toBeNull();
+});
+
 test("Continue waits for a name", async () => {
   serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=about");

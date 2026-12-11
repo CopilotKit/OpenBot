@@ -13,6 +13,8 @@ import {
   Part,
   Reveal,
   STEP_FADE_MS,
+  STEP_HERE,
+  STEP_LEAVING,
   Stage,
   useSequence,
 } from "@/components/onboarding/stage";
@@ -208,18 +210,14 @@ function TermsScreen() {
   return (
     // Outside `_app` like onboarding: no sidebar and no app frame until the person is in.
     <motion.div
-      animate={
-        leaving
-          ? { opacity: 0, y: -8, filter: "blur(4px)" }
-          : { opacity: 1, y: 0, filter: "blur(0px)" }
-      }
+      animate={leaving ? STEP_LEAVING : STEP_HERE}
       className="min-h-dvh w-full bg-background"
       data-terms-screen=""
       initial={false}
       transition={
         reduce
           ? { duration: 0 }
-          : { duration: STEP_FADE_MS / 1000, ease: "easeOut" }
+          : { duration: STEP_FADE_MS / 1000, ease: "easeIn" }
       }
     >
       <Stage>
@@ -235,7 +233,7 @@ function TermsScreen() {
             <TextEffect
               as="h1"
               className="text-3xl font-semibold tracking-tight sm:text-4xl"
-              onDone={then}
+              onStarted={then}
               text={`Welcome to ${PRODUCT}`}
             />
             <Part shown={shown(1)}>
@@ -259,37 +257,52 @@ function TermsScreen() {
 
 /**
  * "Give us permission to train AI models with your data", fading in word by word, then struck
- * through by a line drawn across it. A `del`, so a screen reader reads it as deleted; the line is
- * drawn rather than the browser's own, so it can come in after the words.
+ * through by a line drawn across it, as the words go gray. A `del`, so a screen reader reads it as
+ * deleted; the line is drawn rather than the browser's own, so it can come in after the words.
+ * The prototype's beats: the strike 0.3s after the words settle, drawn in 0.8s, and the next part
+ * a second after it starts.
  */
-const STRIKE_MS = 500;
+const STRIKE_AFTER_MS = 300;
+const STRIKE_S = 0.8;
+const STRIKE_NEXT_MS = 1000;
 
 function StruckLine({ onDone }: { onDone: () => void }) {
   const reduce = useReducedMotionConfig() ?? false;
+  const [said, setSaid] = React.useState(false);
   const [strike, setStrike] = React.useState(false);
   const done = React.useRef(onDone);
   done.current = onDone;
   React.useEffect(() => {
+    if (!said) return;
+    const timer = setTimeout(
+      () => setStrike(true),
+      reduce ? 0 : STRIKE_AFTER_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [said, reduce]);
+  React.useEffect(() => {
     if (!strike) return;
     // A timer, not the line's animation end, as for the words.
-    const timer = setTimeout(() => done.current(), reduce ? 0 : STRIKE_MS);
+    const timer = setTimeout(() => done.current(), reduce ? 0 : STRIKE_NEXT_MS);
     return () => clearTimeout(timer);
   }, [strike, reduce]);
   return (
-    <del className="relative self-start text-xl text-muted-foreground no-underline">
+    <del
+      className={`relative self-start text-xl no-underline transition-colors duration-600 ${strike ? "text-muted-foreground" : "text-foreground"}`}
+    >
       <TextEffect
         as="p"
-        onDone={() => setStrike(true)}
+        onDone={() => setSaid(true)}
         text="Give us permission to train AI models with your data"
       />
       <motion.span
         animate={{ scaleX: strike ? 1 : 0 }}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-1/2 h-0.5 origin-left bg-foreground"
+        className="pointer-events-none absolute inset-x-0 top-[58%] h-0.5 origin-left bg-current"
         initial={false}
         transition={{
-          duration: reduce ? 0 : STRIKE_MS / 1000,
-          ease: "easeInOut",
+          duration: reduce ? 0 : STRIKE_S,
+          ease: [0.6, 0, 0.2, 1],
         }}
       />
     </del>
