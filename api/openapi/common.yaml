@@ -266,6 +266,7 @@ paths:
   /api/v2/organizations/{organizationId}/computer-actions: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computer-actions' }
   /api/v2/organizations/{organizationId}/setup-checklist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1setup-checklist' }
   /api/v2/organizations/{organizationId}/setup-checklist/check: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1setup-checklist~1check' }
+  /api/v2/organizations/{organizationId}/openbot-update: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1openbot-update' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/join-tokens: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1join-tokens' }
   /api/v2/organizations/{organizationId}/conversations: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations' }
   /api/v2/organizations/{organizationId}/conversations/route: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1route' }
@@ -1335,6 +1336,7 @@ components:
     ComputerAction: { $ref: './admin-settings.yaml#/components/schemas/ComputerAction' }
     ComputerActionPage: { $ref: './admin-settings.yaml#/components/schemas/ComputerActionPage' }
     SetupChecklist: { $ref: './admin-settings.yaml#/components/schemas/SetupChecklist' }
+    OpenBotUpdate: { $ref: './admin-settings.yaml#/components/schemas/OpenBotUpdate' }
     Problem:
       type: object
       description: >-
