@@ -942,6 +942,7 @@ jobs:
             app/tests/bug-reports-layout.test.tsx
             app/tests/canvas-colour-read.test.tsx
             app/tests/card-after-steps-layout.test.tsx
+            app/tests/cards-fit-the-chat.test.tsx
             app/tests/carry-on-carried-turn-browser.test.tsx
             app/tests/chief-of-staff-layout.test.tsx
             app/tests/chunk-recovery.test.tsx
