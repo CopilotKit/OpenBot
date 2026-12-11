@@ -367,9 +367,10 @@ describe("release workflow invariants", () => {
         "utf8",
       );
       expect(() => Bun.YAML.parse(source)).not.toThrow();
+      // `$/...` is this repository at the workflow's own commit, so it is pinned too.
       for (const match of source.matchAll(/^\s+(?:- )?uses: (\S+)/gm))
         expect(match[1]).toMatch(
-          /^(?:\$\/\.github\/workflows\/[A-Za-z0-9_.-]+\.yml|[A-Za-z0-9_./-]+@[0-9a-f]{40})$/,
+          /^(?:\$\/\.github\/workflows\/[A-Za-z0-9_.-]+\.yml|\$\/\.github\/actions\/[A-Za-z0-9_.-]+|[A-Za-z0-9_./-]+@[0-9a-f]{40})$/,
         );
     },
   );

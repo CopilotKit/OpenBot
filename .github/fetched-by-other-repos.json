@@ -1,0 +1,22 @@
+{
+  "$comment": "Every file of this repository that repositories that fetch these files take on their own, without the rest of the repository: each fetch, and the exact files it takes. A fetch's `files` is the list such a repository checks out (a sparse checkout of `ref`), so read it from here rather than keep a copy. A file listed here may import, source or run only files listed in the same fetch, and nothing from a package: the fetch has no node_modules. scripts/fetched-by-other-repos.test.ts copies each fetch's files alone into an empty folder and builds and resolves them there, so a change that gives a listed file a new import fails here before it lands. An action or a called workflow used at a pinned commit (`uses: <owner>/<repo>/...@<sha>`) brings the whole repository and is listed in .github/shared-ci.json instead; a called workflow is listed here too, because it runs with none of this repository's files checked out.",
+  "fetches": [
+    {
+      "name": "release-freeze",
+      "what": "The release freeze check on each pull request, and the sweep that runs those checks again when a freeze starts or ends.",
+      "ref": "main",
+      "runs": [
+        "bun scripts/release-freeze.ts check <pull request>",
+        "bun scripts/release-freeze.ts sweep"
+      ],
+      "files": ["scripts/release-freeze.ts", "scripts/gh.ts", "scripts/gh.sh"]
+    },
+    {
+      "name": "stop-run",
+      "what": "The called workflow that stops a run of a pull request's head: it runs in the calling repository, with none of this repository's files on disk.",
+      "ref": "a pinned commit",
+      "runs": [],
+      "files": [".github/workflows/stop-run.yml"]
+    }
+  ]
+}
