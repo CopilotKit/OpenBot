@@ -34,7 +34,7 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0262_chief_of_staff_why",
+      "to": "0263_proactive_item_news",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
