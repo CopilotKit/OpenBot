@@ -56,7 +56,8 @@ describe("a schedule kept in Pacific Time, read on a device set to UTC", () => {
       "Monday at 8:00\u00A0AM Pacific Time",
     );
     expect(sayClock("2026-12-14T16:00:00Z", LA)).toBe(
-      "Mon 8:00\u00A0AM Pacific Time",
+      // The short day and its time are one piece: a no-break space between them too.
+      "Mon\u00A08:00\u00A0AM Pacific Time",
     );
     // A look last night in California, already today in UTC: yesterday there.
     expect(sayMoment("2026-12-10T05:00:00Z", LA)).toBe(
