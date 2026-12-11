@@ -104,6 +104,8 @@ type Scene = {
    * server that died says nothing more over the socket, while the queue still holds its turn.
    */
   held: unknown[] | null;
+  /** The thread's last run as a join token names it (`lastRun`); unsaid when undefined. */
+  lastRun?: { id: string; outcome: string | null; endedAt: string | null };
   /** Bumped when the person's approvals change, as the socket's hint says. */
   approvals: number;
   /** The run going on the thread, as a join token names it. */
@@ -200,7 +202,8 @@ function run(input: {
    */
   if (person.at(-1)?.content === DIED_ASKED) {
     scene.stored = [...person];
-    scene.endings.set(input.runId, "failed");
+    // Its server died: the run never ends on the server, so it is still the last run, with no outcome.
+    scene.lastRun = { id: input.runId, outcome: null, endedAt: null };
     return sse([
       { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
       { type: "TEXT_MESSAGE_START", messageId: "part", role: "assistant" },
@@ -348,6 +351,7 @@ async function answer(request: Request): Promise<Response | undefined> {
         expiresAt: "2026-12-02T06:20:30.000Z",
         threadId: THREAD,
         runId: scene.going,
+        ...(scene.lastRun ? { lastRun: scene.lastRun } : {}),
         realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
       },
       201,
@@ -751,6 +755,78 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
             await stopped
               .getByRole("button", { name: "Carry on", exact: true })
               .waitFor();
+            await fits(page);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        /*
+         * THE RUN THAT CARRIES THE TURN ON COMES AND GOES BETWEEN TWO LOOKS. Found in the two-server
+         * kill test, killed mid-step: the step's answer came from the step ledger, and the run that
+         * carried the turn to its answer took 0.6 s, between two of the page's asks. The page heard
+         * the turn let go with no run going and said it was interrupted, under the answer.
+         */
+        test(`a turn whose server died, carried to its answer between two looks, ends on its answer with no notice, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          scene = freshScene();
+          scene.held = CARRYING;
+          const { page, name } = await open("died-quick");
+          try {
+            await page.goto(
+              `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
+            );
+            const box = page.getByRole("textbox", { name: "Message" });
+            await box.click();
+            await box.fill(DIED_ASKED);
+            await page.getByRole("button", { name: "Send message" }).click();
+            await page
+              .getByText(DIED_PART)
+              .first()
+              .waitFor({ timeout: 15_000 });
+            // The page has read that the server holds the turn.
+            await page.waitForResponse(
+              (response) =>
+                new URL(response.url()).pathname ===
+                  `${ORGANIZATION}/conversations/${CONVERSATION}` &&
+                response.request().method() === "GET",
+              { timeout: 15_000 },
+            );
+
+            // Another server carries the turn to its answer and lets it go, all between two looks.
+            scene.stored = [
+              ...scene.stored,
+              { id: "done", role: "assistant", content: DONE },
+            ];
+            scene.endings.set("carried-on", "succeeded");
+            // What a join replays now: the run that carried the turn on, whole, from the thread.
+            scene.recorded = [
+              { type: "RUN_STARTED", threadId: THREAD, runId: "carried-on" },
+              { type: "MESSAGES_SNAPSHOT", messages: scene.stored },
+              { type: "RUN_FINISHED", threadId: THREAD, runId: "carried-on" },
+            ];
+            scene.lastRun = {
+              id: "carried-on",
+              outcome: "succeeded",
+              endedAt: "2026-12-02T06:01:00.000Z",
+            };
+            scene.held = [];
+
+            await page.getByText(DONE).first().waitFor({ timeout: 15_000 });
+            await page
+              .getByRole("button", { name: "Stop the Bot" })
+              .waitFor({ state: "detached", timeout: 15_000 });
+            await shoot(page, name("1-answered"));
+            expect(await page.getByTestId("transcript-stopped").count()).toBe(
+              0,
+            );
+            // One answer: the half the cut-off run drew is not left above the one that was redone.
+            expect(await page.getByText(DIED_PART).count()).toBe(0);
+            expect(
+              await page
+                .getByRole("button", { name: "Carry on", exact: true })
+                .count(),
+            ).toBe(0);
+            expect(scene.runs).toHaveLength(1);
             await fits(page);
           } finally {
             await page.close();

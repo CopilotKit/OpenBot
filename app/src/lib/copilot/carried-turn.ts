@@ -187,10 +187,18 @@ export const HELD_LOOK_CAP_MS = 5_000;
 export const HELD_UNANSWERED_READS = 12;
 
 /**
- * Wait, for as long as the server holds the person's turn, for the run that carries it on to start.
- * True when a run is going in the conversation, to follow; false when none is and the server no
- * longer holds the turn, when it never did, or when `stopped` says the turn is no longer this
- * page's to wait for.
+ * What came of waiting on a turn the server holds: a run is `going` in the conversation, to follow;
+ * the server `carried` the turn on in a run that started and ended between two looks (`runId`, to
+ * ask how it ended and read back); or `none`, when the server no longer holds the turn, never did,
+ * or `stopped` says the turn is no longer this page's to wait for.
+ */
+export type HeldTurn =
+  | { state: "going" }
+  | { state: "carried"; runId: string }
+  | { state: "none" };
+
+/**
+ * Wait, for as long as the server holds the person's turn, for the run that carries it on.
  *
  * A RUN CUT OFF WITH ITS SERVER IS NOT A TURN OVER. The server holds a person's turn on its queue
  * from the turn's first model call, and when the server running it dies, another takes the turn up
@@ -200,6 +208,13 @@ export const HELD_UNANSWERED_READS = 12;
  * over a turn the server went on to answer. The conversation's own read says the server holds the
  * turn (`turn` work), so while it does the page waits, asking again soon and less often the longer
  * none comes, as the leaders' clients re-attach to a run by its id and stream what they missed.
+ *
+ * AND A RUN THAT CAME AND WENT BETWEEN TWO LOOKS STILL CARRIED THE TURN. Found in the two-server kill
+ * test: the server killed mid-step, the step's answer was read from the step ledger, and the run that
+ * carried the turn to its answer took 0.6 s, between two of the page's asks five seconds apart. The
+ * page heard the turn let go with no run going and said it was interrupted, under the answer. So when
+ * the server lets the turn go, the last run it names is asked about: one newer than the run the page
+ * was waiting after is the run that carried the turn on.
  */
 export async function awaitHeldTurn({
   conversationId,
@@ -216,20 +231,35 @@ export async function awaitHeldTurn({
   ask?: typeof askRunGoing;
   work?: (conversationId: string) => Promise<readonly ChannelWork[] | null>;
   wait?: (ms: number) => Promise<void>;
-}): Promise<boolean> {
+}): Promise<HeldTurn> {
+  const NONE = { state: "none" } as const;
   let held = false;
   let unanswered = 0;
+  // The last run the server named when the page started waiting: the run that was cut off, or before.
+  let before: string | null | undefined;
   for (let waitMs = HELD_FIRST_LOOK_MS; ; ) {
-    if (stopped()) return false;
-    if ((await ask(conversationId)).liveness === "live") return true;
+    if (stopped()) return NONE;
+    const going = await ask(conversationId);
+    if (going.liveness === "live") return { state: "going" };
+    if (before === undefined && going.lastRun !== undefined)
+      before = going.lastRun?.id ?? null;
     const now = await work(conversationId);
     if (now === null) {
       // A server that can't say: asked again while the turn was held, for a while.
-      if (!held || ++unanswered >= HELD_UNANSWERED_READS) return false;
+      if (!held || ++unanswered >= HELD_UNANSWERED_READS) return NONE;
     } else {
       unanswered = 0;
       const turn = now.find(isTurnWork);
-      if (!turn) return false;
+      if (!turn) {
+        if (!held || stopped()) return NONE;
+        // Let go: asked once more, as the run that carried it may have ended since the last look.
+        const after = await ask(conversationId);
+        if (after.liveness === "live") return { state: "going" };
+        const last = after.lastRun?.id;
+        return last && before !== undefined && last !== before
+          ? { state: "carried", runId: last }
+          : NONE;
+      }
       if (!held) {
         held = true;
         onHeld?.(turn);
