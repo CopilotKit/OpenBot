@@ -604,7 +604,7 @@ function reply(url: URL): Response {
     });
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       path.split("/").pop() ?? "",
     );

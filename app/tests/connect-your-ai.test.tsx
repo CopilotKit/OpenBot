@@ -955,7 +955,7 @@ async function open(
         desktop === true ? "null" : String(desktop.listens)
       }, ${DESKTOP_PORT})`,
     );
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // A provider's sign-in page, opened in a new tab: recorded, and never fetched from the provider.
   await page.context().route(
     (url) => url.origin !== ORIGIN,
@@ -968,7 +968,7 @@ async function open(
     const where = new URL(route.request().url()).pathname;
     if (where === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) {

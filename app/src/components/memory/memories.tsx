@@ -366,6 +366,12 @@ function NearScreenRows({
      */
     initialOffset: () => scroller.scrollTop,
     estimateSize: () => rowHeight,
+    /*
+     * A row's height as drawn, fraction and all. The virtualizer's own measure rounds it to a whole
+     * pixel, and a row of text is rarely a whole pixel tall: the rounding added up row by row, and
+     * the rows on screen slid as the list turned into this one.
+     */
+    measureElement: (element) => element.getBoundingClientRect().height,
     overscan: 8,
     scrollMargin,
     getItemKey: (index) => memories[index]?.id ?? index,

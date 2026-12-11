@@ -24,6 +24,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+import { triggersAsGitHub } from "./github-yaml";
 import {
   decide,
   lifts,
@@ -731,7 +732,12 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
 
   test("Release freeze can be forced on or off by hand, and keeps itself in step on a schedule", () => {
     const freeze = workflow("release-freeze.yml");
-    expect(freeze.on.workflow_dispatch?.inputs?.action?.options).toEqual(
+    // As GitHub reads the options when it takes a dispatch, not as YAML 1.2 does: an unquoted on
+    // and off are true and false to GitHub, which refused `action=on` for 1.2.17.
+    const triggers = triggersAsGitHub(
+      readFileSync(join(root, ".github/workflows/release-freeze.yml"), "utf8"),
+    ) as Workflow["on"];
+    expect(triggers.workflow_dispatch?.inputs?.action?.options).toEqual(
       expect.arrayContaining(["on", "off", "sync"]),
     );
     expect(freeze.on).toHaveProperty("schedule");

@@ -249,7 +249,9 @@ function recordFrames() {
     const element = document.querySelector(selector);
     if (!element) return null;
     const { x, y, width, height } = element.getBoundingClientRect();
-    // The real frame keeps a panel with no area where the section has none; it holds nothing.
+    // The real frame keeps a panel where the section has none, folded out of sight at its full
+    // width so it can slide back: invisible, it is not on screen.
+    if (getComputedStyle(element).visibility === "hidden") return null;
     return width === 0 && height === 0 ? null : { x, y, width, height };
   };
   const tick = () => {
@@ -320,12 +322,12 @@ async function open(
     );
   }, panel === "folded");
   await page.addInitScript(recordFrames);
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
     if (where === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) return answer(route, trail);
