@@ -47,6 +47,7 @@ import {
   isHeld,
   loadFailure,
 } from "@/lib/load-failure";
+import { useLearningOffered } from "@/lib/learning/queries";
 import { useManagePaths } from "@/lib/manage-paths";
 import { removeSkillMutationOptions } from "@/lib/skills/mutations";
 import {
@@ -79,6 +80,9 @@ const ORIGIN_MARK: Record<SkillOrigin, string> = {
  * 4. Organization skills, team edition only: the admin's. Each opens the same screen, with no Edit.
  * 5. Who else's Bots use your skills, team edition only: after the lists, so both are read first.
  *
+ * Where the organization has no Learning (`learning` on the deployment), 2, 3, 5 and the learned
+ * skills in 1 aren't there at all: Your skills lists what the person wrote.
+ *
  * Writing a new skill in the team edition is a search parameter, as it was on Capabilities, so the
  * list stays behind the panel and the panel is linkable and closed by Back.
  */
@@ -89,6 +93,8 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const skillList = useQuery(skillListQueryOptions());
   const me = useQuery(currentUserQueryOptions());
   const browser = useQuery(browserStateQueryOptions());
+  // Where the organization has no Learning: no Learning section, no learned skills, no teaching.
+  const learning = useLearningOffered();
   const { data: agents } = useQuery(agentListQueryOptions());
   const { data: hiddenAgents } = useQuery(agentListQueryOptions(true));
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
@@ -282,7 +288,12 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
           </div>
         }
         className="@container"
-        description="Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
+        // The page's sentence names teaching and proposals, which are Learning's: none without it.
+        description={
+          learning
+            ? "Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
+            : undefined
+        }
         learnMore="Skills are how your Bots do a task your way."
         title="Skills"
       >
@@ -304,7 +315,8 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         <LearningSharing
           afterSkills={
             <>
-              <PageSection title="Learning">
+              {learning ? (
+                <PageSection title="Learning">
                 {browser.data?.available && (
                   <PageRows>
                     <Item render={<Link to="/browser" />} size="sm">
@@ -327,6 +339,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
                 )}
                 <LearningReview heldAbove={heldAbove} />
               </PageSection>
+              ) : null}
               {workspace}
             </>
           }
