@@ -215,7 +215,6 @@ type Scene = {
   /** The channel joins the gateway took, each with when. */
   joins: { at: number; mode: string }[];
 };
-let scene: Scene;
 const freshScene = (of: Case): Scene => ({
   runId: null,
   messages: [],
@@ -234,9 +233,9 @@ const freshScene = (of: Case): Scene => ({
   joins: [],
 });
 /** Whether the run is over on the server, finished or stopped. */
-const over = () => scene.finished || scene.stopped;
+const over = (scene: Scene) => scene.finished || scene.stopped;
 /** The reply as the stored thread holds it now: see {@link Store}. */
-const stored = () => {
+const stored = (scene: Scene) => {
   const { lagMs, pieceMs } = scene.store;
   const now = Date.now();
   let held = 0;
@@ -257,7 +256,7 @@ const ENDED = pieceSeq(PIECES.length);
 const FINISHED = ENDED + 1;
 
 /** An AG-UI event of the run, numbered as the gateway numbers a run's events. */
-function event(seq: number, fields: Record<string, unknown>) {
+function event(scene: Scene, seq: number, fields: Record<string, unknown>) {
   const runId = scene.runId ?? "run";
   return {
     ...fields,
@@ -267,8 +266,8 @@ function event(seq: number, fields: Record<string, unknown>) {
     metadata: { cpki_event_id: `event-${seq}`, cpki_event_seq: seq },
   };
 }
-const piece = (index: number) =>
-  event(pieceSeq(index), {
+const piece = (scene: Scene, index: number) =>
+  event(scene, pieceSeq(index), {
     type: "TEXT_MESSAGE_CONTENT",
     messageId: ANSWER,
     delta: PIECES[index],
@@ -281,7 +280,7 @@ const sleep = (milliseconds: number) =>
  * The gateway stops sending anything to the sockets joined now, and leaves them open: a socket gone
  * quiet, which the page can't tell from a run with nothing to say. Its heartbeats are still answered.
  */
-function mute(): number {
+function mute(scene: Scene): number {
   const muted = [...scene.listeners];
   for (const listener of muted) {
     (listener.socket as { data: { open: boolean } }).data.open = false;
@@ -291,13 +290,16 @@ function mute(): number {
 }
 
 /** Send a listener every event of the run past what it has had, in order. */
-function catchUp(listener: Listener) {
+function catchUp(scene: Scene, listener: Listener) {
   if (listener.floor < STARTED)
-    listener.send("ag_ui_event", event(STARTED, { type: "RUN_STARTED" }));
+    listener.send(
+      "ag_ui_event",
+      event(scene, STARTED, { type: "RUN_STARTED" }),
+    );
   if (listener.floor < OPENED)
     listener.send(
       "ag_ui_event",
-      event(OPENED, {
+      event(scene, OPENED, {
         type: "TEXT_MESSAGE_START",
         messageId: ANSWER,
         role: "assistant",
@@ -305,16 +307,19 @@ function catchUp(listener: Listener) {
     );
   for (let index = 0; index < scene.written; index += 1)
     if (pieceSeq(index) > listener.floor)
-      listener.send("ag_ui_event", piece(index));
+      listener.send("ag_ui_event", piece(scene, index));
   listener.floor = Math.max(listener.floor, pieceSeq(scene.written - 1));
   if (scene.finished) {
     if (listener.floor < ENDED)
       listener.send(
         "ag_ui_event",
-        event(ENDED, { type: "TEXT_MESSAGE_END", messageId: ANSWER }),
+        event(scene, ENDED, { type: "TEXT_MESSAGE_END", messageId: ANSWER }),
       );
     if (listener.floor < FINISHED)
-      listener.send("ag_ui_event", event(FINISHED, { type: "RUN_FINISHED" }));
+      listener.send(
+        "ag_ui_event",
+        event(scene, FINISHED, { type: "RUN_FINISHED" }),
+      );
     listener.floor = FINISHED;
   }
 }
@@ -323,7 +328,7 @@ function catchUp(listener: Listener) {
  * The Bot writing its reply, piece by piece, to every channel joined to the run. A run that stops
  * part way just stops: its server went, and no end is sent.
  */
-async function write() {
+async function write(scene: Scene) {
   while (scene.written < PIECES.length) {
     if (scene.written === scene.stopsAt) {
       scene.stopped = true;
@@ -336,7 +341,7 @@ async function write() {
     for (const listener of scene.listeners)
       if (pieceSeq(index) > listener.floor) {
         listener.floor = pieceSeq(index);
-        listener.send("ag_ui_event", piece(index));
+        listener.send("ag_ui_event", piece(scene, index));
       }
     while (scene.burst && scene.written === BEFORE_DROP && !scene.released)
       await sleep(10);
@@ -345,7 +350,7 @@ async function write() {
   scene.finished = true;
   scene.endedAt = Date.now();
   for (const listener of scene.listeners) {
-    catchUp(listener);
+    catchUp(scene, listener);
     listener.send("stream_idle", { latestEventId: `event-${FINISHED}` });
   }
 }
@@ -358,7 +363,11 @@ function seenUpTo(cursor: unknown): number {
 }
 
 /** What the gateway sends a channel joined to the thread: what the page missed, then the run live. */
-function joined(listener: Listener, params: Record<string, unknown>) {
+function joined(
+  scene: Scene,
+  listener: Listener,
+  params: Record<string, unknown>,
+) {
   const mode = params.stream_mode === "run" ? "run" : "connect";
   if (!scene.runId) {
     listener.send("replay_complete", { latestEventId: null });
@@ -366,12 +375,12 @@ function joined(listener: Listener, params: Record<string, unknown>) {
     return;
   }
   listener.floor = mode === "run" ? -1 : seenUpTo(params.last_seen_event_id);
-  catchUp(listener);
+  catchUp(scene, listener);
   if (mode === "connect")
     listener.send("replay_complete", {
       latestEventId: `event-${Math.max(listener.floor, 0)}`,
     });
-  if (over()) {
+  if (over(scene)) {
     listener.send("stream_idle", {
       latestEventId: `event-${Math.max(listener.floor, 0)}`,
     });
@@ -386,12 +395,17 @@ const json = (body: unknown, status = 200) =>
     headers: { "cache-control": "private, no-store" },
   });
 
-let origin = "";
-let minted = 0;
+/**
+ * One test's stage: its run on the server, and a server of its own on its own port (the page, the
+ * API's and the runtime's answers, and the thread's gateway). Each test has its own, so the tests run
+ * side by side (`describe.concurrent`) without reading or resetting each other's run.
+ */
+type Stage = { origin: string; scene: Scene; stop: () => Promise<void> };
+
 /** A fresh join token, as the runtime hands one out on every run, connect and join-token ask. */
-const credentials = () => {
-  minted += 1;
-  const joinToken = `join-token-${minted}`;
+const credentials = ({ origin, scene }: Stage) => {
+  // Every token handed out is kept, so the next is one past their count.
+  const joinToken = `join-token-${scene.tokens.size + 1}`;
   scene.tokens.set(joinToken, { at: Date.now(), used: false });
   return {
     threadId: THREAD,
@@ -405,7 +419,11 @@ const credentials = () => {
 };
 
 /** What the server answers at the API's and the runtime's addresses. */
-async function answer(request: Request): Promise<Response | undefined> {
+async function answer(
+  request: Request,
+  stage: Stage,
+): Promise<Response | undefined> {
+  const { origin, scene } = stage;
   const path = new URL(request.url).pathname;
   if (path === "/api/copilotkit/info")
     return json({
@@ -418,7 +436,7 @@ async function answer(request: Request): Promise<Response | undefined> {
   // Joining the thread: nothing to join before the first run.
   if (path.endsWith("/connect")) {
     if (!scene.runId) return new Response(null, { status: 204 });
-    return json(credentials());
+    return json(credentials(stage));
   }
   // The person's message starts the run, and the Bot writes its reply.
   if (path.endsWith("/run")) {
@@ -430,8 +448,8 @@ async function answer(request: Request): Promise<Response | undefined> {
     scene.messages = input.messages.filter(
       (message) => (message as { role?: string }).role === "user",
     );
-    setTimeout(() => void write(), 300);
-    return json(credentials());
+    setTimeout(() => void write(scene), 300);
+    return json(credentials(stage));
   }
   if (path === BOT_PATH) return json({ bot: BOT });
   if (path === `${ORGANIZATION}/bots`)
@@ -473,9 +491,9 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
     return json(
       {
-        ...credentials(),
+        ...credentials(stage),
         expiresAt: new Date(Date.now() + 30_000).toISOString(),
-        runId: over() ? null : scene.runId,
+        runId: over(scene) ? null : scene.runId,
       },
       201,
     );
@@ -501,7 +519,7 @@ async function answer(request: Request): Promise<Response | undefined> {
       messages: scene.runId
         ? [
             ...scene.messages,
-            { id: ANSWER, role: "assistant", content: stored() },
+            { id: ANSWER, role: "assistant", content: stored(scene) },
           ]
         : [],
     });
@@ -583,7 +601,9 @@ async function stylesheet(classes: string[]): Promise<string> {
 type Frame = [string | null, string | null, string, string, unknown];
 
 const browsers = new Map<string, Browser>();
-let server: ReturnType<typeof Bun.serve> | undefined;
+/** The fixture as bundled, and the app's font files: built once, read by every test's server. */
+let script: string;
+let inter: string;
 
 /**
  * The page's sockets, watched from inside the page as the soak watches them: its own `WebSocket`,
@@ -639,15 +659,14 @@ function watchSockets() {
   };
 }
 
-beforeAll(async () => {
-  if (!asked) return;
-  const script = await bundle();
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
-  /*
-   * The server and the thread's gateway in one, on this computer: the page, the API's and the
-   * runtime's answers, and Phoenix's JSON protocol on the gateway's socket.
-   */
-  server = Bun.serve<{ open: boolean; token: string }>({
+/**
+ * A test's own stage for one case: a fresh run, and the server and the thread's gateway in one, on
+ * this computer, on a port of its own: the page, the API's and the runtime's answers, and Phoenix's
+ * JSON protocol on the gateway's socket.
+ */
+function stage(of: Case): Stage {
+  const scene = freshScene(of);
+  const server = Bun.serve<{ open: boolean; token: string }>({
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
@@ -676,7 +695,9 @@ beforeAll(async () => {
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
-        return (await answer(request)) ?? json({ detail: "Not found." }, 404);
+        return (
+          (await answer(request, staged)) ?? json({ detail: "Not found." }, 404)
+        );
       return new Response(
         `<!doctype html><html lang="en" class="light" style="color-scheme: light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
         { headers: { "content-type": "text/html" } },
@@ -708,11 +729,22 @@ beforeAll(async () => {
           if (socket.data.open && socket.readyState === 1)
             socket.send(JSON.stringify([joinRef, null, topic, event, body]));
         };
-        joined({ send, floor: -1, socket }, params);
+        joined(scene, { send, floor: -1, socket }, params);
       },
     },
   });
-  origin = `http://127.0.0.1:${server.port}`;
+  const staged: Stage = {
+    origin: `http://127.0.0.1:${server.port}`,
+    scene,
+    stop: () => server.stop(true),
+  };
+  return staged;
+}
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  inter = join(packageDir("@fontsource-variable/inter"), "files");
   const playwright = await import("playwright-core");
   for (const engine of engines) {
     const type: BrowserType = playwright[engine];
@@ -726,7 +758,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-  await server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
@@ -772,199 +803,206 @@ async function drawn(page: Page): Promise<string> {
   return flat(await page.locator("main").last().innerText());
 }
 
-describe.skipIf(!asked)("a reply whose page was away with no network", () => {
-  for (const engine of engines)
-    for (const one of CASES)
-      for (const viewport of WIDTHS)
-        test(`${one.stopsAt === null ? "reads whole with no notice" : "says the Bot stopped, with Carry on"}, ${one.name}, in ${engine} at ${viewport.width} px`, async () => {
-          scene = freshScene(one);
-          const browser = browsers.get(engine);
-          if (!browser) throw new Error(`no ${engine}`);
-          const page = await browser.newPage({
-            viewport,
-            reducedMotion: "reduce",
-          });
-          // The reply on screen each time it is looked at: it is never cut back.
-          const seen: number[] = [];
-          await page.addInitScript(watchSockets);
-          page.on("pageerror", (error) => console.error(error));
-          try {
-            await page.goto(
-              `${origin}/channel/${CONVERSATION}?quietMs=${QUIET_MS}`,
-            );
-            const box = page.getByRole("textbox", { name: "Message" });
-            await box.waitFor({ timeout: 15_000 });
-            await style(page);
-            await box.click();
-            await page.keyboard.type(ASKED);
-            await page.getByRole("button", { name: "Send message" }).click();
-
-            // The reply streams in, and the person reads its start.
-            await page
-              .getByText(PIECES.slice(0, 3).join(""), { exact: false })
-              .waitFor({ timeout: 15_000 });
-            while (scene.written < BEFORE_DROP) await sleep(20);
-
-            const drop = () =>
-              page.evaluate(() =>
-                (
-                  window as unknown as { __sockets: { drop: () => number } }
-                ).__sockets.drop(),
+describe.concurrent.skipIf(!asked)(
+  "a reply whose page was away with no network",
+  () => {
+    for (const engine of engines)
+      for (const one of CASES)
+        for (const viewport of WIDTHS)
+          test(`${one.stopsAt === null ? "reads whole with no notice" : "says the Bot stopped, with Carry on"}, ${one.name}, in ${engine} at ${viewport.width} px`, async () => {
+            const staged = stage(one);
+            const { origin, scene } = staged;
+            const browser = browsers.get(engine);
+            if (!browser) throw new Error(`no ${engine}`);
+            const page = await browser.newPage({
+              viewport,
+              reducedMotion: "reduce",
+            });
+            // The reply on screen each time it is looked at: it is never cut back.
+            const seen: number[] = [];
+            await page.addInitScript(watchSockets);
+            page.on("pageerror", (error) => console.error(error));
+            try {
+              await page.goto(
+                `${origin}/channel/${CONVERSATION}?quietMs=${QUIET_MS}`,
               );
-            const block = (on: boolean) =>
-              page.evaluate(
-                (to) =>
+              const box = page.getByRole("textbox", { name: "Message" });
+              await box.waitFor({ timeout: 15_000 });
+              await style(page);
+              await box.click();
+              await page.keyboard.type(ASKED);
+              await page.getByRole("button", { name: "Send message" }).click();
+
+              // The reply streams in, and the person reads its start.
+              await page
+                .getByText(PIECES.slice(0, 3).join(""), { exact: false })
+                .waitFor({ timeout: 15_000 });
+              while (scene.written < BEFORE_DROP) await sleep(20);
+
+              const drop = () =>
+                page.evaluate(() =>
                   (
-                    window as unknown as {
-                      __sockets: { block: (on: boolean) => void };
-                    }
-                  ).__sockets.block(to),
-                on,
-              );
-            // They switch away: the page is hidden, its socket dropped and none able to connect. Or,
-            // muted, its socket left open with nothing more sent down it.
-            await visibility(page, "hidden");
-            await block(true);
-            expect(one.mute ? mute() : await drop()).toBe(1);
-            const droppedAt = Date.now();
-            scene.released = true;
-            /*
-             * Looked at from now on, every tenth of a second: anything said under the turn (a notice
-             * that comes and goes is still a false one), how much of the reply reads, and when the
-             * reply first reads whole and the turn first reads over.
-             */
-            let notice = false;
-            let wholeAt: number | null = null;
-            let stopGoneAt: number | null = null;
-            let looking = true;
-            const stop = page.getByRole("button", { name: "Stop the Bot" });
-            const look = (async () => {
-              while (looking) {
-                if ((await page.getByText(RUN_ENDED_UNHEARD).count()) > 0)
-                  notice = true;
-                const now = await drawn(page);
-                seen.push(replyShown(now));
-                if (wholeAt === null && now.includes(flat(WHOLE)))
-                  wholeAt = Date.now();
-                // When the turn last read as over: a Stop back again is a turn still going.
-                if ((await stop.count()) > 0) stopGoneAt = null;
-                else stopGoneAt ??= Date.now();
-                await sleep(100);
-              }
-            })();
-            await sleep(AWAY_MS);
-            // Shown again with the network still gone, and the network back six seconds later.
-            await visibility(page, "visible");
-            const shownAt = Date.now();
-            await sleep(SLOW_NETWORK_MS);
-            await block(false);
-            const backAt = Date.now();
+                    window as unknown as { __sockets: { drop: () => number } }
+                  ).__sockets.drop(),
+                );
+              const block = (on: boolean) =>
+                page.evaluate(
+                  (to) =>
+                    (
+                      window as unknown as {
+                        __sockets: { block: (on: boolean) => void };
+                      }
+                    ).__sockets.block(to),
+                  on,
+                );
+              // They switch away: the page is hidden, its socket dropped and none able to connect. Or,
+              // muted, its socket left open with nothing more sent down it.
+              await visibility(page, "hidden");
+              await block(true);
+              expect(one.mute ? mute(scene) : await drop()).toBe(1);
+              const droppedAt = Date.now();
+              scene.released = true;
+              /*
+               * Looked at from now on, every tenth of a second: anything said under the turn (a notice
+               * that comes and goes is still a false one), how much of the reply reads, and when the
+               * reply first reads whole and the turn first reads over.
+               */
+              let notice = false;
+              let wholeAt: number | null = null;
+              let stopGoneAt: number | null = null;
+              let looking = true;
+              const stop = page.getByRole("button", { name: "Stop the Bot" });
+              const look = (async () => {
+                while (looking) {
+                  if ((await page.getByText(RUN_ENDED_UNHEARD).count()) > 0)
+                    notice = true;
+                  const now = await drawn(page);
+                  seen.push(replyShown(now));
+                  if (wholeAt === null && now.includes(flat(WHOLE)))
+                    wholeAt = Date.now();
+                  // When the turn last read as over: a Stop back again is a turn still going.
+                  if ((await stop.count()) > 0) stopGoneAt = null;
+                  else stopGoneAt ??= Date.now();
+                  await sleep(100);
+                }
+              })();
+              await sleep(AWAY_MS);
+              // Shown again with the network still gone, and the network back six seconds later.
+              await visibility(page, "visible");
+              const shownAt = Date.now();
+              await sleep(SLOW_NETWORK_MS);
+              await block(false);
+              const backAt = Date.now();
 
-            // The run ends on the server, and the turn ends on the page.
-            const until = Date.now() + 60_000;
-            while (!over() && Date.now() < until) await sleep(100);
-            expect(over()).toBe(true);
-            const endedAt = scene.endedAt ?? Date.now();
-            while (
-              Date.now() - endedAt < SETTLED_WITHIN_MS &&
-              !(
-                stopGoneAt !== null &&
-                stopGoneAt > endedAt &&
-                (notice || wholeAt !== null)
+              // The run ends on the server, and the turn ends on the page.
+              const until = Date.now() + 60_000;
+              while (!over(scene) && Date.now() < until) await sleep(100);
+              expect(over(scene)).toBe(true);
+              const endedAt = scene.endedAt ?? Date.now();
+              while (
+                Date.now() - endedAt < SETTLED_WITHIN_MS &&
+                !(
+                  stopGoneAt !== null &&
+                  stopGoneAt > endedAt &&
+                  (notice || wholeAt !== null)
+                )
               )
-            )
-              await sleep(100);
-            looking = false;
-            await look;
-            const wholeMs = wholeAt === null ? null : wholeAt - endedAt;
-            const stopGoneMs =
-              stopGoneAt === null ? null : stopGoneAt - endedAt;
-            await stop.waitFor({ state: "detached", timeout: 30_000 });
-            await style(page);
-            await page.evaluate(() => document.fonts.ready);
-            await still(page);
-            if (shots) {
-              mkdirSync(shots, { recursive: true });
-              await page.screenshot({
-                path: join(
-                  shots,
-                  `finished-notice-${one.name.replace(/[^a-z]+/g, "-")}-${engine}-${viewport.width}.png`,
-                ),
-              });
-            }
-            const text = await drawn(page);
-            seen.push(replyShown(text));
-            console.info(
-              JSON.stringify({
-                engine,
-                width: viewport.width,
-                case: one.name,
-                endedAfterShownMs: endedAt - shownAt,
-                endedAfterBackMs: endedAt - backAt,
-                endedAfterDropMs: endedAt - droppedAt,
-                wholeMs,
-                stopGoneMs,
-                shown: `${seen.at(-1)} of ${flat(WHOLE).length}`,
-                notice,
-                joins: scene.joins.map((entry) => ({
-                  afterBackMs: entry.at - backAt,
-                  mode: entry.mode,
-                })),
-                sinceDropMs: Date.now() - droppedAt,
-              }),
-            );
-            // The run ended where the case says, against the page's way back.
-            if (one.name === "run ends after the network is back")
-              expect(endedAt).toBeGreaterThan(backAt);
-            else expect(endedAt).toBeLessThan(backAt);
-            // Before the page could ask about it: a second after its socket went, or on being shown.
-            if (one.burst) expect(endedAt - droppedAt).toBeLessThan(1_000);
-            // What the reply reads on screen is never cut back to less than it read.
-            for (const [at, length] of seen.entries())
-              expect(length).toBeGreaterThanOrEqual(seen[at - 1] ?? 0);
-            /*
-             * A store already holding the whole reply: read back whole, and the turn over, while the
-             * page's sockets still can't connect, as before. Nothing waits for the network or reads
-             * the reply in twice.
-             */
-            if (one.store === UP_TO_DATE) {
-              expect(wholeAt ?? Number.POSITIVE_INFINITY).toBeLessThan(backAt);
-              expect(stopGoneAt ?? Number.POSITIVE_INFINITY).toBeLessThan(
-                backAt,
+                await sleep(100);
+              looking = false;
+              await look;
+              const wholeMs = wholeAt === null ? null : wholeAt - endedAt;
+              const stopGoneMs =
+                stopGoneAt === null ? null : stopGoneAt - endedAt;
+              await stop.waitFor({ state: "detached", timeout: 30_000 });
+              await style(page);
+              await page.evaluate(() => document.fonts.ready);
+              await still(page);
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `finished-notice-${one.name.replace(/[^a-z]+/g, "-")}-${engine}-${viewport.width}.png`,
+                  ),
+                });
+              }
+              const text = await drawn(page);
+              seen.push(replyShown(text));
+              console.info(
+                JSON.stringify({
+                  engine,
+                  width: viewport.width,
+                  case: one.name,
+                  endedAfterShownMs: endedAt - shownAt,
+                  endedAfterBackMs: endedAt - backAt,
+                  endedAfterDropMs: endedAt - droppedAt,
+                  wholeMs,
+                  stopGoneMs,
+                  shown: `${seen.at(-1)} of ${flat(WHOLE).length}`,
+                  notice,
+                  joins: scene.joins.map((entry) => ({
+                    afterBackMs: entry.at - backAt,
+                    mode: entry.mode,
+                  })),
+                  sinceDropMs: Date.now() - droppedAt,
+                }),
               );
-              // From what was drawn before the socket went straight to the whole reply.
+              // The run ended where the case says, against the page's way back.
+              if (one.name === "run ends after the network is back")
+                expect(endedAt).toBeGreaterThan(backAt);
+              else expect(endedAt).toBeLessThan(backAt);
+              // Before the page could ask about it: a second after its socket went, or on being shown.
+              if (one.burst) expect(endedAt - droppedAt).toBeLessThan(1_000);
+              // What the reply reads on screen is never cut back to less than it read.
+              for (const [at, length] of seen.entries())
+                expect(length).toBeGreaterThanOrEqual(seen[at - 1] ?? 0);
+              /*
+               * A store already holding the whole reply: read back whole, and the turn over, while the
+               * page's sockets still can't connect, as before. Nothing waits for the network or reads
+               * the reply in twice.
+               */
+              if (one.store === UP_TO_DATE) {
+                expect(wholeAt ?? Number.POSITIVE_INFINITY).toBeLessThan(
+                  backAt,
+                );
+                expect(stopGoneAt ?? Number.POSITIVE_INFINITY).toBeLessThan(
+                  backAt,
+                );
+                // From what was drawn before the socket went straight to the whole reply.
+                expect(
+                  seen.filter(
+                    (length) =>
+                      length > (seen[0] ?? 0) && length < flat(WHOLE).length,
+                  ),
+                ).toEqual([]);
+              }
+              expect(await page.getByText(RUN_UNREACHABLE).count()).toBe(0);
               expect(
-                seen.filter(
-                  (length) =>
-                    length > (seen[0] ?? 0) && length < flat(WHOLE).length,
+                await page.evaluate(
+                  () => document.documentElement.scrollWidth > innerWidth,
                 ),
-              ).toEqual([]);
+              ).toBe(false);
+              if (one.stopsAt === null) {
+                // Finished: the reply whole and once, and nothing ever said the Bot stopped.
+                expect(notice).toBe(false);
+                expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
+                expect(wholeMs).not.toBeNull();
+                expect(text.split(flat(WHOLE)).length - 1).toBe(1);
+              } else {
+                // Stopped part way: it says so, with Carry on, under what was written.
+                expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(1);
+                expect(
+                  await page.getByRole("button", { name: "Carry on" }).count(),
+                ).toBe(1);
+                expect(text).toContain(
+                  flat(PIECES.slice(0, BEFORE_DROP).join("")),
+                );
+                expect(text).not.toContain(flat(WHOLE));
+              }
+            } finally {
+              await page.close();
+              await staged.stop();
             }
-            expect(await page.getByText(RUN_UNREACHABLE).count()).toBe(0);
-            expect(
-              await page.evaluate(
-                () => document.documentElement.scrollWidth > innerWidth,
-              ),
-            ).toBe(false);
-            if (one.stopsAt === null) {
-              // Finished: the reply whole and once, and nothing ever said the Bot stopped.
-              expect(notice).toBe(false);
-              expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
-              expect(wholeMs).not.toBeNull();
-              expect(text.split(flat(WHOLE)).length - 1).toBe(1);
-            } else {
-              // Stopped part way: it says so, with Carry on, under what was written.
-              expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(1);
-              expect(
-                await page.getByRole("button", { name: "Carry on" }).count(),
-              ).toBe(1);
-              expect(text).toContain(
-                flat(PIECES.slice(0, BEFORE_DROP).join("")),
-              );
-              expect(text).not.toContain(flat(WHOLE));
-            }
-          } finally {
-            await page.close();
-          }
-        }, 150_000);
-});
+          }, 150_000);
+  },
+);

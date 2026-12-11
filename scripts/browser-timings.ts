@@ -59,11 +59,12 @@ export const RECORDED_MINUTES_PER_MINUTE = 6;
  * The longest one file may take, start to end, in either engine's record. A shard can end no sooner
  * than its longest file, however its others are dealt: on 11 December (main run 48844789141) every
  * shard's tests were done in under three minutes but for one or two files of three to four that ran
- * on alone over idle cores, and those set the run's length. A file's tests run side by side now
- * (`bun test --concurrent`, as Playwright's `fullyParallel`), which brought every file under this.
- * Playwright's own guidance for files run whole is the same: keep them small and even
- * (https://playwright.dev/docs/test-sharding#balancing-shards). A file over it is split, or its tests
- * made to stand alone so they can run side by side.
+ * on alone over idle cores, and those set the run's length. A long file whose tests each have their
+ * own page and server now runs them side by side (`describe.concurrent`, as Vitest's, and
+ * Playwright's `describe.configure({ mode: 'parallel' })`), which brought those under this.
+ * Playwright's guidance for files run whole is the same: keep them small and even
+ * (https://playwright.dev/docs/test-sharding#balancing-shards). A file over it gives each test its
+ * own state and marks its groups `describe.concurrent`, or is split.
  */
 export const MAX_FILE_MINUTES = 6;
 
