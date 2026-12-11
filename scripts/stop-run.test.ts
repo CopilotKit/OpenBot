@@ -98,13 +98,8 @@ describe("Stop a run cancels the run once the failed job has ended, recorded as 
     expect(others.some((one) => one.conclusion === "cancelled")).toBe(true);
   });
 
-  test("a push to main, a merge group, the nightly run or the release is never cancelled", () => {
-    for (const event of [
-      "push",
-      "merge_group",
-      "workflow_dispatch",
-      "schedule",
-    ])
+  test("a push to main, the nightly run or the release is never cancelled", () => {
+    for (const event of ["push", "workflow_dispatch", "schedule"])
       expect(
         stopRun(String(OWN), [
           { ...ownRun(fake, "ci.yml"), event, head_branch: "main" },

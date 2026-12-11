@@ -13,9 +13,9 @@
  *   OpenBot's browser tests run under `bun test`, and so under scripts/flaky-tests.ts.
  *
  * Anything else that runs `bun test`, a package's `test` script, Playwright, `cargo test` (not
- * `--no-run`, which only builds) or pytest is not, and a flake there fails the job and ejects the
- * pull request from the merge queue. scripts/flaky-coverage.test.ts holds every workflow a merge
- * group runs to this.
+ * `--no-run`, which only builds) or pytest is not, and a flake there fails the job, the pull
+ * request's `verify` and main's run. scripts/flaky-coverage.test.ts holds every workflow a pull
+ * request runs to this.
  *
  *   bun scripts/flaky-coverage.ts [workflow file...]   prints the steps that are not, and fails
  */
