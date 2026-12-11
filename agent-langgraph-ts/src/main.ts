@@ -3,6 +3,7 @@
  * sign-in or a ChatGPT plan. See server.ts for the surface and run.ts for the graph.
  */
 import "./json-modules.ts";
+import type { AddressInfo } from "node:net";
 import { listenPort } from "../../shared/listen-port.ts";
 
 // After the hook above is registered: a static import is resolved, JSON and all, before any module
@@ -12,7 +13,8 @@ const { leaveOnSignal, leavingState, shutdownTimes } = await import(
   "./shutdown.ts"
 );
 
-const port = listenPort(process.env.PORT, 4215);
+// PORT=0 is any free port (a test starting it): the line below says the one it holds.
+const port = listenPort(process.env.PORT, 4215, { anyPort: true });
 if (!port.ok) {
   console.error(port.reason);
   process.exit(1);
@@ -31,7 +33,9 @@ const leaving = leavingState();
 // host addresses it is published on.
 const engine = createEngine({ leaving });
 engine.listen(port.port, "0.0.0.0", () => {
-  console.log(`LangGraph (TypeScript) engine listening on ${port.port}`);
+  // The port it holds, which is the one asked for unless that was 0.
+  const held = (engine.address() as AddressInfo).port;
+  console.log(`LangGraph (TypeScript) engine listening on port ${held}`);
 });
 
 // Asked to stop, it finishes the runs it is in the middle of first (shutdown.ts).
