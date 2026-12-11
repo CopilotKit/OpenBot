@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENDPOINT_PRESETS } from "../shared/ai-providers";
 import {
+  actionableFailures,
   buildMatrix,
   classifyMastra,
   classifyRun,
@@ -408,4 +409,149 @@ test("every published harness is one the matrix can run", () => {
     }
     expect(providersFor(harness!).length, image).toBeGreaterThan(0);
   }
+});
+
+// Rows cut from the daily run of 2026-12-11 (run 48732116536), as each harness wrote them.
+const google = (
+  harness: string,
+  tag: string,
+  model: string,
+  status: "pass" | "fail",
+  detail: string,
+) => ({
+  harness,
+  tag,
+  provider: "Google",
+  providerId: "google" as const,
+  model,
+  status,
+  detail,
+});
+const NIGHT = [
+  // Not chat models on the endpoint the harnesses call: Google's own words on one harness, a bare
+  // status on another (AG2), and a rate limit on a third, for the same Interactions-only preview.
+  google(
+    "agent-strands",
+    "latest, source",
+    "gemini-decision-1",
+    "fail",
+    "litellm.NotFoundError: NotFoundError: OpenAIException - Error code: 404 - [{'error': {'code': 404, 'message': 'models/gemini-decision-1 is not found for API version v1main, or is not supported for generateContent. Call ModelService.ListModels to see the list of available models and their supported methods.', 'status': 'NOT_FOUND'}}]",
+  ),
+  google(
+    "agent-ag2",
+    "latest, source",
+    "gemini-decision-1",
+    "fail",
+    "NotFoundError('Error code: 404')",
+  ),
+  google(
+    "agent-langgraph-ts",
+    "latest, source",
+    "genie-4",
+    "fail",
+    'Error code: 400 - [{"error":{"code":400,"message":"models/genie-4 is only available through the Interactions API.","status":"INVALID_ARGUMENT"}}]',
+  ),
+  google(
+    "agent-ag2",
+    "latest, source",
+    "genie-4",
+    "fail",
+    "BadRequestError('Error code: 400')",
+  ),
+  google(
+    "agent-adk",
+    "latest, source",
+    "gemini-omni-flash-preview",
+    "fail",
+    "litellm.RateLimitError: RateLimitError: OpenAIException - Error code: 429 - [{'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details.'}}]",
+  ),
+  google(
+    "agent-langgraph-ts",
+    "latest, source",
+    "gemini-omni-flash-preview",
+    "fail",
+    'Error code: 400 - [{"error":{"code":400,"message":"This model only supports Interactions API.","status":"INVALID_ARGUMENT"}}]',
+  ),
+  // Retired for new projects, for everyone the check runs it on.
+  google(
+    "agent-adk",
+    "latest, source",
+    "gemini-2.5-flash-lite",
+    "fail",
+    "litellm.NotFoundError: NotFoundError: OpenAIException - Error code: 404 - [{'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements.', 'status': 'NOT_FOUND'}}]",
+  ),
+  // A real incompatibility on this commit: every harness but one answers gemini-3.8-flash.
+  google("agent-adk", "latest, source", "gemini-3.8-flash", "pass", "OK"),
+  google(
+    "agent-microsoft",
+    "latest, source",
+    "gemini-3.8-flash",
+    "fail",
+    "An internal error has occurred while streaming events.",
+  ),
+  // Fixed on this commit: only the published image writes Gemma's reasoning into the reply.
+  google(
+    "agent-ag2",
+    "latest",
+    "gemma-4-31b-it",
+    "fail",
+    'answered with its reasoning in the reply text: <thought>The user is asking for a single word reply: "OK".</thought>OK',
+  ),
+  google("agent-ag2", "source", "gemma-4-31b-it", "pass", "OK"),
+];
+
+test("the daily check fails only on what this commit ships that a person can't use", () => {
+  const { actionable, notServed, notChecked, fixedOnMain } =
+    actionableFailures(NIGHT);
+  // The one real incompatibility.
+  expect(actionable.map((row) => `${row.harness}/${row.model}`)).toEqual([
+    "agent-microsoft/gemini-3.8-flash",
+  ]);
+  // Models Google doesn't serve on this endpoint, whatever each harness's error said about them.
+  expect([...new Set(notServed.map((row) => row.model))].sort()).toEqual([
+    "gemini-2.5-flash-lite",
+    "gemini-decision-1",
+    "gemini-omni-flash-preview",
+    "genie-4",
+  ]);
+  expect(notChecked).toEqual([]);
+  expect(fixedOnMain.map((row) => `${row.harness}/${row.model}`)).toEqual([
+    "agent-ag2/gemma-4-31b-it",
+  ]);
+  // And once that harness answers, the night is green.
+  const fixed = NIGHT.map((row) =>
+    row.harness === "agent-microsoft"
+      ? { ...row, status: "pass" as const, detail: "OK" }
+      : row,
+  );
+  expect(actionableFailures(fixed).actionable).toEqual([]);
+});
+
+test("a rate limit on a model the provider serves is not checked, not failed", () => {
+  const rows = [
+    google("agent-adk", "source", "gemini-3.8-flash", "pass", "OK"),
+    google(
+      "agent-agno",
+      "source",
+      "gemini-3.8-flash",
+      "fail",
+      "litellm.RateLimitError: RateLimitError: OpenAIException - Error code: 429 - [{'error': {'code': 429, 'message': 'You exceeded your current quota'}}]",
+    ),
+  ];
+  const { actionable, notChecked } = actionableFailures(rows);
+  expect(actionable).toEqual([]);
+  expect(notChecked.map((row) => row.harness)).toEqual(["agent-agno"]);
+});
+
+test("a harness that didn't run is always a failure", () => {
+  const rows = [
+    google(
+      "agent-agno",
+      "source",
+      "(all)",
+      "fail",
+      "the harness never became healthy: Traceback ...",
+    ),
+  ];
+  expect(actionableFailures(rows).actionable).toHaveLength(1);
 });

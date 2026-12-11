@@ -264,13 +264,17 @@ jobs:
             echo
             echo "Merging this publishes the image, tags the commit and creates the GitHub Release."
             echo
-            echo "Before merging:"
+            echo "This merges itself once every required check passes, when it was cut with"
+            echo "\`bash scripts/release-cut.sh\` (docs/releasing.md). Its \`release freeze\` check"
+            echo "passes only once the OpenBot server images and release files at v$VERSION, the"
+            echo "tag backend-images.env now names, are published, so nothing merges it before them."
+            echo
+            echo "Before it merges:"
             echo "- [ ] The notes below describe what a deployment does differently"
-            echo "- [ ] The OpenBot server images are published at v$VERSION, the tag"
-            echo "      backend-images.env now names"
             echo "- [ ] The smoke journey passed against a licensed deployment, and the result is"
             echo "      pasted in a comment: \`bash scripts/start.sh && bun run test:smoke\`,"
-            echo "      with OPENBOT_SMOKE_COOKIE set to a signed-in session (docs/releasing.md)"
+            echo "      with OPENBOT_SMOKE_COOKIE set to a signed-in session (docs/releasing.md)."
+            echo "      Auto-merge does not wait for this: run it while the images are published."
             echo
             echo "Merging checks this commit before it builds: the full suite, or, when this PR"
             echo "changes only the release files, main's passing CI on the commit it merges onto."

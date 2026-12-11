@@ -28,14 +28,26 @@ permissions: {}
 # then runs, so the latest answer is the one that stands.
 concurrency:
   group: release-freeze-check-${{ github.event.pull_request.number || inputs.pull_request }}
-  # A dispatch is never cancelled: it is the only run a bot's pull request gets.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'unlabeled' }}
+  # A dispatch is never cancelled: it is the only run a bot's pull request gets. Marking a draft
+  # ready changes no code: that run waits for the one in progress on the same head instead of
+  # cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'unlabeled' && github.event.action != 'ready_for_review' }}
 
+#
+# The release's own pull request (release/publish/vX.Y.Z, from this repository; on a dispatch, the
+# branch it runs on, since the release opens that pull request with GITHUB_TOKEN) also waits here until
+# what it releases is published: the OpenBot server, computer and supervisor images at the tag
+# backend-images.env names, and their signed release files, exactly as Publish release reads them.
+# Merging it is the publish, and the publish stops without them. This check is required with nobody
+# on its bypass list, so the release PR cannot merge before them, by hand or by auto-merge, and
+# auto-merge merges it the moment they are there (docs/releasing.md). It waits up to 25 minutes;
+# past that it fails, and Release freeze's sweep runs it again once they are published.
 jobs:
   check:
     name: release freeze
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 5 # two API reads
+    # Two API reads; on the release's own pull request, up to 25 minutes waiting for its images.
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read
@@ -45,8 +57,15 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/release-freeze.ts
+            scripts/release-images.ts
+            scripts/fetch-retry.ts
+            scripts/release-files.sh
+            scripts/pull-image.sh
+            scripts/retry.sh
             scripts/gh.ts
             scripts/gh.sh
+            backend-images.env
+            docs/cosign.pub
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -57,3 +76,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PULL: ${{ github.event.pull_request.number || inputs.pull_request }}
         run: bun scripts/release-freeze.ts check "$PULL"
+      # The installer downloads cosign with curl --retry 3; this adds --retry-all-errors, a delay and
+      # a time limit to every download it makes, as Publish release does.
+      - name: Retry the cosign installer's downloads on any error
+        if: startsWith(github.head_ref || github.ref_name, 'release/publish/') && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: startsWith(github.head_ref || github.ref_name, 'release/publish/') && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
+        with:
+          cosign-release: v2.6.5
+      # Waits for the images and their release files, then checks the files' signature with the
+      # same command Publish release fetches them with (scripts/release-files.sh). A signature that
+      # is there but is not OpenBot's fails at once: that never fixes itself.
+      - name: Is what this release publishes there
+        if: startsWith(github.head_ref || github.ref_name, 'release/publish/') && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          set -euo pipefail
+          tag="$(sed -n 's/^OPENBOT_BACKEND_TAG=//p' backend-images.env | tail -1)"
+          bun scripts/release-images.ts published "$tag" --wait 1500
+          bash scripts/release-files.sh --check "$tag"
+          echo "The OpenBot images and release files at $tag are published: this release can merge."
