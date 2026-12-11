@@ -15,7 +15,9 @@ import {
   type Ledger,
   type Recorded,
   readLedger,
+  readTree,
   runMinutes,
+  type Tree,
   writeLedger,
 } from "./ci-budget";
 
@@ -51,6 +53,21 @@ const onMain = (recorded: Recorded[]): Recorded[] =>
   }));
 const mainRuns = onMain(runs("merge-queue-runs.json"));
 const pullRequests = runs("pull-request-runs.json");
+/**
+ * This repository's .github, which these runs are taken as held to: each run is handed over with it
+ * (`--tree`), and the record's runs are stamped with it.
+ */
+const current = readTree(ROOT);
+/**
+ * A ledger of these runs, oldest folded first, as CI watch kept it while main held them to `own`:
+ * each stamped with it, and counted then.
+ */
+const ledgerOf = (earlier: Recorded[], own: Tree = current): Ledger =>
+  [...earlier]
+    .reverse()
+    .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs, own, own), {
+      jobs: {},
+    });
 
 const dir = mkdtempSync(join(tmpdir(), "ci-watch-requests-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -90,7 +107,9 @@ function watch(
   const output = join(dir, `${name}.output`);
   writeFileSync(output, "");
   writeFileSync(event, JSON.stringify({ workflow_run: watched.run }));
-  const result = Bun.spawnSync(["bun", "scripts/ci-watch.ts", ...args], {
+  // The run's own .github, as the sweep hands it over: this repository's, unless a test gives one.
+  const tree = args.includes("--tree") ? [] : ["--tree", ROOT];
+  const result = Bun.spawnSync(["bun", "scripts/ci-watch.ts", ...args, ...tree], {
     cwd: ROOT,
     env: {
       ...process.env,
@@ -123,9 +142,7 @@ function watch(
 }
 
 const [newest, ...older] = mainRuns as [Recorded, ...Recorded[]];
-const ledger: Ledger = [...older]
-  .reverse()
-  .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs), { jobs: {} });
+const ledger: Ledger = ledgerOf(older);
 const record: Issue = {
   number: 3001,
   title: "CI budget record: CI",
@@ -175,11 +192,11 @@ const overIssues: Issue[] = [
 const withQueue = onMain(runs("merge-queue-runs-with-queue.json"));
 
 /** A record issue holding these runs' times, oldest folded first. */
-function recordOf(earlier: Recorded[]): Issue {
-  const held = [...earlier]
-    .reverse()
-    .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs), { jobs: {} });
-  return { ...record, body: `The record.\n\n${writeLedger(held)}` };
+function recordOf(earlier: Recorded[], own: Tree = current): Issue {
+  return {
+    ...record,
+    body: `The record.\n\n${writeLedger(ledgerOf(earlier, own))}`,
+  };
 }
 
 describe("the ci budget check, after a run on main", () => {
@@ -198,6 +215,55 @@ describe("the ci budget check, after a run on main", () => {
     // The watch itself stays green: its flakes are reported either way.
     expect(exit).toBe(0);
     expect(out).toContain("still over, #3002");
+  });
+
+  test("does not judge a budget by the runs from before its last change", () => {
+    // The same runs, but the four older ones were held to a whole-run budget of 20 that has since
+    // come down to 12, as #3545 lowered the test shards' from 7 to 3 on 11 December 2026 and the
+    // sweep failed on the runs from before it. One run since the change: nothing to say yet.
+    const before: Tree = structuredClone(current);
+    (before.file?.workflows.CI as { run: number }).run = 20;
+    const { exit, outputs, out, requests } = watch(newest, {
+      issues: [recordOf(older, before), ...overIssues],
+    });
+    expect(outputs).toBe("");
+    expect(exit).toBe(0);
+    expect(out).not.toContain("still over, #3002");
+    // The older runs leave the record: they will never count against this budget again.
+    const body =
+      requests
+        .find((r) => r.includes(`repos/${REPOSITORY}/issues/3001`))
+        ?.find((a) => a.startsWith("body=")) ?? "";
+    const kept = readLedger(body).jobs["(whole run on main)"] ?? [];
+    expect(kept.map((s) => s.run)).toEqual([newest.run.id]);
+    // Two more green runs since, and the median is taken over those three alone: 14.9, 13.4 and
+    // 16.4 minutes, still over 12, and the check fails on them.
+    const green = older.filter(
+      ({ run }) => run.conclusion === "success" && run.run_attempt === 1,
+    );
+    const after = green.slice(0, 2);
+    const since = watch(newest, {
+      issues: [
+        {
+          ...record,
+          body: `The record.\n\n${writeLedger(
+            [...after]
+              .reverse()
+              .reduce<Ledger>(
+                (so, { run, jobs }) => fold(so, run, jobs, current, current),
+                ledgerOf(
+                  older.filter((r) => !after.includes(r)),
+                  before,
+                ),
+              ),
+          )}`,
+        },
+        ...overIssues,
+      ],
+    });
+    expect(since.outputs).toContain(
+      "whole run on main median 14.9 over 3 runs, budget 12",
+    );
   });
 
   test("a job over its own budget is a warning, not a failed check", () => {
