@@ -284,6 +284,13 @@ app, OpenBot Desktop or the phone app) or from your Slack or Teams profile. Unti
 time zone, no brief comes: you are never briefed at a time in a zone you didn't choose. A device
 on another time zone later never moves it; the **Morning brief** row offers the move instead.
 
+**When you're away for 2 weeks.** If you haven't done anything in OpenBot for 2 weeks, your Chief of
+Staff stops working on its own: no morning brief, no looks on its schedule, no Bots asked to look
+for you, and no notifications from it. Signing in, starting a run, sending a Bot a message and
+answering an approval count; what your Bots do for you on their own doesn't. It starts again by
+itself after the next thing you do, with nothing to switch back on, and its next look comes on its
+usual schedule.
+
 To change it, open your Chief of Staff's page. Under **Schedule**, the **Morning brief** row has a
 switch to turn it off or on, and the time it comes. Or ask any of your Bots:
 
