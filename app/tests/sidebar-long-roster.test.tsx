@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -158,7 +159,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Server = {
   rows: ReturnType<typeof roster>;
@@ -166,20 +167,7 @@ type Server = {
   reads: string[];
   /** Errors the page raised. */
   errors: string[];
-  /** Told of the next read of the roster (`nextRead`). */
-  waiting: (() => void)[];
 };
-
-/** The next read of the roster, or false after `ms` with none. */
-function nextRead(server: Server, ms: number): Promise<boolean> {
-  return new Promise((done) => {
-    const timer = setTimeout(() => done(false), ms);
-    server.waiting.push(() => {
-      clearTimeout(timer);
-      done(true);
-    });
-  });
-}
 
 /**
  * Nothing on the page raised an error. Found in CI: WebKit raised "ResizeObserver loop completed
@@ -219,7 +207,6 @@ async function open(
     rows: roster(total, pinned, now),
     reads: [],
     errors: [],
-    waiting: [],
   };
   // Every error the page raises: none is allowed (`noPageErrors`).
   page.on("pageerror", (error) => server.errors.push(error.message));
@@ -242,10 +229,7 @@ async function open(
       const q = url.searchParams.get("q");
       const cursor = url.searchParams.get("cursor") ?? "";
       const limit = Number(url.searchParams.get("limit") ?? PAGE);
-      if (!q) {
-        server.reads.push(cursor);
-        for (const heard of server.waiting.splice(0)) heard();
-      }
+      if (!q) server.reads.push(cursor);
       const rows = q
         ? server.rows.filter((row) =>
             row.summary.toLowerCase().includes(q.toLowerCase()),
@@ -301,7 +285,7 @@ async function open(
 /** The Conversations panel's scroller. */
 function scroller(page: Page) {
   return page.locator('[data-sidebar="content"]').filter({
-    has: page.getByRole("textbox", { name: "Search conversations" }),
+    has: page.getByRole("searchbox", { name: "Search conversations" }),
   });
 }
 
@@ -352,12 +336,13 @@ async function scrollDown(page: Page, server: Server, depth: number) {
         `scrolled for 90s and loaded ${held.firstOffset + held.rows} of ${depth}: ${JSON.stringify({ held, seen, reads: server.reads.length })}`,
       );
     }
-    const read = nextRead(server, 5_000);
     await scroller(page).evaluate((root) => {
       root.scrollTop = root.scrollHeight;
     });
-    // The page the scroll asked for, read; then its rows drawn, before scrolling on.
-    await read;
+    // A pause between polls, then the next frames drawn. What the roster holds, read at the top of
+    // the loop, is what says the scroll was answered: no timer is raced against a read, which left a
+    // scroll that asked for nothing waiting five seconds (tests/real-clock-bounds.test.ts).
+    await Bun.sleep(50);
     await page.evaluate(
       () =>
         new Promise((done) =>
@@ -553,7 +538,7 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
 
           const search = await open(browser, { total: 10_000, theme });
           await search.page
-            .getByRole("textbox", { name: "Search conversations" })
+            .getByRole("searchbox", { name: "Search conversations" })
             .fill("board meeting");
           // The server's answer drawn: a match, not the roster's first row or "Searching…".
           await search.page

@@ -1,0 +1,74 @@
+name: CI watch
+description: >-
+  After a run of a watched workflow: files flaky-test issues, holds each job and the whole run to its
+  budget in .github/ci-budgets.json, and a pull request's run to the jobs its files allow
+  (scripts/ci-watch.ts). Reads the repository checked out in the workspace (its budgets and
+  workflows), never this action's own. The job needs `actions: read` and `issues: write` (a pull
+  request's comments are an issue's), and `pull-requests: read` where `job count over budget` is
+  `report`, to find a run's pull request by its commit.
+
+# CI watch's one home. This repository runs its script from the CI sweep (ci-sweep.yml, once per
+# completed run), and any other repository that
+# runs this CI process: its own workflow (the `workflow_run` trigger, naming its own workflows)
+# checks itself out and has this as its step, pinned to a full commit sha
+# (`<owner>/<repo>/.github/actions/ci-watch@<sha>`). The runner fetches the whole repository at that
+# commit for an action from another repository, so the scripts beside it are the ones that run, with
+# their own lockfile, and the caller keeps no copy of them.
+# (https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action)
+
+inputs:
+  run:
+    description: The id of a run to read. Empty, the run that woke the workflow (`workflow_run`).
+    required: false
+    default: ""
+  dry-run:
+    description: Say what would be filed, and file nothing.
+    required: false
+    default: "false"
+  tree:
+    description: >-
+      A folder in the workspace with a pull request's own .github, read as data to count the jobs a
+      push to it may start. Empty, the workspace's.
+    required: false
+    default: ""
+  token:
+    description: The token that reads the run and files the issues.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  over_budget:
+    description: The whole run over its run-level budget, said in a line; empty when within it.
+    value: ${{ steps.watch.outputs.over_budget }}
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: 1.4.3
+        no-cache: true
+    # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions: this
+    # action's own lockfile, and no package's install scripts.
+    - name: The scripts' packages
+      shell: bash
+      run: bun install --cwd "$GITHUB_ACTION_PATH/../../.." --frozen-lockfile --ignore-scripts
+    - name: Flakes and budgets
+      id: watch
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        RUN_ID: ${{ inputs.run }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        TREE: ${{ inputs.tree }}
+        # The repository CI watch runs for: the workspace, never this action's copy.
+        CI_ROOT: ${{ github.workspace }}
+        # This action's own copy of the repository, whose root is three folders above it.
+        SCRIPT: ${{ github.action_path }}/../../../scripts/ci-watch.ts
+      run: |
+        set -euo pipefail
+        args=()
+        if [ -n "$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
+        if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+        if [ -n "$TREE" ] && [ -d "$TREE/.github" ]; then args+=(--tree "$TREE"); fi
+        bun "$SCRIPT" "${args[@]}"

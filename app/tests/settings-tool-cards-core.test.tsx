@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 
@@ -108,7 +109,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -224,7 +225,8 @@ describe.skipIf(!asked)("the settings read cards", () => {
                 fullPage: true,
               });
               // The guide's cards on their own, the by-hand line beside the robot line it matches.
-              for (const part of ["guide-done", "guide-by-hand"])
+              // And a Bots search's card, the Bots then the conversations, for the narrow column.
+              for (const part of ["guide-done", "guide-by-hand", "bots-search"])
                 await page.locator(`[data-part="${part}"]`).screenshot({
                   path: join(
                     shots,
@@ -238,7 +240,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               ),
             ).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(13);
+            expect(Object.keys(cards)).toHaveLength(14);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -294,13 +296,42 @@ describe.skipIf(!asked)("the settings read cards", () => {
             const [scout, inbox, ledger] = bots?.links ?? [];
             for (const words of [
               "Scout",
-              "Public",
+              "Everyone in the organization",
               "Research lead",
               "Claude Sonnet 4.5 · High",
             ])
               expect(scout?.text).toContain(words);
             expect(inbox?.text).toContain("Private");
             expect(ledger?.text).toContain("View only");
+            // Without a search, no sections: the Bots alone, as before.
+            expect(bots?.sections).toEqual([]);
+
+            // A search: the Bots that match, then the conversations, each opening the conversation,
+            // drawn from the output alone so a reload draws it the same.
+            const found = cards["bots-search"];
+            expect(found).toMatchObject({
+              state: "done",
+              title: "Your Bots",
+              caption: "1 Bot and more than 2 conversations match “invoice”.",
+              sections: ["Bots", "Conversations"],
+            });
+            expect(found?.links.map((link) => link.href)).toEqual([
+              "/bots/bot-ledger/setup",
+              "/channel/conv-q3",
+              "/group/conv-vendors",
+              "/bots",
+            ]);
+            const [, q3, vendors] = found?.links ?? [];
+            for (const words of [
+              "Q3 hardware refresh",
+              "Ledger",
+              "Acme invoice",
+            ])
+              expect(q3?.text).toContain(words);
+            expect(vendors?.text).toContain("Ledger, Scout");
+            expect(found?.text).toContain(
+              "More conversations match. Search on the Bots page to see them all.",
+            );
 
             const organization = cards["organization-done"];
             expect(organization).toMatchObject({
@@ -315,11 +346,10 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Require SSO": "Off",
               "Action recording": "On",
               "Skill sharing": "On",
-              "Proactivity daily limit":
-                "Up to 48 a day per Bot for each person",
+              "Proactivity daily limit": "Up to 48 looks a day for each person",
               "Stop inactive computers": "After 7 days without use",
               "Only allowed models":
-                "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3-pro",
+                "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3.1-pro-preview",
               "Only approved connectors": "Off",
               "Use Bots": "On",
               "Browse the web": "On, 1 override",
@@ -494,6 +524,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
             expect(links.map((link) => link.text)).toEqual([
               "Open Settings",
               "Open Bots",
+              "Open Bots",
               "Open Admin",
               "Open Scout's Apps",
               "Open Scout's Approvals",
@@ -514,7 +545,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               await page.evaluate(() =>
                 [
                   ...document.querySelectorAll(
-                    "[data-bot] > a, [data-screen] > a",
+                    "[data-bot] > a, [data-conversation] > a, [data-screen] > a",
                   ),
                 ].map(
                   (row) =>
@@ -523,7 +554,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
                     ) ?? false,
                 ),
               ),
-            ).toEqual([true, true, true, true, true]);
+            ).toEqual([true, true, true, true, true, true, true, true]);
           } finally {
             await page.close();
           }

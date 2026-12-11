@@ -12,12 +12,13 @@ import {
   getConversation,
   sendConversationMessage,
 } from "./api/generated/conversations/conversations";
-import { BotOrb, Card, cn, Icon, Notice, Text } from "./components";
+import { BotOrb, Card, cn, Icon, Notice, SwipeCard, Text } from "./components";
 import { Badge } from "./gallery/frame";
 import {
   IconArrowUpRight,
   IconCheck,
   IconEyeOff,
+  IconPlayerPlay,
   IconRadar,
   IconThumbDown,
   IconThumbUp,
@@ -32,7 +33,7 @@ import {
 } from "./proactivity";
 import { KINDS, queries } from "./queries";
 import { readAgain } from "./query-client";
-import { taskLine } from "./tasks";
+import { taskLine, WAITS_ON_YOU } from "./tasks";
 import { useAction } from "./use-action";
 import { useLoad } from "./use-load";
 import { webLink } from "./web-link";
@@ -162,11 +163,14 @@ function ItemBody({
   item,
   caption,
   seedOf,
+  now,
 }: {
   item: CheckInItem;
   /** Which Bot raised it, on a list of every Bot's. */
   caption?: string;
   seedOf?: (botId: string) => string | undefined;
+  /** It can't wait for the morning brief: marked Now, as the Tasks list puts it first. */
+  now?: boolean;
 }) {
   const { kind, rest } = kindOf(item.detail);
   const link = webLink(item.sourceLink);
@@ -175,8 +179,15 @@ function ItemBody({
     .join(" · ");
   return (
     <View className="gap-1.5">
-      {kind ? (
-        <Badge tone={kind === "Decision" ? "caution" : "neutral"}>{kind}</Badge>
+      {kind || now ? (
+        <View className="flex-row flex-wrap gap-1.5">
+          {now ? <Badge tone="caution">Now</Badge> : null}
+          {kind ? (
+            <Badge tone={kind === "Decision" ? "caution" : "neutral"}>
+              {kind}
+            </Badge>
+          ) : null}
+        </View>
       ) : null}
       {source ? (
         <Text variant="caption" tone="muted" numberOfLines={1}>
@@ -212,8 +223,18 @@ function ItemBody({
  * Useful and Not useful where the server takes them. Once it isn't open, what became of it in their place, and what
  * the person said of it.
  */
-function ItemActions({ item, here }: { item: CheckInItem; here?: string }) {
+function ItemActions({
+  item,
+  here,
+  onHide,
+}: {
+  item: CheckInItem;
+  here?: string;
+  /** Hide it the list's way, with Undo (../pending-hide.ts), in place of at once. */
+  onHide?: () => void;
+}) {
   const act = useItemActions(item, here);
+  const hide = onHide ?? act.hide;
   const outcome = itemOutcome(item);
   const said = feedbackLine(item.feedback);
   const feedback = offersFeedback(item);
@@ -246,7 +267,7 @@ function ItemActions({ item, here }: { item: CheckInItem; here?: string }) {
             variant="secondary"
             className="flex-1"
             isDisabled={Boolean(act.busy)}
-            onPress={act.hide}
+            onPress={hide}
           >
             {act.busy === "hide" ? "Hiding…" : "Hide"}
           </Button>
@@ -303,6 +324,8 @@ export function ItemRow({
   seed,
   seedOf,
   className,
+  now,
+  onHide,
 }: {
   item: CheckInItem;
   botName: string;
@@ -310,6 +333,10 @@ export function ItemRow({
   seed?: string;
   seedOf?: (botId: string) => string | undefined;
   className?: string;
+  /** Marked Now: it can't wait for the morning brief. */
+  now?: boolean;
+  /** Hide it with Undo, as the list's swipe does, in place of at once. */
+  onHide?: () => void;
 }) {
   return (
     <View className={cn("flex-row gap-3 px-4 py-3", className)}>
@@ -319,9 +346,48 @@ export function ItemRow({
           item={item}
           caption={seed ? botName : undefined}
           seedOf={seedOf}
+          now={now}
         />
-        <ItemActions item={item} />
+        <ItemActions item={item} onHide={onHide} />
       </View>
+    </View>
+  );
+}
+
+/**
+ * An item on a list, swiped to decide it as Claude Duet's cards are: right to Work on it, left to hide it (with Undo,
+ * `onHide`). Its buttons do the same, and Useful and Not useful stay on it. A swipe's failure is said under the item.
+ */
+export function SwipeItemRow(props: Parameters<typeof ItemRow>[0]) {
+  const { item, onHide } = props;
+  const action = useAction();
+  const open = item.status === "open";
+  return (
+    <View>
+      <SwipeCard
+        disabled={!open || Boolean(action.busy)}
+        accept={{
+          label: "Work on it",
+          icon: IconPlayerPlay,
+          onSwipe: () =>
+            void action.run("start", async () => {
+              await startItem(item);
+              readItemsAgain();
+            }),
+        }}
+        dismiss={
+          onHide
+            ? { label: "Hide", icon: IconEyeOff, onSwipe: onHide }
+            : undefined
+        }
+      >
+        <ItemRow {...props} />
+      </SwipeCard>
+      {action.error ? (
+        <View className="px-4 pb-3">
+          <Notice message={action.error} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -433,7 +499,10 @@ export function TaskRow({
       ? task.failure
         ? `Couldn't finish: ${task.failure}.`
         : "Couldn't finish."
-      : task.next?.trim() || null;
+      : task.status === "stopped"
+        ? // OpenBot stopped it: the server's sentence on why and how it carries on.
+          task.failure?.trim() || "Reply in its conversation to carry it on."
+        : task.next?.trim() || null;
   return (
     <Pressable
       accessibilityRole="link"
@@ -450,10 +519,17 @@ export function TaskRow({
       <View className="flex-1 gap-0.5">
         <Text
           variant="caption"
-          tone={task.status === "failed" ? "danger" : "warning"}
+          // Failed in the scheme's failure color, waiting on the person in its "needs you" color; under way or done, quiet.
+          tone={
+            task.status === "failed"
+              ? "danger"
+              : (WAITS_ON_YOU as readonly string[]).includes(task.status)
+                ? "warning"
+                : "muted"
+          }
           numberOfLines={1}
         >
-          {taskLine(botName, task.status)}
+          {taskLine(botName, task.status, task.stopReason)}
         </Text>
         <Text variant="label" numberOfLines={2}>
           {task.title}

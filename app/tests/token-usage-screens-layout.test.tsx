@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import type { TokenCounts, TokenUsageReport } from "@/lib/api/generated/model";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -463,7 +464,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** A page at `path`, served by `world`, once `ready` says it is there to look at. */
 async function open(
@@ -772,7 +773,7 @@ describe.skipIf(!asked)("token usage", () => {
               .filter((tick) => /[A-Za-z]{3}/.test(tick));
             expect(ticks.length).toBeGreaterThan(0);
             for (const tick of ticks)
-              expect(tick).toMatch(/^[A-Z][a-z]{2} \d{4}$/);
+              expect(tick).toMatch(/^[A-Z][a-z]{2}\s\d{4}$/);
           } finally {
             await page.context().close();
           }

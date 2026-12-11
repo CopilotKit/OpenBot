@@ -2,7 +2,7 @@
 
 The server restores a thread from Intelligence and sends all of it in `messages` on every run,
 behind two system messages: the Bot's standing role, then a summary of the tools it holds
-(`runWith` in `server/src/copilot.ts`). For a remote Bot those system messages are the only way its
+(`runWith` in the server). For a remote Bot those system messages are the only way its
 role reaches it. Nothing may depend on the harness remembering an earlier run: a container restart,
 a second replica or an idle eviction gives it a fresh process, and that process must still answer
 from the whole conversation, in its role.
@@ -630,7 +630,8 @@ def fake_gemini() -> Iterator[tuple[str, dict]]:
     carry the signature Gemini gave it, or one of Google's documented dummies; otherwise it is
     refused with Google's 400. Yields `(base_url, state)`, where `state` holds `issued` (the
     signature given, by call id), `returned` (the signature each checked step carried) and
-    `refusals`. Served at `/v1/...` and at the gateway's `/api/model-provider/v1/...`.
+    `refusals`. Served at `/v1/...` and at the gateway's `/api/model-provider/v1/...`. A Responses
+    API call is refused as Google refuses it, 404 with an empty body.
     """
     from fastapi import FastAPI, Request
     from fastapi.responses import JSONResponse, StreamingResponse
@@ -707,12 +708,19 @@ def fake_gemini() -> Iterator[tuple[str, dict]]:
         if not body.get("stream"):
             choice = {"index": 0, "finish_reason": finish, "message": message}
             return JSONResponse({**head, "object": "chat.completion", "choices": [choice], "usage": usage})
-        delta = dict(message)
-        if "tool_calls" in delta:
-            delta["tool_calls"] = [{"index": 0, **call} for call in delta["tool_calls"]]
+        # Streamed in Google's own shape, as captured from generativelanguage.googleapis.com on
+        # 2026-12-10 (gemini-3.8-flash): the whole answer or the whole call in the first chunk, a
+        # call with no `index`, `usage` on every chunk, and a last chunk that finishes with "stop"
+        # even after a call, carrying the answer's own thought signature when it was words.
+        chunk = {**head, "object": "chat.completion.chunk", "usage": usage}
+        delta = {key: value for key, value in message.items() if value is not None}
+        last: dict[str, Any] = {"role": "assistant"}
+        if "tool_calls" not in delta:
+            signature = base64.b64encode(b"gemini-answer-signature").decode()
+            last["extra_content"] = {"google": {"thought_signature": signature}}
         chunks = [
-            {**head, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-            {**head, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": finish}], "usage": usage},
+            {**chunk, "choices": [{"delta": delta, "index": 0}]},
+            {**chunk, "choices": [{"delta": last, "finish_reason": "stop", "index": 0}]},
         ]
 
         async def stream():
@@ -721,6 +729,14 @@ def fake_gemini() -> Iterator[tuple[str, dict]]:
             yield "data: [DONE]\n\n"
 
         return StreamingResponse(stream(), media_type="text/event-stream")
+
+    @app.post("/v1/responses")
+    async def no_responses_api(request: Request):
+        """Google serves no Responses API: 404 with an empty body, as its own host answers."""
+        from fastapi.responses import Response
+
+        state["bodies"].append(await request.json())
+        return Response(status_code=404)
 
     with _serving(app) as base:
         yield base, state
@@ -818,9 +834,10 @@ def _serving(app) -> Iterator[str]:
     """`app` on 127.0.0.1, also at OpenBot's model gateway addresses. Yields its base url."""
     import uvicorn
 
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    # Bound here and handed to the server, so the port is never free for another process.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
 
     async def served(scope, receive, send):
         # Also at OpenBot's model gateway addresses (`gateway_environment`), as the gateway serves
@@ -833,8 +850,8 @@ def _serving(app) -> Iterator[str]:
                 break
         await app(scope, receive, send)
 
-    server = uvicorn.Server(uvicorn.Config(served, host="127.0.0.1", port=port, log_level="error"))
-    thread = threading.Thread(target=server.run, daemon=True)
+    server = uvicorn.Server(uvicorn.Config(served, log_level="error"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
@@ -844,6 +861,7 @@ def _serving(app) -> Iterator[str]:
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+        listener.close()
 
 
 def run_events(response_text: str) -> list[dict[str, Any]]:

@@ -13,7 +13,11 @@
 import type { ConversationMessage } from "./api/generated/model";
 import { isDrawn } from "./gallery/drawn";
 import { type LiveRuns, liveStep, liveStepCall, stepWords } from "./live-run";
-import { readToolName, researchRoleOfToolName } from "./shared-copy/tool-name";
+import {
+  readToolName,
+  researchRoleOfToolName,
+  withoutOpenBotNotes,
+} from "./shared-copy/tool-name";
 
 /**
  * What kind of step a line is, as the web app sorts its steps (`StepKind` in tool-activity.tsx): it picks the line's
@@ -64,9 +68,12 @@ const REFUSED = "Refused.";
 const DECLINED_BY_PERSON =
   "The person declined this action when you asked for their approval, so it was not done. This was their decision, not a policy or a boundary. Do not try this action, or anything equivalent, again in this conversation unless the person asks you to in words; tell them you did not do it because they declined.";
 
-/** A tool's answer as it gave it: the run can carry it JSON-encoded (`asText` in tool-result.ts). */
+/**
+ * A tool's answer as it gave it: the run can carry it JSON-encoded (`asText` in tool-result.ts), and without the notes
+ * OpenBot wrote onto it for the model (`withoutOpenBotNotes`), so a refusal's reason is its own words.
+ */
 function answerOf(text: string): string {
-  const trimmed = text.trim();
+  const trimmed = withoutOpenBotNotes(text).trim();
   if (!trimmed.startsWith('"')) return trimmed;
   try {
     const parsed: unknown = JSON.parse(trimmed);

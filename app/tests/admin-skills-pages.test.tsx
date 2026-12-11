@@ -252,9 +252,9 @@ describe("choosing a skill's tools", () => {
 
     await user.click(notion as HTMLElement);
     const dialog = await view.findByRole("dialog");
-    // Named for people, described by the first sentence, writes marked.
+    // Named for people, described by the first sentence as every list of tools says it, writes marked.
     expect(within(dialog).getByText("Search pages")).toBeTruthy();
-    expect(within(dialog).getByText("Search pages by title.")).toBeTruthy();
+    expect(within(dialog).getByText("Searches pages by title.")).toBeTruthy();
     expect(within(dialog).getByText("changes things")).toBeTruthy();
     await user.click(
       within(dialog).getByRole("checkbox", { name: "Use Search pages" }),

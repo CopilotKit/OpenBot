@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 /*
  * A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts). Found in CI on
@@ -134,7 +135,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Style the page for every class it has drawn so far, menus and dialogs included. */
 async function style(page: Page) {

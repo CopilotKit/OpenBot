@@ -71,13 +71,15 @@ export function fileSize(bytes: number): string {
 
 /**
  * What the card calls a file's kind, from the type the server found and the names in the one list
- * of files OpenBot takes (`ACCEPTED_FILE_TYPES`): "PNG image", "PDF", "CSV". Plain text has no
- * better name than its extension, so it reads as "LOG file" or "Text file".
+ * of files OpenBot takes (`ACCEPTED_FILE_TYPES`): "PNG image", "PDF", "CSV", "Diff". Plain text has
+ * no better name than its extension, so it reads as "LOG file", "JS file" or "Text file". A name a
+ * list keeps in lower case ("diff", "shell script") starts a label with a capital.
  */
 export function kindLabel(mimeType: string, name: string): string {
   const type = acceptedFileTypeOf(mimeType);
   if (type?.kind === "image") return `${type.name} image`;
-  if (type && type.mimeType !== "text/plain") return type.name;
+  if (type && type.mimeType !== "text/plain")
+    return type.name.charAt(0).toUpperCase() + type.name.slice(1);
   const dot = name.lastIndexOf(".");
   return dot > 0 ? `${name.slice(dot + 1).toUpperCase()} file` : "Text file";
 }

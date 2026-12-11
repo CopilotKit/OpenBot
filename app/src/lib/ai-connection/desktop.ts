@@ -1,3 +1,4 @@
+import { providerForDesktop } from "@openbot/shared/ai-providers";
 import type {
   AiConnectionLogin,
   AiConnectionProvider,
@@ -191,7 +192,12 @@ export function settleAiConnection(connection: {
   return desktop(
     "settle_ai_connection",
     {
-      provider: connection.provider,
+      /*
+       * A provider an older OpenBot Desktop doesn't know (OpenRouter, LiteLLM) is named as the
+       * OpenAI-compatible endpoint it is: Desktop runs every address the same way, and 1.2.14 and
+       * earlier refuse a name they don't know. The server keeps the provider's own name.
+       */
+      provider: providerForDesktop(connection.provider, connection.login),
       login: connection.login,
       ...(connection.model ? { model: connection.model } : {}),
       ...(connection.endpointHost

@@ -1,6 +1,7 @@
-import { IconCornerDownRight } from "@/components/icons";
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { IconCornerDownRight } from "@/components/icons";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { taskKeys, taskQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
@@ -41,7 +42,7 @@ export function TaskSteer({ taskId }: { taskId: string }) {
       <time
         className="shrink-0 tabular-nums"
         dateTime={steer.at}
-        title={new Date(steer.at).toLocaleString()}
+        title={formatDateTime(steer.at)}
       >
         {relativeTimeShort(steer.at)}
       </time>

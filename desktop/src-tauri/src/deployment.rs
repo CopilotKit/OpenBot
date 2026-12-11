@@ -1344,7 +1344,7 @@ mod tests {
             })
             .collect();
         for rest in [
-            "server/src/index.ts",
+            "server/index.ts",
             "app/package.json",
             "worker/src/index.ts",
             "toolkit/package.json",
@@ -1356,7 +1356,7 @@ mod tests {
             "shared/harnesses.json",
             "shared/openbot-browser.ts",
             "agent-computer/package.json",
-            "agent-computer/src/index.ts",
+            "agent-computer/index.ts",
             "extension/package.json",
         ] {
             paths.push((rest.into(), format!("release {rest}")));
@@ -1673,7 +1673,7 @@ mod tests {
         // Guards the guard: if the archive did not hold `..` the next test would
         // pass for the wrong reason.
         let archive = tarball(&[(
-            "OpenBot-0.0.8/agent-computer/src/../../../escaped.txt",
+            "OpenBot-0.0.8/agent-computer/lib/../../../escaped.txt",
             b"owned",
         )]);
         let decoder = flate2::read::GzDecoder::new(&archive[..]);
@@ -1692,13 +1692,13 @@ mod tests {
             .collect();
         assert_eq!(
             paths,
-            ["OpenBot-0.0.8/agent-computer/src/../../../escaped.txt"]
+            ["OpenBot-0.0.8/agent-computer/lib/../../../escaped.txt"]
         );
     }
 
     #[test]
     fn a_download_that_climbs_out_of_the_root_is_refused() {
-        // `root.join("agent-computer/src/../../../x")` starts with `root` --
+        // `root.join("agent-computer/lib/../../../x")` starts with `root` --
         // `Path::starts_with` compares components and does not resolve `..` -- so
         // asking where the path landed cannot answer this. Refused before the
         // wanted-list is asked, so it is refused whatever a deployment lays out.
@@ -1707,7 +1707,7 @@ mod tests {
         std::fs::create_dir_all(&root).expect("the root is made");
 
         let archive = tarball(&[(
-            "OpenBot-0.0.8/agent-computer/src/../../../escaped.txt",
+            "OpenBot-0.0.8/agent-computer/lib/../../../escaped.txt",
             b"owned",
         )]);
         let outcome = unpack(&root, &archive);
@@ -1731,7 +1731,7 @@ mod tests {
         let archive = tarball(&[
             ("OpenBot-0.0.8/docker-compose.yml", b"services: {}"),
             // Not part of a deployment: skipped, not refused.
-            ("OpenBot-0.0.8/agent-computer/src/index.ts", b"export {}"),
+            ("OpenBot-0.0.8/agent-computer/lib/index.ts", b"export {}"),
             ("OpenBot-0.0.8/docs/readme.md", b"# hi"),
         ]);
         unpack(&dir, &archive).expect("an ordinary download is laid out");

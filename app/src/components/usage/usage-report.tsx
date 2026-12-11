@@ -52,6 +52,7 @@ import {
   type TokenUsageGrouping,
   type TokenUsageGroupRow,
   type TokenUsageInterval,
+  type TokenUsageQuery,
   tokenUsageQueryOptions,
 } from "@/lib/token-usage/queries";
 import {
@@ -70,6 +71,7 @@ import {
   type UsageSearch,
   usageQuery,
 } from "@/lib/token-usage/view";
+import { cn } from "@/lib/utils";
 
 /**
  * Admin's Usage, and a person's own in Settings: how many tokens model calls used, over a week, a
@@ -91,8 +93,11 @@ const GROUPINGS_FOR: Record<UsageScope, readonly TokenUsageGrouping[]> = {
   mine: ["bot", "model"],
 };
 
-/** The scheme's chart colors, one for each of the five largest groups, in their order. */
-const SERIES = [
+/**
+ * The scheme's chart colors, one for each of the five largest groups, in their order. Shared with
+ * the card a Bot draws for `get_usage` (settings-tools/usage-card.tsx), so the two read alike.
+ */
+export const SERIES = [
   "var(--chart-1)",
   "var(--chart-2)",
   "var(--chart-3)",
@@ -100,7 +105,7 @@ const SERIES = [
   "var(--chart-5)",
 ] as const;
 /** The same five as a row's swatch, so a row and its bars read as one. */
-const SWATCHES = [
+export const SWATCHES = [
   "bg-chart-1",
   "bg-chart-2",
   "bg-chart-3",
@@ -108,39 +113,18 @@ const SWATCHES = [
   "bg-chart-5",
 ] as const;
 /** What the five leave over: drawn without a color, since it is no one group. */
-const OTHER = "var(--muted-foreground)";
+export const OTHER = "var(--muted-foreground)";
 
-export function UsagePage({
-  scope,
-  search,
-  onSearch,
-}: {
-  scope: UsageScope;
-  search: UsageSearch;
-  onSearch: (next: UsageSearch) => void;
-}) {
-  const range: UsageRange = search.range ?? "30d";
-  const interval = search.interval ?? defaultInterval(range);
-  const choices = GROUPINGS_FOR[scope];
-  const groupBy =
-    search.groupBy && choices.includes(search.groupBy)
-      ? search.groupBy
-      : (choices[0] as TokenUsageGrouping);
-  const person = scope === "mine" ? "me" : undefined;
-  /*
-   * Today is read once a view: a report asked again a second later asks for the same days, so a
-   * chart left open past midnight keeps its days until the view changes.
-   */
-  const [today] = useState(() => new Date());
-  const query = usageQuery({ range, interval, groupBy }, person, today);
-  const report = useInfiniteQuery(tokenUsageQueryOptions(query));
-
+/**
+ * Export CSV: the same days, interval and person as one file, saved by the browser. The Usage
+ * screens' button and the `get_usage` card's both press this, so the file and its notices are one.
+ */
+export function useUsageExport() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<Failure | null>(null);
   const [exportCapped, setExportCapped] = useState<number | null>(null);
 
-  /* The same days, interval and person as the screen, as one file. */
-  async function exportCsv() {
+  async function exportCsv(query: Omit<TokenUsageQuery, "groupBy">) {
     if (exporting) return;
     setExporting(true);
     setExportError(null);
@@ -167,6 +151,62 @@ export function UsagePage({
     }
   }
 
+  return { exporting, exportError, exportCapped, exportCsv };
+}
+
+/** What the export said, under the button: a failure, or a file that stopped early. */
+export function UsageExportNotices({
+  error,
+  capped,
+}: {
+  error: Failure | null;
+  capped: number | null;
+}) {
+  return (
+    <>
+      {error ? (
+        <p className="text-destructive text-sm" role="alert">
+          {failureSaid(error)}
+        </p>
+      ) : null}
+      {capped ? (
+        <p className="text-muted-foreground text-sm" role="status">
+          The file has the first {capped.toLocaleString()} rows, not all of
+          them. Choose a shorter range to export the rest.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+export function UsagePage({
+  scope,
+  search,
+  onSearch,
+}: {
+  scope: UsageScope;
+  search: UsageSearch;
+  onSearch: (next: UsageSearch) => void;
+}) {
+  const range: UsageRange = search.range ?? "30d";
+  const interval = search.interval ?? defaultInterval(range);
+  const choices = GROUPINGS_FOR[scope];
+  const groupBy =
+    search.groupBy && choices.includes(search.groupBy)
+      ? search.groupBy
+      : (choices[0] as TokenUsageGrouping);
+  const person = scope === "mine" ? "me" : undefined;
+  /*
+   * Today is read once a view: a report asked again a second later asks for the same days, so a
+   * chart left open past midnight keeps its days until the view changes.
+   */
+  const [today] = useState(() => new Date());
+  const query = usageQuery({ range, interval, groupBy }, person, today);
+  const report = useInfiniteQuery(tokenUsageQueryOptions(query));
+
+  /* The same days, interval and person as the screen, as one file. */
+  const { exporting, exportError, exportCapped, exportCsv } = useUsageExport();
+
   const first = report.data?.pages[0];
   const groups = report.data?.pages.flatMap((page) => page.groups) ?? [];
 
@@ -175,7 +215,7 @@ export function UsagePage({
       action={
         <Button
           disabled={exporting}
-          onClick={() => void exportCsv()}
+          onClick={() => void exportCsv(query)}
           variant="outline"
         >
           <IconDownload />
@@ -251,17 +291,7 @@ export function UsagePage({
             </SelectContent>
           </Select>
         </div>
-        {exportError ? (
-          <p className="text-destructive text-sm" role="alert">
-            {failureSaid(exportError)}
-          </p>
-        ) : null}
-        {exportCapped ? (
-          <p className="text-muted-foreground text-sm" role="status">
-            The file has the first {exportCapped.toLocaleString()} rows, not all
-            of them. Choose a shorter range to export the rest.
-          </p>
-        ) : null}
+        <UsageExportNotices capped={exportCapped} error={exportError} />
         {report.isPending ? null : report.error ? (
           <p className="text-destructive text-sm" role="alert">
             {loadFailure(
@@ -319,15 +349,33 @@ export function UsagePage({
   );
 }
 
-/** The range's totals as four tiles, two by two on a phone, and what to know about them. */
-function Overview({
-  report,
+/** The range's counts, as the tiles read them: the API's own, or `get_usage`'s. */
+export type UsageTotals = {
+  requests: number;
+  unreportedRequests: number;
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+};
+
+/**
+ * The range's totals as four tiles, two by two on a phone, and what to know about them. `columns`
+ * is `two` where the tiles sit in the narrow chat column, as the `get_usage` card draws them.
+ */
+export function UsageTiles({
+  totals,
+  people,
   scope,
+  columns = "responsive",
 }: {
-  report: TokenUsage;
+  totals: UsageTotals;
+  people: number;
   scope: UsageScope;
+  columns?: "responsive" | "two";
 }) {
-  const { totals } = report;
   const input =
     totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens;
   const cached = totals.cacheReadTokens + totals.cacheWriteTokens;
@@ -348,12 +396,17 @@ function Overview({
         : {}),
     },
     scope === "organization"
-      ? { label: "People", value: report.people }
+      ? { label: "People", value: people }
       : { label: "Requests", value: totals.requests },
   ];
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div
+        className={cn(
+          "grid grid-cols-2 gap-3",
+          columns === "responsive" && "md:grid-cols-4",
+        )}
+      >
         {tiles.map((tile) => (
           <Card
             className="flex flex-col gap-1 p-4"
@@ -389,6 +442,18 @@ function Overview({
   );
 }
 
+function Overview({
+  report,
+  scope,
+}: {
+  report: TokenUsage;
+  scope: UsageScope;
+}) {
+  return (
+    <UsageTiles people={report.people} scope={scope} totals={report.totals} />
+  );
+}
+
 /** A group as a person reads it: its name, with a model named from the provider's listing. */
 function useGroupName(scope: UsageScope, groupBy: TokenUsageGrouping) {
   // An admin reads the whole listing; anybody else what they may pick from, which is theirs to read.
@@ -414,33 +479,49 @@ function useGroupName(scope: UsageScope, groupBy: TokenUsageGrouping) {
   };
 }
 
-/** The period's tokens as stacked bars: the five largest groups in the scheme's colors, then Other. */
-function UsageChart({
-  groupBy,
+/** One bar's worth: a period's start, its five largest groups' tokens, and the rest. */
+export type UsageBarPeriod = {
+  start: string;
+  groups: { key: string | null; totalTokens: number }[];
+  otherTokens: number;
+};
+
+/** One of the five largest groups, in order, as the chart's legend names it. */
+export type UsageBarGroup = {
+  key: string | null;
+  label: string;
+  totalTokens: number;
+};
+
+/**
+ * The period's tokens as stacked bars: the five largest groups in the scheme's colors, then Other.
+ * The Usage screens' chart, and the `get_usage` card's.
+ */
+export function UsageBars({
   interval,
-  report,
-  scope,
+  periods,
+  charted,
+  className,
 }: {
-  groupBy: TokenUsageGrouping;
   interval: TokenUsageInterval;
-  report: TokenUsage;
-  scope: UsageScope;
+  periods: readonly UsageBarPeriod[];
+  /** The five the periods carry: the first five groups, in the same order. */
+  charted: readonly UsageBarGroup[];
+  className?: string;
 }) {
-  const nameOf = useGroupName(scope, groupBy);
-  // The five the periods carry are the first five groups, in the same order.
-  const charted = report.groups.slice(0, SERIES.length);
+  const five = charted.slice(0, SERIES.length);
   const config: ChartConfig = Object.fromEntries([
-    ...charted.map((group, index) => [
+    ...five.map((group, index) => [
       `g${index}`,
-      { label: nameOf(group), color: SERIES[index] },
+      { label: group.label, color: SERIES[index] },
     ]),
     ["other", { label: "Other", color: OTHER }],
   ]);
-  const hasOther = report.periods.some((period) => period.otherTokens > 0);
-  const data = report.periods.map((period) => ({
+  const hasOther = periods.some((period) => period.otherTokens > 0);
+  const data = periods.map((period) => ({
     start: period.start,
     ...Object.fromEntries(
-      charted.map((group, index) => [
+      five.map((group, index) => [
         `g${index}`,
         period.groups.find((one) => one.key === group.key)?.totalTokens ?? 0,
       ]),
@@ -452,13 +533,13 @@ function UsageChart({
    * no place in the legend or the tooltip either; its row below still says what it is.
    */
   const series = [
-    ...charted.flatMap((group, index) =>
-      group.totals.totalTokens > 0 ? [`g${index}`] : [],
+    ...five.flatMap((group, index) =>
+      group.totalTokens > 0 ? [`g${index}`] : [],
     ),
     ...(hasOther ? ["other"] : []),
   ];
   return (
-    <Card className="mt-2 p-4" data-slot="usage-chart">
+    <Card className={cn("p-4", className)} data-slot="usage-chart">
       <ChartContainer className="aspect-auto h-64 w-full" config={config}>
         <BarChart accessibilityLayer data={data} margin={{ left: 0, right: 0 }}>
           <CartesianGrid vertical={false} />
@@ -509,6 +590,105 @@ function UsageChart({
   );
 }
 
+function UsageChart({
+  groupBy,
+  interval,
+  report,
+  scope,
+}: {
+  groupBy: TokenUsageGrouping;
+  interval: TokenUsageInterval;
+  report: TokenUsage;
+  scope: UsageScope;
+}) {
+  const nameOf = useGroupName(scope, groupBy);
+  return (
+    <UsageBars
+      charted={report.groups.slice(0, SERIES.length).map((group) => ({
+        key: group.key,
+        label: nameOf(group),
+        totalTokens: group.totals.totalTokens,
+      }))}
+      className="mt-2"
+      interval={interval}
+      periods={report.periods}
+    />
+  );
+}
+
+/** One group as its row reads it. `inputTokens` counts what was read from and written to the cache. */
+export type UsageGroupLine = {
+  key: string | null;
+  name: string;
+  email: string | null;
+  provider: string | null;
+  requests: number;
+  unreportedRequests: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+};
+
+/**
+ * One group's row: its swatch where its bars are in the chart, its name, how its tokens split, and
+ * its share of the whole. The Usage screens' rows, and the `get_usage` card's.
+ */
+export function UsageGroupItem({
+  group,
+  groupBy,
+  swatch,
+  whole,
+}: {
+  group: UsageGroupLine;
+  groupBy: TokenUsageGrouping;
+  /** The chart color's class, for one of the five largest. */
+  swatch?: string;
+  whole: number;
+}) {
+  // A group none of whose requests said how many tokens they used says that, not "0 input".
+  const unreported =
+    group.requests > 0 && group.unreportedRequests === group.requests;
+  const about = [
+    group.email ?? (groupBy === "model" ? group.provider : null),
+    ...(unreported
+      ? [
+          group.requests === 1
+            ? "1 request didn't say how many tokens it used"
+            : `${exact(group.requests)} requests didn't say how many tokens they used`,
+        ]
+      : [
+          `${compact(group.inputTokens)} input`,
+          `${compact(group.outputTokens)} output`,
+        ]),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <Item data-usage-group={group.key ?? ""} size="sm">
+      <ItemContent>
+        <ItemTitle>
+          {swatch && group.totalTokens > 0 ? (
+            <span aria-hidden className={`size-2 shrink-0 ${swatch}`} />
+          ) : null}
+          <span className="min-w-0 truncate">{group.name}</span>
+        </ItemTitle>
+        <ItemDescription>{about}</ItemDescription>
+      </ItemContent>
+      <ItemActions className="flex-col items-end gap-0.5">
+        <span
+          className="font-medium text-sm tabular-nums"
+          title={`${exact(group.totalTokens)} tokens`}
+        >
+          {compact(group.totalTokens)}
+        </span>
+        <span className="text-muted-foreground text-xs tabular-nums">
+          {share(group.totalTokens, whole)}
+        </span>
+      </ItemActions>
+    </Item>
+  );
+}
+
 /** Every group, largest first: its name, how its tokens split, and its share of the whole. */
 function GroupRows({
   groupBy,
@@ -525,61 +705,30 @@ function GroupRows({
   const whole = report.totals.totalTokens;
   return (
     <PageRows className="mt-4">
-      {groups.map((group, index) => {
-        const input =
-          group.totals.inputTokens +
-          group.totals.cacheReadTokens +
-          group.totals.cacheWriteTokens;
-        // A group none of whose requests said how many tokens they used says that, not "0 input".
-        const unreported =
-          group.totals.requests > 0 &&
-          group.totals.unreportedRequests === group.totals.requests;
-        const about = [
-          group.email ?? (groupBy === "model" ? group.provider : null),
-          ...(unreported
-            ? [
-                group.totals.requests === 1
-                  ? "1 request didn't say how many tokens it used"
-                  : `${exact(group.totals.requests)} requests didn't say how many tokens they used`,
-              ]
-            : [
-                `${compact(input)} input`,
-                `${compact(group.totals.outputTokens)} output`,
-              ]),
-        ]
-          .filter(Boolean)
-          .join(" · ");
-        return (
-          <Fragment key={group.key ?? "none"}>
-            {index > 0 ? <Separator /> : null}
-            <Item data-usage-group={group.key ?? ""} size="sm">
-              <ItemContent>
-                <ItemTitle>
-                  {SWATCHES[index] && group.totals.totalTokens > 0 ? (
-                    <span
-                      aria-hidden
-                      className={`size-2 shrink-0 ${SWATCHES[index]}`}
-                    />
-                  ) : null}
-                  <span className="min-w-0 truncate">{nameOf(group)}</span>
-                </ItemTitle>
-                <ItemDescription>{about}</ItemDescription>
-              </ItemContent>
-              <ItemActions className="flex-col items-end gap-0.5">
-                <span
-                  className="font-medium text-sm tabular-nums"
-                  title={`${exact(group.totals.totalTokens)} tokens`}
-                >
-                  {compact(group.totals.totalTokens)}
-                </span>
-                <span className="text-muted-foreground text-xs tabular-nums">
-                  {share(group.totals.totalTokens, whole)}
-                </span>
-              </ItemActions>
-            </Item>
-          </Fragment>
-        );
-      })}
+      {groups.map((group, index) => (
+        <Fragment key={group.key ?? "none"}>
+          {index > 0 ? <Separator /> : null}
+          <UsageGroupItem
+            group={{
+              key: group.key,
+              name: nameOf(group),
+              email: group.email ?? null,
+              provider: group.provider ?? null,
+              requests: group.totals.requests,
+              unreportedRequests: group.totals.unreportedRequests,
+              inputTokens:
+                group.totals.inputTokens +
+                group.totals.cacheReadTokens +
+                group.totals.cacheWriteTokens,
+              outputTokens: group.totals.outputTokens,
+              totalTokens: group.totals.totalTokens,
+            }}
+            groupBy={groupBy}
+            whole={whole}
+            {...(SWATCHES[index] ? { swatch: SWATCHES[index] } : {})}
+          />
+        </Fragment>
+      ))}
     </PageRows>
   );
 }

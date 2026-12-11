@@ -12,6 +12,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -119,6 +120,37 @@ const RUN_START_CHARS = 240_000;
 
 const LONG_THREAD = "long-turn-thread";
 const SHORT_THREAD = "short-turn-thread";
+/**
+ * THE TURN FOLLOWED WHILE IT RUNS: the soak's first conversation, whose DMs were allowed for the
+ * conversation, so after the first its turn is one run of every step. Smaller parts than the soak's
+ * (the page is held to what the turn did, not to how much it read): 30 meetings of 20 parts, 660
+ * calls, half of them stored when the page opens and the rest arriving while it watches.
+ */
+const RUNNING_THREAD = "running-turn-thread";
+const FOLLOW_PARTS = 20;
+const FOLLOW_PART_CHARS = 4_000;
+/** The meetings already read when the page opens; the rest arrive live. */
+const FOLLOW_SO_FAR = 15;
+const RUNNING_NEWEST = `I read all ${MEETINGS} of this week's meeting recordings and sent each organizer a DM.`;
+/**
+ * WHAT A PAGE FOLLOWING A LONG TURN MAY HOLD: 2,500 elements, at any moment of the turn, and no
+ * more than 300 more at its end than half way through it. The turn's line is folded while it runs,
+ * so its steps are not on the page until it is opened, however many there are. Before the fix the
+ * folded line drew every step beneath it as it came: about 10 elements a step, past 6,000 here,
+ * and 11,000 when the soak's tab crashed 18 minutes into its turn.
+ */
+const FOLLOW_MOST_ELEMENTS = 2_500;
+const FOLLOW_MOST_GROWTH = 300;
+/**
+ * WHAT THE PAGE MAY HOLD ONCE IT HAS FOLLOWED THE TURN: under 200 MiB of JavaScript once its garbage
+ * is collected (Chromium, through the DevTools protocol), and a renderer never past 3 GiB, short of
+ * the roughly 4 GiB a Chromium tab may take. The renderer's own size is the engine's choice, not the
+ * turn's: each event the page applies copies the thread it holds (AG-UI's apply), and a renderer
+ * full of that garbage measured 1.2 to 2.6 GiB on CI's runners and 1.4 GiB on a Mac, run to run, with
+ * 84 MiB of it live.
+ */
+const FOLLOW_MOST_HEAP = 200 * 1024 ** 2;
+const FOLLOW_MOST_MEMORY = 3 * 1024 ** 3;
 const LONG_NEWEST = `I read all ${MEETINGS} of last week's meeting recordings to the end and sent each organizer a DM with its decisions.`;
 const SHORT_NEWEST =
   "Both meetings are read, and their organizers have their notes.";
@@ -303,8 +335,131 @@ function shortRuns(): Stored[][] {
   ];
 }
 
+/**
+ * The followed turn: one run, every meeting's transcript read in parts and its DM sent at once (the
+ * person allowed it for the conversation), then the answer. `soFar` is the id of the last message
+ * stored when the page opens: the DM's result after meeting {@link FOLLOW_SO_FAR}.
+ */
+function runningRun(): { messages: Stored[]; soFar: string } {
+  const messages: Stored[] = [
+    {
+      id: "w-ask",
+      role: "user",
+      content:
+        "Find this week's meeting recordings in Fireflies, then send each meeting's organizer a DM with its decisions.",
+    },
+  ];
+  let calls = 0;
+  let soFar = "";
+  const call = (name: string, args: unknown, result: string) => {
+    calls += 1;
+    const id = `w-call_${calls}`;
+    messages.push(
+      {
+        id: `w-c${calls}`,
+        role: "assistant",
+        content: null,
+        toolCalls: [{ id, name, args: JSON.stringify(args) }],
+      },
+      { id: `w-r${calls}`, role: "tool", toolCallId: id, content: result },
+    );
+    return `w-r${calls}`;
+  };
+  for (let m = 0; m < MEETINGS; m += 1) {
+    const transcriptId = `MEETING${m + 1}`;
+    for (let part = 0; part < FOLLOW_PARTS; part += 1) {
+      const result = connectorResult(
+        transcriptText(m, part, FOLLOW_PART_CHARS),
+      );
+      if (part === 0) call(GET, { transcriptId }, result);
+      else
+        call(
+          "read_result_part",
+          { tool: GET, arguments: { transcriptId }, part: part + 1 },
+          result,
+        );
+    }
+    const sent = call(
+      "mcp__fireflies__send_direct_message",
+      {
+        recipient: `organizer${m + 1}@example.com`,
+        text: `Notes from Weekly sync ${m + 1}.`,
+      },
+      connectorResult(JSON.stringify({ ok: true, channel: `D${m + 1}` })),
+    );
+    if (m + 1 === FOLLOW_SO_FAR) soFar = sent;
+  }
+  messages.push({ id: "w-answer", role: "assistant", content: RUNNING_NEWEST });
+  return { messages, soFar };
+}
+
 type Thread = { runs: Stored[][]; read: string; events: unknown[] };
 const threads = new Map<string, Thread>();
+
+/**
+ * The followed turn as the gateway holds it: what is stored, what is still to come, and the joins
+ * open to hear the rest. Set back to half way through for each test (`startRunning`).
+ */
+const running = {
+  messages: [] as Stored[],
+  soFar: "",
+  stored: [] as unknown[],
+  toCome: [] as unknown[],
+  finished: false,
+  open: new Set<(name: string, payload: unknown) => Promise<boolean>>(),
+};
+
+/** The followed turn, half way through: its stored half, and the run still going. */
+function startRunning() {
+  const all = replayEvents(RUNNING_THREAD, [running.messages]);
+  const cut =
+    all.findIndex(
+      (event) => (event as { messageId?: string }).messageId === running.soFar,
+    ) + 1;
+  running.stored = all.slice(0, cut);
+  running.toCome = all.slice(cut);
+  running.finished = false;
+  running.open.clear();
+  const upTo = running.messages.findIndex((one) => one.id === running.soFar);
+  const runs = [running.messages.slice(0, upTo + 1)];
+  threads.set(RUNNING_THREAD, {
+    runs,
+    read: JSON.stringify({ messages: runs.flat() }),
+    events: running.stored,
+  });
+}
+
+/**
+ * The rest of the turn, as the Bot takes its steps: each event stored and sent down every join open
+ * on the thread, a few at a time, then the thread said idle. Each of `marks` is called once that
+ * share of it is out.
+ */
+async function runTheRest(marks: [number, () => Promise<void>][]) {
+  const toCome = running.toCome;
+  for (const [at, event] of toCome.entries()) {
+    running.stored.push(event);
+    for (const send of [...running.open])
+      if (!(await send("ag_ui_event", event))) running.open.delete(send);
+    /*
+     * A step's events (its call, arguments, end and result) every 100 ms: ten steps a second, five
+     * times the soak's Bots (about two a second), so the page follows the half of the turn still to
+     * come in about half a minute.
+     */
+    if (at % 7 === 6) await Bun.sleep(100);
+    for (const [share, mark] of marks)
+      if (at === Math.floor(toCome.length * share)) await mark();
+  }
+  running.finished = true;
+  const latest = `${RUNNING_THREAD}-${running.stored.length}`;
+  for (const send of running.open)
+    await send("stream_idle", { latestEventId: latest });
+  running.open.clear();
+  threads.set(RUNNING_THREAD, {
+    runs: [running.messages],
+    read: JSON.stringify({ messages: running.messages }),
+    events: running.stored,
+  });
+}
 
 /** Every AG-UI event the gateway replays for a thread, as Intelligence stores and replays them. */
 function replayEvents(threadId: string, runs: Stored[][]): unknown[] {
@@ -406,6 +561,7 @@ const BOT = {
 const BOTS = [
   { ...BOT, id: "meetings-bot", name: "Meetings Bot" },
   { ...BOT, id: "notes-bot", name: "Notes Bot" },
+  { ...BOT, id: "watch-bot", name: "Messenger Bot" },
 ];
 
 const CONVERSATIONS = [
@@ -429,12 +585,35 @@ const CONVERSATIONS = [
     summary: "This week's meetings",
     newest: SHORT_NEWEST,
   },
+  {
+    id: "running-turn",
+    name: "Messenger Bot",
+    agentIds: ["watch-bot"],
+    threadId: RUNNING_THREAD,
+    active: true,
+    lastMessageAt: "2026-12-01T08:00:00.000Z",
+    summary: "This week's DMs",
+    newest: "",
+  },
 ];
 
 const threadOfBot = (botId: string) =>
-  botId === "meetings-bot" ? LONG_THREAD : SHORT_THREAD;
+  botId === "meetings-bot"
+    ? LONG_THREAD
+    : botId === "watch-bot"
+      ? RUNNING_THREAD
+      : SHORT_THREAD;
 const threadOfConversation = (conversationId: string) =>
-  conversationId === "long-turn" ? LONG_THREAD : SHORT_THREAD;
+  conversationId === "long-turn"
+    ? LONG_THREAD
+    : conversationId === "running-turn"
+      ? RUNNING_THREAD
+      : SHORT_THREAD;
+/** The run going in a thread, as the server names it on a join: the followed turn's, until it ends. */
+const runOf = (threadId: string) =>
+  threadId === RUNNING_THREAD && !running.finished
+    ? `${RUNNING_THREAD}-run-0`
+    : null;
 
 let port = 0;
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -487,7 +666,7 @@ function answer(
     return {
       json: {
         threadId,
-        runId: null,
+        runId: runOf(threadId),
         joinToken: "join-token",
         realtime: realtime(threadId),
       },
@@ -502,7 +681,7 @@ function answer(
         joinToken: "join-token",
         expiresAt: new Date(Date.now() + 30_000).toISOString(),
         threadId,
-        runId: null,
+        runId: runOf(threadId),
         realtime: realtime(threadId),
       },
     };
@@ -706,10 +885,23 @@ async function replay(
   of.going += 1;
   of.lastStarted = Date.now();
   try {
-    for (const event of thread.events)
-      if (!(await send("ag_ui_event", event))) return;
-    const last = `${threadId}-${thread.events.length}`;
+    // What is stored when the join comes: a turn still running stores more while it is replayed.
+    const stored = thread.events.slice();
+    for (const event of stored) if (!(await send("ag_ui_event", event))) return;
+    const last = `${threadId}-${stored.length}`;
     await send("replay_complete", { latestEventId: last });
+    // A run still going: the join hears the rest of it as it comes (`runTheRest`).
+    if (threadId === RUNNING_THREAD) {
+      let sent = stored.length;
+      while (sent < running.stored.length) {
+        if (!(await send("ag_ui_event", running.stored[sent]))) return;
+        sent += 1;
+      }
+      if (!running.finished) {
+        running.open.add(send);
+        return;
+      }
+    }
     await send("stream_idle", { latestEventId: last });
   } finally {
     of.going -= 1;
@@ -743,6 +935,8 @@ beforeAll(async () => {
       read: JSON.stringify({ messages: runs.flat() }),
       events: replayEvents(threadId, runs),
     });
+  Object.assign(running, runningRun());
+  startRunning();
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -861,7 +1055,7 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   for (const launched of servers.values()) await launched.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * The resident memory of the largest renderer under a browser, in bytes, read from the operating
@@ -1004,11 +1198,18 @@ async function measuredOpening(
   /** The name the opening is photographed under once it has settled (`OPENBOT_APP_SHOTS`). */
   shot: string,
 ): Promise<Opening> {
+  /** Set when the page crashes, so a plain pause can be followed by a look at whether it did. */
+  let crash: Error | null = null;
   const crashed = new Promise<never>((_, reject) =>
-    page.once("crash", () =>
-      reject(new Error("The page crashed opening the conversation.")),
-    ),
+    page.once("crash", () => {
+      crash = new Error("The page crashed opening the conversation.");
+      reject(crash);
+    }),
   );
+  /** A crash during a pause, said once the pause is over (no timer is raced against it). */
+  const unlessCrashed = () => {
+    if (crash) throw crash;
+  };
   const memory = watchMemory(engine);
   const started = Date.now();
   const of = replaysOf(LONG_THREAD);
@@ -1018,9 +1219,16 @@ async function measuredOpening(
     const answerMs = Date.now() - started;
     // Until this opening's replay is over, or for SETTLE_MS after the answer showed if it never ends.
     const deadline = Date.now() + SETTLE_MS;
-    while ((of.lastStarted < started || of.going > 0) && Date.now() < deadline)
-      await Promise.race([Bun.sleep(100), crashed]);
-    await Promise.race([Bun.sleep(2_000), crashed]);
+    while (
+      (of.lastStarted < started || of.going > 0) &&
+      Date.now() < deadline
+    ) {
+      unlessCrashed();
+      await Bun.sleep(100);
+    }
+    unlessCrashed();
+    await Bun.sleep(2_000);
+    unlessCrashed();
     // The answer still there once the replay is over.
     await Promise.race([answerShown(page, LONG_NEWEST, 5_000), crashed]);
     const size = await pageSize(page);
@@ -1129,6 +1337,119 @@ describe.skipIf(!asked)(
     }
   },
 );
+
+/**
+ * A LONG TURN FOLLOWED WHILE IT RUNS KEEPS ITS TAB.
+ *
+ * Seen in the nightly soak on 6, 7, 8 and 9 December: the tab following a turn of thousands of
+ * steps crashed part way through it (Chromium's "Page crashed"), 18 minutes in on 8 December with
+ * 11,120 elements on the page, growing by about 700 a minute; and the person's way back, a reload,
+ * opened the same turn still running. While a turn runs, its folded line drew every step it had
+ * taken beneath it, out of sight, each again at every event the turn sent.
+ *
+ * Opened half way through, as a reload into a running turn does (the gateway replays what is stored,
+ * then streams the rest as it comes), and followed to its answer:
+ *
+ * - the page never crashes, its renderer stays under {@link FOLLOW_MOST_MEMORY}, and near the end
+ *   it holds under {@link FOLLOW_MOST_HEAP} of JavaScript once its garbage is collected (Chromium);
+ * - it holds under {@link FOLLOW_MOST_ELEMENTS} elements at every moment, and its end holds under
+ *   {@link FOLLOW_MOST_GROWTH} more than its middle: what is drawn does not grow with the turn;
+ * - the turn's line, opened while it runs, lists the steps taken so far;
+ * - and the answer is on screen once the turn ends.
+ */
+describe.skipIf(!asked)("a very long turn, followed while it runs", () => {
+  for (const engine of engines) {
+    test(`keeps its page the same size however many steps it takes, and shows its answer, in ${engine}`, async () => {
+      startRunning();
+      const page = await newPage(engine);
+      let crashed = "";
+      page.on("crash", () => {
+        crashed = "The page crashed following the turn.";
+      });
+      const memory = watchMemory(engine);
+      let most = 0;
+      let heldBytes: number | null = null;
+      const sizes: { at: string; elements: number; peakMiB: number }[] = [];
+      const measure = async (at: string) => {
+        if (crashed) return;
+        const { elements } = await pageSize(page);
+        most = Math.max(most, elements);
+        sizes.push({
+          at,
+          elements,
+          peakMiB: Math.round(memory.peak() / 1024 ** 2),
+        });
+      };
+      try {
+        await page.goto(`${origin()}/channel/running-turn`);
+        // Until the join has heard what is stored and listens for the rest, as the Bot goes on.
+        const listening = Date.now() + 60_000;
+        while (running.open.size === 0 && !crashed && Date.now() < listening)
+          await Bun.sleep(100);
+        expect(crashed).toBe("");
+        expect(running.open.size).toBeGreaterThan(0);
+        await measure("opened");
+        await runTheRest([
+          [0.25, () => measure("a quarter")],
+          [0.5, () => measure("half")],
+          [0.75, () => measure("three quarters")],
+          [
+            0.95,
+            async () => {
+              await measure("near the end");
+              await shoot(page, `following-${engine}`);
+              // What the page holds of the turn, its garbage collected (Chromium's DevTools protocol).
+              if (engine === "chromium") {
+                const devtools = await page.context().newCDPSession(page);
+                await devtools.send("HeapProfiler.collectGarbage");
+                heldBytes = (await devtools.send("Runtime.getHeapUsage"))
+                  .usedSize;
+                await devtools.detach();
+              }
+              // The turn's line, opened while it runs: the steps it has taken, every one.
+              await page
+                .getByRole("region", { name: "Messages" })
+                .locator("[data-slot=worked-for] > * > details > summary")
+                .first()
+                .click();
+              await page.waitForFunction(
+                () =>
+                  document.querySelectorAll(
+                    "[data-slot=worked-for] details[open] li",
+                  ).length > 100,
+                undefined,
+                { timeout: 15_000 },
+              );
+              await shoot(page, `following-opened-${engine}`);
+            },
+          ],
+        ]);
+        await answerShown(page, RUNNING_NEWEST, 30_000);
+        await shoot(page, `followed-${engine}`);
+        const peak = memory.stop();
+        console.log(
+          `${engine}, followed: ${sizes.map((each) => `${each.at} ${each.elements} (peak so far ${each.peakMiB} MiB)`).join(", ")} elements; renderer peak ${(peak / 1024 ** 2).toFixed(0)} MiB${heldBytes === null ? "" : `; JavaScript held near the end ${(heldBytes / 1024 ** 2).toFixed(0)} MiB`}`,
+        );
+        expect(crashed).toBe("");
+        expect(most).toBeLessThan(FOLLOW_MOST_ELEMENTS);
+        const half = sizes.find((each) => each.at === "half")?.elements ?? 0;
+        const nearEnd =
+          sizes.find((each) => each.at === "near the end")?.elements ?? 0;
+        expect(nearEnd - half).toBeLessThan(FOLLOW_MOST_GROWTH);
+        if (engine === "chromium")
+          expect(heldBytes ?? Number.POSITIVE_INFINITY).toBeLessThan(
+            FOLLOW_MOST_HEAP,
+          );
+        expect(peak).toBeLessThan(FOLLOW_MOST_MEMORY);
+      } finally {
+        memory.stop();
+        running.finished = true;
+        running.open.clear();
+        await page.close().catch(() => {});
+      }
+    }, 300_000);
+  }
+});
 
 describe.skipIf(!asked)("an ordinary conversation, opened again", () => {
   for (const engine of engines) {

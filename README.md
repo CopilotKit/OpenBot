@@ -21,7 +21,10 @@ Choose your models. Bring your agents. Own your infrastructure.
 [![Download for Mac (Intel)](https://img.shields.io/github/v/release/CopilotKit/OpenBot?style=for-the-badge&labelColor=3A3466&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTExIDNoMnYxMC4ybDMuNi0zLjZMMTggMTFsLTYgNi02LTYgMS40LTEuNCAzLjYgMy42ek01IDE5aDE0djJINXoiLz48L3N2Zz4%3D&label=Download%20for%20Mac%20%28Intel%29&color=4A7CC8)](https://downloads.copilotkit.ai/latest/OpenBot-mac-x64.dmg)
 [![Download for Windows](https://img.shields.io/github/v/release/CopilotKit/OpenBot?style=for-the-badge&labelColor=3A3466&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTExIDNoMnYxMC4ybDMuNi0zLjZMMTggMTFsLTYgNi02LTYgMS40LTEuNCAzLjYgMy42ek01IDE5aDE0djJINXoiLz48L3N2Zz4%3D&label=Download%20for%20Windows&color=9A5CC6)](https://downloads.copilotkit.ai/latest/OpenBot-windows-x64-setup.exe)
 
-<sub>Notarized .dmg for Apple silicon and Intel Macs · signed installer for Windows x64 · no terminal or developer tools needed · [Release notes](https://github.com/CopilotKit/OpenBot/releases/latest)</sub>
+[![Download for iPhone on the App Store](https://img.shields.io/badge/Download_for_iPhone-App_Store-2F7FD8?style=for-the-badge&labelColor=3A3466&logo=apple&logoColor=white)](https://go.copilotkit.ai/openbot-iphone)
+[![Get it for Android on Google Play](https://img.shields.io/badge/Download_for_Android-Google_Play-2E9E6A?style=for-the-badge&labelColor=3A3466&logo=googleplay&logoColor=white)](https://go.copilotkit.ai/openbot-android)
+
+<sub>Notarized .dmg for Apple silicon and Intel Macs · signed installer for Windows x64 · OpenBot Mobile for iPhone and Android · no terminal or developer tools needed · [Release notes](https://github.com/CopilotKit/OpenBot/releases/latest)</sub>
 
 <br>
 
@@ -55,7 +58,7 @@ The easiest way to get started is with the fully self-contained app that runs on
 
 ### Web, mobile, and chat
 
-[Web](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=web&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [iOS](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=ios&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [Android](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=android&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [Slack](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=slack&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [Teams](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=teams&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access)
+[Web](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=web&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [iOS](https://go.copilotkit.ai/openbot-iphone) · [Android](https://go.copilotkit.ai/openbot-android) · [Slack](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=slack&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [Teams](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=teams&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access)
 
 ## Your workspace. Your stack.
 
@@ -174,7 +177,7 @@ For a team deployment, follow the Helm guide (`helm show readme` on the chart) t
 
 ### CopilotKit management, on by default
 
-From the release after v1.1.2, both charts install a management agent into the namespace `openbot-system` (`management.enabled`). With a team licence, the OpenBot server connects the install to CopilotKit's management service by itself, with no enrollment step. It never connects on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team licence.
+From the release after v1.1.2, both charts install a management agent into the namespace `openbot-system` (`management.enabled`). With a team licence, the OpenBot server asks to connect the install to CopilotKit's management service by itself. On a server that asks for approval, an admin of the licence's organization approves it once at CopilotKit's approval page (Admin → Managed updates shows the code); 1.2.16 and earlier connect with the licence alone. It never connects on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team licence.
 
 - **What it sends.** A heartbeat every minute over mutual TLS: OpenBot's version, chart and image digests, the last database migration, pod readiness counts, and upgrade state. No conversations, messages, files, prompts, names, secrets or logs.
 - **What it does.** It can restart a workload and write a support bundle to a volume in your cluster, on commands CopilotKit signs. It upgrades nothing until you set managed upgrades up, and then only in a maintenance window, after a verified backup.
@@ -309,6 +312,8 @@ The example configuration sets `OPENBOT_SINGLE_USER=true`, so you can try the ap
 `scripts/start.sh` pulls the OpenBot images at the tag in `backend-images.env`, starts Docker services, starts the API server on port 3001 from the OpenBot server image (it applies its own migrations as it starts and fires routines itself), starts the app from this checkout on port 3010, and checks that the services answer their own health routes before printing next steps. It pulls on every start, so a checkout of `main` runs the images built from main now; offline, it uses the copies already on the machine. The server's log is `docker compose logs server`.
 
 `scripts/stop.sh` takes the same things down, including each Bot's computer, which compose does not own; `--keep-computers` leaves the computers running. Nothing is deleted: the database, the Bots' files and their browser profiles are volumes.
+
+Each checkout runs a stack of its own, so several can run side by side. The ports above are your main checkout's. Each `git worktree` gets a block of its own (printed when it starts) and a Compose project named after it, and `scripts/start.sh` and `scripts/stop.sh` only reuse or stop what runs from their own checkout: another worktree's stack, a stack another repository started and OpenBot Desktop are left running. `scripts/stack-own.sh` says how.
 
 ### On Windows
 
@@ -448,7 +453,7 @@ Old addresses redirect to the pages above:
 - **Bring your own agent**: any AG-UI endpoint is a Bot, on a framework or hand-written. Endpoints are validated with the same target checks used for browser navigation, and an auth header is stored write-only.
 - **Components instead of prose**: compiled React components live in `app/src/components/gallery/`, sandboxed ones are authored in `/admin/playground` and published with no deployment. Every call asks the server whether the component exists, is published, and is not withheld from that Bot. Data functions are granted per component.
 - **Governed MCP**: Google Drive, Notion and the [public-web research providers](docs/web-research.md) Parallel, Exa and Firecrawl ship in the catalogue, and Composio brokers a few hundred more apps behind one account (Arcade can be the broker instead), each reached as the person asking. The catalogue carries only vendors this deployment stands behind, so adding one is a review of that vendor. Custom servers must pass URL checks; unknown tools and custom-server tools are treated as writes, and a catalogue tool the server advertises but does not name as a write classifies as a read. A Bot is told which connectors exist here and which it holds, so it says it has not been granted one rather than browsing to the vendor's website.
-- **Skills are instructions, not capabilities**: personal skills attach only to Bots their author owns, deployment skills are admin-owned, and both are invoked with `/` in the composer. A Bot granted the shipped `skill-creator` skill can write one with you in the conversation, and saves it only when you press the button on the card.
+- **Skills are instructions, not capabilities**: personal skills attach only to Bots their author owns, deployment skills are admin-owned, and both are invoked with `/` in the composer. Any Bot can write one, or make you a new Bot, when you ask in a conversation, and saves it only when you approve the card; a Bot granted the shipped `skill-creator` skill also interviews you about it first.
 - **Sign in with what your company already has**: Google, Microsoft, Okta or Apple from the environment, or a company's own SAML or OpenID Connect provider registered while the deployment runs and routed by email domain. Any one turns sign-in on; several may be configured at once.
 - **Decide who gets in**: `/admin/people` lists everybody who has signed in, promotes and demotes them, and removes access, which ends the session they are using and stops the next sign-in. Every change is on the audit trail.
 - **An audit trail you can read**: `/admin/audit` lists what was permitted, what was refused and what failed, and every refusal carries the rule that caused it.

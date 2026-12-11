@@ -1,6 +1,8 @@
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import {
+  ROUTINES_TOOL_PREFIX,
   routinesToolOf,
+  SETTINGS_TOOL_PREFIX,
   type SettingsApprovalBody,
   type SettingsToolCard,
   settingsArgs,
@@ -12,15 +14,35 @@ import {
   adminSettingsToolCards,
 } from "./settings-tool-cards-admin";
 import {
+  authoringSettingsApprovalBodies,
+  authoringSettingsToolCards,
+} from "./settings-tool-cards-authoring";
+import {
   botSettingsApprovalBodies,
   botSettingsToolCards,
 } from "./settings-tool-cards-bots";
+import {
+  bugSettingsApprovalBodies,
+  bugSettingsToolCards,
+} from "./settings-tool-cards-bugs";
+import {
+  chiefOfStaffSettingsApprovalBodies,
+  chiefOfStaffSettingsToolCards,
+} from "./settings-tool-cards-chief-of-staff";
 import { coreSettingsToolCards } from "./settings-tool-cards-core";
 import { docsSettingsToolCards } from "./settings-tool-cards-docs";
+import {
+  githubSettingsApprovalBodies,
+  githubSettingsToolCards,
+} from "./settings-tool-cards-github";
 import {
   governanceSettingsApprovalBodies,
   governanceSettingsToolCards,
 } from "./settings-tool-cards-governance";
+import {
+  historySyncSettingsApprovalBodies,
+  historySyncSettingsToolCards,
+} from "./settings-tool-cards-history-sync";
 import { mineSettingsToolCards } from "./settings-tool-cards-mine";
 import { modelSettingsToolCards } from "./settings-tool-cards-model";
 import {
@@ -32,6 +54,10 @@ import {
   personalSettingsToolCards,
 } from "./settings-tool-cards-personal";
 import {
+  proactivityActivitySettingsApprovalBodies,
+  proactivityActivitySettingsToolCards,
+} from "./settings-tool-cards-proactivity-activity";
+import {
   routinesApprovalBodies,
   routinesToolCards,
 } from "./settings-tool-cards-routines";
@@ -39,6 +65,7 @@ import {
   skillsSettingsApprovalBodies,
   skillsSettingsToolCards,
 } from "./settings-tool-cards-skills";
+import { usageSettingsToolCards } from "./settings-tool-cards-usage";
 
 /** Every settings card, by tool name. */
 const CARDS: Readonly<Record<string, SettingsToolCard>> = {
@@ -52,6 +79,13 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...botSettingsToolCards,
   ...governanceSettingsToolCards,
   ...mineSettingsToolCards,
+  ...chiefOfStaffSettingsToolCards,
+  ...usageSettingsToolCards,
+  ...historySyncSettingsToolCards,
+  ...bugSettingsToolCards,
+  ...authoringSettingsToolCards,
+  ...githubSettingsToolCards,
+  ...proactivityActivitySettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
@@ -62,6 +96,12 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...skillsSettingsApprovalBodies,
   ...botSettingsApprovalBodies,
   ...governanceSettingsApprovalBodies,
+  ...chiefOfStaffSettingsApprovalBodies,
+  ...historySyncSettingsApprovalBodies,
+  ...bugSettingsApprovalBodies,
+  ...authoringSettingsApprovalBodies,
+  ...githubSettingsApprovalBodies,
+  ...proactivityActivitySettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
@@ -77,6 +117,34 @@ function own<Value>(
   return tool && Object.hasOwn(registry, tool)
     ? (registry[tool] ?? null)
     : null;
+}
+
+/**
+ * Every call that draws a card here, by the name the model calls it: each settings tool's
+ * (`mcp__openbot-settings__<tool>`) and each Routines tool's (`mcp__routines__<tool>`). For the tests
+ * that hold every card to a rule, so a card added later can't skip it.
+ */
+export function cardedToolNames(): string[] {
+  return [
+    ...Object.keys(CARDS).map((tool) => `${SETTINGS_TOOL_PREFIX}${tool}`),
+    ...Object.keys(routinesToolCards).map(
+      (tool) => `${ROUTINES_TOOL_PREFIX}${tool}`,
+    ),
+  ];
+}
+
+/**
+ * Every settings and Routines tool drawn as a card here, by ref (`openbot-settings/add_custom_mcp`),
+ * for the run to declare (`lib/copilot/drawn-cards.ts`). A settings tool with no card is drawn as a
+ * plain line, and its result is never said to have one.
+ */
+export function drawnSettingsToolRefs(): string[] {
+  return [
+    ...Object.keys(CARDS).map((tool) => `${SETTINGS_REF_PREFIX}${tool}`),
+    ...Object.keys(routinesToolCards).map(
+      (tool) => `${ROUTINES_REF_PREFIX}${tool}`,
+    ),
+  ];
 }
 
 /**

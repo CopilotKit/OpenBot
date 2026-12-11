@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { apiTask, RESULTS, STATES, TITLES } from "./task-report-chip.data";
@@ -18,7 +19,11 @@ import { apiTask, RESULTS, STATES, TITLES } from "./task-report-chip.data";
  *
  * Drawn in a real browser from the real transcript, the Bot's `delegate` renderer and the app's
  * stylesheet, for a task in every state its card reads (Working, Needs you, Done, Couldn't finish,
- * Stopped), as the conversation draws when it is opened again.
+ * Stopped, and stopped by OpenBot), as the conversation draws when it is opened again.
+ *
+ * FOUND IN THE PRODUCT (2026-12-09): a task OpenBot stopped said its sentence on its card and again
+ * on the line under it, that line was tinted as a failure and had a second Open thread, and its
+ * icon, a stop square, read as an empty checkbox.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/task-report-chip.test.tsx
  *
@@ -40,7 +45,7 @@ const ORIGIN = "http://openbot.test";
 const WIDTHS = [390, 1440] as const;
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
-const TASK_READ = /^\/api\/v2\/organizations\/[^/]+\/tasks\/task-([a-z]+)$/;
+const TASK_READ = /^\/api\/v2\/organizations\/[^/]+\/tasks\/task-([a-z_]+)$/;
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({
@@ -133,7 +138,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(engine: string, theme: Theme, width: number) {
   const browser = browsers.get(engine);
@@ -207,7 +212,21 @@ async function look(page: Page, id: keyof typeof TITLES) {
       ).length;
       const cardBox = card?.getBoundingClientRect();
       const reportBox = report?.getBoundingClientRect();
+      // The words the report says, as often as the page says them.
+      const said = [...document.querySelectorAll("p")].filter((element) =>
+        element.textContent?.includes(words),
+      ).length;
       return {
+        said,
+        /**
+         * Its state icons, ahead of any Stop button: never the stop square, which reads as an
+         * empty checkbox in a tile.
+         */
+        stopSquare: [card, report].some((root) =>
+          root?.firstElementChild?.querySelector("svg.icon-player-stop"),
+        ),
+        /** The report drawn as a failure. */
+        failureTint: Boolean(report?.className.includes("destructive")),
         card: Boolean(card),
         report: Boolean(report),
         /** Ways into the thread on the result itself. */
@@ -253,6 +272,11 @@ describe.skipIf(!asked)("a delegated task in its conversation", () => {
             for (const state of STATES)
               expect({ state, ...(await look(page, state)) }).toEqual({
                 state,
+                // What it reported is said once, never on its card as well.
+                said: 1,
+                stopSquare: false,
+                // A stop, OpenBot's or the person's, is never drawn as a failure.
+                failureTint: false,
                 card: true,
                 report: true,
                 // The card is the way in, and the title is said once, on it.
@@ -264,6 +288,9 @@ describe.skipIf(!asked)("a delegated task in its conversation", () => {
               });
             // Away from its card, the result still says which task it is, and leads into it.
             expect(await look(page, "away")).toEqual({
+              said: 1,
+              stopSquare: false,
+              failureTint: false,
               card: true,
               report: true,
               intoFromReport: 1,

@@ -15,7 +15,7 @@ from pathlib import Path
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from model_providers import bot_settings
-from run_model_key import RunModelKey
+from run_model_key import RunModelKey, run_prompt_cache_key
 
 from ag_ui_langgraph import add_langgraph_fastapi_endpoint
 from fastapi import FastAPI, Request
@@ -187,7 +187,11 @@ def _chatgpt_auth_file(store: str) -> Path:
     return path
 
 
-def _retries(provider: str) -> dict:
+# The header a caller that retries its own model calls sends OpenBot's model gateway.
+OWN_RETRIES_HEADER = "x-openbot-retries"
+
+
+def _retries(provider: str, *, headers: bool = True) -> dict:
     """The model client's own retries, switched off: this engine asks again itself.
 
     Each provider's integration retries a failed call on its own (`max_retries`: two for OpenAI and
@@ -197,8 +201,24 @@ def _retries(provider: str) -> dict:
     server retries itself (`openbotSendOnce`) is asked once there.
 
     `langchain-google-genai` reads `max_retries=0` as "Google's default" and 1 as one attempt.
+
+    AND EVERY CALL SAYS SO (`x-openbot-retries: own`), so OpenBot's model gateway, wherever a base
+    URL points at it, passes the provider's answer through rather than asking it again as well: the
+    gateway retries by the same shared policy for a caller that doesn't say this. As the TypeScript
+    engine does (`ownRetriesFetch` in agent-langgraph-ts/src/models.ts). A provider reached directly
+    ignores the header. Not on the ChatGPT plan's client (`headers=False`), whose backend is
+    chatgpt.com and never the gateway, nor on a provider the gateway never serves (Bedrock, Cohere).
     """
-    return {"max_retries": 1 if provider == "google_genai" else 0}
+    kwargs = {"max_retries": 1 if provider == "google_genai" else 0}
+    # Only the integrations that can reach the gateway, each by its own keyword for extra headers.
+    name = {
+        "openai": "default_headers",
+        "anthropic": "default_headers",
+        "google_genai": "additional_headers",
+    }.get(provider)
+    if headers and name:
+        kwargs[name] = {OWN_RETRIES_HEADER: "own"}
+    return kwargs
 
 
 def _model(plan_models=None):
@@ -246,13 +266,33 @@ def _model(plan_models=None):
         # renewed; the store holds the refresh token, and this provider renews from it. A Bot given
         # only the access token works until lunchtime and then reports an auth error nobody can
         # explain.
+        #
+        # ONE SESSION PER CONVERSATION, OR NOTHING IS CACHED. The plan's backend reads a call back
+        # from its prompt cache only when the call shares a `session-id` header with the one that
+        # wrote it ("ChatGPT derives cache affinity from the Responses session-id header",
+        # openai/codex `codex-rs/core/src/client.rs`). The integration sends one since
+        # langchain-openai 1.8.3 (langchain-ai/langchain#41949), a random one per instance unless
+        # told otherwise, and this engine makes an instance per step, so every step would be a
+        # session of its own. So each call carries its thread's key as its session, the key every
+        # OpenAI call of the run already carries (`run_model_key.prompt_cache_key`): the same on
+        # every step and run of a conversation, another for another conversation, and never the
+        # thread's id itself. And as its `prompt_cache_key` too, since Codex sends the two equal.
+        # Measured on Cloud on 9 Dec 2026 through OpenBot's model gateway, which sent no session
+        # and the instructions at the top level, as this engine did before 1.8.3: a plan's calls
+        # read 9.4% of their input from the cache, and 89% of them read nothing.
+        session = run_prompt_cache_key()
         return _ChatOpenAICodex(
             model=model,
             token_provider=ChatGptTokenStore(path=store_path),
+            **(
+                {"session_id": session, "model_kwargs": {"prompt_cache_key": session}}
+                if session
+                else {}
+            ),
             # The Codex backend is the Responses API, so `reasoning.effort`; `_ChatOpenAICodex`
             # inherits `ChatOpenAI.reasoning` and sends it as it is.
             **({"reasoning": {"effort": run.effort}} if run.effort else {}),
-            **_retries("openai"),
+            **_retries("openai", headers=False),
         )
 
     _normalize_openai_base_url()

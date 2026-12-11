@@ -1,8 +1,9 @@
-import { describe, expect } from "bun:test";
+import { describe, expect, setDefaultTimeout } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ARTIFACTS_HOST,
+  CONTENT_TICKET_MS,
   DASHBOARD_ID,
   DECK_ID,
   PAGE_ID,
@@ -12,6 +13,7 @@ import {
   SHEET_ID,
   THUMBNAIL_DARK_SHA,
   THUMBNAIL_LIGHT_SHA,
+  ticketMadeAt,
 } from "./artifacts-api";
 import {
   asks,
@@ -42,6 +44,9 @@ import {
 import { ownBrowsersAsked } from "./browser-engines";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * The artifact screens, in a real browser: the card a Bot's artifact tool draws in a conversation,
@@ -181,6 +186,57 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await cards
         .nth(1)
         .getByText("Updated since. v4 is the newest.")
+        .waitFor();
+      expect(await unanswered(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  /*
+   * FOUND ON OPENBOT CLOUD (1.2.14): a Bot made a private page for its person; its card read the
+   * version, and when the person opened it in the panel minutes later the Preview said "Not found".
+   * The frame took its address from that cached read, whose content ticket had run out, so the
+   * artifacts host knew nobody and refused a private page. Making it open to the organization only
+   * seemed to fix it because the change read the version again, with a new ticket.
+   */
+  test("a page opened minutes after its card read it runs in the panel, at an address with a good ticket", async () => {
+    const { page } = await open({
+      entry: "conversation",
+      path: conversation(),
+      theme: "light",
+      window: WIDE,
+      clock: true,
+      ready: cardsReady,
+    });
+    try {
+      const card = cardOf(page, "Pricing calculator").first();
+      await card.scrollIntoViewIfNeeded();
+      // The card has read the version, and with it the page's address.
+      await card
+        .locator("[data-slot=artifact-page-thumbnail]")
+        .waitFor({ state: "attached" });
+      // Longer than a content ticket lasts.
+      await page.clock.fastForward(CONTENT_TICKET_MS + 60_000);
+      await card
+        .getByRole("button", { name: "Open Pricing calculator" })
+        .click();
+      const frame = inViewer(page).locator(
+        "iframe[data-slot=artifact-page-frame]",
+      );
+      await frame.waitFor();
+      const ticket = ticketMadeAt(
+        new URL((await frame.getAttribute("src")) as string).searchParams.get(
+          "ticket",
+        ),
+      );
+      const now = await page.evaluate(() => Date.now());
+      expect(ticket).not.toBeNull();
+      expect(now - (ticket as number)).toBeLessThan(CONTENT_TICKET_MS);
+      // The page itself ran in the frame: its own heading, not the host's refusal.
+      await page
+        .frameLocator("iframe[data-slot=artifact-page-frame]")
+        .getByRole("heading", { name: "Pricing" })
         .waitFor();
       expect(await unanswered(page)).toEqual([]);
     } finally {
@@ -479,7 +535,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
 
       await page.getByRole("button", { name: "All", exact: true }).click();
       await page
-        .getByRole("textbox", { name: "Search artifacts" })
+        .getByRole("searchbox", { name: "Search artifacts" })
         .fill("plan");
       // The search reaches the address after its pause, then narrows the list. Waited for in that
       // order: "Shared with me" left one tile on screen a moment ago, which isn't the search's.
@@ -491,9 +547,11 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
           document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
       );
       expect(new URL(page.url()).searchParams.get("q")).toBe("plan");
-      await page.getByRole("textbox", { name: "Search artifacts" }).fill("zzz");
+      await page
+        .getByRole("searchbox", { name: "Search artifacts" })
+        .fill("zzz");
       await page.getByText("No matches").waitFor();
-      await page.getByRole("textbox", { name: "Search artifacts" }).fill("");
+      await page.getByRole("searchbox", { name: "Search artifacts" }).fill("");
 
       await page.getByRole("combobox", { name: "Kind" }).click();
       await page.getByRole("option", { name: "Dashboard" }).click();

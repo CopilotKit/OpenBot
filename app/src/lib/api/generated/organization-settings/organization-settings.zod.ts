@@ -85,11 +85,35 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.",
       ),
+    conversationSearchWords: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.",
+      ),
     midTurnMessages: zod
       .boolean()
       .optional()
       .describe(
         "Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.",
+      ),
+    eventWakeUps: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups.",
+      ),
+    auditSearch: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched.",
+      ),
+    auditFacets: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listAuditEvents and exportAuditEvents take outcome, startedBy and noBot, so the audit trail can be narrowed by how an event came out, what started it, and events about no Bot, over the whole trail, with the export holding the same events as the list. Absent from a server older than them, which ignores them: an app there narrows only the events it has loaded by these, and its export is not narrowed by them.",
       ),
     mobileConnections: zod
       .boolean()
@@ -157,6 +181,18 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.",
+      ),
+    signInBackToForm: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person who took over a Bot's browser to sign in can go back to the private sign-in form (backToSignInForm). Absent from a server older than it, where the take-over is answered only by signing in by hand or cancelling.",
+      ),
+    goalEventSources: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        'The event sources whose events this OpenBot matches to a goal\'s subscriptions: what a screen may offer under "When something happens". Events from any other source reach a goal only through a trigger registered on it (createGoalTrigger), or not at all, so a subscription to one never wakes the goal. Absent from a server older than it, where only github is matched.',
       ),
     computerStepsByReference: zod
       .boolean()
@@ -467,7 +503,9 @@ export const GetOrganizationSettingsResponse = zod
       .int()
       .min(1)
       .max(getOrganizationSettingsResponseOneProactiveDailyRunsMax)
-      .describe("How many check-ins each Bot may run for one person in a day."),
+      .describe(
+        "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
+      ),
     modelSelection: zod
       .boolean()
       .describe(
@@ -647,7 +685,9 @@ export const UpdateOrganizationSettingsBody = zod
       .min(1)
       .max(updateOrganizationSettingsBodyOneProactiveDailyRunsMax)
       .optional()
-      .describe("How many check-ins each Bot may run for one person in a day."),
+      .describe(
+        "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
+      ),
     modelSelection: zod
       .boolean()
       .optional()
@@ -796,7 +836,9 @@ export const UpdateOrganizationSettingsResponse = zod
       .int()
       .min(1)
       .max(updateOrganizationSettingsResponseOneProactiveDailyRunsMax)
-      .describe("How many check-ins each Bot may run for one person in a day."),
+      .describe(
+        "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
+      ),
     modelSelection: zod
       .boolean()
       .describe(
@@ -906,7 +948,7 @@ export const UpdateAppsSettingBody = zod.object({
     .boolean()
     .optional()
     .describe(
-      "Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person's connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator or a Bot's owner gave by hand stays. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.",
+      "Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person's connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator or a Bot's owner gave by hand stays, and so does every action left on a Bot whose actions on an app they changed by hand, such as through batchUpdateBotGrants. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.",
     ),
 });
 

@@ -36,6 +36,7 @@ export const ListTasksQueryParams = zod.object({
           "resolved",
           "failed",
           "ready_for_review",
+          "stopped",
         ])
         .describe(
           "A status listTasks is asked for, one of the values TaskStatus answers.",
@@ -124,12 +125,27 @@ export const ListTasksResponse = zod.object({
         status: zod
           .string()
           .describe(
-            "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+            "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+          ),
+        stopReason: zod
+          .union([
+            zod
+              .string()
+              .describe(
+                "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
           ),
         failure: zod
           .string()
           .nullable()
-          .describe("Why its turn could not finish, while it is failed."),
+          .describe(
+            "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+          ),
         failedAt: zod.iso
           .datetime({ offset: true })
           .nullable()
@@ -291,12 +307,27 @@ export const GetTaskResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+          "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+        ),
+      stopReason: zod
+        .union([
+          zod
+            .string()
+            .describe(
+              "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
         ),
       failure: zod
         .string()
         .nullable()
-        .describe("Why its turn could not finish, while it is failed."),
+        .describe(
+          "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+        ),
       failedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -566,12 +597,27 @@ export const ResolveTaskResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+          "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+        ),
+      stopReason: zod
+        .union([
+          zod
+            .string()
+            .describe(
+              "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
         ),
       failure: zod
         .string()
         .nullable()
-        .describe("Why its turn could not finish, while it is failed."),
+        .describe(
+          "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+        ),
       failedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -736,12 +782,27 @@ export const ReopenTaskResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+          "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+        ),
+      stopReason: zod
+        .union([
+          zod
+            .string()
+            .describe(
+              "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
         ),
       failure: zod
         .string()
         .nullable()
-        .describe("Why its turn could not finish, while it is failed."),
+        .describe(
+          "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+        ),
       failedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -906,12 +967,27 @@ export const RetryTaskResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+          "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+        ),
+      stopReason: zod
+        .union([
+          zod
+            .string()
+            .describe(
+              "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
         ),
       failure: zod
         .string()
         .nullable()
-        .describe("Why its turn could not finish, while it is failed."),
+        .describe(
+          "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+        ),
       failedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -1076,12 +1152,27 @@ export const StopTaskResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a task stands: waiting on the person, being worked on, marked done, failed, or finished and ready to read.",
+          "Where a task stands: waiting on the person, being worked on, marked done, failed, finished and ready to read, or stopped by OpenBot before its Bot finished (`stopReason` says why; a reply in its conversation carries it on). An app reads a value it doesn't know as nothing to say.",
+        ),
+      stopReason: zod
+        .union([
+          zod
+            .string()
+            .describe(
+              "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Why OpenBot stopped its turn, while its status is stopped. Null otherwise, and absent from a server that predates it.",
         ),
       failure: zod
         .string()
         .nullable()
-        .describe("Why its turn could not finish, while it is failed."),
+        .describe(
+          "Why its turn could not finish, while it is failed, or why OpenBot stopped it, in one sentence for the person, while it is stopped.",
+        ),
       failedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -1154,3 +1245,1126 @@ export const StopTaskResponse = zod.object({
       "A piece of work a Bot does for a person in a conversation of its own.",
     ),
 });
+
+/**
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's Tasks list
+ */
+
+export const listTaskListEntriesPathPersonIdMax = 200;
+
+export const listTaskListEntriesPathPersonIdRegExp = new RegExp("\\S");
+
+export const ListTaskListEntriesParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(listTaskListEntriesPathPersonIdMax)
+    .regex(listTaskListEntriesPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const listTaskListEntriesQueryStateMax = 3;
+
+export const listTaskListEntriesQueryBotIdMax = 128;
+
+export const listTaskListEntriesQueryBotIdRegExp = new RegExp("\\S");
+export const listTaskListEntriesQueryLimitDefault = 50;
+export const listTaskListEntriesQueryLimitMax = 100;
+
+export const listTaskListEntriesQueryCursorMax = 4096;
+
+export const listTaskListEntriesQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListTaskListEntriesQueryParams = zod.object({
+  state: zod
+    .array(
+      zod
+        .enum(["needs_you", "being_handled", "done"])
+        .describe("A state to filter the Tasks list by."),
+    )
+    .min(1)
+    .max(listTaskListEntriesQueryStateMax)
+    .optional()
+    .describe(
+      "Only entries that stand at one of these. Repeat it for several. Every state when absent.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .max(listTaskListEntriesQueryBotIdMax)
+    .regex(listTaskListEntriesQueryBotIdRegExp)
+    .optional()
+    .describe("Only entries this Bot holds, or that came from it."),
+  limit: zod
+    .int()
+    .min(1)
+    .max(listTaskListEntriesQueryLimitMax)
+    .default(listTaskListEntriesQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listTaskListEntriesQueryCursorMax)
+    .regex(listTaskListEntriesQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listTaskListEntriesResponseCountsNeedsYouMin = 0;
+
+export const listTaskListEntriesResponseCountsBeingHandledMin = 0;
+
+export const listTaskListEntriesResponseCountsDoneMin = 0;
+
+export const listTaskListEntriesResponseCountsNowMin = 0;
+
+export const ListTaskListEntriesResponse = zod.object({
+  entries: zod
+    .array(
+      zod
+        .object({
+          id: zod
+            .string()
+            .describe(
+              "The entry's id on the list, stable while it is listed: its kind and its source's id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`).",
+            ),
+          kind: zod
+            .string()
+            .describe(
+              "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, or a hand-off between Bots that stalled.",
+            ),
+          sourceId: zod
+            .string()
+            .describe(
+              "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask).",
+            ),
+          state: zod
+            .string()
+            .describe(
+              "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone.",
+            ),
+          speed: zod
+            .string()
+            .describe(
+              "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+            ),
+          rank: zod
+            .int()
+            .min(1)
+            .describe(
+              "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.",
+            ),
+          title: zod.string().describe("The bottom line, in plain words."),
+          detail: zod
+            .string()
+            .nullable()
+            .describe("Why it is here and what the Bot found, or null."),
+          ask: zod
+            .string()
+            .describe(
+              "What it asks of the person, for its badge: for an item, the kind its detail starts with (Decision, Action, For information); for the rest, approve, answer, review, give input, try again, or nothing yet (working, waiting).",
+            ),
+          bots: zod
+            .array(
+              zod
+                .object({
+                  id: zod.string().describe("The Bot's id."),
+                  name: zod.string().describe("The Bot's name."),
+                  avatarSeed: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "What its orb is drawn from, or null for its id.",
+                    ),
+                  role: zod
+                    .string()
+                    .describe(
+                      "How a Bot is part of an entry: the Bot that holds it (raised the item, asks the question, works the task), or a Bot it came from (an item the Chief of Staff raised from what other Bots found).",
+                    ),
+                })
+                .describe("A Bot an entry belongs to."),
+            )
+            .min(1)
+            .describe(
+              "The Bots it belongs to: first the Bot that holds it, then any it came from.",
+            ),
+          taskId: zod
+            .string()
+            .nullable()
+            .describe(
+              "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none.",
+            ),
+          conversationId: zod
+            .string()
+            .nullable()
+            .describe("Where it is answered or worked on, or null."),
+          link: zod
+            .string()
+            .nullable()
+            .describe(
+              "Where what it is about can be opened in its own app, or null.",
+            ),
+          sourceApp: zod
+            .string()
+            .nullable()
+            .describe("The app the Bot read it in, or null."),
+          waitingOn: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "For an entry being handled, what it is on: a Bot working, an app it waits on, another Bot it handed to, or an approval it set aside while it finished the rest.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "For an entry being handled, what it is on; null otherwise.",
+            ),
+          looksDone: zod
+            .union([
+              zod
+                .object({
+                  botId: zod.string().describe("The Bot that said so."),
+                  note: zod
+                    .string()
+                    .nullable()
+                    .describe(
+                      "Why it looks finished, in the Bot's words, or null.",
+                    ),
+                  at: zod.iso
+                    .datetime({ offset: true })
+                    .describe("When it said so."),
+                })
+                .describe(
+                  "A Bot's word that a task looks finished. The task moves to Done only when the person agrees.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "On a task, a Bot's word that it looks finished, until the person agrees (it moves to Done) or says it isn't (keepTaskOpen). Null otherwise.",
+            ),
+          returnedAt: zod.iso
+            .datetime({ offset: true })
+            .nullable()
+            .describe(
+              "On an approval nobody answered in time: when its task finished every step that didn't need it and brought it back here. Null otherwise.",
+            ),
+          raisedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When it first reached the list."),
+          updatedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When it last changed."),
+          doneAt: zod.iso
+            .datetime({ offset: true })
+            .nullable()
+            .describe(
+              "When it was done, for an entry in Done; null otherwise.",
+            ),
+        })
+        .describe("One entry on a person's Tasks list."),
+    )
+    .describe("By rank."),
+  counts: zod
+    .object({
+      needsYou: zod.int().min(listTaskListEntriesResponseCountsNeedsYouMin),
+      beingHandled: zod
+        .int()
+        .min(listTaskListEntriesResponseCountsBeingHandledMin),
+      done: zod
+        .int()
+        .min(listTaskListEntriesResponseCountsDoneMin)
+        .describe("Done today, in the person's time zone."),
+      now: zod
+        .int()
+        .min(listTaskListEntriesResponseCountsNowMin)
+        .describe("How many of Needs you are now."),
+    })
+    .describe(
+      "How many entries the whole list has, whatever the page and the filters.",
+    ),
+  nextCursor: zod
+    .string()
+    .nullable()
+    .describe("Pass as cursor for the next page; null on the last."),
+});
+
+/**
+ * The person's answer to a Bot that said the task looks finished: it isn't. The Bot's word is cleared and the task stays where it stands. Only the person marks a task done (resolveTask); a Bot can only say it looks finished. A task no Bot said looks finished is answered as it stands. Another person's task is not found.
+ * @summary Say a task isn't done yet
+ */
+
+export const keepTaskOpenPathTaskIdMax = 256;
+
+export const keepTaskOpenPathTaskIdRegExp = new RegExp("\\S");
+
+export const KeepTaskOpenParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  taskId: zod
+    .string()
+    .min(1)
+    .max(keepTaskOpenPathTaskIdMax)
+    .regex(keepTaskOpenPathTaskIdRegExp)
+    .describe("The task's id."),
+});
+
+export const keepTaskOpenHeaderIdempotencyKeyMax = 128;
+
+export const KeepTaskOpenHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(keepTaskOpenHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const KeepTaskOpenResponse = zod
+  .object({
+    id: zod
+      .string()
+      .describe(
+        "The entry's id on the list, stable while it is listed: its kind and its source's id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`).",
+      ),
+    kind: zod
+      .string()
+      .describe(
+        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, or a hand-off between Bots that stalled.",
+      ),
+    sourceId: zod
+      .string()
+      .describe(
+        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask).",
+      ),
+    state: zod
+      .string()
+      .describe(
+        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone.",
+      ),
+    speed: zod
+      .string()
+      .describe(
+        "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+      ),
+    rank: zod
+      .int()
+      .min(1)
+      .describe(
+        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.",
+      ),
+    title: zod.string().describe("The bottom line, in plain words."),
+    detail: zod
+      .string()
+      .nullable()
+      .describe("Why it is here and what the Bot found, or null."),
+    ask: zod
+      .string()
+      .describe(
+        "What it asks of the person, for its badge: for an item, the kind its detail starts with (Decision, Action, For information); for the rest, approve, answer, review, give input, try again, or nothing yet (working, waiting).",
+      ),
+    bots: zod
+      .array(
+        zod
+          .object({
+            id: zod.string().describe("The Bot's id."),
+            name: zod.string().describe("The Bot's name."),
+            avatarSeed: zod
+              .string()
+              .nullish()
+              .describe("What its orb is drawn from, or null for its id."),
+            role: zod
+              .string()
+              .describe(
+                "How a Bot is part of an entry: the Bot that holds it (raised the item, asks the question, works the task), or a Bot it came from (an item the Chief of Staff raised from what other Bots found).",
+              ),
+          })
+          .describe("A Bot an entry belongs to."),
+      )
+      .min(1)
+      .describe(
+        "The Bots it belongs to: first the Bot that holds it, then any it came from.",
+      ),
+    taskId: zod
+      .string()
+      .nullable()
+      .describe(
+        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none.",
+      ),
+    conversationId: zod
+      .string()
+      .nullable()
+      .describe("Where it is answered or worked on, or null."),
+    link: zod
+      .string()
+      .nullable()
+      .describe(
+        "Where what it is about can be opened in its own app, or null.",
+      ),
+    sourceApp: zod
+      .string()
+      .nullable()
+      .describe("The app the Bot read it in, or null."),
+    waitingOn: zod
+      .union([
+        zod
+          .string()
+          .describe(
+            "For an entry being handled, what it is on: a Bot working, an app it waits on, another Bot it handed to, or an approval it set aside while it finished the rest.",
+          ),
+        zod.null(),
+      ])
+      .describe("For an entry being handled, what it is on; null otherwise."),
+    looksDone: zod
+      .union([
+        zod
+          .object({
+            botId: zod.string().describe("The Bot that said so."),
+            note: zod
+              .string()
+              .nullable()
+              .describe("Why it looks finished, in the Bot's words, or null."),
+            at: zod.iso.datetime({ offset: true }).describe("When it said so."),
+          })
+          .describe(
+            "A Bot's word that a task looks finished. The task moves to Done only when the person agrees.",
+          ),
+        zod.null(),
+      ])
+      .describe(
+        "On a task, a Bot's word that it looks finished, until the person agrees (it moves to Done) or says it isn't (keepTaskOpen). Null otherwise.",
+      ),
+    returnedAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "On an approval nobody answered in time: when its task finished every step that didn't need it and brought it back here. Null otherwise.",
+      ),
+    raisedAt: zod.iso
+      .datetime({ offset: true })
+      .describe("When it first reached the list."),
+    updatedAt: zod.iso
+      .datetime({ offset: true })
+      .describe("When it last changed."),
+    doneAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe("When it was done, for an entry in Done; null otherwise."),
+  })
+  .describe("One entry on a person's Tasks list.");
+
+/**
+ * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
+ * @summary Read a person's morning brief settings
+ */
+
+export const getMorningBriefSettingsPathPersonIdMax = 200;
+
+export const getMorningBriefSettingsPathPersonIdRegExp = new RegExp("\\S");
+
+export const GetMorningBriefSettingsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(getMorningBriefSettingsPathPersonIdMax)
+    .regex(getMorningBriefSettingsPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const getMorningBriefSettingsResponseTimeRegExp = new RegExp(
+  "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+);
+export const getMorningBriefSettingsResponseTimeZoneRegExp = new RegExp(
+  "^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$",
+);
+
+export const getMorningBriefSettingsResponseTimeZoneMax = 64;
+
+export const getMorningBriefSettingsResponseWeekdaysItemMax = 7;
+
+export const GetMorningBriefSettingsResponse = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .describe(
+        "Whether the Chief of Staff briefs the person each workday. On by default.",
+      ),
+    time: zod
+      .string()
+      .regex(getMorningBriefSettingsResponseTimeRegExp)
+      .describe(
+        "The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.",
+      ),
+    timeZone: zod
+      .stringFormat(
+        "iana-time-zone",
+        getMorningBriefSettingsResponseTimeZoneRegExp,
+      )
+      .min(1)
+      .max(getMorningBriefSettingsResponseTimeZoneMax)
+      .describe(
+        "The IANA time zone the time is read in: the person's own, or UTC when OpenBot doesn't know theirs.",
+      ),
+    weekdays: zod
+      .array(
+        zod.int().min(1).max(getMorningBriefSettingsResponseWeekdaysItemMax),
+      )
+      .describe(
+        "The days it briefs on, ISO numbered (1 Monday to 7 Sunday). Monday to Friday.",
+      ),
+    nextAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When it next briefs. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff.",
+      ),
+    lastAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe("When it last briefed, or null before the first."),
+    lastBriefId: zod
+      .string()
+      .nullable()
+      .describe(
+        "The last brief, for getMorningBrief, or null before the first.",
+      ),
+  })
+  .describe("The person's morning brief.");
+
+/**
+ * Turn the morning brief on or off, move it to another local time, or change the person's own time zone. Only the fields sent change. A new time takes effect from the next workday that hasn't had its brief yet: moving it later on a day that was already briefed doesn't brief again.
+ * @summary Change a person's morning brief
+ */
+
+export const updateMorningBriefSettingsPathPersonIdMax = 200;
+
+export const updateMorningBriefSettingsPathPersonIdRegExp = new RegExp("\\S");
+
+export const UpdateMorningBriefSettingsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(updateMorningBriefSettingsPathPersonIdMax)
+    .regex(updateMorningBriefSettingsPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const updateMorningBriefSettingsHeaderIdempotencyKeyMax = 128;
+
+export const UpdateMorningBriefSettingsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateMorningBriefSettingsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateMorningBriefSettingsBodyTimeRegExp = new RegExp(
+  "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+);
+export const updateMorningBriefSettingsBodyTimeZoneRegExp = new RegExp(
+  "^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$",
+);
+
+export const updateMorningBriefSettingsBodyTimeZoneMax = 64;
+
+export const UpdateMorningBriefSettingsBody = zod.object({
+  enabled: zod
+    .boolean()
+    .optional()
+    .describe("Turn the morning brief on or off."),
+  time: zod
+    .string()
+    .regex(updateMorningBriefSettingsBodyTimeRegExp)
+    .optional()
+    .describe("The local time to brief at, 24-hour HH:MM."),
+  timeZone: zod
+    .stringFormat(
+      "iana-time-zone",
+      updateMorningBriefSettingsBodyTimeZoneRegExp,
+    )
+    .min(1)
+    .max(updateMorningBriefSettingsBodyTimeZoneMax)
+    .optional()
+    .describe(
+      "The person's own IANA time zone (America/Los_Angeles), the one the brief and every run no app starts are read in. OpenBot keeps the zone of the first device a person uses and never changes it from another device on its own: this is how the person changes it. One OpenBot doesn't know is refused.",
+    ),
+});
+
+export const updateMorningBriefSettingsResponseTimeRegExp = new RegExp(
+  "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+);
+export const updateMorningBriefSettingsResponseTimeZoneRegExp = new RegExp(
+  "^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$",
+);
+
+export const updateMorningBriefSettingsResponseTimeZoneMax = 64;
+
+export const updateMorningBriefSettingsResponseWeekdaysItemMax = 7;
+
+export const UpdateMorningBriefSettingsResponse = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .describe(
+        "Whether the Chief of Staff briefs the person each workday. On by default.",
+      ),
+    time: zod
+      .string()
+      .regex(updateMorningBriefSettingsResponseTimeRegExp)
+      .describe(
+        "The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.",
+      ),
+    timeZone: zod
+      .stringFormat(
+        "iana-time-zone",
+        updateMorningBriefSettingsResponseTimeZoneRegExp,
+      )
+      .min(1)
+      .max(updateMorningBriefSettingsResponseTimeZoneMax)
+      .describe(
+        "The IANA time zone the time is read in: the person's own, or UTC when OpenBot doesn't know theirs.",
+      ),
+    weekdays: zod
+      .array(
+        zod.int().min(1).max(updateMorningBriefSettingsResponseWeekdaysItemMax),
+      )
+      .describe(
+        "The days it briefs on, ISO numbered (1 Monday to 7 Sunday). Monday to Friday.",
+      ),
+    nextAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When it next briefs. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff.",
+      ),
+    lastAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe("When it last briefed, or null before the first."),
+    lastBriefId: zod
+      .string()
+      .nullable()
+      .describe(
+        "The last brief, for getMorningBrief, or null before the first.",
+      ),
+  })
+  .describe("The person's morning brief.");
+
+/**
+ * One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. An entry no longer on the list (answered, hidden or cleared long ago) keeps its words and has `current` null.
+ * @summary Read one morning brief
+ */
+
+export const getMorningBriefPathPersonIdMax = 200;
+
+export const getMorningBriefPathPersonIdRegExp = new RegExp("\\S");
+export const getMorningBriefPathMorningBriefIdMax = 128;
+
+export const getMorningBriefPathMorningBriefIdRegExp = new RegExp("\\S");
+
+export const GetMorningBriefParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(getMorningBriefPathPersonIdMax)
+    .regex(getMorningBriefPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+  morningBriefId: zod
+    .string()
+    .min(1)
+    .max(getMorningBriefPathMorningBriefIdMax)
+    .regex(getMorningBriefPathMorningBriefIdRegExp)
+    .describe("The brief's id."),
+});
+
+export const getMorningBriefResponseCountsNeedsYouMin = 0;
+
+export const getMorningBriefResponseCountsBeingHandledMin = 0;
+
+export const getMorningBriefResponseCountsDoneMin = 0;
+
+export const getMorningBriefResponseCountsNowMin = 0;
+
+export const GetMorningBriefResponse = zod
+  .object({
+    id: zod.string().describe("The brief's id."),
+    botId: zod.string().describe("The Chief of Staff that posted it."),
+    conversationId: zod
+      .string()
+      .describe("The Chief of Staff's conversation it was posted in."),
+    localDate: zod.iso
+      .date()
+      .describe("The workday it briefed, in the person's time zone."),
+    summary: zod
+      .string()
+      .describe("The Chief of Staff's one-paragraph read of the day."),
+    counts: zod
+      .object({
+        needsYou: zod.int().min(getMorningBriefResponseCountsNeedsYouMin),
+        beingHandled: zod
+          .int()
+          .min(getMorningBriefResponseCountsBeingHandledMin),
+        done: zod
+          .int()
+          .min(getMorningBriefResponseCountsDoneMin)
+          .describe("Done today, in the person's time zone."),
+        now: zod
+          .int()
+          .min(getMorningBriefResponseCountsNowMin)
+          .describe("How many of Needs you are now."),
+      })
+      .describe(
+        "How many entries the whole list has, whatever the page and the filters.",
+      ),
+    needsYou: zod
+      .array(
+        zod
+          .object({
+            entryId: zod.string().describe("The entry's id on the Tasks list."),
+            title: zod
+              .string()
+              .describe("Its title when the brief was posted."),
+            speed: zod
+              .string()
+              .describe(
+                "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+              ),
+            bots: zod
+              .array(
+                zod
+                  .object({
+                    id: zod.string().describe("The Bot's id."),
+                    name: zod.string().describe("The Bot's name."),
+                    avatarSeed: zod
+                      .string()
+                      .nullish()
+                      .describe(
+                        "What its orb is drawn from, or null for its id.",
+                      ),
+                    role: zod
+                      .string()
+                      .describe(
+                        "How a Bot is part of an entry: the Bot that holds it (raised the item, asks the question, works the task), or a Bot it came from (an item the Chief of Staff raised from what other Bots found).",
+                      ),
+                  })
+                  .describe("A Bot an entry belongs to."),
+              )
+              .describe("The Bots it belonged to when the brief was posted."),
+            firstStep: zod
+              .string()
+              .nullable()
+              .describe(
+                "A first step the Chief of Staff prepared for the person to review: a drafted reply or a plan. Nothing is sent or changed until the person says so. Null when it prepared none.",
+              ),
+            current: zod
+              .union([
+                zod
+                  .object({
+                    id: zod
+                      .string()
+                      .describe(
+                        "The entry's id on the list, stable while it is listed: its kind and its source's id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`).",
+                      ),
+                    kind: zod
+                      .string()
+                      .describe(
+                        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, or a hand-off between Bots that stalled.",
+                      ),
+                    sourceId: zod
+                      .string()
+                      .describe(
+                        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask).",
+                      ),
+                    state: zod
+                      .string()
+                      .describe(
+                        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone.",
+                      ),
+                    speed: zod
+                      .string()
+                      .describe(
+                        "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+                      ),
+                    rank: zod
+                      .int()
+                      .min(1)
+                      .describe(
+                        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.",
+                      ),
+                    title: zod
+                      .string()
+                      .describe("The bottom line, in plain words."),
+                    detail: zod
+                      .string()
+                      .nullable()
+                      .describe(
+                        "Why it is here and what the Bot found, or null.",
+                      ),
+                    ask: zod
+                      .string()
+                      .describe(
+                        "What it asks of the person, for its badge: for an item, the kind its detail starts with (Decision, Action, For information); for the rest, approve, answer, review, give input, try again, or nothing yet (working, waiting).",
+                      ),
+                    bots: zod
+                      .array(
+                        zod
+                          .object({
+                            id: zod.string().describe("The Bot's id."),
+                            name: zod.string().describe("The Bot's name."),
+                            avatarSeed: zod
+                              .string()
+                              .nullish()
+                              .describe(
+                                "What its orb is drawn from, or null for its id.",
+                              ),
+                            role: zod
+                              .string()
+                              .describe(
+                                "How a Bot is part of an entry: the Bot that holds it (raised the item, asks the question, works the task), or a Bot it came from (an item the Chief of Staff raised from what other Bots found).",
+                              ),
+                          })
+                          .describe("A Bot an entry belongs to."),
+                      )
+                      .min(1)
+                      .describe(
+                        "The Bots it belongs to: first the Bot that holds it, then any it came from.",
+                      ),
+                    taskId: zod
+                      .string()
+                      .nullable()
+                      .describe(
+                        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none.",
+                      ),
+                    conversationId: zod
+                      .string()
+                      .nullable()
+                      .describe("Where it is answered or worked on, or null."),
+                    link: zod
+                      .string()
+                      .nullable()
+                      .describe(
+                        "Where what it is about can be opened in its own app, or null.",
+                      ),
+                    sourceApp: zod
+                      .string()
+                      .nullable()
+                      .describe("The app the Bot read it in, or null."),
+                    waitingOn: zod
+                      .union([
+                        zod
+                          .string()
+                          .describe(
+                            "For an entry being handled, what it is on: a Bot working, an app it waits on, another Bot it handed to, or an approval it set aside while it finished the rest.",
+                          ),
+                        zod.null(),
+                      ])
+                      .describe(
+                        "For an entry being handled, what it is on; null otherwise.",
+                      ),
+                    looksDone: zod
+                      .union([
+                        zod
+                          .object({
+                            botId: zod
+                              .string()
+                              .describe("The Bot that said so."),
+                            note: zod
+                              .string()
+                              .nullable()
+                              .describe(
+                                "Why it looks finished, in the Bot's words, or null.",
+                              ),
+                            at: zod.iso
+                              .datetime({ offset: true })
+                              .describe("When it said so."),
+                          })
+                          .describe(
+                            "A Bot's word that a task looks finished. The task moves to Done only when the person agrees.",
+                          ),
+                        zod.null(),
+                      ])
+                      .describe(
+                        "On a task, a Bot's word that it looks finished, until the person agrees (it moves to Done) or says it isn't (keepTaskOpen). Null otherwise.",
+                      ),
+                    returnedAt: zod.iso
+                      .datetime({ offset: true })
+                      .nullable()
+                      .describe(
+                        "On an approval nobody answered in time: when its task finished every step that didn't need it and brought it back here. Null otherwise.",
+                      ),
+                    raisedAt: zod.iso
+                      .datetime({ offset: true })
+                      .describe("When it first reached the list."),
+                    updatedAt: zod.iso
+                      .datetime({ offset: true })
+                      .describe("When it last changed."),
+                    doneAt: zod.iso
+                      .datetime({ offset: true })
+                      .nullable()
+                      .describe(
+                        "When it was done, for an entry in Done; null otherwise.",
+                      ),
+                  })
+                  .describe("One entry on a person's Tasks list."),
+                zod.null(),
+              ])
+              .describe(
+                "The entry as it stands now, or null when it is no longer on the list.",
+              ),
+          })
+          .describe(
+            "One entry a brief named, as it was then and as it stands now.",
+          ),
+      )
+      .describe("What needs the person, by rank, now first."),
+    beingHandled: zod
+      .array(
+        zod
+          .object({
+            entryId: zod.string().describe("The entry's id on the Tasks list."),
+            title: zod
+              .string()
+              .describe("Its title when the brief was posted."),
+            speed: zod
+              .string()
+              .describe(
+                "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+              ),
+            bots: zod
+              .array(
+                zod
+                  .object({
+                    id: zod.string().describe("The Bot's id."),
+                    name: zod.string().describe("The Bot's name."),
+                    avatarSeed: zod
+                      .string()
+                      .nullish()
+                      .describe(
+                        "What its orb is drawn from, or null for its id.",
+                      ),
+                    role: zod
+                      .string()
+                      .describe(
+                        "How a Bot is part of an entry: the Bot that holds it (raised the item, asks the question, works the task), or a Bot it came from (an item the Chief of Staff raised from what other Bots found).",
+                      ),
+                  })
+                  .describe("A Bot an entry belongs to."),
+              )
+              .describe("The Bots it belonged to when the brief was posted."),
+            firstStep: zod
+              .string()
+              .nullable()
+              .describe(
+                "A first step the Chief of Staff prepared for the person to review: a drafted reply or a plan. Nothing is sent or changed until the person says so. Null when it prepared none.",
+              ),
+            current: zod
+              .union([
+                zod
+                  .object({
+                    id: zod
+                      .string()
+                      .describe(
+                        "The entry's id on the list, stable while it is listed: its kind and its source's id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`).",
+                      ),
+                    kind: zod
+                      .string()
+                      .describe(
+                        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, or a hand-off between Bots that stalled.",
+                      ),
+                    sourceId: zod
+                      .string()
+                      .describe(
+                        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask).",
+                      ),
+                    state: zod
+                      .string()
+                      .describe(
+                        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone.",
+                      ),
+                    speed: zod
+                      .string()
+                      .describe(
+                        "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.",
+                      ),
+                    rank: zod
+                      .int()
+                      .min(1)
+                      .describe(
+                        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.",
+                      ),
+                    title: zod
+                      .string()
+                      .describe("The bottom line, in plain words."),
+                    detail: zod
+                      .string()
+                      .nullable()
+                      .describe(
+                        "Why it is here and what the Bot found, or null.",
+                      ),
+                    ask: zod
+                      .string()
+                      .describe(
+                        "What it asks of the person, for its badge: for an item, the kind its detail starts with (Decision, Action, For information); for the rest, approve, answer, review, give input, try again, or nothing yet (working, waiting).",
+                      ),
+                    bots: zod
+                      .array(
+                        zod
+                          .object({
+                            id: zod.string().describe("The Bot's id."),
+                            name: zod.string().describe("The Bot's name."),
+                            avatarSeed: zod
+                              .string()
+                              .nullish()
+                              .describe(
+                                "What its orb is drawn from, or null for its id.",
+                              ),
+                            role: zod
+                              .string()
+                              .describe(
+                                "How a Bot is part of an entry: the Bot that holds it (raised the item, asks the question, works the task), or a Bot it came from (an item the Chief of Staff raised from what other Bots found).",
+                              ),
+                          })
+                          .describe("A Bot an entry belongs to."),
+                      )
+                      .min(1)
+                      .describe(
+                        "The Bots it belongs to: first the Bot that holds it, then any it came from.",
+                      ),
+                    taskId: zod
+                      .string()
+                      .nullable()
+                      .describe(
+                        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none.",
+                      ),
+                    conversationId: zod
+                      .string()
+                      .nullable()
+                      .describe("Where it is answered or worked on, or null."),
+                    link: zod
+                      .string()
+                      .nullable()
+                      .describe(
+                        "Where what it is about can be opened in its own app, or null.",
+                      ),
+                    sourceApp: zod
+                      .string()
+                      .nullable()
+                      .describe("The app the Bot read it in, or null."),
+                    waitingOn: zod
+                      .union([
+                        zod
+                          .string()
+                          .describe(
+                            "For an entry being handled, what it is on: a Bot working, an app it waits on, another Bot it handed to, or an approval it set aside while it finished the rest.",
+                          ),
+                        zod.null(),
+                      ])
+                      .describe(
+                        "For an entry being handled, what it is on; null otherwise.",
+                      ),
+                    looksDone: zod
+                      .union([
+                        zod
+                          .object({
+                            botId: zod
+                              .string()
+                              .describe("The Bot that said so."),
+                            note: zod
+                              .string()
+                              .nullable()
+                              .describe(
+                                "Why it looks finished, in the Bot's words, or null.",
+                              ),
+                            at: zod.iso
+                              .datetime({ offset: true })
+                              .describe("When it said so."),
+                          })
+                          .describe(
+                            "A Bot's word that a task looks finished. The task moves to Done only when the person agrees.",
+                          ),
+                        zod.null(),
+                      ])
+                      .describe(
+                        "On a task, a Bot's word that it looks finished, until the person agrees (it moves to Done) or says it isn't (keepTaskOpen). Null otherwise.",
+                      ),
+                    returnedAt: zod.iso
+                      .datetime({ offset: true })
+                      .nullable()
+                      .describe(
+                        "On an approval nobody answered in time: when its task finished every step that didn't need it and brought it back here. Null otherwise.",
+                      ),
+                    raisedAt: zod.iso
+                      .datetime({ offset: true })
+                      .describe("When it first reached the list."),
+                    updatedAt: zod.iso
+                      .datetime({ offset: true })
+                      .describe("When it last changed."),
+                    doneAt: zod.iso
+                      .datetime({ offset: true })
+                      .nullable()
+                      .describe(
+                        "When it was done, for an entry in Done; null otherwise.",
+                      ),
+                  })
+                  .describe("One entry on a person's Tasks list."),
+                zod.null(),
+              ])
+              .describe(
+                "The entry as it stands now, or null when it is no longer on the list.",
+              ),
+          })
+          .describe(
+            "One entry a brief named, as it was then and as it stands now.",
+          ),
+      )
+      .describe("What Bots are working on."),
+    createdAt: zod.iso
+      .datetime({ offset: true })
+      .describe("When it was posted."),
+  })
+  .describe("One morning brief, as the Chief of Staff posted it.");

@@ -21,6 +21,7 @@ import {
   Text,
 } from "../src/components";
 import { IconLock, IconTrash } from "../src/icons";
+import { formatDate } from "../src/shared-copy/tool-name";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 
@@ -116,7 +117,7 @@ export default function Vault() {
                   title={siteOf(login.origin)}
                   description={`${login.username} · ${
                     login.lastUsedAt
-                      ? `last used ${new Date(login.lastUsedAt).toLocaleDateString()}`
+                      ? `last used ${formatDate(login.lastUsedAt)}`
                       : "never used"
                   }`}
                   trailing={

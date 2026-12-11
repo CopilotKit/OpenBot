@@ -29,6 +29,7 @@ import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { browserKeys } from "@/lib/browser/queries";
+import { tasksListKeys } from "@/lib/tasks-list/queries";
 import { type ChannelSummary, channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { organizationKeys } from "@/lib/organizations/queries";
@@ -229,6 +230,15 @@ function renderSidebar(
     bots: [],
     lastPingId: null,
   });
+  // The Chief of Staff's count in the menu reads the Tasks list; answered here, nothing waiting.
+  queryClient.setQueryDefaults(tasksListKeys.list, {
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: false,
+  });
+  queryClient.setQueryData(tasksListKeys.list, {
+    entries: [],
+    counts: { needsYou: 0, beingHandled: 0, done: 0, now: 0 },
+  });
   // The Browser button reads whether there is a browser once; answered here so only channel requests are counted.
   queryClient.setQueryData(browserKeys.state, {
     available: false,
@@ -354,7 +364,7 @@ test("New conversation is a header action, and the panel holds conversations onl
   expect(action.getAttribute("href")).toBe("/channel/new");
   expect(action.getAttribute("aria-keyshortcuts")).toBe("Shift+N");
   // Artifacts is a section of its own on the strip (app-navigation.test.tsx), not a row in here.
-  view.getByRole("textbox", { name: "Search conversations" });
+  view.getByRole("searchbox", { name: "Search conversations" });
   const artifacts = view.getAllByRole("link", { name: "Artifacts" });
   expect(artifacts.map((link) => link.getAttribute("data-slot"))).toEqual([
     "strip-item",
@@ -433,7 +443,7 @@ function results(names: string[], nextCursor: string | null = null) {
 }
 
 function searchBox(view: ReturnType<typeof renderSidebar>) {
-  return view.getByRole("textbox", { name: "Search conversations" });
+  return view.getByRole("searchbox", { name: "Search conversations" });
 }
 
 test("two characters search the whole history on the server and page its results, never the roster", async () => {

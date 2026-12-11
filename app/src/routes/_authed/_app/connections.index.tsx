@@ -53,11 +53,13 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { mayAddApps } from "@/lib/auth/roles";
 import { useConnectApp } from "@/lib/connections/connect-app";
+import { connectFailureNotice } from "@/lib/connections/connect-failure";
 import { useOpenAppPage } from "@/lib/connections/open-app-page";
 import {
   type ConnectionRow,
   catalogueToAddRows,
   connectionRows,
+  isYours,
   needsReconnecting,
   personalConnectionRows,
 } from "@/lib/connections/rows";
@@ -71,6 +73,7 @@ import {
 import { isHeld, loadFailure } from "@/lib/load-failure";
 import { keyedLookup } from "@/lib/lookup";
 import { useManagePaths } from "@/lib/manage-paths";
+import { appNameFromKey } from "@/lib/plugins/consent-handoff";
 import { useReturnToReconnectList } from "@/lib/moves/use-moved-apps";
 import {
   addedByUrlListedOn,
@@ -141,12 +144,25 @@ export const Route = createFileRoute("/_authed/_app/connections/")({
     search: Record<string, unknown>,
   ): {
     connected?: string;
+    reason?: string;
+    code?: string;
+    app?: string;
+    ref?: string;
     authorized?: string;
     linked?: string;
     view?: "catalogue";
   } => ({
     ...(search.view === "catalogue" ? { view: "catalogue" as const } : {}),
     ...searchTextEntry("connected", search.connected),
+    /*
+     * BESIDE `?connected=failed`: which step of the sign-in failed, the app's own standard code, the
+     * app and the reference of the server's log line (lib/connections/connect-failure.ts). Codes
+     * only; the words are this build's.
+     */
+    ...searchTextEntry("reason", search.reason),
+    ...searchTextEntry("code", search.code),
+    ...searchTextEntry("app", search.app),
+    ...searchTextEntry("ref", search.ref),
     /*
      * A CHANNEL OF ITS OWN, BESIDE `?connected=` AND NEVER FOLDED INTO IT. That one is the Composio
      * OAuth callback's and carries a server key or `failed`; this one is the brokered per-action
@@ -290,7 +306,16 @@ const MARKS: ReadonlyMap<
 const markFor = (key: string) => keyedLookup(MARKS, key);
 
 function RouteComponent() {
-  const { connected: outcome, authorized, linked, view } = Route.useSearch();
+  const {
+    connected: outcome,
+    reason,
+    code,
+    app: failedApp,
+    ref,
+    authorized,
+    linked,
+    view,
+  } = Route.useSearch();
   /*
    * ALL THREE READ ONCE HERE, AND ALL THREE DROPPED FROM THE URL BELOW — not just `?linked=`.
    *
@@ -314,6 +339,7 @@ function RouteComponent() {
    */
   const [arrival] = React.useState(() => ({
     outcome,
+    failure: { reason, code, ref, app: failedApp },
     authorized,
     linked: linkedNotice(linked),
   }));
@@ -336,7 +362,16 @@ function RouteComponent() {
       return;
     }
     navigate({
-      search: ({ connected: _c, authorized: _a, linked: _l, ...rest }) => rest,
+      search: ({
+        connected: _c,
+        reason: _r,
+        code: _code,
+        app: _app,
+        ref: _ref,
+        authorized: _a,
+        linked: _l,
+        ...rest
+      }) => rest,
       replace: true,
     });
   }, [outcome, authorized, linked, navigate]);
@@ -448,6 +483,26 @@ function RouteComponent() {
     arrival.authorized,
     paths.edition,
   );
+  /*
+   * WHAT FAILED, WHEN THE SIGN-IN CAME BACK WITHOUT A CONNECTION. The app is named the way this
+   * person's own list names it; an id their list doesn't hold is never drawn, so the address can't
+   * put a name of its choosing into the sentence.
+   */
+  const connectFailure =
+    arrival.outcome === "failed"
+      ? connectFailureNotice(
+          arrival.failure,
+          arrival.failure.app
+            ? (apps.data?.find((server) => server.id === arrival.failure.app)
+                ?.title ??
+                catalogue.data?.find(
+                  (entry) => entry.key === arrival.failure.app,
+                )?.title ??
+                appNameFromKey(arrival.failure.app))
+            : null,
+          paths.edition,
+        )
+      : null;
   const query = search.trim().toLocaleLowerCase();
   const rows = personal
     ? personalConnectionRows({
@@ -470,7 +525,8 @@ function RouteComponent() {
         links: links.data ?? [],
         providers: providers.data,
       });
-  const available = rows.filter((row) => row.state === "available");
+  // Only apps nobody has added: an added one is under Your apps whatever its state (`isYours`).
+  const available = rows.filter((row) => !isYours(row));
   if (openTeam)
     available.push(
       ...catalogueToAddRows({
@@ -481,7 +537,7 @@ function RouteComponent() {
     );
   const connectionsInUse = rows.filter(
     (row) =>
-      row.state !== "available" ||
+      isYours(row) ||
       (row.mark.kind === "provider" &&
         links.data?.some((link) => link.provider === row.key)),
   );
@@ -545,10 +601,15 @@ function RouteComponent() {
        * came back to now reads "Connected", which is the same news told by the thing it is news
        * about. `?linked=` is different and says both outcomes, through `linkedNotice` below.
        */}
-      {arrival.outcome === "failed" ? (
-        <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't connect that account. Nothing was saved. Try again.
-        </p>
+      {connectFailure ? (
+        <div className="mt-4 text-sm" role="alert">
+          <p className="text-destructive">{connectFailure.text}</p>
+          {connectFailure.reference ? (
+            <p className="mt-1 text-muted-foreground text-xs tabular-nums">
+              {connectFailure.reference}
+            </p>
+          ) : null}
+        </div>
       ) : null}
       {notice ? (
         notice.tone === "error" ? (
@@ -743,8 +804,14 @@ function ConnectionGrid({
     <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
       {rows.map((row) => {
         // An app of the person's own to reconnect; a linked account (GitHub, Slack) opens its page.
+        // An app added here that you haven't connected yet, of any kind, is the same one press:
+        // its page opens with the sign-in started (or the key form, for an app that takes a key).
+        // A personal tile names its own press (`action`), which connects in place.
         const reconnects =
-          row.state === "needs_reconnect" && row.mark.kind !== "provider";
+          (row.state === "needs_reconnect" && row.mark.kind !== "provider") ||
+          (row.added === true &&
+            row.notConnected === true &&
+            row.action === undefined);
         return (
           <ConnectionItem
             key={row.key}
@@ -927,7 +994,9 @@ function ConnectionStateLabel({
       {pending
         ? PENDING_LABEL[row.action ?? "connect"]
         : state === "needs_reconnect"
-          ? "Reconnect"
+          ? row.failing
+            ? "Try again"
+            : "Reconnect"
           : ACTION_LABEL[row.action ?? "connect"]}
     </span>
   );

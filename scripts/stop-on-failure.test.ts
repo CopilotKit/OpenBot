@@ -35,6 +35,9 @@ type Workflow = {
 };
 
 const STOP = "$/.github/actions/stop-on-failure";
+/** The stop of a job that runs after a job it needs did not succeed (scripts/stop-on-failure-cascade.test.ts). */
+const STOP_IF_OWN_FAILURE =
+  "failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')";
 const CI = `${WORKFLOWS}/ci.yml`;
 const DESKTOP = `${WORKFLOWS}/desktop.yml`;
 const STOPPED = [CI, DESKTOP];
@@ -43,7 +46,7 @@ const action = yaml<{ runs: { using: string; steps: Step[] } }>(
   ".github/actions/stop-on-failure/action.yml",
 );
 const stopStep = action.runs.steps.find((step) =>
-  step.run?.includes("gh run cancel"),
+  step.run?.includes('"$GH_SH" run cancel'),
 );
 
 const allWorkflows = readdirSync(join(ROOT, WORKFLOWS))
@@ -69,7 +72,7 @@ const onLargerRunner = (job: Job) =>
 
 /** A step that waits on or cancels other runs: what a watcher does. */
 const WATCHES =
-  /\bgh run (cancel|watch)\b|\/actions\/runs\/[^\s/]+\/cancel\b|ci-stop/;
+  /\b(gh|gh\.sh"?|GH_SH"?) run (cancel|watch)\b|\/actions\/runs\/[^\s/]+\/cancel\b|ci-stop/;
 
 /**
  * Pull request workflows whose jobs may run on the larger runners. Each is a workflow of checks; a
@@ -116,17 +119,20 @@ describe("stopping at the first failure holds no runner of its own", () => {
   });
 });
 
-describe("the failing job cancels its own run", () => {
+describe("the failing job stops the pull request's checks", () => {
   for (const path of STOPPED) {
     test(`${path}: every job but verify ends by stopping its run when it fails, and may cancel`, () => {
       const workflow = yaml<Workflow>(path);
       const missing = Object.entries(workflow.jobs)
-        .filter(([id, job]) => id !== "verify" && job.steps)
+        // `app-failed` stops for the shared build it needs (scripts/stop-on-failure-cascade.test.ts).
+        .filter(
+          ([id, job]) => id !== "verify" && id !== "app-failed" && job.steps,
+        )
         .filter(([, job]) => {
           const last = job.steps?.at(-1);
           return (
             last?.uses !== STOP ||
-            last.if !== "failure()" ||
+            (last.if !== "failure()" && last.if !== STOP_IF_OWN_FAILURE) ||
             job.permissions?.actions !== "write"
           );
         })
@@ -158,7 +164,7 @@ describe("the failing job cancels its own run", () => {
     expect(action.runs.using).toBe("composite");
     for (const step of action.runs.steps)
       expect(step.if).toBe(
-        "always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
+        "!cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
       );
     expect(stopStep?.shell).toBe("bash");
     expect(stopStep?.env?.GH_TOKEN).toMatch(/^\$\{\{ github\.token \}\}$/);
@@ -168,22 +174,22 @@ describe("the failing job cancels its own run", () => {
     );
   });
 
-  test("a failure in CI stops Desktop too; a failure in Desktop stops only Desktop", () => {
-    expect(stopStep?.env?.PRIMARY).toBe(CI);
-    expect(stopStep?.env?.OTHERS).toBe(DESKTOP);
+  // Which runs a failure cancels, every workflow of the head, and that the failing job's own run is
+  // cancelled only once it ended as failed: scripts/stop-on-failure-runs.test.ts.
+  test("the stopping workflows run on a pull request", () => {
     for (const path of STOPPED)
       expect(Object.keys(yaml<Workflow>(path).on)).toContain("pull_request");
-    // Its own run last: cancelling it ends the step.
-    const script = stopStep?.run ?? "";
-    expect(script.lastIndexOf('gh run cancel "$RUN_ID"')).toBeGreaterThan(
-      script.lastIndexOf('gh run cancel "$id"'),
-    );
   });
 
   test("ci.yml: verify still runs on a cancelled run, counts a cancelled check as a failure, and names the jobs that failed", () => {
     const verify = yaml<Workflow>(CI).jobs.verify;
     expect(verify.if).toBe("always()");
-    expect(verify.permissions).toEqual({ contents: "read", actions: "read" });
+    // pull-requests: read is for the release freeze (scripts/release-refs.test.ts).
+    expect(verify.permissions).toEqual({
+      contents: "read",
+      actions: "read",
+      "pull-requests": "read",
+    });
     const step = verify.steps?.find((candidate) => candidate.run);
     const script = step?.run ?? "";
     expect(script).toContain("success|skipped) ;;");

@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -214,7 +215,7 @@ function CommentRow({
           <time
             className="shrink-0 text-muted-foreground text-xs"
             dateTime={comment.createdAt}
-            title={new Date(comment.createdAt).toLocaleString()}
+            title={formatDateTime(comment.createdAt)}
           >
             {relativeTimeShort(comment.createdAt)}
           </time>

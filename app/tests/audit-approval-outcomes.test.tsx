@@ -21,7 +21,7 @@ import { seedAuditPage } from "./seed-audit-page";
 /**
  * Settings › Activity after a Bot was asked to write two files with "Ask before making changes" on,
  * the person denied one and allowed the other, and a read of a missing file failed. The rows are
- * shaped as the server writes them (server/tests/audit-approval-outcomes.integration.test.ts).
+ * shaped as the server writes them (the server's tests).
  *
  * The page used to draw the denied write and the person's denial both as "Allowed", and the failed
  * read twice, once as "Allowed".

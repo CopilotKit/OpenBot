@@ -8,7 +8,7 @@ import { botPath } from "./bots-api";
  * Renaming a Bot on its Setup page, and the conversations named after it.
  *
  * A conversation is called by its Bot's name, which the server reads from the Bot (see
- * `conversationName` in server/src/channels/routes.ts). The sidebar and the conversation header hold
+ * `conversationName` in the server). The sidebar and the conversation header hold
  * that name in the conversation queries, so a rename that refetched only the Bots left both saying
  * the old name until the page was reloaded. Driven through a real `MutationObserver`, so React Query
  * decides which callbacks run.

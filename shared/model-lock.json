@@ -16,26 +16,23 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.5-flash",
@@ -43,7 +40,6 @@
             "gemini-3.6-flash",
             "gemini-3.7-flash",
             "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-flash-latest",
@@ -51,7 +47,11 @@
             "gemini-pro-latest"
           ],
           "refused": {
+            "gemini-2.5-flash": "Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-2.5-flash-lite": "litellm.NotFoundError: NotFoundError: OpenAIException - Error code: 404 - [{'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).', 'status': 'NOT_...",
+            "gemini-2.5-pro": "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-3.1-flash-lite-preview": "This model has been retired, by its provider's catalogue (2026-05-25): shutdown: May 25, 2026; replacement: `gemini-3.1-flash-lite`",
+            "gemini-4-argon": "This model is no longer available to new users, by its provider's catalogue: countTokens 404: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-omni-1.1-flash": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'This model only supports Interactions API.', 'status': 'INVALID_ARGUMENT'}}]",
             "gemini-omni-1.2-flash": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'This model only supports Interactions API.', 'status': 'INVALID_ARGUMENT'}}]",
             "gemma-4-26b-a4b-it": "answered with its reasoning in the reply text: <thought>The user wants me to reply with a single word: \"OK\". I should follow the instruction exactly.</thought>OK",
@@ -64,10 +64,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -86,11 +82,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -108,26 +109,23 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.5-flash",
@@ -135,7 +133,6 @@
             "gemini-3.6-flash",
             "gemini-3.7-flash",
             "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-flash-latest",
@@ -143,6 +140,10 @@
             "gemini-pro-latest"
           ],
           "refused": {
+            "gemini-2.5-flash": "Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-2.5-pro": "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-3.1-flash-lite-preview": "This model has been retired, by its provider's catalogue (2026-05-25): shutdown: May 25, 2026; replacement: `gemini-3.1-flash-lite`",
+            "gemini-4-argon": "This model is no longer available to new users, by its provider's catalogue: countTokens 404: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-omni-1.1-flash": "BadRequestError('Error code: 400')",
             "gemini-omni-1.2-flash": "BadRequestError('Error code: 400')",
             "gemma-4-26b-a4b-it": "answered with its reasoning in the reply text: <thought>The user wants me to reply with the single word \"OK\". I should comply with the instruction.</thought>OK",
@@ -155,10 +156,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -177,11 +174,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -199,18 +201,18 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [],
@@ -247,10 +249,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -269,11 +267,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -284,11 +287,8 @@
       "providers": {
         "google": {
           "verified": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.5-flash",
@@ -296,7 +296,6 @@
             "gemini-3.6-flash",
             "gemini-3.7-flash",
             "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-flash-latest",
@@ -304,7 +303,11 @@
             "gemini-pro-latest"
           ],
           "refused": {
+            "gemini-2.5-flash": "Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-2.5-flash-lite": "AntigravityExecutionError: Agent execution terminated due to error. (\"agent executor error: Error 404, Message: This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)., Status: NOT_FOU...",
+            "gemini-2.5-pro": "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-3.1-flash-lite-preview": "This model has been retired, by its provider's catalogue (2026-05-25): shutdown: May 25, 2026; replacement: `gemini-3.1-flash-lite`",
+            "gemini-4-argon": "This model is no longer available to new users, by its provider's catalogue: countTokens 404: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-omni-1.1-flash": "AntigravityExecutionError: Agent execution terminated due to error. (\"agent executor error: Error 400, Message: This model only supports Interactions API., Status: INVALID_ARGUMENT, Details: []: Error 400, Message: This model only supports Interactions API., Status: INVALID_ARGUMENT, Details: []\") (HTTP 400)",
             "gemini-omni-1.2-flash": "AntigravityExecutionError: Agent execution terminated due to error. (\"agent executor error: Error 400, Message: This model only supports Interactions API., Status: INVALID_ARGUMENT, Details: []: Error 400, Message: This model only supports Interactions API., Status: INVALID_ARGUMENT, Details: []\") (HTTP 400)"
           }
@@ -325,24 +328,25 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         }
       }
     },
     "agent-crewai": {
       "clients": {
-        "crewai": "1.15.41",
+        "ag-ui-crewai": "1.0.0",
+        "crewai": "1.15.49",
         "litellm": "1.105.7",
         "openai": "2.54.0"
       },
@@ -354,26 +358,23 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.5-flash",
@@ -381,7 +382,6 @@
             "gemini-3.6-flash",
             "gemini-3.7-flash",
             "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-flash-latest",
@@ -389,7 +389,11 @@
             "gemini-pro-latest"
           ],
           "refused": {
+            "gemini-2.5-flash": "Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-2.5-flash-lite": "thread=model-compat-811af2816788 run=run-811af2816788: CrewAI flow failed; see server logs",
+            "gemini-2.5-pro": "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-3.1-flash-lite-preview": "This model has been retired, by its provider's catalogue (2026-05-25): shutdown: May 25, 2026; replacement: `gemini-3.1-flash-lite`",
+            "gemini-4-argon": "This model is no longer available to new users, by its provider's catalogue: countTokens 404: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-decision-1": "thread=model-compat-53e7cc2c2ba7 run=run-53e7cc2c2ba7: CrewAI flow failed; see server logs",
             "gemini-omni-1.1-flash": "thread=model-compat-bb5958474292 run=run-bb5958474292: CrewAI flow failed; see server logs",
             "gemini-omni-1.2-flash": "thread=model-compat-d99e32be6322 run=run-d99e32be6322: CrewAI flow failed; see server logs",
@@ -403,10 +407,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -425,11 +425,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -442,7 +447,7 @@
         "langchain-anthropic": "1.7.10",
         "langchain-core": "1.8.2",
         "langchain-google-genai": "4.4.3",
-        "langchain-openai": "1.8.1",
+        "langchain-openai": "1.8.3",
         "langgraph": "1.2.22",
         "openai": "3.55.0"
       },
@@ -454,18 +459,18 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "chatgpt": {
           "verified": [
@@ -485,11 +490,8 @@
         },
         "google": {
           "verified": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.5-flash",
@@ -497,7 +499,6 @@
             "gemini-3.6-flash",
             "gemini-3.7-flash",
             "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-flash-latest",
@@ -505,6 +506,10 @@
             "gemini-pro-latest"
           ],
           "refused": {
+            "gemini-2.5-flash": "Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-2.5-pro": "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-3.1-flash-lite-preview": "This model has been retired, by its provider's catalogue (2026-05-25): shutdown: May 25, 2026; replacement: `gemini-3.1-flash-lite`",
+            "gemini-4-argon": "This model is no longer available to new users, by its provider's catalogue: countTokens 404: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-omni-1.1-flash": "Error code: 400",
             "gemini-omni-1.2-flash": "Error code: 400",
             "gemma-4-26b-a4b-it": "answered with its reasoning in the reply text: <thought>The user wants a single-word response: \"OK\". This is a direct instruction to follow a specific format. Plan: 1. Acknowledge the instruction. 2. Output ...",
@@ -517,10 +522,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -539,11 +540,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -566,26 +572,23 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.5-flash",
@@ -593,7 +596,6 @@
             "gemini-3.6-flash",
             "gemini-3.7-flash",
             "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-flash-latest",
@@ -601,7 +603,11 @@
             "gemini-pro-latest"
           ],
           "refused": {
+            "gemini-2.5-flash": "Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-2.5-flash-lite": "Error code: 404 - [{\"error\":{\"code\":404,\"message\":\"This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).\",\"status\":\"NOT_FOUND\"}}] Troubleshooting URL: https://docs.langchain.com/oss/...",
+            "gemini-2.5-pro": "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-3.1-flash-lite-preview": "This model has been retired, by its provider's catalogue (2026-05-25): shutdown: May 25, 2026; replacement: `gemini-3.1-flash-lite`",
+            "gemini-4-argon": "This model is no longer available to new users, by its provider's catalogue: countTokens 404: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-omni-1.1-flash": "Error code: 400 - [{\"error\":{\"code\":400,\"message\":\"This model only supports Interactions API.\",\"status\":\"INVALID_ARGUMENT\"}}]",
             "gemini-omni-1.2-flash": "Error code: 400 - [{\"error\":{\"code\":400,\"message\":\"This model only supports Interactions API.\",\"status\":\"INVALID_ARGUMENT\"}}]",
             "gemma-4-26b-a4b-it": "answered with its reasoning in the reply text: <thought>The user wants me to reply with a single word: \"OK\". This is a direct instruction for a specific output. I should comply.</thought>OK",
@@ -614,10 +620,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -636,11 +638,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -659,26 +666,23 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.5-flash",
@@ -686,7 +690,6 @@
             "gemini-3.6-flash",
             "gemini-3.7-flash",
             "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-flash-latest",
@@ -694,7 +697,11 @@
             "gemini-pro-latest"
           ],
           "refused": {
+            "gemini-2.5-flash": "Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-2.5-flash-lite": "Agent error: Error code: 404 - [{'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).', 'status': 'NOT_FOUND'}}]",
+            "gemini-2.5-pro": "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-3.1-flash-lite-preview": "This model has been retired, by its provider's catalogue (2026-05-25): shutdown: May 25, 2026; replacement: `gemini-3.1-flash-lite`",
+            "gemini-4-argon": "This model is no longer available to new users, by its provider's catalogue: countTokens 404: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-omni-1.1-flash": "Agent error: Error code: 400 - [{'error': {'code': 400, 'message': 'This model only supports Interactions API.', 'status': 'INVALID_ARGUMENT'}}]",
             "gemini-omni-1.2-flash": "Agent error: Error code: 400 - [{'error': {'code': 400, 'message': 'This model only supports Interactions API.', 'status': 'INVALID_ARGUMENT'}}]",
             "gemma-4-26b-a4b-it": "answered with its reasoning in the reply text: <thought>The user wants me to reply with the single word \"OK\". I should comply with this instruction.</thought>OK",
@@ -707,10 +714,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -729,11 +732,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -751,26 +759,23 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.5-flash",
@@ -778,7 +783,6 @@
             "gemini-3.6-flash",
             "gemini-3.7-flash",
             "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-flash-latest",
@@ -786,7 +790,11 @@
             "gemini-pro-latest"
           ],
           "refused": {
+            "gemini-2.5-flash": "Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-2.5-flash-lite": "litellm.NotFoundError: NotFoundError: OpenAIException - Error code: 404 - [{'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).', 'status': 'NOT_...",
+            "gemini-2.5-pro": "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-3.1-flash-lite-preview": "This model has been retired, by its provider's catalogue (2026-05-25): shutdown: May 25, 2026; replacement: `gemini-3.1-flash-lite`",
+            "gemini-4-argon": "This model is no longer available to new users, by its provider's catalogue: countTokens 404: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-omni-1.1-flash": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'This model only supports Interactions API.', 'status': 'INVALID_ARGUMENT'}}]",
             "gemini-omni-1.2-flash": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'This model only supports Interactions API.', 'status': 'INVALID_ARGUMENT'}}]",
             "gemma-4-26b-a4b-it": "answered with its reasoning in the reply text: <thought>The user wants me to reply with the single word \"OK\". I should comply with this instruction.</thought>OK",
@@ -799,10 +807,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -821,11 +825,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -843,26 +852,23 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.5-flash",
@@ -870,7 +876,6 @@
             "gemini-3.6-flash",
             "gemini-3.7-flash",
             "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-flash-latest",
@@ -878,7 +883,11 @@
             "gemini-pro-latest"
           ],
           "refused": {
+            "gemini-2.5-flash": "Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-2.5-flash-lite": "HTTP 500: Not Found",
+            "gemini-2.5-pro": "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-3.1-flash-lite-preview": "This model has been retired, by its provider's catalogue (2026-05-25): shutdown: May 25, 2026; replacement: `gemini-3.1-flash-lite`",
+            "gemini-4-argon": "This model is no longer available to new users, by its provider's catalogue: countTokens 404: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-decision-1": "HTTP 500: Not Found; logged: stack: \"AI_APICallError: Not Found\\n at <anonymous> (/app/.mastra/output/node_modules/@ai-sdk/provider-utils/dist/index.js:4216:15)\\n at async <anonymous> (/app/.mastra/output/node_modules/@ai-sdk/provider-utils/dist/index.js:3618:30)\\n at async <anonymous> (/app/.mastra/output/node_modules/@ai-sdk/...",
             "gemini-omni-1.1-flash": "HTTP 500: Bad Request; logged: stack: \"AI_APICallError: Bad Request\\n at <anonymous> (/app/.mastra/output/node_modules/@ai-sdk/provider-utils/dist/index.js:4216:15)\\n at async <anonymous> (/app/.mastra/output/node_modules/@ai-sdk/provider-utils/dist/index.js:3618:30)\\n at async <anonymous> (/app/.mastra/output/node_modules/@ai-sd...",
             "gemini-omni-1.2-flash": "HTTP 500: Bad Request; logged: stack: \"AI_APICallError: Bad Request\\n at <anonymous> (/app/.mastra/output/node_modules/@ai-sdk/provider-utils/dist/index.js:4216:15)\\n at async <anonymous> (/app/.mastra/output/node_modules/@ai-sdk/provider-utils/dist/index.js:3618:30)\\n at async <anonymous> (/app/.mastra/output/node_modules/@ai-sd...",
@@ -892,10 +901,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -914,11 +919,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -936,18 +946,18 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [],
@@ -984,10 +994,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -1006,11 +1012,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -1029,18 +1040,18 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [],
@@ -1077,10 +1088,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -1099,11 +1106,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -1121,26 +1133,23 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
-            "claude-sonnet-4-5-20250929",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.5-flash",
@@ -1148,7 +1157,6 @@
             "gemini-3.6-flash",
             "gemini-3.7-flash",
             "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-flash-latest",
@@ -1156,7 +1164,11 @@
             "gemini-pro-latest"
           ],
           "refused": {
+            "gemini-2.5-flash": "Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-2.5-flash-lite": "litellm.NotFoundError: NotFoundError: OpenAIException - Error code: 404 - [{'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).', 'status': 'NOT_...",
+            "gemini-2.5-pro": "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-3.1-flash-lite-preview": "This model has been retired, by its provider's catalogue (2026-05-25): shutdown: May 25, 2026; replacement: `gemini-3.1-flash-lite`",
+            "gemini-4-argon": "This model is no longer available to new users, by its provider's catalogue: countTokens 404: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-omni-1.1-flash": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'This model only supports Interactions API.', 'status': 'INVALID_ARGUMENT'}}]",
             "gemini-omni-1.2-flash": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'This model only supports Interactions API.', 'status': 'INVALID_ARGUMENT'}}]",
             "gemma-4-26b-a4b-it": "answered with its reasoning in the reply text: <thought>The user wants a single-word response: \"OK\". No tools are needed. Compliance with the constraint is required.</thought>OK",
@@ -1169,10 +1181,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -1191,11 +1199,16 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     },
@@ -1214,7 +1227,6 @@
             "claude-fable-5-2",
             "claude-haiku-4-5-20251001",
             "claude-haiku-5-5",
-            "claude-opus-4-5-20251101",
             "claude-opus-4-6",
             "claude-opus-4-7",
             "claude-opus-4-8",
@@ -1224,15 +1236,14 @@
             "claude-sonnet-5",
             "claude-sonnet-5-5"
           ],
-          "refused": {}
+          "refused": {
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+          }
         },
         "google": {
           "verified": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite",
-            "gemini-3.1-flash-lite-preview",
             "gemini-3.1-pro-preview",
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.5-flash",
@@ -1240,7 +1251,6 @@
             "gemini-3.6-flash",
             "gemini-3.7-flash",
             "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
             "gemini-4-neon",
@@ -1250,7 +1260,11 @@
             "gemma-4-26b-a4b-it"
           ],
           "refused": {
+            "gemini-2.5-flash": "Error code: 404 - This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-2.5-flash-lite": "litellm.NotFoundError: NotFoundError: OpenAIException - Error code: 404 - [{'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).', 'status': 'NOT_...",
+            "gemini-2.5-pro": "Error code: 404 - This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+            "gemini-3.1-flash-lite-preview": "This model has been retired, by its provider's catalogue (2026-05-25): shutdown: May 25, 2026; replacement: `gemini-3.1-flash-lite`",
+            "gemini-4-argon": "This model is no longer available to new users, by its provider's catalogue: countTokens 404: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
             "gemini-omni-1.1-flash": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'This model only supports Interactions API.', 'status': 'INVALID_ARGUMENT'}}]",
             "gemini-omni-1.2-flash": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'This model only supports Interactions API.', 'status': 'INVALID_ARGUMENT'}}]",
             "gemini-omni-flash-preview": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'This model only supports Interactions API.', 'status': 'INVALID_ARGUMENT'}}]",
@@ -1264,10 +1278,6 @@
             "gpt-4.1-mini",
             "gpt-4o",
             "gpt-4o-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
             "gpt-5.1",
             "gpt-5.2",
             "gpt-5.2-pro",
@@ -1290,11 +1300,16 @@
             "gpt-6.2-astra",
             "gpt-6.2-astra-healthcare",
             "gpt-6.2-sol",
-            "gpt-6.2-sol-healthcare",
-            "o3",
-            "o3-pro"
+            "gpt-6.2-sol-healthcare"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+          }
         }
       }
     }

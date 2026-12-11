@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,9 @@ import {
   localCliEntrypoint,
   runLocalIntelligenceCli,
 } from "./local-intelligence-cli";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (106 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 async function fixture(
   run: (

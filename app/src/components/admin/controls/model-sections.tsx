@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
@@ -43,6 +44,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { describeConnection } from "@/lib/ai-connection/describe";
@@ -95,7 +97,7 @@ const SOURCE_VENDORS: Partial<Record<ModelSource, string>> = {
   openai: "openai",
   anthropic: "anthropic",
   google: "google",
-  xai: "xai",
+  // xAI's models have no mark: SpaceXSI gives none for this use (shared/ai-provider-brands.ts).
   chatgpt: "openai",
   claude: "claude",
 };
@@ -726,7 +728,7 @@ export function AllowedModelsDialog({
          */}
         {/* Nothing listed and nothing added yet: nothing to search. */}
         {listsModels || selected.length > 0 ? (
-          <Input
+          <SearchInput
             aria-label="Search models"
             className="mt-4 shrink-0"
             onChange={(event) => setSearch(event.target.value)}
@@ -942,7 +944,7 @@ export function ModelUsageSection({ team }: { team: boolean }) {
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-sm">
-                    {new Date(row.lastUsedAt).toLocaleDateString()}
+                    {formatDate(row.lastUsedAt)}
                   </span>
                 </ItemActions>
               </Item>

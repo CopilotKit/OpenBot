@@ -295,6 +295,12 @@ describe("only full-ci starts a CI replacement; any other label preserves the ac
         concurrency(file, pullRequest(file, 101, "same-push"))?.group,
       );
       expect(concurrency(file, label)?.cancel).toBe(true);
+      // release-blocker replaces the run too, so the blocking run starts over at once.
+      const blocker = pullRequest(file, 101, "same-push", {
+        action: "labeled",
+        label: "release-blocker",
+      });
+      expect(concurrency(file, blocker)?.cancel).toBe(true);
       // Any other label (a reviewer's `windows-signing`, a release PR's `release`) waits for the
       // run in progress in the same group instead of cancelling it, then finds its checks passed.
       const other = pullRequest(file, 101, "same-push", {

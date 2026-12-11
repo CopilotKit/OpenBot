@@ -16,6 +16,7 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { inBackground } from "@/lib/in-background";
+import { modelKeys } from "@/lib/models/queries";
 import { settingsKeys } from "@/lib/settings/queries";
 import { noteBusyHere } from "./held-busy";
 import {
@@ -290,6 +291,14 @@ export function changeChannelBotMutationOptions(queryClient: QueryClient) {
         refreshRoster(queryClient),
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
         queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
+        /*
+         * The new Bot's default is the conversation's now (the server keeps it with the Bot), so
+         * the picker reads it again rather than go on showing the old Bot's default, keyed as it is by
+         * the conversation, which a change of Bot keeps.
+         */
+        queryClient.invalidateQueries({
+          queryKey: modelKeys.conversation(channelId),
+        }),
       );
     },
   });

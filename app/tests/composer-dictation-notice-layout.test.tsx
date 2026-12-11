@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * The microphone's notice never moves the message box and never lands on anything. Home centres the
@@ -106,7 +107,7 @@ if (asked) ({ script, browser } = await ready());
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Every class the page uses now, so the stylesheet covers the notice once it shows. */
 async function style(page: Page) {

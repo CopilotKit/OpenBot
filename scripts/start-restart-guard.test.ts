@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+// ci-reads: none (the fake docker's log the test writes itself)
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmod,
   mkdir,
@@ -9,6 +10,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /** One setting from the file the server's container was handed, as Compose reads it. */
 function serverSetting(file: string, name: string): string | undefined {
@@ -122,6 +126,10 @@ async function runStart({
     join(scripts, "processes.sh"),
     await readFile("scripts/processes.sh"),
   );
+  await writeFile(
+    join(scripts, "stack-own.sh"),
+    await readFile("scripts/stack-own.sh"),
+  );
   // What the server's container is handed, written by the real script.
   await writeFile(
     join(scripts, "server-env.ts"),
@@ -182,7 +190,24 @@ exit 1
   );
   await writeExecutable(
     join(fakeBin, "lsof"),
-    `#!/usr/bin/env bash\nif [[ "$*" == *"-d cwd"* ]]; then\n  printf 'p888\\nn/another/openbot\\n'\nelse\n  echo "p123"; echo "cbun"; echo "n*:3001"\nfi\n`,
+    // What holds a port is a `bun` an earlier start of this checkout ran (pid TEST_HOLDER_PID,
+    // or 123), running from the checkout. A process the test names in TEST_OTHER_PID runs from
+    // another checkout. Every call is made from the checkout, so its own directory is the checkout.
+    `#!/usr/bin/env bash
+if [[ "$*" == *"-d cwd"* ]]; then
+  pid=""
+  while [ $# -gt 0 ]; do [ "$1" = -p ] && pid="$2"; shift; done
+  if [ -n "\${TEST_OTHER_PID:-}" ] && [ "$pid" = "$TEST_OTHER_PID" ]; then
+    printf 'p%s\\nn/another/openbot\\n' "$pid"
+  else
+    printf 'p%s\\nn%s\\n' "$pid" "$(pwd -P)"
+  fi
+elif [[ " $* " == *" -t "* ]]; then
+  echo "\${TEST_HOLDER_PID:-123}"
+else
+  echo "p\${TEST_HOLDER_PID:-123}"; echo "cbun"; echo "n*:3001"
+fi
+`,
   );
   await writeExecutable(
     join(fakeBin, "curl"),
@@ -252,7 +277,7 @@ exit 0
   );
   await writeExecutable(
     join(fakeBin, "pgrep"),
-    `#!/usr/bin/env bash\n${otherWorker ? "echo 888" : ""}\nexit 0\n`,
+    `#!/usr/bin/env bash\n${otherWorker ? "echo 888" : ""}\nfor pid in \${TEST_PGREP_PIDS:-}; do echo "$pid"; done\nexit 0\n`,
   );
   await writeExecutable(
     join(fakeBin, "pkill"),
@@ -356,20 +381,63 @@ describe("start.sh and a server an earlier start ran on the host", () => {
    * OpenBot: a server and its routine worker left running on the host by a start from before the
    * server ran in a container. They are stopped by the commands they were started with, so the
    * container can have the port, and then the container is started.
+   *
+   * Only this checkout's. The same command lines run from other checkouts on the same machine (a
+   * worktree's, another repository's stack), and `pkill -f` by those command lines stopped
+   * every one of them: one builder's start killed another's server mid-test. Real processes here,
+   * which the faked `pgrep` names for every pattern and the faked `lsof` places in this checkout or
+   * in another.
    */
-  test("stops it and its worker, then starts the server's container", async () => {
-    const result = await runStart();
+  test("stops this checkout's, leaves another checkout's running, then starts the server's container", async () => {
+    const sleep = Bun.which("sleep") as string;
+    const own = Bun.spawn({ cmd: [sleep, "300"], stdout: "ignore" });
+    const other = Bun.spawn({ cmd: [sleep, "300"], stdout: "ignore" });
+    try {
+      const result = await runStart({
+        processEnvironment: {
+          TEST_HOLDER_PID: String(own.pid),
+          TEST_OTHER_PID: String(other.pid),
+          TEST_PGREP_PIDS: `${own.pid} ${other.pid}`,
+        },
+      });
 
-    expect({ exitCode: result.exitCode, stderr: result.stderr }).toEqual({
-      exitCode: 0,
-      stderr: "",
-    });
-    expect(result.pkillLog).toContain(
-      "bun --env-file=../.env src/production-entry.ts",
-    );
-    expect(result.pkillLog).toContain("bun --env-file=../.env src/index.ts");
-    expect(result.pkillLog).toContain("bun worker/src/index.ts");
-    expect(result.dockerLog).toContain("compose up -d --no-deps server tool=");
+      expect({ exitCode: result.exitCode, stderr: result.stderr }).toEqual({
+        exitCode: 0,
+        stderr: "",
+      });
+      expect(await own.exited).not.toBeNull();
+      expect(other.killed || other.exitCode !== null).toBe(false);
+      expect(result.pkillLog).toBe("");
+      expect(result.dockerLog).toContain(
+        "compose up -d --no-deps server tool=",
+      );
+    } finally {
+      own.kill("SIGKILL");
+      other.kill("SIGKILL");
+    }
+  });
+
+  test("leaves another checkout's server on the port alone, and says whose it is", async () => {
+    const sleep = Bun.which("sleep") as string;
+    const other = Bun.spawn({ cmd: [sleep, "300"], stdout: "ignore" });
+    try {
+      const result = await runStart({
+        processEnvironment: {
+          TEST_HOLDER_PID: String(other.pid),
+          TEST_OTHER_PID: String(other.pid),
+          TEST_PGREP_PIDS: String(other.pid),
+        },
+      });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        "held by another checkout's OpenBot, running from /another/openbot",
+      );
+      expect(other.exitCode).toBeNull();
+      expect(result.dockerLog).not.toContain("compose up -d --no-deps server");
+    } finally {
+      other.kill("SIGKILL");
+    }
   });
 });
 
@@ -523,7 +591,15 @@ describe("start.sh and the browser's way to an Intelligence gateway on this mach
     // The first `docker compose config` on a CI runner takes six to seven seconds, past bun's five.
   }, 30_000);
 
-  test.each([
+  test.each<
+    [
+      string,
+      {
+        settings?: Record<string, string>;
+        processEnvironment?: Record<string, string>;
+      },
+    ]
+  >([
     ["in .env", { settings: { OPENBOT_PUBLIC_URL: "http://127.0.0.1:3010" } }],
     [
       "in the environment",
@@ -550,7 +626,7 @@ describe("start.sh and the browser's way to an Intelligence gateway on this mach
 
   test("an Intelligence somewhere else is reached at its own address, public URL or not", async () => {
     for (const settings of [
-      {},
+      {} as Record<string, string>,
       { OPENBOT_PUBLIC_URL: "https://openbot.example.com" },
     ]) {
       const result = await runStart({

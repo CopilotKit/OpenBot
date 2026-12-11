@@ -7,7 +7,14 @@
  *
  * Needs bash, curl, zip and unzip, so it runs wherever the desktop scripts' tests do.
  */
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -22,6 +29,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (8,132 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(45_000);
 
 const script = join(import.meta.dir, "prefetch-tauri-tools.sh");
 const temps: string[] = [];
@@ -289,6 +299,26 @@ test(
     for (const seen of from("api")) {
       expect(seen.accept).toBe("application/octet-stream");
       expect(seen.auth).toBe("Bearer stand-in-token");
+    }
+  },
+  retrying,
+);
+
+// A Windows path from $RUNNER_TEMP (`D:\a\_temp/tauri-tools`) has backslashes, and sha256sum and
+// shasum print a `\` before the hash of such a file, so every pinned file "mismatched" its own hash
+// on the runner image smoke run's Windows legs. A backslash in a POSIX name does the same here.
+test(
+  "a tools directory whose path holds a backslash still checks each file against its pin",
+  async () => {
+    for (const platform of ["windows", "linux"]) {
+      answers = { api: ["serve"], github: [504], raw: ["serve"] };
+      requests = [];
+      const tools = join(temp(), "D:\\a\\_temp", "tauri-tools");
+      const result = await run(platform, tools);
+      expect(result.output).not.toContain("served a file with sha256");
+      expect(result.status).toBe(0);
+      if (platform === "windows") expectNsisLaidOut(tools);
+      else expectLinuxLaidOut(tools);
     }
   },
   retrying,

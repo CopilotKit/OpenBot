@@ -302,6 +302,7 @@ is actually on screen. The root was once 15px, and every constant taken from the
 | A bordered `bg-card` box drawn by hand that is not a list of rows | A card of its own, which drifts from every other card | `Card` from `components/ui/card.tsx` |
 | A corner, shadow or text size in brackets (`rounded-[20px]`, `shadow-[…]`, `text-[13px]`) | A look of its own that no token reaches | The rules in `docs/app-guidelines.md`, "The look" |
 | A `dark:` color class | A color that only one theme gets right | A token: it carries both values |
+| An app's action shown by `tool.name`, a `ref` or a slug (`GITHUB_LIST_…`, `mcp__…`), or a `<Select>` of an app's actions | A person reads an API's identifiers, in a list that can run to hundreds (FOUND IN DOGFOODING, 9 Dec 2026: Memory's Add source) | Name it with `toolInWords` and its first sentence as the line under it; a list a person picks from is a `Combobox` with search (`toolMatches`), tested with a recorded real catalogue, never two fake tools |
 
 ## Error Handling
 

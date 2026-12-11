@@ -1,0 +1,12 @@
+# Run by scripts/flaky-tests-runners.test.ts through `cargo test`, never by the desktop's suite: a
+# crate of its own with no dependencies, built offline.
+[package]
+name = "flaky_tests_fixture"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[workspace]

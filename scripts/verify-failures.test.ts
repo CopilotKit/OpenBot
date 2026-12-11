@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   mkdtempSync,
@@ -8,6 +8,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (49 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 // verify names what failed, on the job and at the top of the run's summary. A pull request's run
 // stops at its first failure (.github/actions/stop-on-failure), and GitHub records the job that
@@ -52,12 +55,14 @@ function verify(results: string, fixture?: string) {
       HOME: process.env.HOME ?? work,
       RESULTS: results,
       CHANGES: "success",
-      QUEUE_RUN: "",
       REPOSITORY: "CopilotKit/OpenBot",
       RUN_ID: "1",
       RUN_ATTEMPT: "1",
       NAME_FAILURES: step?.env?.NAME_FAILURES ?? "",
       GITHUB_STEP_SUMMARY: summary,
+      // The step's gh retry, with no wait between its tries.
+      GH_FIRST_DELAY: "0",
+      GH_RATE_LIMIT_DELAY: "0",
       ...(fixture ? { FAKE_JOBS: join(FIXTURES, fixture) } : {}),
     },
     stdout: "pipe",
@@ -91,6 +96,21 @@ describe("verify names what failed", () => {
     );
   });
 
+  // Stop a run (.github/workflows/stop-run.yml) cancels the run once the failed job ended, so that
+  // job is recorded as failed and only the jobs it stopped as cancelled. The same run as above, as
+  // it is recorded now.
+  test("the job that stopped the run, recorded as failed, is named the same way", () => {
+    const run = verify(
+      "success cancelled cancelled cancelled success cancelled cancelled cancelled cancelled failure skipped cancelled cancelled cancelled cancelled cancelled skipped skipped",
+      "lint-failed-the-rest-stopped.json",
+    );
+    expect(run.code).toBe(1);
+    expect(run.errors).toEqual([
+      'Stopped the run: format, lint, types failed at "Run bun run lint". Its log shows why; the jobs it stopped are marked cancelled.',
+      "A required check reported cancelled",
+    ]);
+  });
+
   test("a stop by the last job to run is named the same way", () => {
     const run = verify(
       "success cancelled success success skipped success success success success success skipped success skipped skipped skipped success skipped skipped",
@@ -122,7 +142,7 @@ describe("verify names what failed", () => {
     );
     expect(run.code).toBe(1);
     expect(run.errors).toEqual([
-      "No job failed: the run was cancelled from outside it, by a newer push, the merge queue or a person.",
+      "No job failed: the run was cancelled from outside it, by a failure in another of the pull request's checks, a newer push or a person.",
       "A required check reported cancelled",
     ]);
   });

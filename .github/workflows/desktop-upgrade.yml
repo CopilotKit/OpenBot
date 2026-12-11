@@ -18,6 +18,8 @@ name: Desktop upgrade
 # engine; Windows and macOS runners have none that runs Linux containers.
 on:
   pull_request:
+    # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "desktop/src-tauri/**"
       - "desktop/scripts/upgrade-legs.ts"
@@ -42,7 +44,7 @@ jobs:
   legs:
     name: releases to upgrade from
     if: github.event_name != 'pull_request'
-    runs-on: openbot-ubuntu-16core
+    runs-on: depot-ubuntu-24.04-16
     timeout-minutes: 5
     outputs:
       releases: ${{ steps.legs.outputs.releases }}
@@ -58,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+          bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
           releases="$(bun desktop/scripts/upgrade-legs.ts window --releases "$RUNNER_TEMP/releases.json")"
           echo "Upgrading from (window): $releases"
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
@@ -67,10 +69,18 @@ jobs:
     name: upgrade from ${{ matrix.release }}
     needs: legs
     # `legs` is skipped on a pull request, so this runs unless the run was cancelled.
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.legs.result == 'success' && needs.legs.outputs.releases != '[]')) }}
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    permissions:
+      contents: read
+      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
+      actions: write
+    if: ${{ !cancelled() && !github.event.pull_request.draft && (github.event_name == 'pull_request' || (needs.legs.result == 'success' && needs.legs.outputs.releases != '[]')) }}
+    # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
+    # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
+    runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
     timeout-minutes: 30 # usually about 3 minutes (.github/ci-budgets.json holds every job to 30)
     strategy:
+      # A pull request holds at most 16 of the 16-core pool at once (scripts/runner-class.test.ts).
+      max-parallel: ${{ github.event_name == 'pull_request' && 16 || 256 }}
       fail-fast: false
       matrix:
         release: ${{ fromJSON(github.event_name == 'pull_request' && '["previous"]' || needs.legs.outputs.releases) }}
@@ -82,6 +92,11 @@ jobs:
         with:
           ref: ${{ env.COMMIT }}
           persist-credentials: false
+      # A run that starts after the pull request's head already failed elsewhere stops here
+      # (.github/actions/stop-on-failure).
+      - uses: $/.github/actions/stop-on-failure
+        with:
+          at: start
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: matrix.release == 'previous'
         with:
@@ -96,15 +111,24 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RELEASE" = previous ]; then
-            gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+            bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
             RELEASE="$(bun desktop/scripts/upgrade-legs.ts previous --releases "$RUNNER_TEMP/releases.json" | jq -r '.[0] // empty')"
           fi
           echo "Upgrading from: ${RELEASE:-no earlier release, nothing to upgrade}"
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
+      # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
+      - name: Rust stable
         if: steps.from.outputs.release != ''
-        with:
-          toolchain: stable
+        shell: bash
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: "1"
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.from.outputs.release != ''
         with:
@@ -139,3 +163,10 @@ jobs:
           set -euo pipefail
           export OPENBOT_UPGRADE_TO_IMAGES="$RUNNER_TEMP/container-images.json"
           cargo test --locked --lib upgrade::real_release -- --ignored --test-threads=1 --nocapture
+      # On a failure of its own, stops the pull request's checks at once
+      # (.github/actions/stop-on-failure). It runs after `legs` did not succeed too (off a pull
+      # request), and failure() counts that: no failure of this head's.
+      - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4

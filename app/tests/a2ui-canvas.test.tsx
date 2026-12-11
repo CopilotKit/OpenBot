@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page } from "playwright-core";
+import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { CANVAS_DESCRIPTION } from "@/components/channels/canvas";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -131,7 +132,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page: CopilotKit's stylesheet, then the app's. */
 async function style(page: Page) {
@@ -482,6 +483,43 @@ const canvasButton = (page: Page) =>
   page
     .locator('[data-slot="conversation-header"]')
     .getByRole("button", { name: /^(Open|Close) canvas$/ });
+
+const WIDE = { width: 1440, height: 900 };
+
+/** The line between the conversation and the canvas, as a window splitter is found. */
+const resizeLine = (page: Page) =>
+  page.getByRole("separator", { name: "Resize the panel" });
+
+/** The conversation's width, the canvas's, and the drawn chart's in it, as laid out. */
+function sides(page: Page) {
+  return page.evaluate(() => {
+    const width = (selector: string) =>
+      Math.round(
+        document.querySelector(selector)?.getBoundingClientRect().width ?? 0,
+      );
+    return {
+      conversation: width('[data-slot="conversation-header"]'),
+      canvas: width('[data-slot="detail-pane"]'),
+      chart: width('[data-slot="canvas"] .recharts-surface'),
+    };
+  });
+}
+
+async function middleOf(line: Locator) {
+  const box = await line.boundingBox();
+  if (!box) throw new Error("no line to drag");
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** Drags the line by `by` pixels (to the left is negative, and widens the canvas) and lets go. */
+async function dragBy(page: Page, line: Locator, by: number) {
+  const from = await middleOf(line);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + by, from.y, { steps: 8 });
+  await page.mouse.up();
+  await settle(page);
+}
 
 async function idle(page: Page) {
   await page.waitForFunction(
@@ -960,7 +998,139 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         await page.close();
       }
     }, 120_000);
+
+    /*
+     * David, 9 Dec 2026: with the canvas open beside a conversation, a person drags the line between them to make it
+     * wider or narrower, and everything reflows as they drag. The canvas here holds a Bot's drawn answer (a chart and
+     * a table, A2UI), so the drag passes over it and the chart redraws at the new width.
+     */
+    test(`the line between the conversation and the canvas drags, both reflow, each keeps its floor, and the width is kept across a reload, in ${engine}`, async () => {
+      const page = await open(engine, { size: WIDE });
+      try {
+        await play(page, stockAnswer(), "Bookings by region?");
+        await idle(page);
+        await canvas(page).locator(".recharts-surface").first().waitFor();
+        await settle(page);
+        const before = await sides(page);
+        expect(before.canvas).toBe(560);
+
+        const line = resizeLine(page);
+        expect(await line.getAttribute("aria-orientation")).toBe("vertical");
+        const from = await middleOf(line);
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        // Halfway, the button still down: both sides have moved already.
+        await page.mouse.move(from.x - 150, from.y, { steps: 6 });
+        const halfway = await sides(page);
+        expect(halfway.canvas).toBe(before.canvas + 150);
+        expect(halfway.conversation).toBe(before.conversation - 150);
+        await page.mouse.move(from.x - 300, from.y, { steps: 6 });
+        await page.mouse.up();
+        await settle(page);
+        const after = await sides(page);
+        expect(after.canvas).toBe(before.canvas + 300);
+        expect(after.conversation).toBe(before.conversation - 300);
+        // The drawn answer reflowed with it: the chart is wider.
+        expect(after.chart).toBeGreaterThan(before.chart + 200);
+
+        // Each keeps its floor: the conversation 400px, the canvas 320px.
+        await dragBy(page, line, -WIDE.width);
+        expect((await sides(page)).conversation).toBe(400);
+        await dragBy(page, line, WIDE.width);
+        expect((await sides(page)).canvas).toBe(320);
+
+        // A double-click puts it back at its own width.
+        const at = await middleOf(line);
+        await page.mouse.dblclick(at.x, at.y);
+        await settle(page);
+        expect((await sides(page)).canvas).toBe(560);
+
+        // From the keyboard: the arrows move it.
+        await line.focus();
+        await page.keyboard.press("ArrowLeft");
+        await settle(page);
+        expect((await sides(page)).canvas).toBeGreaterThan(560);
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("ArrowRight");
+        await settle(page);
+        expect((await sides(page)).canvas).toBeLessThan(560);
+
+        // Kept across a reload: the canvas opens again at the width it was left at.
+        await dragBy(page, line, -200);
+        const kept = (await sides(page)).canvas;
+        const stored = await page.evaluate(() =>
+          (window as unknown as { __messages: () => unknown[] }).__messages(),
+        );
+        await page.addInitScript((messages) => {
+          (window as unknown as { __seed: unknown }).__seed = messages;
+        }, stored);
+        await page.reload();
+        await page.locator('[data-slot="conversation-header"]').waitFor();
+        await style(page);
+        await canvasButton(page).click();
+        await canvas(page).locator(".recharts-surface").first().waitFor();
+        await settle(page);
+        expect((await sides(page)).canvas).toBe(kept);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
   }
+
+  test.skipIf(!shots)(
+    "screenshots: the canvas beside the conversation before and after its line is dragged, 1440 and 1024 wide, light and dark",
+    async () => {
+      for (const engine of engines)
+        for (const theme of ["light", "dark"] as const)
+          for (const size of [WIDE, { width: 1024, height: 768 }]) {
+            const page = await open(engine, { theme, size });
+            try {
+              await play(page, stockAnswer(), "Bookings by region?");
+              await idle(page);
+              await canvas(page).locator(".recharts-surface").first().waitFor();
+              await shoot(
+                page,
+                `resize-${engine}-${theme}-${size.width}-before`,
+              );
+              const line = resizeLine(page);
+              // Hovered: the line lights up, as VS Code's does.
+              const at = await middleOf(line);
+              await page.mouse.move(at.x, at.y);
+              // Lit once the hover's delay has passed: its mark is drawn in a colour.
+              await page.waitForFunction(() => {
+                const line = document.querySelector("[data-separator]");
+                return (
+                  line !== null &&
+                  getComputedStyle(line, "::after").backgroundColor !==
+                    "rgba(0, 0, 0, 0)"
+                );
+              });
+              await settle(page);
+              await page.screenshot({
+                path: join(
+                  shots ?? "",
+                  `canvas-resize-${engine}-${theme}-${size.width}-hover.png`,
+                ),
+              });
+              await dragBy(page, line, size.width === 1024 ? -100 : -300);
+              await page.mouse.move(10, 500);
+              await shoot(
+                page,
+                `resize-${engine}-${theme}-${size.width}-after`,
+              );
+              await line.focus();
+              await page.keyboard.press("ArrowLeft");
+              await shoot(
+                page,
+                `resize-${engine}-${theme}-${size.width}-focus`,
+              );
+            } finally {
+              await page.close();
+            }
+          }
+    },
+    240_000,
+  );
 
   test.skipIf(!shots)(
     "screenshots: the header with and without a canvas answer, light and dark",

@@ -81,13 +81,14 @@ def _provider_app(seen):
 @pytest.fixture
 def provider():
     seen = []
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    # Bound here and handed to the server, so the port is never free for another process.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
     server = uvicorn.Server(
-        uvicorn.Config(_provider_app(seen), host="127.0.0.1", port=port, log_level="error")
+        uvicorn.Config(_provider_app(seen), log_level="error")
     )
-    thread = threading.Thread(target=server.run, daemon=True)
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
@@ -95,6 +96,7 @@ def provider():
     yield f"http://127.0.0.1:{port}", seen
     server.should_exit = True
     thread.join(timeout=10)
+    listener.close()
 
 
 @pytest.mark.parametrize(
@@ -105,7 +107,7 @@ def provider():
         ("openai", "openai/gpt-5.6-terra", "openai/openai/gpt-5.6-terra"),
         ("", "qwen/qwen3-8b", "openai/qwen/qwen3-8b"),
         ("anthropic", "claude-sonnet-4-5", "anthropic/claude-sonnet-4-5"),
-        ("google", "gemini-2.5-flash", "gemini/gemini-2.5-flash"),
+        ("google", "gemini-3.8-flash", "gemini/gemini-3.8-flash"),
     ],
 )
 def test_model_id_keeps_the_chosen_provider_on_a_name_that_contains_a_slash(

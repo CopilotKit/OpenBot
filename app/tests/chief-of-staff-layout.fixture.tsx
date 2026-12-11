@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { CHIEF_OF_STAFF_DEFAULT } from "@openbot/shared/chief-of-staff-schedule";
 import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -16,45 +17,108 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { PageShell } from "@/components/layout/page-shell";
+import { NewRoutinePage } from "@/components/routines/new-routine-page";
+import { CheckInRoutePage } from "@/components/suggestions/check-in-page";
 import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Toaster } from "@/components/ui/toast";
+import { authKeys } from "@/lib/auth/queries";
 import { NextStepCard } from "@/lib/copilot/next-step-tool";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { Route as ChiefOfStaffRoute } from "@/routes/_authed/settings/chief-of-staff";
-import { Route as InstructionsRoute } from "@/routes/_authed/settings/chief-of-staff_.instructions";
+import { Route as MadeRoute } from "@/routes/_authed/_app/chief-of-staff.made";
+import { Route as ActivityRoute } from "@/routes/_authed/_app/chief-of-staff.settings.activity";
+import { Route as AppsRoute } from "@/routes/_authed/_app/chief-of-staff.settings.apps";
+import { Route as SettingsRoute } from "@/routes/_authed/_app/chief-of-staff.settings.index";
+import { Route as InstructionsRoute } from "@/routes/_authed/_app/chief-of-staff.settings.instructions";
+import { Route as ScheduleRoute } from "@/routes/_authed/_app/chief-of-staff.settings.schedule";
+import { Route as TasksRoute } from "@/routes/_authed/_app/chief-of-staff.tasks";
+import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
+import { answerBotAttention, answerBotsList } from "./bots-api";
+import {
+  CONVERSATIONS_PATH,
+  conversationPage,
+  TASKS_PATH,
+} from "./conversations-api";
+import { answerScheduleLists, pathOf } from "./schedules-api";
 
 /**
  * The Chief of Staff's screens and cards as pages of their own, for chief-of-staff-layout.test.tsx
- * to bundle and load in a browser. `?view=`:
+ * to bundle and load in a browser, drawn through the app's own route files. `?view=`:
  *
  * - `column`: a conversation column `?width=` wide. A Needs you group with its rows (one an item a
  *   Chief of Staff raised from two Bots, one a Bot's own), the line a live look opens with, and the
  *   card `suggest_next_step` draws in each state, so the card is seen beside the row it matches.
- * - `setup`, `page`, `instructions`, `notifications`: the Settings screens.
- * - `setup-off`: setup while an admin has Proactivity off.
+ * - `tasks`, `tasks-empty`: the page's Tasks tab, with a question, a found item and tasks in each
+ *   state, and with nothing.
+ * - `made`, `made-empty`: the Made tab, with what was made and with nothing.
+ * - `settings`, `settings-off`: its Settings screen, and the same while an admin has Proactivity off.
+ * - `schedule`, `activity`, `instructions`, `apps`: the Settings screen's own screens.
+ * - `notifications`: Notifications' row, which opens the Settings screen.
+ * - `check-in-follows`: a covered Bot's proactive check, which looks on the Chief of Staff's
+ *   schedule: no how often of its own, and a Change link to it.
+ * - `check-in-own`: the same check while its Bot reaches the person directly: its own how often.
+ * - `new-routine-follows`, `new-routine-own`: New routine's Only tell you, for Sales, which reports
+ *   to the Chief of Staff (no how often, Change), and for Recruiting, which reaches the person
+ *   directly (its own how often).
  *
  * Every answer is the server's own shape, from a stand-in for the API.
  */
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "column";
 const width = Number(params.get("width") ?? 420);
+const filled = !view.endsWith("-empty");
 
+/*
+ * Each Bot's own proactivity, as the server has it: Sales and Finance on, Support covered with its
+ * own switch off (as Ops Agent was on the test box), Recruiting on but paused after 14 days
+ * unanswered. The checks and pauses below are served to match, as the server's are.
+ */
 const COVERAGE = [
-  ["sales", "Sales", true, "2026-12-07T08:00:00Z", true, "reports", true],
-  ["support", "Support", true, "2026-12-06T16:00:00Z", true, "reports", false],
-  ["recruiting", "Recruiting", false, null, true, "direct", false],
-  ["finance", "Finance", false, "2026-11-20T10:00:00Z", false, "reports", true],
-].map(([botId, name, owned, lastUsedAt, enabled, route, proactive]) => ({
-  botId,
-  name,
-  owned,
-  lastUsedAt,
-  enabled,
-  route,
-  proactive,
-}));
+  [
+    "sales",
+    "Sales",
+    true,
+    "2026-12-07T08:00:00Z",
+    true,
+    "reports",
+    true,
+    false,
+  ],
+  [
+    "support",
+    "Support",
+    true,
+    "2026-12-06T16:00:00Z",
+    true,
+    "reports",
+    false,
+    false,
+  ],
+  ["recruiting", "Recruiting", false, null, true, "direct", true, true],
+  [
+    "finance",
+    "Finance",
+    false,
+    "2026-11-20T10:00:00Z",
+    false,
+    "reports",
+    true,
+    false,
+  ],
+].map(
+  ([botId, name, owned, lastUsedAt, enabled, route, proactive, paused]) => ({
+    botId,
+    name,
+    owned,
+    lastUsedAt,
+    enabled,
+    route,
+    proactive,
+    paused,
+  }),
+);
 
 const SET_UP = {
   botId: "cos",
@@ -71,9 +135,86 @@ const SET_UP = {
     startedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
     finishedAt: new Date(Date.now() - 2 * 3_600_000 + 60_000).toISOString(),
   },
-  // Tomorrow at 7:00, in the browser's time zone.
-  nextSweepAt: new Date(new Date().setHours(24 + 7, 0, 0, 0)).toISOString(),
+  // Its next look: the top of the next hour, in the browser's time zone.
+  nextSweepAt: new Date(new Date().setMinutes(60, 0, 0)).toISOString(),
+  // On the default schedule, as a Chief of Staff starts.
+  intervalMinutes: CHIEF_OF_STAFF_DEFAULT.intervalMinutes,
   covered: 3,
+  apps: 3,
+  paused: false,
+  hasLooked: true,
+  builtIn: true,
+};
+
+/** What the Chief of Staff closed of what Bots reported: one raised, one held back. */
+const CLOSED = (
+  [
+    ["c1", "sales", "Acme's renewal is waiting on a signature", "raised"],
+    ["c2", "support", "A ticket about login was solved by the team", "held"],
+  ] as const
+).map(([id, botId, title, outcome]) => ({
+  item: {
+    id,
+    botId,
+    checkInId: `chk_${botId}`,
+    title,
+    detail: null,
+    sourceApp: null,
+    sourceRef: null,
+    sourceLink: null,
+    status: "superseded",
+    pingId: null,
+    deliveredAt: null,
+    resolvedAt: null,
+    createdAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
+  },
+  outcome,
+  raisedAsItemId: outcome === "raised" ? "item_9" : null,
+  closedAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
+}));
+
+/** The apps the person connected: one it doesn't read, one whose connection was cut off. */
+const APPS = [
+  { appId: "gmail", name: "Gmail", enabled: true, needsReconnect: false },
+  {
+    appId: "googledrive",
+    name: "Google Drive",
+    enabled: true,
+    needsReconnect: false,
+  },
+  { appId: "notion", name: "Notion", enabled: false, needsReconnect: false },
+  { appId: "slack", name: "Slack", enabled: true, needsReconnect: true },
+];
+
+/**
+ * Sales's proactive check: on `check-in-follows` Sales reports to the Chief of Staff and looks on its
+ * schedule; on `check-in-own` it reaches the person directly and keeps its own.
+ */
+const CHECK_IN = {
+  id: "chk_sales",
+  botId: "sales",
+  conversationId: "conv_sales",
+  focus: "Renewals and anything a customer is waiting on",
+  subject: "Renewals",
+  sourceLink: null,
+  enabled: true,
+  intervalMinutes: 240,
+  followsChiefOfStaff: view === "check-in-follows",
+  nextRunAt: new Date(Date.now() + 45 * 60_000).toISOString(),
+  lastRunAt: null,
+  lastStatus: "idle",
+  lastError: null,
+  createdAt: "2026-12-01T10:00:00Z",
+  updatedAt: "2026-12-01T10:00:00Z",
+  lastRun: {
+    outcome: "quiet",
+    trigger: "schedule",
+    skipReason: null,
+    why: null,
+    itemsRaised: 0,
+    startedAt: new Date(Date.now() - 15 * 60_000).toISOString(),
+    finishedAt: new Date(Date.now() - 14 * 60_000).toISOString(),
+  },
 };
 
 const ORIGIN = [
@@ -137,33 +278,215 @@ const ITEMS = {
   ),
 };
 
-const CLOSED = [
-  {
-    item: ITEMS.open,
-    outcome: "raised",
-    raisedAsItemId: "item_open",
-    closedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+const ago = (minutes: number) =>
+  new Date(Date.now() - minutes * 60_000).toISOString();
+
+const BOT_REF = {
+  cos: { id: "cos", name: "Chief of Staff", avatarSeed: "cos-seed" },
+  sales: { id: "sales", name: "Sales", avatarSeed: "sales-seed" },
+  support: { id: "support", name: "Support", avatarSeed: "support-seed" },
+};
+
+/** One look of the activity log, as `listProactivityActivity` answers it. */
+const look = (over: Record<string, unknown>) => ({
+  kind: "look",
+  bot: BOT_REF.cos,
+  chiefOfStaff: true,
+  checkInId: "chk_cos",
+  startedAt: ago(20),
+  finishedAt: ago(19),
+  wake: { source: "schedule", event: null, fromBots: [], inFlight: null },
+  round: null,
+  reads: { total: 0, apps: [] },
+  outcome: {
+    state: "quiet",
+    raised: 0,
+    heldBack: 0,
+    skipReason: null,
+    why: null,
   },
-  {
-    item: { ...ITEMS.dismissed, botId: "sales" },
-    outcome: "held",
-    raisedAsItemId: null,
-    closedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
-  },
-  {
-    item: {
-      ...ITEMS.started,
-      botId: "support",
-      title: "A customer asked about invoices again",
+  looks: 1,
+  runNow: false,
+  heldBack: [],
+  ...over,
+});
+
+const LOOKS = [
+  look({
+    id: "run_event",
+    kind: "event_check",
+    bot: BOT_REF.support,
+    chiefOfStaff: false,
+    checkInId: null,
+    startedAt: ago(8),
+    finishedAt: ago(8),
+    wake: {
+      source: "event",
+      event: {
+        app: "Gmail",
+        name: "A new email arrives in Gmail",
+        condition: "only customer complaints",
+        summary: "From Dana Reyes: Lunch on Friday?",
+      },
+      fromBots: [],
+      inFlight: null,
     },
-    outcome: "held",
-    raisedAsItemId: null,
-    closedAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+    outcome: {
+      state: "not_woken",
+      raised: 0,
+      heldBack: 0,
+      skipReason: null,
+      why: "It wasn't a customer complaint.",
+    },
+    looks: 0,
+  }),
+  look({
+    id: "run_cos",
+    reads: {
+      total: 21,
+      apps: [
+        { app: "Gmail", count: 12 },
+        { app: "Slack", count: 6 },
+        { app: "Calendar", count: 3 },
+      ],
+    },
+    outcome: {
+      state: "raised",
+      raised: 1,
+      heldBack: 2,
+      skipReason: null,
+      why: null,
+    },
+    heldBack: [
+      {
+        itemId: "held_1",
+        title: "Q4 pipeline closed above target",
+        fromBot: BOT_REF.sales,
+        raisedAnyway: false,
+      },
+      {
+        itemId: "held_2",
+        title: "A customer asked about invoices again",
+        fromBot: BOT_REF.support,
+        raisedAnyway: true,
+      },
+    ],
+  }),
+  look({
+    id: "run_sales",
+    bot: BOT_REF.sales,
+    chiefOfStaff: false,
+    checkInId: "chk_sales",
+    round: { leadLookId: "run_cos", lead: false },
+    reads: { total: 9, apps: [{ app: "HubSpot", count: 9 }] },
+    looks: 0,
+  }),
+  look({
+    id: "run_skipped",
+    startedAt: ago(5 * 60),
+    finishedAt: ago(5 * 60),
+    wake: { source: "run_now", event: null, fromBots: [], inFlight: null },
+    outcome: {
+      state: "skipped",
+      raised: 0,
+      heldBack: 0,
+      skipReason: "busy",
+      why: "Another look was still running.",
+    },
+    looks: 0,
+  }),
+];
+
+const USAGE = {
+  looksPerDay: 24,
+  timeZone: "Europe/London",
+  today: {
+    from: ago(600),
+    to: ago(0),
+    looks: 3,
+    checkedNotWoken: 1,
+    byBot: [],
+    byWake: [],
+  },
+  week: {
+    from: ago(7 * 1440),
+    to: ago(0),
+    looks: 14,
+    checkedNotWoken: 4,
+    byBot: [
+      {
+        bot: BOT_REF.cos,
+        chiefOfStaff: true,
+        looks: 12,
+        inRounds: 0,
+        runNow: 1,
+        skipped: 1,
+        allowanceUsed: 5,
+      },
+      {
+        bot: BOT_REF.sales,
+        chiefOfStaff: false,
+        looks: 0,
+        inRounds: 11,
+        runNow: 0,
+        skipped: 0,
+        allowanceUsed: 0,
+      },
+      {
+        bot: BOT_REF.support,
+        chiefOfStaff: false,
+        looks: 2,
+        inRounds: 0,
+        runNow: 0,
+        skipped: 0,
+        allowanceUsed: 2,
+      },
+    ],
+    byWake: [
+      { wake: "schedule", looks: 10, checks: 30 },
+      { wake: "brief", looks: 2, checks: 2 },
+      { wake: "event", looks: 2, checks: 6 },
+    ],
+  },
+};
+
+const BRIEF = {
+  enabled: true,
+  time: "08:00",
+  timeZone: "Europe/London",
+  weekdays: [1, 2, 3, 4, 5],
+  // Tomorrow at 8:00, the window's own time, as the server works it out for the person.
+  nextAt: new Date(
+    new Date(Date.now() + 86_400_000).setHours(8, 0, 0, 0),
+  ).toISOString(),
+  lastAt: ago(6 * 60),
+  lastBriefId: "brief_1",
+};
+
+const WAKE_UPS = [
+  {
+    id: "wake_1",
+    checkInId: "chk_cos",
+    botId: "cos",
+    source: "app",
+    app: "gmail",
+    eventType: "GMAIL_NEW_GMAIL_MESSAGE",
+    eventName: "A new email arrives in Gmail",
+    condition: "it's a customer complaint",
+    enabled: true,
+    delivery: "realtime",
+    address: null,
+    waitingForSecret: false,
+    settings: {},
+    lastEventAt: null,
+    lastWokeAt: null,
+    createdAt: ago(3000),
+    updatedAt: ago(3000),
   },
 ];
 
 const INSTRUCTIONS = {
-  text: "Each morning, ask every Bot you cover what it found.\n\nRaise only what needs the person today. Start every detail with Decision, Action, or For information.\n\nHold back anything a Bot can finish without them.",
+  text: "Each time you look, ask every Bot you cover what it found.\n\nRaise only what needs the person today. Start every detail with Decision, Action, or For information.\n\nHold back anything a Bot can finish without them.",
   version: 3,
   source: "edited",
   isDefault: false,
@@ -173,13 +496,13 @@ const INSTRUCTIONS = {
 const VERSIONS = [
   INSTRUCTIONS,
   {
-    text: "Each morning, ask every Bot you cover what it found. Raise only what needs the person.",
+    text: "Each time you look, ask every Bot you cover what it found. Raise only what needs the person.",
     version: 2,
     source: "reset",
     createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
   },
   {
-    text: "Each morning, ask every Bot you cover what it found. Raise only what needs the person.",
+    text: "Each time you look, ask every Bot you cover what it found. Raise only what needs the person.",
     version: 1,
     source: "default",
     createdAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
@@ -191,42 +514,274 @@ const BOTS = [
     id: bot.botId,
     name: bot.name,
     avatarSeed: `${bot.botId}-seed`,
+    mine: bot.owned,
+    systemOwned: false,
   })),
-  { id: "cos", name: "Chief of Staff", avatarSeed: "cos-seed" },
+  {
+    id: "cos",
+    name: "Chief of Staff",
+    avatarSeed: "cos-seed",
+    mine: true,
+    systemOwned: false,
+  },
 ];
 
-window.fetch = (async (input: RequestInfo | URL) => {
-  const url = new URL(
-    String(input instanceof Request ? input.url : input),
-    location.origin,
-  );
-  const path = url.pathname;
-  const state =
-    view === "setup" || view === "setup-off" || view === "notifications"
-      ? { chiefOfStaff: null, off: view === "setup-off" ? "admin" : null }
-      : { chiefOfStaff: SET_UP, off: null };
+/** A Bot as an entry of the Tasks list names it. */
+const listBot = (id: keyof typeof BOT_REF, role: "holder" | "origin") => ({
+  ...BOT_REF[id],
+  role,
+});
+
+/** One entry of the Tasks list, as `listTaskListEntries` answers it. */
+const entry = (over: Record<string, unknown> & { id: string }) => ({
+  sourceId: over.id.split(":")[1],
+  state: "needs_you",
+  speed: "today",
+  rank: 1,
+  detail: null,
+  ask: "decision",
+  bots: [listBot("sales", "holder")],
+  taskId: null,
+  conversationId: null,
+  link: null,
+  sourceApp: null,
+  waitingOn: null,
+  looksDone: null,
+  returnedAt: null,
+  raisedAt: ago(40),
+  updatedAt: ago(40),
+  doneAt: null,
+  ...over,
+});
+
+/** The Tasks list: every kind, in every state, ranked as the server ranks it, Now first. */
+const ENTRIES = [
+  entry({
+    id: "item:item_open",
+    kind: "item",
+    title: "Send Acme the signed renewal",
+    detail:
+      "Decision: Rosa asked for the signed renewal by Friday. Sales has the draft and Support saw the same ask in a ticket.",
+    speed: "now",
+    rank: 1,
+    sourceApp: "Gmail",
+    link: "https://mail.google.com/mail/u/0/#inbox/abc",
+    bots: [
+      listBot("cos", "holder"),
+      listBot("sales", "origin"),
+      listBot("support", "origin"),
+    ],
+  }),
+  entry({
+    id: "approval:appr_1",
+    kind: "approval",
+    title: "Send the follow-up to dana@acme.com",
+    detail: "Gmail · Send email",
+    ask: "approval",
+    speed: "now",
+    rank: 2,
+    sourceApp: "Gmail",
+    conversationId: "c-appr",
+  }),
+  entry({
+    id: "question:q1",
+    kind: "question",
+    title: "Which quarter should the renewal forecast cover?",
+    ask: "question",
+    rank: 3,
+    conversationId: "c-q1",
+  }),
+  entry({
+    id: "task:ready",
+    kind: "task",
+    title: "Draft the Q4 renewal forecast",
+    detail: "The draft is in the conversation, ready to send.",
+    ask: "review",
+    rank: 4,
+    taskId: "ready",
+    conversationId: "c-ready",
+    looksDone: {
+      botId: "sales",
+      note: "The forecast is drafted.",
+      at: ago(10),
+    },
+  }),
+  entry({
+    id: "item:item_support",
+    kind: "item",
+    title: "Three customers are waiting on a refund",
+    detail: "Action: Zendesk has three refund tickets over two days old.",
+    ask: "action",
+    rank: 5,
+    sourceApp: "Zendesk",
+    bots: [listBot("support", "holder")],
+  }),
+  entry({
+    id: "task:working",
+    kind: "task",
+    title: "Sort the support queue by urgency",
+    state: "being_handled",
+    ask: "working",
+    rank: 6,
+    waitingOn: "app",
+    conversationId: "c-working",
+    bots: [listBot("support", "holder")],
+  }),
+  entry({
+    id: "task:done",
+    kind: "task",
+    title: "Book the offsite venue",
+    state: "done",
+    ask: "working",
+    rank: 7,
+    conversationId: "c-done",
+    doneAt: ago(90),
+  }),
+];
+
+const countsOf = (entries: typeof ENTRIES) => ({
+  needsYou: entries.filter((one) => one.state === "needs_you").length,
+  beingHandled: entries.filter((one) => one.state === "being_handled").length,
+  done: entries.filter((one) => one.state === "done").length,
+  now: entries.filter((one) => one.state === "needs_you" && one.speed === "now")
+    .length,
+});
+
+const MADE = [
+  ["a1", "Monday brief", "cos", "conv_cos", "document", 20],
+  ["a2", "Q4 pipeline review", "sales", "conv_sales", "slides", 3 * 60],
+  [
+    "a3",
+    "Support backlog dashboard",
+    "support",
+    "conv_support",
+    "dashboard",
+    26 * 60,
+  ],
+].map(([id, title, botId, conversationId, artifactKind, minutesAgo]) => ({
+  id: `artifact:${id}`,
+  kind: "artifact",
+  title,
+  botId,
+  conversationId,
+  artifactId: id,
+  artifactKind,
+  madeAt: new Date(Date.now() - Number(minutesAgo) * 60_000).toISOString(),
+}));
+
+window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const path = pathOf(input);
+  const state = {
+    chiefOfStaff: SET_UP,
+    off: view === "settings-off" ? "admin" : null,
+  };
+  const bots = answerBotsList(input, init, { visible: BOTS });
+  if (bots) return bots;
+  const attention = answerBotAttention(input, init, { bots: [] });
+  if (attention) return attention;
+  if (path.endsWith("/people/me/task-list")) {
+    const listed = filled && view.startsWith("tasks") ? ENTRIES : [];
+    return Response.json({
+      entries: listed,
+      counts: countsOf(filled ? ENTRIES : []),
+      nextCursor: null,
+    });
+  }
+  if (path.endsWith("/people/me/proactivity/activity"))
+    return Response.json({ looks: LOOKS, nextCursor: null });
+  if (path.endsWith("/people/me/proactivity/usage"))
+    return Response.json(USAGE);
+  if (path.endsWith("/people/me/morning-brief")) return Response.json(BRIEF);
+  // Look now: one already running (`look-running`), or one that ran minutes ago (`look-recent`).
+  if (path.endsWith("/check-ins/chk_cos/run"))
+    return Response.json({
+      queued: false,
+      why:
+        view === "look-running"
+          ? "Already looking, started 1 minute ago."
+          : "Looked 3 minutes ago. You can look again in 7 minutes.",
+      look: {
+        runId: "run_look",
+        startedAt: new Date().toISOString(),
+        conversationId: "ch_1",
+        running: view === "look-running",
+      },
+    });
+  if (path.endsWith("/check-ins/chk_cos/event-wake-ups"))
+    return Response.json({ eventWakeUps: WAKE_UPS, nextCursor: null });
+  if (path === PREFERENCES_PATH)
+    return preferencesResponse({
+      preferences: {
+        messageListEmphasis: "thread",
+        selfHostBannerDismissed: true,
+        narration: null,
+        skin: "openbot",
+        proactive: "on",
+      },
+    });
+  if (path === TASKS_PATH)
+    return Response.json({ tasks: [], nextCursor: null });
+  if (path === CONVERSATIONS_PATH) return Response.json(conversationPage([]));
+  if (path.endsWith("/chief-of-staff/made"))
+    return Response.json({
+      made: filled ? MADE : [],
+      nextCursor: null,
+    });
   if (path.endsWith("/people/me/chief-of-staff")) return Response.json(state);
   if (path.endsWith("/chief-of-staff/coverage"))
     return Response.json({ coverage: COVERAGE, nextCursor: null });
+  if (path.endsWith("/chief-of-staff/apps"))
+    return Response.json({ apps: APPS, nextCursor: null });
+  if (path.endsWith("/chief-of-staff/closed-items"))
+    return Response.json({ items: CLOSED, nextCursor: null });
   if (path.endsWith("/chief-of-staff/instructions"))
     return Response.json(INSTRUCTIONS);
   if (path.endsWith("/chief-of-staff/instructions/versions"))
     return Response.json({ versions: VERSIONS, nextCursor: null });
-  if (path.endsWith("/chief-of-staff/closed-items"))
-    return Response.json({ items: CLOSED, nextCursor: null });
   const one = path.match(/\/check-in-items\/([^/]+)$/)?.[1];
   if (one) {
     const found = Object.values(ITEMS).find((each) => each.id === one);
     return Response.json({ checkInItem: found });
   }
-  if (path.endsWith("/bots"))
-    return Response.json({ bots: BOTS, nextCursor: null });
-  if (path.endsWith("/check-ins"))
-    return Response.json({ checkIns: [], allowed: true, nextCursor: null });
+  // A Bot's pause, as the server keeps it: Recruiting's only.
+  const paused = path.match(/\/bots\/([^/]+)\/check-in-pause$/)?.[1];
+  if (paused) {
+    const bot = COVERAGE.find((one) => one.botId === paused);
+    return Response.json({
+      pause: bot?.paused
+        ? {
+            botId: paused,
+            pausedAt: new Date(Date.now() - 86_400_000).toISOString(),
+            why: "Nothing this Bot raised got an answer in 14 days, so it stopped looking.",
+          }
+        : null,
+    });
+  }
+  const schedules = answerScheduleLists(input, init, {
+    checkIns: view.startsWith("check-in-")
+      ? [CHECK_IN]
+      : view.startsWith("settings")
+        ? // Each Bot's own check, on where the server says its proactivity is, as its tab reads it.
+          COVERAGE.filter((bot) => bot.proactive).map((bot) => ({
+            ...CHECK_IN,
+            id: `chk_${bot.botId}`,
+            botId: bot.botId,
+            conversationId: `conv_${bot.botId}`,
+          }))
+        : [],
+  });
+  if (schedules) return schedules;
   return Response.json({});
 }) as typeof fetch;
 
 setCurrentOrganization("default");
+// Signed in, as every page of the app is: the switch for all Bots is the person's own.
+queryClient.setQueryData(authKeys.currentUser(), {
+  id: "alice",
+  email: "alice@example.com",
+  name: "Alice",
+  role: "user",
+});
 
 const suggested = (id: string) =>
   JSON.stringify(JSON.stringify({ suggested: id }));
@@ -336,40 +891,78 @@ function Notifications() {
   );
 }
 
+/** A screen of the app at its own address, drawn by the route file the app draws it with. */
+const screen = (path: string, component: unknown) =>
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path,
+    component: component as never,
+  });
+
 const rootRoute = createRootRoute({ component: Outlet });
 const routes = [
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/channel/$channelId",
-    component: Column,
-  }),
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/settings/chief-of-staff",
-    component: ChiefOfStaffRoute.options.component,
-  }),
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/settings/chief-of-staff/instructions",
-    component: InstructionsRoute.options.component,
-  }),
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/settings/notifications",
-    component: Notifications,
-  }),
+  screen("/channel/$channelId", Column),
+  screen("/chief-of-staff/tasks", TasksRoute.options.component),
+  // Chat, where a look already running is opened.
+  screen("/chief-of-staff", () => <p data-slot="cos-chat">Chat</p>),
+  screen("/chief-of-staff/made", MadeRoute.options.component),
+  screen("/chief-of-staff/settings", SettingsRoute.options.component),
+  screen("/chief-of-staff/settings/schedule", ScheduleRoute.options.component),
+  screen("/chief-of-staff/settings/activity", ActivityRoute.options.component),
+  screen("/chief-of-staff/settings/apps", AppsRoute.options.component),
+  screen(
+    "/chief-of-staff/settings/instructions",
+    InstructionsRoute.options.component,
+  ),
+  screen("/settings/notifications", Notifications),
+  screen("/routines/check-ins/$checkInId", () => (
+    <CheckInRoutePage checkInId={CHECK_IN.id} />
+  )),
+  // Only tell you, for Sales (reports to the Chief of Staff) or Recruiting (reaches you directly).
+  screen("/routines/new", () => (
+    <NewRoutinePage
+      agentId={view === "new-routine-follows" ? "sales" : "recruiting"}
+      draft={{
+        instruction: "Tell me when a renewal is waiting on me",
+        title: "Renewals",
+        does: "tell",
+        starts: "unsaid",
+        cron: null,
+        timezone: "UTC",
+        doneWhen: "",
+        conversationId: null,
+        intervalMinutes: null,
+      }}
+    />
+  )),
 ];
-const start =
-  view === "column"
-    ? "/channel/ch_1"
-    : view === "instructions"
-      ? "/settings/chief-of-staff/instructions"
-      : view === "notifications"
-        ? "/settings/notifications"
-        : "/settings/chief-of-staff";
+
+/** Each view's address. */
+const START: Record<string, string> = {
+  column: "/channel/ch_1",
+  tasks: "/chief-of-staff/tasks",
+  "tasks-empty": "/chief-of-staff/tasks",
+  "look-recent": "/chief-of-staff/tasks",
+  "look-running": "/chief-of-staff/tasks",
+  made: "/chief-of-staff/made",
+  "made-empty": "/chief-of-staff/made",
+  settings: "/chief-of-staff/settings",
+  "settings-off": "/chief-of-staff/settings",
+  schedule: "/chief-of-staff/settings/schedule",
+  activity: "/chief-of-staff/settings/activity",
+  instructions: "/chief-of-staff/settings/instructions",
+  apps: "/chief-of-staff/settings/apps",
+  notifications: "/settings/notifications",
+  "check-in-follows": `/routines/check-ins/${CHECK_IN.id}`,
+  "check-in-own": `/routines/check-ins/${CHECK_IN.id}`,
+  "new-routine-follows": "/routines/new",
+  "new-routine-own": "/routines/new",
+};
 const router = createRouter({
   routeTree: rootRoute.addChildren(routes),
-  history: createMemoryHistory({ initialEntries: [start] }),
+  history: createMemoryHistory({
+    initialEntries: [START[view] ?? "/chief-of-staff/tasks"],
+  }),
 });
 
 const root = document.getElementById("root");
@@ -377,5 +970,6 @@ if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
+      <Toaster />
     </QueryClientProvider>,
   );

@@ -17,11 +17,15 @@ on:
       - ".github/workflows/**"
       - ".github/actions/**"
       - ".github/zizmor.yml"
+      - ".github/zizmor-requirements.txt"
+      - "scripts/zizmor.sh"
   pull_request:
     paths:
       - ".github/workflows/**"
       - ".github/actions/**"
       - ".github/zizmor.yml"
+      - ".github/zizmor-requirements.txt"
+      - "scripts/zizmor.sh"
   schedule:
     # Catch findings introduced by newly-published advisories even in a week when no workflow changed.
     - cron: "0 9 * * 1"
@@ -38,9 +42,11 @@ permissions:
 jobs:
   zizmor:
     name: Static analysis (zizmor)
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 5
     permissions:
+      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
+      actions: write
       contents: read
     steps:
       - name: Checkout
@@ -48,11 +54,34 @@ jobs:
         with:
           persist-credentials: false
 
+      # zizmor itself, the way zizmor-action installs it (action.sh): the pinned wheel from PyPI,
+      # checked against its hashes (.github/zizmor-requirements.txt), unpacked, and run as it is. pip
+      # tries a download again itself, 5 times by default. Not the action: it runs zizmor once, so a
+      # refusal of GitHub's API fails the check, and it has no way to try again.
+      - name: Install zizmor
+        run: |
+          set -euo pipefail
+          read -r requirement _ < <(grep -m1 '^zizmor==' .github/zizmor-requirements.txt)
+          version="${requirement#zizmor==}"
+          dir="$RUNNER_TEMP/zizmor"
+          python3 -m pip download --quiet --no-input --disable-pip-version-check --only-binary=:all: \
+            --no-deps --require-hashes --dest "$dir" --requirement .github/zizmor-requirements.txt
+          python3 -m zipfile --extract "$dir/zizmor-$version-"*.whl "$dir/unpacked"
+          zizmor="$dir/unpacked/zizmor-$version.data/scripts/zizmor"
+          chmod +x "$zizmor"
+          echo "ZIZMOR=$zizmor" >> "$GITHUB_ENV"
       - name: Run zizmor
         # `min-severity: low` blocks on the broadest set of findings without flagging
-        # hypothetical-only informational notes.
-        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        # hypothetical-only informational notes. Through scripts/zizmor.sh, which fails on every
+        # finding and never on a refusal of GitHub's API (a 403 from /advisories, which zizmor does
+        # not try again). The job's own token authenticates the online audits, as zizmor's docs set
+        # it up (https://docs.zizmor.sh/integrations/): public advisories need no permission of their
+        # own.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/zizmor.sh --min-severity low --config .github/zizmor.yml --no-progress .
+      # On a failure, stops the pull request's checks at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
         with:
-          min-severity: low
-          advanced-security: false
-          config: .github/zizmor.yml
+          runner: depot-ubuntu-24.04-4

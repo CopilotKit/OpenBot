@@ -7,11 +7,13 @@ import {
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import {
   attentionSummary,
   useStoppedTasks,
   waitingOnYou,
 } from "@/components/bot-profile/attention";
+import { ConversationMatches } from "@/components/bots/conversation-matches";
 import {
   IconBolt,
   IconChevronRight,
@@ -24,10 +26,9 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
-import { NeedsYouBoard } from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
+import { NeedsYouStrip } from "@/components/needs-you/strip";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -36,6 +37,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import {
   type AgentProfile,
@@ -50,7 +52,15 @@ import {
   type BotAttention,
   botAttentionQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { PROACTIVITY_PAUSED } from "@/lib/bot-proactivity/looking";
+import {
+  type BotsConversationSearch,
+  useBotsConversationSearch,
+} from "@/lib/bots/conversation-search";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useConversationSearchWords,
+} from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 
 /*
@@ -104,6 +114,9 @@ export function BotRoster() {
     ...botPagesQueryOptions({ hidden: true, search: search.query }),
     enabled: searching,
   });
+  // And the conversations it finds by their own words, where OpenBot offers it.
+  const conversations = useBotsConversationSearch(search.typed);
+  const searchesConversations = useConversationSearchWords();
   const attention = useQuery(botAttentionQueryOptions());
   const list = useNeedsYou();
   const byId = new Map((attention.data ?? []).map((bot) => [bot.botId, bot]));
@@ -161,12 +174,16 @@ export function BotRoster() {
   // Shown once there is a Bot to search, or something typed, as on Teams.
   const searchBox =
     search.typed || available > 0 || hiddenCount > 0 ? (
-      <Input
+      <SearchInput
         aria-label="Search Bots"
         className="mt-6"
         maxLength={BOT_SEARCH_MAX}
         onChange={(event) => search.setTyped(event.target.value)}
-        placeholder="Search by name"
+        placeholder={
+          searchesConversations
+            ? "Search Bots and conversations"
+            : "Search by name"
+        }
         value={search.typed}
       />
     ) : null;
@@ -177,6 +194,7 @@ export function BotRoster() {
         {searchBox}
         <SearchResults
           byId={byId}
+          conversations={conversations}
           found={found}
           foundHidden={foundHidden}
           query={search.query}
@@ -187,10 +205,11 @@ export function BotRoster() {
   return (
     <>
       {/*
-       * What waits on the person, each thing under the Bot it came from and decided where it is.
-       * A Bot waiting on them stays in its own section below too, with its badge.
+       * What waits on the person, in one row that opens the Chief of Staff's Tasks tab, where the
+       * whole list is ranked and decided. A Bot waiting on them stays in its own section below too,
+       * with its badge.
        */}
-      <NeedsYouBoard />
+      <NeedsYouStrip />
       {searchBox}
       {/*
        * AVAILABLE BOTS FIRST, AND ONLY SECTIONS WITH BOTS IN THEM. An empty Yours used to sit above
@@ -298,34 +317,63 @@ function ShowMore({ pages, section }: { pages: BotPages[]; section: string }) {
 
 /**
  * What a search found, the server's answer across every section: one list in the roster's own
- * order, and the hidden Bots it found under it, where a person who hid one looks for it.
+ * order, and the hidden Bots it found under it, where a person who hid one looks for it. Where
+ * OpenBot offers it, the conversations the search found by their own words follow in a section of
+ * their own (`ConversationMatches`), and "No matches" is said only when neither found anything.
  */
 function SearchResults({
   found,
   foundHidden,
   byId,
   query,
+  conversations,
 }: {
   found: BotPages;
   foundHidden: BotPages;
   byId: Map<string, BotAttention>;
   query: string;
+  conversations: BotsConversationSearch;
 }) {
   if (found.isPending || foundHidden.isPending) return null;
+  const conversationMatches = conversations.searching ? (
+    <ConversationMatches search={conversations} />
+  ) : null;
   if (found.error && found.data === undefined)
     return (
-      <p className="mt-4 text-destructive text-sm" role="alert">
-        {loadFailure(found.error, "Couldn't search your Bots. Try again.")}
-      </p>
+      <>
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {loadFailure(found.error, "Couldn't search your Bots. Try again.")}
+        </p>
+        {conversationMatches}
+      </>
     );
   const shown = botsOf(found);
   const hiddenOnes = botsOf(foundHidden);
-  if (shown.length === 0 && hiddenOnes.length === 0)
-    return (
+  if (shown.length === 0 && hiddenOnes.length === 0) {
+    const noBots = (
       <PageEmpty icon={IconSearch} title="No matches">
         {`No Bot matches "${query}". Clear the search to see them all.`}
       </PageEmpty>
     );
+    if (!conversations.searching) return noBots;
+    const { results, settled } = conversations;
+    // Neither found anything: one empty state for both.
+    if (settled && results.data?.length === 0)
+      return (
+        <PageEmpty icon={IconSearch} title="No matches">
+          {`No Bot or conversation matches "${query}". Clear the search to see all your Bots.`}
+        </PageEmpty>
+      );
+    // A conversation search that failed says so itself; the Bots' answer is still no.
+    return (
+      <>
+        {settled && results.data === undefined && !results.isPending
+          ? noBots
+          : null}
+        {conversationMatches}
+      </>
+    );
+  }
   return (
     <>
       {/*
@@ -344,6 +392,7 @@ function SearchResults({
           <ShowMore pages={[foundHidden]} section="hidden Bots that match" />
         </PageSection>
       ) : null}
+      {conversationMatches}
     </>
   );
 }
@@ -435,11 +484,18 @@ function RosterRow({
   const team =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "team";
   const shared = team && agent.ownerless === true;
-  const summary = state
-    ? [state.paused ? "Paused" : "", attentionSummary(state, stopped(agent.id))]
-        .filter(Boolean)
-        .join(" · ")
-    : "";
+  /*
+   * A Bot whose Proactivity paused says so here as on its tab, from the one answer every screen
+   * reads (`useBotLooking`): it has stopped looking until the person turns it back on.
+   */
+  const proactivityPaused = useBotLooking(agent.id)?.state === "paused";
+  const summary = [
+    state?.paused ? "Paused" : "",
+    proactivityPaused ? PROACTIVITY_PAUSED : "",
+    state ? attentionSummary(state, stopped(agent.id)) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const waiting = state ? waitingOnYou(state) : 0;
   return (
     <Item

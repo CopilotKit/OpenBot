@@ -2,6 +2,7 @@ import { afterAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Frame, Page } from "playwright-core";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -204,6 +205,7 @@ async function ready() {
     },
   });
   origin = `http://127.0.0.1:${server.port}`;
+  // test-server-binding: the name localhost on purpose, a second origin to the browser.
   artifacts = `http://localhost:${server.port}`;
   const playwright = await import("playwright-core");
   for (const engine of engines)
@@ -220,7 +222,7 @@ if (asked) await ready();
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Opened = {
   page: Page;

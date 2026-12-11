@@ -39,8 +39,26 @@ def _sse(events):
 def _provider_app(seen):
     app = FastAPI()
 
-    # `OpenAIChatClient` is the Responses API in Agent Framework, so that is the route an OpenAI key
-    # and an OpenAI-compatible endpoint both reach.
+    # A model that needs the Responses API (`openai_api` in shared/model_providers.py) reaches it
+    # through `OpenAIChatClient`; every other model, an OpenAI-compatible endpoint's included,
+    # reaches Chat Completions through `OpenAIChatCompletionClient`.
+    @app.post("/v1/chat/completions")
+    async def openai_chat_completions(request: Request):
+        body = await request.json()
+        seen.append(("openai", body["model"]))
+        head = {"id": "chat", "object": "chat.completion.chunk", "created": 0, "model": body["model"]}
+        chunks = [
+            {**head, "choices": [{"index": 0, "delta": {"role": "assistant", "content": "hello"}, "finish_reason": None}]},
+            {**head, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+        ]
+
+        async def stream():
+            for chunk in chunks:
+                yield f"data: {json.dumps(chunk)}\n\n"
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
     @app.post("/v1/responses")
     async def openai_responses(request: Request):
         body = await request.json()
@@ -108,13 +126,14 @@ def _provider_app(seen):
 @pytest.fixture
 def provider():
     seen = []
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    # Bound here and handed to the server, so the port is never free for another process.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
     server = uvicorn.Server(
-        uvicorn.Config(_provider_app(seen), host="127.0.0.1", port=port, log_level="error")
+        uvicorn.Config(_provider_app(seen), log_level="error")
     )
-    thread = threading.Thread(target=server.run, daemon=True)
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
@@ -122,6 +141,7 @@ def provider():
     yield f"http://127.0.0.1:{port}", seen
     server.should_exit = True
     thread.join(timeout=10)
+    listener.close()
 
 
 CHOICES = {

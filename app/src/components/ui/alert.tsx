@@ -16,6 +16,9 @@ import { cn } from "@/lib/utils";
  * the tint wherever the alert stands. `success` and `warning` fall under 4.5:1 as words on their
  * tint in light (components/ui/badge.tsx), and a red title over a red tint is shouting. `default`
  * is a card with `muted-foreground` words under the title, as shadcn draws it.
+ *
+ * In dark, `destructive` and `warning` are a 20% tint, as shadcn's dark fills are: at 10% over the
+ * dark blue-gray surfaces a red came out gray (docs/design-system.md, "Status fills").
  */
 const alertVariants = cva(
   "group/alert relative grid w-full grid-cols-[minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 rounded-lg border border-border px-4 py-3 text-left text-sm has-[>svg]:grid-cols-[auto_minmax(0,1fr)] has-data-[slot=alert-action]:grid-cols-[minmax(0,1fr)_auto] has-[>svg]:has-data-[slot=alert-action]:grid-cols-[auto_minmax(0,1fr)_auto] has-data-[slot=alert-description]:[&>svg]:row-span-2 [&>svg]:size-8 [&>svg]:shrink-0 [&>svg]:self-start [&>svg]:rounded-md [&>svg]:p-2",
@@ -24,11 +27,11 @@ const alertVariants = cva(
       variant: {
         default: "bg-card text-card-foreground [&>svg]:bg-muted",
         destructive:
-          "bg-destructive/10 text-foreground *:data-[slot=alert-description]:text-foreground [&>svg]:bg-destructive/10 [&>svg]:text-destructive",
+          "bg-destructive/10 text-foreground *:data-[slot=alert-description]:text-foreground [&>svg]:bg-destructive/10 [&>svg]:text-destructive dark:bg-destructive/20",
         success:
           "bg-success/10 text-foreground *:data-[slot=alert-description]:text-foreground [&>svg]:bg-success/10 [&>svg]:text-success",
         warning:
-          "bg-warning/10 text-foreground *:data-[slot=alert-description]:text-foreground [&>svg]:bg-warning/10 [&>svg]:text-warning",
+          "bg-warning/10 text-foreground *:data-[slot=alert-description]:text-foreground [&>svg]:bg-warning/10 [&>svg]:text-warning dark:bg-warning/20",
       },
     },
     defaultVariants: {

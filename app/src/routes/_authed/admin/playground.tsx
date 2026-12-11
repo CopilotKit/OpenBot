@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { statusFill } from "@/components/ui/status-tint";
 import { Textarea } from "@/components/ui/textarea";
 import {
   deletePlaygroundComponentMutationOptions,
@@ -253,7 +254,7 @@ function PlaygroundPage() {
             // OpenBot holding off is news, not a failure: no red band (lib/load-failure.tsx).
             isHeld(error)
               ? "bg-muted/40 text-muted-foreground"
-              : "bg-destructive/10 text-destructive",
+              : cn(statusFill.destructive, "text-destructive"),
           )}
           role="alert"
         >

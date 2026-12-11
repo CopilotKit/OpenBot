@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
@@ -148,7 +149,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -310,7 +311,7 @@ describe.skipIf(!asked)("the personal settings cards", () => {
             );
             expect(sideways).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(12);
+            expect(Object.keys(cards)).toHaveLength(13);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -353,6 +354,15 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               state: "done",
               title: "Your approvals",
               link: { text: "Open Approvals", href: "/settings/approvals" },
+            });
+            // The import reminder alone opens Import, where its switch is.
+            expect(cards["reminder-done"]).toMatchObject({
+              state: "done",
+              title: "Your import reminder",
+              link: { text: "Open Import", href: "/settings/import" },
+              rows: [
+                { label: "Remind me to import again", was: "On", now: "Off" },
+              ],
             });
 
             const refused = cards["settings-refused"];
@@ -398,6 +408,7 @@ describe.skipIf(!asked)("the personal settings cards", () => {
             expect(links.map((link) => link.text)).toEqual([
               "Open Settings",
               "Open Approvals",
+              "Open Import",
               "Open Setup",
               "Open Apps",
               "Open Apps",

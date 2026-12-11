@@ -82,6 +82,12 @@ export type AppAccess = {
   /** Why the app is switched off, when state is "disabled"; null otherwise. */
   unavailable: AppUnavailable | null;
   /**
+   * Why nobody can connect the app on this OpenBot, in the server's words, or null where it can be
+   * connected (an OpenBot from before it said answers without it, read as null). The screens then
+   * show this sentence and no button: there is no step anybody can take, so none is offered.
+   */
+  cannotConnect: string | null;
+  /**
    * Whose account a personal-account app's calls use for this person on this Bot: "you", or "owner"
    * when this is somebody else's published Team Bot and its owner has connected the app (calls then
    * run on the owner's account). null when the app is not a personal-account app.
@@ -98,6 +104,14 @@ export type AppAccess = {
   ownerGrants: "any" | "admin";
   /** Whether everything this Bot holds of the app was given by its owner, who may take it back. */
   givenByOwner: boolean;
+  /**
+   * On this Bot once it is shared, whose account a teammate's use of the app goes out on: "owner",
+   * the Bot owner's own (an admin gave this Bot the app and the owner connected it), or "own", each
+   * teammate's own, asked first. Null where no person's own account is used. Undefined from an
+   * OpenBot from before the server said, and a value this browser doesn't know reads the same: the
+   * screens then say nothing about it.
+   */
+  teammatesUse?: string | null;
   /**
    * In `owner_grantable`, whether giving it has to start with connecting the person's own account.
    * False in every other state.
@@ -188,11 +202,15 @@ export function appAccessOf(app: BotApp): AppAccess {
     connect: app.connect,
     state: app.state,
     unavailable: app.unavailable,
+    cannotConnect: app.cannotConnect ?? null,
     accountHolder: app.accountHolder,
     asksFirst: app.asksFirst,
     granted: app.granted,
     ownerGrants: app.ownerGrants,
     givenByOwner: app.givenByOwner,
+    ...(app.teammatesUse !== undefined
+      ? { teammatesUse: app.teammatesUse }
+      : {}),
     needsConnect: app.needsConnect,
     connectedAt: app.connectedAt,
     requestKind: app.requestKind,

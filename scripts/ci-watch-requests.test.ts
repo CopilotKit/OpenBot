@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   cpSync,
@@ -10,7 +10,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fold, type Ledger, type Recorded, writeLedger } from "./ci-budget";
+import {
+  fold,
+  type Ledger,
+  type Recorded,
+  readLedger,
+  runMinutes,
+  writeLedger,
+} from "./ci-budget";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (214 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * CI watch runs after every run of CI, and the Actions token it uses has 1,000 API requests an
@@ -30,7 +40,16 @@ const runs = (file: string) =>
   JSON.parse(
     readFileSync(join(import.meta.dir, "ci-budget.fixtures", file), "utf8"),
   ) as Recorded[];
-const mergeQueue = runs("merge-queue-runs.json");
+/**
+ * The merge queue's runs, as main's runs are now: with the queue gone, every push to main runs the
+ * full suite the queue ran, on the same runners. Only where they ran is changed.
+ */
+const onMain = (recorded: Recorded[]): Recorded[] =>
+  recorded.map(({ run, jobs }) => ({
+    run: { ...run, event: "push", head_branch: "main" },
+    jobs,
+  }));
+const mainRuns = onMain(runs("merge-queue-runs.json"));
 const pullRequests = runs("pull-request-runs.json");
 
 const dir = mkdtempSync(join(tmpdir(), "ci-watch-requests-"));
@@ -68,6 +87,8 @@ function watch(
     }),
   );
   writeFileSync(log, "");
+  const output = join(dir, `${name}.output`);
+  writeFileSync(output, "");
   writeFileSync(event, JSON.stringify({ workflow_run: watched.run }));
   const result = Bun.spawnSync(["bun", "scripts/ci-watch.ts", ...args], {
     cwd: ROOT,
@@ -77,8 +98,12 @@ function watch(
       GITHUB_REPOSITORY: REPOSITORY,
       GITHUB_EVENT_PATH: event,
       GITHUB_STEP_SUMMARY: "",
+      GITHUB_OUTPUT: output,
       FAKE_GH_WORLD: worldFile,
       FAKE_GH_LOG: log,
+      // The fake answers the same every time, so scripts/gh.sh tries once here; its retries are
+      // held to scripts/ci-downloads.test.ts.
+      GH_ATTEMPTS: "1",
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -89,13 +114,15 @@ function watch(
     .map((line) => JSON.parse(line) as string[]);
   return {
     exit: result.exitCode,
+    /** The step's outputs, as the `ci budget` job reads them. */
+    outputs: readFileSync(output, "utf8"),
     out: result.stdout.toString(),
     err: result.stderr.toString(),
     requests,
   };
 }
 
-const [newest, ...older] = mergeQueue as [Recorded, ...Recorded[]];
+const [newest, ...older] = mainRuns as [Recorded, ...Recorded[]];
 const ledger: Ledger = [...older]
   .reverse()
   .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs), { jobs: {} });
@@ -125,13 +152,90 @@ const overIssues: Issue[] = [
   setupWindow,
   {
     number: 3002,
-    title: "CI over budget: CI / (whole run in the merge queue)",
+    title: "CI over budget: CI / (whole run on main)",
     state: "open",
     labels: ["ci-budget"],
   },
 ];
 
-describe("a run in the merge queue", () => {
+/**
+ * Eight of the merge queue's runs of CI on 10 December 2026 (as main's), as the Actions API gave them, with
+ * each job's `created_at`: when its needs were done and it began to wait for a runner.
+ */
+const withQueue = onMain(runs("merge-queue-runs-with-queue.json"));
+
+/** A record issue holding these runs' times, oldest folded first. */
+function recordOf(earlier: Recorded[]): Issue {
+  const held = [...earlier]
+    .reverse()
+    .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs), { jobs: {} });
+  return { ...record, body: `The record.\n\n${writeLedger(held)}` };
+}
+
+describe("the ci budget check, after a run on main", () => {
+  test("fails when the whole run's median is over its budget", () => {
+    // 5 December 2026's merge queue: its last five green runs took 14.9, 13.4, 16.4, 16.5 and 14.2
+    // minutes from first job to last, a median of 14.9, over CI's run budget of 12. Before, CI watch
+    // only warned and every check stayed green.
+    const { exit, outputs, out } = watch(newest, {
+      issues: [record, ...overIssues],
+    });
+    expect(outputs).toContain(
+      "over_budget=CI over budget: whole run on main median 14.9 over 5 runs, budget 12",
+    );
+    // Its runner minutes, a median of 103.5, are within 135: not named.
+    expect(outputs).not.toContain("runner minutes on main");
+    // The watch itself stays green: its flakes are reported either way.
+    expect(exit).toBe(0);
+    expect(out).toContain("still over, #3002");
+  });
+
+  test("a job over its own budget is a warning, not a failed check", () => {
+    const { outputs, out } = watch(newest, { issues: [record, ...overIssues] });
+    expect(out).toContain(
+      "::warning title=CI over budget::CI / app (real browser, WebKit)",
+    );
+    expect(outputs).not.toContain("WebKit");
+  });
+
+  test("passes when the whole run is within its budget", () => {
+    // 10 December 2026's merge queue, five days and several fixes later: green runs of 10.4 to 11.3
+    // minutes and 122 to 129 runner minutes, under 12 and 135.
+    const [latest, ...before] = withQueue as [Recorded, ...Recorded[]];
+    const { exit, outputs, out } = watch(latest, {
+      issues: [recordOf(before)],
+    });
+    expect(outputs).toBe("");
+    expect(out).not.toContain("whole run on main)");
+    expect(exit).toBe(0);
+  });
+
+  test("time waiting for a runner is not counted", () => {
+    // Run 48589392177: 14.1 minutes from its first job's creation to its last job's end, over the
+    // budget of 12, but 3.5 of them a leg waited for a 16-core runner. Without the wait, 10.7.
+    const queued = withQueue.find((r) => r.run.id === 48589392177) as Recorded;
+    const ran = queued.jobs.filter(
+      (j) => j.run_attempt === 1 && j.conclusion !== "skipped",
+    );
+    const first = Math.min(
+      ...ran.map((j) => Date.parse(j.created_at as string)),
+    );
+    const last = Math.max(
+      ...ran.map((j) => Date.parse(j.completed_at as string)),
+    );
+    expect((last - first) / 60_000).toBeGreaterThan(12);
+    expect(runMinutes(ran).busy).toBeCloseTo(10.7, 1);
+    // And what the record holds for it, which the median is taken over.
+    const sample = fold({ jobs: {} }, queued.run, queued.jobs).jobs[
+      "(whole run on main)"
+    ]?.[0];
+    expect(sample?.minutes).toBeCloseTo(10.7, 1);
+    // The job's own minutes never had queue in them: runner minutes are the same either way.
+    expect(runMinutes(ran).runner).toBeCloseTo(128.7, 1);
+  });
+});
+
+describe("a run on main", () => {
   test("is measured from the record, in four requests, however many runs the medians span", () => {
     // Every earlier run is there to be read, as on GitHub; CI watch must not need to.
     const { exit, requests, out, err } = watch(newest, {
@@ -157,6 +261,32 @@ describe("a run in the merge queue", () => {
     expect(out).toContain("still over, #2790");
     expect(out).toContain("::warning title=CI over budget::");
     expect(exit).toBe(0);
+  });
+
+  test("a record from the merge queue's days drops the queue's whole-run times, which would never move again", () => {
+    // The record as CI watch kept it while the queue ran: the same times, its whole-run keys named
+    // for the queue. Over budget there (a median of 14.9 against 12), they would have failed every
+    // sweep for good, as no queue run will ever add to them.
+    const queued: Ledger = {
+      jobs: Object.fromEntries(
+        Object.entries(ledger.jobs).map(([key, list]) => [
+          key.replace(" on main)", " in the merge queue)"),
+          list,
+        ]),
+      ),
+    };
+    const read = readLedger(writeLedger(queued));
+    expect(Object.keys(read.jobs).some((k) => k.includes("merge queue"))).toBe(
+      false,
+    );
+    // Each job's own times stay: the same jobs main runs now.
+    const job = Object.keys(ledger.jobs).find((k) => !k.startsWith("("));
+    expect(job).toBeDefined();
+    expect(read.jobs[job as string]).toEqual(ledger.jobs[job as string]);
+    const { outputs } = watch(newest, {
+      issues: [{ ...record, body: `The record.\n\n${writeLedger(queued)}` }],
+    });
+    expect(outputs).not.toContain("merge queue");
   });
 
   test("with no record yet, starts one, and closes nothing it has not measured", () => {
@@ -193,15 +323,22 @@ describe("a run in the merge queue", () => {
   });
 });
 
-test("a pull request's run reads its own jobs and nothing more", () => {
+test("a pull request's run reads its own jobs, and adds its whole-run times to the record", () => {
   const [run] = pullRequests as [Recorded];
-  const { exit, requests } = watch(run);
-  expect(requests.length).toBeLessThanOrEqual(2);
+  const { exit, requests } = watch(run, { issues: [record, ...overIssues] });
+  // Its jobs, an earlier failed run of its commit (for flakes), the open ci-budget issues, the
+  // record's update: no other run's jobs.
+  expect(requests).toHaveLength(4);
+  const body =
+    requests
+      .find((r) => r.includes(`repos/${REPOSITORY}/issues/3001`))
+      ?.find((a) => a.startsWith("body=")) ?? "";
+  expect(body).toContain("(runner minutes on pull requests)");
   expect(exit).toBe(0);
 });
 
 test("a pull request from a branch older than the budget's limits is not counted, and does not crash", () => {
-  // In openbot-backend, run 47517953953 crashed CI watch: the pull request's own
+  // In another repository running this CI process, a run crashed CI watch: the pull request's own
   // .github/ci-budgets.json, from a branch cut before the limits (#2988 here), had none ("undefined
   // is not an object (evaluating 'file.limits[key]')"). This is this repository's file as it was
   // then, with this repository's workflows beside it.

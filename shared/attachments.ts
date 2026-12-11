@@ -12,7 +12,7 @@ export const MAX_ATTACHMENTS_PER_MESSAGE = 8;
 /**
  * A hard ceiling, not a downscaling threshold: nothing in this path resizes
  * or re-encodes an image, so a file under this limit is stored and sent
- * whole. `resolvePart` (`server/src/channels/attachment-parts.ts`) then
+ * whole. `resolvePart` (the server) then
  * base64-encodes those bytes into a single content part, which runs about
  * 4/3 the byte size — a file at this ceiling becomes a part of roughly
  * 10.7 MB.
@@ -166,7 +166,7 @@ export function formatAttachmentLimit(bytes: number): string {
  *
  * THE PART SAYS SO TO THE MODEL. NOBODY SAYS SO TO THE PERSON WHO ATTACHED THE FILE.
  *
- * `extractDocumentText` (`server/src/channels/attachment-parts.ts`) appends
+ * `extractDocumentText` (the server) appends
  * `[attachment truncated at 120000 characters]` to what it sends, so the model is never left
  * answering questions about a file it read only part of without knowing. That is half the promise.
  * The other half is not kept: this ceiling is 120,000 while `MAX_FILE_BYTES` above is 1,048,576, so
@@ -237,6 +237,21 @@ export function mayBeTruncatedForModel(sizeBytes: number): boolean {
  * The model is handed its text, like any text file, named by the file's name. An SVG is still
  * refused, because an SVG is an image and images are the one kind served inline.
  *
+ * A DEVELOPER'S TEXT FILES ARE TEXT TOO: a change as a diff (.diff, .patch), data and config (TSV,
+ * YAML, TOML, XML, INI) and source code. Found when a Bot working on a pull request wanted to show
+ * the person its change, read that a .diff was not on this list, renamed it .diff.txt and sent a
+ * download nobody asked for. The server already took any UTF-8 file as plain text; what kept the
+ * Bot from sending it was this list, which is what it is told it may send.
+ *
+ * SERVED AS PLAIN TEXT: a kind a browser would run or apply from this app's origin. A row's type is
+ * the type the server serves the file as, and `Content-Disposition: attachment` does not stop
+ * `<script src>` or `<link rel=stylesheet>`: with `nosniff` a browser runs a file as script only
+ * when its type is a JavaScript type, and applies it as a stylesheet only when it is `text/css`. So
+ * JavaScript and CSS are served as `text/plain`, which no browser runs, and XML too, which a browser
+ * renders as a page that can carry script. Each is still a row of its own, so its name is in the
+ * list a person and a Bot read; `acceptedFileTypeOf("text/plain")` is the plain text row, which comes
+ * first.
+ *
  * DOCUMENTS ARE READ, NEVER RENDERED. A PDF is accepted only when the bytes start with the PDF
  * signature. A Word, Excel or PowerPoint file is accepted only in the Office Open XML form (.docx,
  * .xlsx, .pptx): a zip package naming its main part. The older binary forms (.doc, .xls, .ppt) and the
@@ -291,7 +306,7 @@ export const ACCEPTED_FILE_TYPES = [
     mimeType: "text/plain",
     kind: "text",
     name: "text",
-    extensions: ["txt", "text", "log"],
+    extensions: ["txt", "text", "log", "ini", "cfg", "conf"],
   },
   {
     mimeType: "text/markdown",
@@ -312,6 +327,89 @@ export const ACCEPTED_FILE_TYPES = [
     name: "HTML",
     extensions: ["html", "htm"],
   },
+  /*
+   * A developer's text files: a change as a diff, data and config, and source code. Each is text,
+   * read and never rendered, and served back only as a download, like every text type above. The
+   * types are the ones OpenAI's file search table gives these extensions, or the one the server's
+   * upload path already names them by (Bun's table), where that is a type no browser runs.
+   */
+  {
+    mimeType: "text/x-diff",
+    kind: "text",
+    name: "diff",
+    extensions: ["diff", "patch"],
+  },
+  {
+    mimeType: "text/tab-separated-values",
+    kind: "text",
+    name: "TSV",
+    extensions: ["tsv"],
+  },
+  {
+    mimeType: "text/yaml",
+    kind: "text",
+    name: "YAML",
+    extensions: ["yaml", "yml"],
+  },
+  {
+    mimeType: "application/toml",
+    kind: "text",
+    name: "TOML",
+    extensions: ["toml"],
+  },
+  // Served as plain text, never as an XML type: see "SERVED AS PLAIN TEXT" above.
+  { mimeType: "text/plain", kind: "text", name: "XML", extensions: ["xml"] },
+  {
+    mimeType: "application/x-sql",
+    kind: "text",
+    name: "SQL",
+    extensions: ["sql"],
+  },
+  {
+    mimeType: "text/x-python",
+    kind: "text",
+    name: "Python",
+    extensions: ["py", "pyi"],
+  },
+  // Served as plain text, never as a JavaScript type: see "SERVED AS PLAIN TEXT" above.
+  {
+    mimeType: "text/plain",
+    kind: "text",
+    name: "JavaScript",
+    extensions: ["js", "jsx", "mjs", "cjs"],
+  },
+  {
+    mimeType: "application/typescript",
+    kind: "text",
+    name: "TypeScript",
+    extensions: ["ts", "tsx", "mts", "cts"],
+  },
+  { mimeType: "text/x-golang", kind: "text", name: "Go", extensions: ["go"] },
+  { mimeType: "text/x-rust", kind: "text", name: "Rust", extensions: ["rs"] },
+  {
+    mimeType: "text/x-java-source",
+    kind: "text",
+    name: "Java",
+    extensions: ["java"],
+  },
+  { mimeType: "text/x-ruby", kind: "text", name: "Ruby", extensions: ["rb"] },
+  { mimeType: "text/x-c", kind: "text", name: "C", extensions: ["c", "h"] },
+  {
+    mimeType: "text/x-c++",
+    kind: "text",
+    name: "C++",
+    extensions: ["cpp", "cc", "cxx", "hpp", "hh"],
+  },
+  { mimeType: "text/x-csharp", kind: "text", name: "C#", extensions: ["cs"] },
+  { mimeType: "text/x-php", kind: "text", name: "PHP", extensions: ["php"] },
+  {
+    mimeType: "application/x-sh",
+    kind: "text",
+    name: "shell script",
+    extensions: ["sh", "bash", "zsh"],
+  },
+  // Served as plain text, never as a stylesheet: see "SERVED AS PLAIN TEXT" above.
+  { mimeType: "text/plain", kind: "text", name: "CSS", extensions: ["css"] },
 ] as const satisfies readonly {
   mimeType: string;
   kind: "image" | "text" | "document";
@@ -331,13 +429,20 @@ type MimeTypeOf<Kind extends AcceptedFileType["kind"]> = Extract<
   { kind: Kind }
 >["mimeType"];
 
-/** The media types of one kind, from {@link ACCEPTED_FILE_TYPES}. */
+/**
+ * The media types of one kind, from {@link ACCEPTED_FILE_TYPES}, each once: several rows are served
+ * as `text/plain`.
+ */
 function mimeTypesOf<Kind extends AcceptedFileType["kind"]>(
   kind: Kind,
 ): readonly MimeTypeOf<Kind>[] {
-  return ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map(
-    (type) => type.mimeType as MimeTypeOf<Kind>,
-  );
+  return [
+    ...new Set(
+      ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map(
+        (type) => type.mimeType as MimeTypeOf<Kind>,
+      ),
+    ),
+  ];
 }
 
 export const ACCEPTED_IMAGE_MIME = mimeTypesOf("image");
@@ -404,8 +509,8 @@ export function claimedTypeOfName(name: string): string {
 
 /**
  * What can be sent, as a person or a model reads it: "images (PNG, JPEG, GIF, WebP), PDFs, Word
- * documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON or HTML
- * files". Built from {@link ACCEPTED_FILE_TYPES}, so it never lists a kind the server refuses or
+ * documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON, HTML, diff,
+ * … or CSS files". Built from {@link ACCEPTED_FILE_TYPES}, so it never lists a kind the server refuses or
  * leaves out one it takes.
  */
 export function acceptedFilesInWords(): string {
@@ -559,8 +664,8 @@ export function classifyAttachment(mimeType: string): AttachmentKind {
 /**
  * Whether a paste is an attachment or an ordinary text paste.
  *
- * Text wins whenever the clipboard carries any. A file is ours only when there is no text to
- * prefer.
+ * Text wins whenever the clipboard carries words. A file is ours when there are none to prefer:
+ * no text at all, or text that only names the files or gives a copied image's address (below).
  *
  * This is the one rule here that is NOT T3 Code's. Theirs claims an image even when text came with
  * it, on the reasoning that an image is unambiguously what was meant. It is not: copying a cell
@@ -592,17 +697,61 @@ export function classifyAttachment(mimeType: string): AttachmentKind {
  * or PromptArea's the difference between an image that IS the selection and an image that merely
  * accompanies it, which no clipboard flag reports.
  *
- * The other trade-off, stated because it is also real: copying an image from a web page can put the
- * image's URL in `text/plain`, and that pastes the URL rather than attaching the image. Drag or the
- * `+` button still attach it, and a URL landing in the box is visible and undoable — where a
- * swallowed paste is neither.
+ * TWO KINDS OF TEXT ARE NOT TEXT, AND THE FILES WIN OVER THEM. Both are the clipboard describing
+ * the files it carries, not words somebody copied:
+ *
+ *   - THE FILES' OWN NAMES. A file copied in Finder or Explorer is offered to a page as the file AND
+ *     as its name in `text/plain`, one line per file, by the browsers and webviews that pass the
+ *     name through (Firefox before it filtered them, Electron apps, some Chromium builds: Mozilla
+ *     bug 1699743, the Obsidian report "pastes file names from Finder instead of adding files").
+ *     Text winning there typed `q3-report.pdf` into the box and attached nothing.
+ *   - THE ADDRESS OF A COPIED IMAGE. Safari's Copy Image puts the picture on the clipboard with its
+ *     URL as `text/plain`. Text winning there handed the paste to PromptArea's own rule, which
+ *     attaches only the first image it finds.
+ *
+ * A spreadsheet cell is neither: its text is the cell, so it still wins over the picture of it.
  */
 export function shouldClaimPaste(input: {
   kinds: readonly AttachmentKind[];
   plainText: string;
+  /** The names of the files on the clipboard, in the order of `kinds`. */
+  names?: readonly string[];
 }): boolean {
-  if (input.plainText.length > 0) return false;
-  return input.kinds.length > 0;
+  if (input.kinds.length === 0) return false;
+  const text = input.plainText.trim();
+  if (text.length === 0) return true;
+  if (input.names && textIsOnlyFileNames(text, input.names)) return true;
+  return (
+    /^https?:\/\/\S+$/.test(text) &&
+    input.kinds.every(
+      (kind) => kind === "image" || kind === "unsupported-image",
+    )
+  );
+}
+
+/**
+ * Whether every line of a clipboard's text names one of the files that came with it: the name
+ * itself, a path ending in it (`/Users/sam/q3.pdf`, `C:\Users\sam\q3.pdf`), or a `file://` URL.
+ */
+function textIsOnlyFileNames(text: string, names: readonly string[]): boolean {
+  const wanted = new Set(names.filter((name) => name.length > 0));
+  if (wanted.size === 0) return false;
+  const lines = text
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.every((line) => {
+    let path = line;
+    if (/^file:\/\//i.test(path)) {
+      try {
+        path = decodeURIComponent(new URL(path).pathname);
+      } catch {
+        return false;
+      }
+    }
+    const base = path.split(/[\\/]/).pop() ?? "";
+    return wanted.has(base);
+  });
 }
 
 /**

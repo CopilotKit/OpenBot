@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -55,6 +56,8 @@ const ORIGIN = "http://openbot.test";
 const ORGANIZATION = "/api/v2/organizations/default";
 const BOTS = `${ORGANIZATION}/bots`;
 const CONVERSATIONS = `${ORGANIZATION}/conversations`;
+/** Several Bots' grants read together (readBotGrants). */
+const BOT_GRANTS_READ = `${ORGANIZATION}/bot-grants/read`;
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
 
@@ -164,7 +167,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The Bots list and conversation list, once answered. */
 type Trail = {
@@ -174,6 +177,8 @@ type Trail = {
   list?: (typeof bot)[];
   /** Whether the conversation list fails instead of answering with none. */
   conversationsFail?: boolean;
+  /** The conversations the list answers with; none by default. */
+  conversationList?: Record<string, unknown>[];
   /** Whether the Bot holds skills, for the `/` menu; it holds none by default. */
   skills?: boolean;
 };
@@ -256,25 +261,37 @@ async function answer(route: Route, trail: Trail) {
             json: { status: 500, detail: "Something went wrong." },
             headers: { "content-type": "application/problem+json" },
           }
-        : { json: { conversations: [], nextCursor: null } },
+        : {
+            json: {
+              conversations: trail.conversationList ?? [],
+              nextCursor: null,
+            },
+          },
     );
     trail.conversations = true;
     return;
   }
+  // Every Bot's skills, read together (readBotGrants): the Bot's, for the one Bot home lists.
   if (
     trail.skills &&
-    route.request().method() === "GET" &&
-    path === `${BOTS}/${bot.id}/grants`
+    route.request().method() === "POST" &&
+    path === BOT_GRANTS_READ
   ) {
     await route.fulfill({
       json: {
-        grants: SKILLS.map((skill) => ({
-          id: `grant-${skill.slug}`,
-          kind: "skill",
-          ref: skill.slug,
-          skill,
-        })),
-        nextCursor: null,
+        bots: [
+          {
+            botId: bot.id,
+            grants: SKILLS.map((skill) => ({
+              id: `skill:${skill.slug}`,
+              kind: "skill",
+              ref: skill.slug,
+              action: null,
+              skill,
+            })),
+            nextCursor: null,
+          },
+        ],
       },
     });
     return;
@@ -554,6 +571,59 @@ describe.skipIf(!asked)("Home while it loads", () => {
         expect(greetingsOf(frames)).toEqual(["Start a conversation"]);
       } finally {
         await page.close();
+      }
+    }, 60_000);
+
+    /*
+     * REGRESSION (Proactivity 2): a new person's list already holds their Chief of Staff's
+     * conversation, made by OpenBot before they wrote anything, and Home said "Start a conversation".
+     * Only a conversation they wrote in ends the greeting; one they did write in still does.
+     */
+    test(`a conversation OpenBot opened keeps the first conversation's greeting, in ${engine}`, async () => {
+      const chiefOfStaff = {
+        id: "chief-of-staff",
+        name: "Chief of Staff",
+        summary: null,
+        opening: null,
+        lastMessageAt: null,
+        lastTurnInitiator: null,
+        members: [],
+        canRename: true,
+      };
+      const { page, frames } = await loaded(
+        engine,
+        "light",
+        "business",
+        "later",
+        {
+          bots: false,
+          conversations: false,
+          conversationList: [chiefOfStaff],
+        },
+      );
+      try {
+        expect(greetingsOf(frames)).toEqual([FIRST_CONVERSATION_GREETING]);
+      } finally {
+        await page.close();
+      }
+      const written = await loaded(engine, "light", "business", "later", {
+        bots: false,
+        conversations: false,
+        conversationList: [
+          chiefOfStaff,
+          {
+            ...chiefOfStaff,
+            id: "theirs",
+            name: "Plan the launch",
+            opening: "Plan the launch",
+            lastMessageAt: "2026-12-10T10:00:00.000Z",
+          },
+        ],
+      });
+      try {
+        expect(greetingsOf(written.frames)).toEqual(["Start a conversation"]);
+      } finally {
+        await written.page.close();
       }
     }, 60_000);
 

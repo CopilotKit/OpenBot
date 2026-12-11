@@ -26,7 +26,7 @@ export function isPlanStep(item: {
  * own, so its plan is a checklist of its own, though no turn starts there. The person's answer to a question the Bot
  * asked starts nothing: the job carries on, and so does its plan.
  */
-function startsAPlan(item: VisibleChatItem): boolean {
+export function startsAPlan(item: VisibleChatItem): boolean {
   return (
     isPersons(item) ||
     // A turn nobody typed (Work on it, a routine that ran), opened by the app's own line.

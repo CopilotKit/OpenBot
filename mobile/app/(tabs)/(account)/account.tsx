@@ -20,6 +20,7 @@ import {
   IconBuilding,
   IconChecks,
   IconClock,
+  IconHierarchy2,
   IconLogout,
   IconPlug,
   IconSettings,
@@ -78,6 +79,8 @@ export default function Account() {
   const reportable = offersBugReports(
     useLoad(queries.deployment(), Boolean(session)).data,
   );
+  // The person's Chief of Staff, or null on an OpenBot from before it: its row is left off there.
+  const chiefOfStaff = useLoad(queries.chiefOfStaff(), Boolean(session));
   // Read again each time the tab comes back: the organization may have changed on the screen over it.
   useFocusRefresh(organizations.refresh);
   async function signOut() {
@@ -133,6 +136,15 @@ export default function Account() {
       ) : null}
       <ListHeading>You</ListHeading>
       {YOU.map(row)}
+      {/* Its settings, as the web app keeps them under its page's Settings. Left off on an OpenBot without one. */}
+      {chiefOfStaff.data ? (
+        <SettingRow
+          icon={IconHierarchy2}
+          title="Chief of Staff"
+          value={chiefOfStaff.data.chiefOfStaff ? undefined : "Set up"}
+          onPress={() => router.push("/chief-of-staff")}
+        />
+      ) : null}
       {listed.length > 0 ? (
         <SettingRow
           icon={IconBuilding}

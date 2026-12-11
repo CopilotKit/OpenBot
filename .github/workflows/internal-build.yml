@@ -25,7 +25,7 @@ jobs:
   # builds apart and short enough to read in an installer's About box.
   prepare:
     name: prepare
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # names the build, in seconds
     outputs:
       manifest_version: ${{ steps.version.outputs.manifest_version }}
@@ -69,18 +69,28 @@ jobs:
   summary:
     name: summary
     needs: [prepare, desktop]
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # writes the summary, in seconds
     permissions:
       actions: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-diagnostic.sh
+          sparse-checkout-cone-mode: false
+      # Diagnostic (scripts/ci-diagnostic.sh): the links read back the run's artifacts, which the
+      # artifact service can miss for a while after they were uploaded. Tried again, then a warning:
+      # never a failure of a build whose installers were made.
       - name: Link the installers
+        continue-on-error: true
         env:
+          CI_STEP: diagnostic
           GH_TOKEN: ${{ github.token }}
           MANIFEST_VERSION: ${{ needs.prepare.outputs.manifest_version }}
           BACKEND_TAG: ${{ inputs.backend_tag }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           {
             echo "## Internal build"
             echo
@@ -90,9 +100,14 @@ jobs:
             echo
             echo "Installers, kept 30 days:"
             echo
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate \
-              --jq '.artifacts[] | select(.name | startswith("openbot-desktop-")) | "\(.name)\t\(.id)"' |
-              while IFS=$'\t' read -r name id; do
-                echo "- [$name](https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/$id)"
-              done
           } >> "$GITHUB_STEP_SUMMARY"
+          # retried: scripts/ci-diagnostic.sh's --tries 5
+          bash scripts/ci-diagnostic.sh --tries 5 --within 60 "Installer links" -- \
+            bash -c 'gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate \
+              --jq ".artifacts[] | select(.name | startswith(\"openbot-desktop-\")) | \"\(.name)\t\(.id)\"" \
+              > "$RUNNER_TEMP/installers.tsv"'
+          if [ -s "$RUNNER_TEMP/installers.tsv" ]; then
+            while IFS=$'\t' read -r name id; do
+              echo "- [$name](https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/$id)"
+            done < "$RUNNER_TEMP/installers.tsv" >> "$GITHUB_STEP_SUMMARY"
+          fi

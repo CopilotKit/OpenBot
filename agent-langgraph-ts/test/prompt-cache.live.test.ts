@@ -28,7 +28,7 @@ type Usage = {
 
 /**
  * OpenBot's model gateway in miniature: `/anthropic/v1/messages` passed on to Anthropic byte for
- * byte, as server/src/model-gateway forwards an API-key connection, with each answer's usage read
+ * byte, as the server forwards an API-key connection, with each answer's usage read
  * off its `message_start`.
  */
 async function passthrough() {

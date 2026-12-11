@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   LEARNING,
   learningConfigurationBody,
@@ -345,7 +346,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Screen = {
   name: string;
@@ -378,6 +379,12 @@ const SCREENS: Screen[] = [
   conversation("learning", "Turn on automatic approval"),
   conversation("organization", "Didn't work"),
   conversation("memory", "Memory source added"),
+  conversation("bring-over", "Memory brought over"),
+  {
+    name: "screen-memory-import",
+    path: "/memory/import",
+    ready: (page) => page.getByText("Copy this prompt").first().waitFor(),
+  },
   {
     name: "screen-skills",
     path: "/skills",

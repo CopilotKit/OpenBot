@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -163,7 +164,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Scene = {
   name: string;
@@ -207,12 +208,27 @@ const SCENES: Scene[] = [
     },
   },
   {
+    name: "mine-browser",
+    script: "conversation",
+    path: "/conversation/browser",
+    ready: async (page) => {
+      await page
+        .getByRole("region", { name: "Waiting for your approval" })
+        .waitFor();
+      await page.getByText("Sign out of github.com").waitFor();
+    },
+  },
+  {
     name: "mine-beside-screens",
     script: "screens",
     path: "/",
     ready: async (page) => {
       await page.getByText("Chrome on Dana's MacBook").last().waitFor();
       await page.getByText("Sara Lindqvist", { exact: false }).last().waitFor();
+      await page
+        .getByText("admin.quarterly-reconciliation.northwind-freight.example")
+        .last()
+        .waitFor();
     },
   },
 ];
@@ -222,6 +238,7 @@ const APPROVAL_TITLES: Record<string, string[]> = {
   connections: ["Revoke an API key"],
   membership: ["Join an organization"],
   devices: ["Change your settings"],
+  browser: ["Sign Scout out of a site"],
 };
 
 async function open(
@@ -386,6 +403,7 @@ describe.skipIf(!asked)(
                     "connections",
                     "membership",
                     "devices",
+                    "browser",
                   ]);
                   for (const pair of Object.values(drawn))
                     expect(pair.side).toBe(size.width >= 1024);
@@ -403,6 +421,15 @@ describe.skipIf(!asked)(
                     expect(drawn.membership?.screen).toContain(title);
                   }
                   expect(drawn.devices?.screen).toContain("Your devices");
+                  // Every site the card lists, the Bot's Computer page lists too, by the same host.
+                  for (const title of [
+                    "github.com",
+                    "carrier-portal.northwind-freight.example",
+                    "admin.quarterly-reconciliation.northwind-freight.example",
+                  ]) {
+                    expect(drawn.browser?.titles).toContain(title);
+                    expect(drawn.browser?.screen).toContain(title);
+                  }
                   return;
                 }
                 const key = scene.path.split("/").pop() ?? "";
