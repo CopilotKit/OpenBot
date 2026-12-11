@@ -489,6 +489,39 @@ test("an event nothing sends is not named as a start, and its row says what to d
   expect(warnings[1]).not.toMatch(/trigger/);
 });
 
+/*
+ * Whether an event starts the goal is on its row as state, `data-starts` beside `data-event`, so the
+ * end-to-end journeys read it from there and a change of words (#3510) can't break them. The rows
+ * that say they never start it are exactly the rows marked so.
+ */
+test("each event's row carries whether it starts the goal, the state its words follow", async () => {
+  const view = open([], "active", {
+    subscriptions: [
+      { source: "github", eventType: "issues.opened" },
+      { source: "connector", eventType: "gmail.new_message" },
+      { source: "connector", eventType: "GMAIL_NEW_GMAIL_MESSAGE" },
+    ],
+  });
+  const marked = () =>
+    [...view.container.querySelectorAll("[data-event]")].map((row) => [
+      row.getAttribute("data-event"),
+      row.getAttribute("data-starts"),
+    ]);
+  await waitFor(() =>
+    expect(marked()).toEqual([
+      ["github:issues.opened", "yes"],
+      ["connector:gmail.new_message", "never"],
+      ["connector:GMAIL_NEW_GMAIL_MESSAGE", "yes"],
+    ]),
+  );
+  // The words follow the same state: only the row marked never says so.
+  expect(eventRows(view).map((row) => row.warning !== null)).toEqual([
+    false,
+    true,
+    false,
+  ]);
+});
+
 /**
  * The goal's Events, each as its identifier and the line under it saying it never starts the goal,
  * when it has one.
