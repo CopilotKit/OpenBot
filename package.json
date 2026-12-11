@@ -17,7 +17,7 @@
     "generate:app-config": "bun --env-file=.env scripts/generate-app-config.ts",
     "format": "bun scripts/installed-tools.ts @biomejs/biome && bunx biome format --write .",
     "format:check": "bun scripts/installed-tools.ts @biomejs/biome && bunx biome format .",
-    "lint": "bun scripts/installed-tools.ts @biomejs/biome && bunx biome lint --error-on-warnings .",
+    "lint": "bun scripts/installed-tools.ts @biomejs/biome && bun scripts/biome-lint.ts",
     "test": "bun test",
     "typecheck": "bun run --filter '*' typecheck && bun run typecheck:scripts",
     "typecheck:scripts": "tsc -p scripts/tsconfig.json",
