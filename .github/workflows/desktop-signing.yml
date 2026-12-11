@@ -95,7 +95,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: depot-ubuntu-24.04
+          runner: depot-ubuntu-24.04-4
 
   sign:
     name: Sign and verify app and NSIS installer
@@ -307,7 +307,7 @@ jobs:
       github.event_name == 'workflow_dispatch' && inputs.release-tag != '' &&
       needs.sign.outputs.updater == 'true'
     environment: macos-signing
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
       contents: read
@@ -365,7 +365,7 @@ jobs:
       !cancelled() && needs.sign.result == 'success' &&
       (needs.sign-update.result == 'success' || needs.sign-update.result == 'skipped') &&
       github.event_name == 'workflow_dispatch' && inputs.release-tag != ''
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     # `actions: write` to start Downloads sync when this run makes the release Latest
     # (scripts/release-make-latest.sh).

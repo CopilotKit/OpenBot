@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,9 @@ import {
   shippedModels,
   warning,
 } from "./model-lifecycle";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (7 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /*
  * What each provider answered on 2026-12-10 (scripts/fixtures/model-lifecycle): their own

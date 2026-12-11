@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
@@ -10,6 +16,9 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * A conversation with a Bot starts from the Bots panel, by pressing the Bot.

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,9 @@ import {
   type Results,
   usableModels,
 } from "./model-compat";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (93 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /*
  * The LangGraph (TypeScript) engine, `agent-langgraph-ts`, is locked before its first release:

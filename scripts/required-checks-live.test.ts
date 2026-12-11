@@ -4,7 +4,7 @@
  * recorded 11 Dec 2026 in required-checks.fixture.json), and the script runs against a `gh` that
  * returns it, or a drifted or switched-off copy.
  */
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   mkdirSync,
@@ -22,6 +22,9 @@ import {
   type Ruleset,
   requiredByRuleset,
 } from "./required-checks";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const RULESET = JSON.parse(

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   mkdir,
@@ -16,6 +16,9 @@ import {
   testsRan,
   totalOfShards,
 } from "./test-floor";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (255 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 // The rule the `tests` check applies over the shards. A shard is one runner's slice of the suite,
 // and the floor has to hold for the suite, so it is checked on the sum and never shard by shard.

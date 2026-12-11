@@ -17,7 +17,7 @@ concurrency:
 jobs:
   release-tag:
     name: Dispatched from a release tag
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 5
     # No environment and no secrets: a branch dispatch stops here, before reviewers are asked.
     permissions:

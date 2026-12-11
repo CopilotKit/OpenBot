@@ -2,7 +2,7 @@
  * scripts/release-ci-gate.ts as publish-release.yml's `checks needed` runs it: on a real history,
  * with `gh` answering from the CI runs as the Actions API does, read back from $GITHUB_OUTPUT.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   ciRun,
   cleanUp,
@@ -16,6 +16,9 @@ import {
   runGate,
   write,
 } from "./release-ci-gate.fixture";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (902 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 afterEach(cleanUp);
 

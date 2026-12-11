@@ -18,10 +18,13 @@
  *   https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations),
  *   and the same for the calls it makes in turn.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readFileAt } from "./git-file";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (1 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const WORKFLOWS = ".github/workflows";

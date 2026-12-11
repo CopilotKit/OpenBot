@@ -169,4 +169,4 @@ jobs:
       - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: depot-ubuntu-24.04
+          runner: depot-ubuntu-24.04-4

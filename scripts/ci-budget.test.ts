@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   cpSync,
   mkdtempSync,
@@ -29,6 +29,9 @@ import {
   watchedBudgets,
 } from "./ci-budget";
 import { WEBKIT_SHARDS } from "./ci-changes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (23 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * CI's written budget (.github/ci-budgets.json) holds. On every pull request, from the workflow

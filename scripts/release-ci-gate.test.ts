@@ -5,7 +5,7 @@
  * (release-ci-gate.fixture.ts), read the way the publish workflow reads them (localDeps); the CI
  * runs and jobs are the Actions API's shapes. release-ci-gate-script.test.ts runs the script itself.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { allowedDiff, changedFiles } from "./release-candidate-check";
@@ -44,6 +44,9 @@ import {
   git as run,
   write,
 } from "./release-ci-gate.fixture";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (1,796 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 afterEach(cleanUp);
 

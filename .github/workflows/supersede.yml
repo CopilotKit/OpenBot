@@ -38,7 +38,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     # Depot's small runner, not the 16-core pool: there it would queue behind the very jobs it is to
     # end (scripts/runner-class.test.ts).
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 5
     permissions:
       # To list runs and force-cancel them.

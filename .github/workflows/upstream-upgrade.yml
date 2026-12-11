@@ -151,7 +151,7 @@ jobs:
     name: push and propose
     needs: integrate
     if: needs.integrate.outputs.status == 'ready'
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
       contents: write

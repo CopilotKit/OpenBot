@@ -544,9 +544,9 @@ describe("Stop a run runs on the small runner every stop passes it", () => {
 
   test.each(stops)("%s passes Depot's small runner", (_, file, step) => {
     const c = { run: READY, file, vars: VARIABLES };
-    expect(evaluate(step.with?.runner, c)).toBe("depot-ubuntu-24.04");
+    expect(evaluate(step.with?.runner, c)).toBe("depot-ubuntu-24.04-4");
     expect(evaluate(step.with?.runner, { ...c, vars: {} })).toBe(
-      "depot-ubuntu-24.04",
+      "depot-ubuntu-24.04-4",
     );
   });
 
@@ -570,7 +570,7 @@ describe("Stop a run runs on the small runner every stop passes it", () => {
         .evaluate()
         .coerceString();
     };
-    expect(given("depot-ubuntu-24.04")).toBe("depot-ubuntu-24.04");
+    expect(given("depot-ubuntu-24.04-4")).toBe("depot-ubuntu-24.04-4");
     expect(given(undefined)).toBe("ubuntu-latest");
     expect(given(undefined) in SHARED).toBe(false);
     // Its input, on both ways in, defaults to a standard runner.

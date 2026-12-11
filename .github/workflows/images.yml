@@ -57,7 +57,7 @@ jobs:
   # after twenty images have been pushed without it.
   components:
     name: components
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # a list, in seconds
     outputs:
       components: ${{ steps.components.outputs.components }}

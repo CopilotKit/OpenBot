@@ -2,7 +2,7 @@
  * The Mac signing run's publish job, run as the workflow runs it, against a pretend `gh` and
  * `curl` (scripts/release-fakes.ts).
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -18,6 +18,9 @@ import {
   feedFor,
   runScript,
 } from "../../scripts/release-fakes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (904 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "../..");
 const script = join(root, "desktop/scripts/publish-signed-mac.sh");

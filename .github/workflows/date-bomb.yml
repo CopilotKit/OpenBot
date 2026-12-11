@@ -161,7 +161,7 @@ jobs:
     name: date-bomb issue
     needs: [tests, browser]
     if: always() && github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 5
     concurrency:
       group: date-bomb-issue
