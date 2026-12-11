@@ -257,12 +257,14 @@ model plan. The leading agents bound an unattended run the same way: Claude Code
 OpenAI Agents SDK's `max_turns`, and GitHub Copilot's session limit, whose last step is an answer with
 no more tool calls.
 
-When a run reaches the ceiling, the Bot writes its answer from what it has, with no more steps, and
-OpenBot adds a note under it in the routine's conversation saying it stopped and why. The routine's
-**Runs** list shows the run as stopped, not as succeeded, with the reason under it, and so do a
-goal's runs, a task, and a Bot asked how its routine went. Nothing is lost: to finish the rest, reply
-in that conversation and the Bot carries on from where it stopped, or press **Run now** on the
-routine to start a fresh run. A conversation you are in has no ceiling.
+When a run reaches the ceiling, OpenBot pauses it and asks you whether to keep going, with what the
+run has done so far, what it found, or what it kept doing. **Keep going** carries it on from where it
+stopped; **Stop here** has the Bot write its answer from what it has, with no more steps. See
+[Using OpenBot, "When a run nobody is watching pauses"](using-openbot.md#when-a-run-nobody-is-watching-pauses).
+A run you stop is shown in the routine's **Runs** list as stopped, not as succeeded, with the reason
+under it, and so do a goal's runs, a task, and a Bot asked how its routine went. Nothing is lost: to
+finish the rest later, reply in that conversation and the Bot carries on from where it stopped, or
+press **Run now** on the routine to start a fresh run. A conversation you are in has no ceiling.
 
 The 100 steps are the same for every run, and are not a setting. A routine whose work needs more
 than one run every time is better split into smaller routines, each of which fits in one.
