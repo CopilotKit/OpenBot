@@ -1380,35 +1380,10 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           // The name's box takes one of two columns.
           expect(box.width).toBeLessThanOrEqual(column.width / 2);
           // A tile big enough to read as a logo, square with soft corners rather than a pill (below).
-          // The card set in a backdrop as wide as the column, 40px in from each side. The backdrop
-          // is only room around the card: no fill and no edge of its own.
-          const backdrop = await page
-            .locator("[data-card-backdrop]")
-            .boundingBox();
-          if (!backdrop) throw new Error("no backdrop");
-          const look = await page
-            .locator("[data-card-backdrop]")
-            .evaluate((element) => {
-              const style = getComputedStyle(element);
-              return {
-                fill: style.backgroundColor,
-                edge: style.borderTopWidth,
-              };
-            });
-          expect(look).toEqual({ fill: "rgba(0, 0, 0, 0)", edge: "0px" });
-          expect(Math.abs(backdrop.width - column.width)).toBeLessThanOrEqual(
-            1,
-          );
-          expect(Math.abs(card.x - backdrop.x - 40)).toBeLessThanOrEqual(1);
-          expect(
-            Math.abs(backdrop.x + backdrop.width - (card.x + card.width) - 40),
-          ).toBeLessThanOrEqual(1);
-          expect(
-            Math.abs(
-              card.x + card.width / 2 - (backdrop.x + backdrop.width / 2),
-            ),
-          ).toBeLessThanOrEqual(1);
-          expect(Math.abs(card.y - backdrop.y - 40)).toBeLessThanOrEqual(1);
+          // The card on the left, flush with the heading and the fields, and narrower than them.
+          expect(Math.abs(card.x - column.x)).toBeLessThanOrEqual(1);
+          expect(card.width).toBeLessThan(column.width - 40);
+          expect(await page.locator("[data-card-backdrop]").count()).toBe(0);
           const tile = page.locator("[data-card-logo]");
           const size = await tile.boundingBox();
           if (!size) throw new Error("no tile");
