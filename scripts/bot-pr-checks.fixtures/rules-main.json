@@ -38,5 +38,18 @@
     "ruleset_source_type": "Repository",
     "ruleset_source": "CopilotKit/OpenBot",
     "ruleset_id": 28441513
+  },
+  {
+    "type": "required_status_checks",
+    "parameters": {
+      "strict_required_status_checks_policy": false,
+      "do_not_enforce_on_create": false,
+      "required_status_checks": [
+        { "context": "release freeze", "integration_id": 15368 }
+      ]
+    },
+    "ruleset_source_type": "Repository",
+    "ruleset_source": "CopilotKit/OpenBot",
+    "ruleset_id": 29259581
   }
 ]

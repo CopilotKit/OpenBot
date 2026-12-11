@@ -144,6 +144,9 @@ export function stale(
 ): { pull: Pull; run: Run }[] {
   const latest = new Map<string, Run>();
   for (const run of runs) {
+    // A run waiting for approval never ran (a pull request GITHUB_TOKEN opened): its check comes
+    // from the dispatch beside it.
+    if (run.conclusion === "action_required") continue;
     const seen = latest.get(run.head_sha);
     if (!seen || run.created_at > seen.created_at)
       latest.set(run.head_sha, run);
@@ -225,21 +228,27 @@ function openPulls(): Pull[] {
   }
 }
 
-/** The check's recent runs, enough pages to reach every open pull request's head. */
+/**
+ * The check's recent runs, enough pages to reach every open pull request's head. A pull request a
+ * workflow opened with GITHUB_TOKEN has no pull_request run that ran: its check comes from a
+ * dispatch (scripts/bot-pr-checks.ts), and re-running that run keeps its pull request's number.
+ */
 function checkRuns(heads: Set<string>): Run[] {
   const runs: Run[] = [];
-  const found = new Set<string>();
-  for (let page = 1; page <= 10 && found.size < heads.size; page++) {
-    const batch = ((
-      api(
-        `repos/${repository}/actions/workflows/${CHECK_WORKFLOW}/runs?event=pull_request&per_page=100&page=${page}`,
-      ) as { workflow_runs?: Run[] } | undefined
-    )?.workflow_runs ?? []) as Run[];
-    for (const run of batch) {
-      runs.push(run);
-      if (heads.has(run.head_sha)) found.add(run.head_sha);
+  for (const event of ["pull_request", "workflow_dispatch"]) {
+    const found = new Set<string>();
+    for (let page = 1; page <= 10 && found.size < heads.size; page++) {
+      const batch = ((
+        api(
+          `repos/${repository}/actions/workflows/${CHECK_WORKFLOW}/runs?event=${event}&per_page=100&page=${page}`,
+        ) as { workflow_runs?: Run[] } | undefined
+      )?.workflow_runs ?? []) as Run[];
+      for (const run of batch) {
+        runs.push(run);
+        if (heads.has(run.head_sha)) found.add(run.head_sha);
+      }
+      if (batch.length < 100) break;
     }
-    if (batch.length < 100) break;
   }
   return runs;
 }

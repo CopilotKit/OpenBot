@@ -32,9 +32,14 @@ describe("a bot's pull request gets main's required checks", () => {
     expect(plan.dispatches.flatMap((d) => d.checks).sort()).toEqual(
       [...checks].sort(),
     );
-    // The release note check reads the pull request's description, so it is told which one.
+    // The release note and release freeze checks read the pull request itself, so they are told
+    // which one; the freeze check is required with nobody able to bypass it.
+    expect(checks).toContain("release freeze");
     for (const d of plan.dispatches)
-      if (d.checks.includes("release note"))
+      if (
+        d.checks.includes("release note") ||
+        d.checks.includes("release freeze")
+      )
         expect(d.pullRequestInput).toBe(true);
   });
 

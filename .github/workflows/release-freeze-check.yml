@@ -13,14 +13,23 @@ on:
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review, edited]
+  # A pull request a workflow opens with GITHUB_TOKEN starts no pull_request run, so that workflow
+  # dispatches this one on its branch with the pull request's number (scripts/bot-pr-checks.ts).
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: The pull request to check, by number
+        required: true
+        type: number
 
 permissions: {}
 
 # A newer push replaces the run before it. A label change waits for the run in progress instead,
 # then runs, so the latest answer is the one that stands.
 concurrency:
-  group: release-freeze-check-${{ github.event.pull_request.number }}
-  cancel-in-progress: ${{ github.event.action != 'labeled' && github.event.action != 'unlabeled' }}
+  group: release-freeze-check-${{ github.event.pull_request.number || inputs.pull_request }}
+  # A dispatch is never cancelled: it is the only run a bot's pull request gets.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'unlabeled' }}
 
 jobs:
   check:
@@ -43,5 +52,5 @@ jobs:
       - name: Is this pull request part of a release in progress
         env:
           GH_TOKEN: ${{ github.token }}
-          PULL: ${{ github.event.pull_request.number }}
+          PULL: ${{ github.event.pull_request.number || inputs.pull_request }}
         run: bun scripts/release-freeze.ts check "$PULL"
