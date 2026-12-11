@@ -616,9 +616,7 @@ async function main() {
         json<{ workflow_runs: Run[] }>([
           `repos/${repository}/actions/workflows/${run.workflow_id}/runs?head_sha=${run.head_sha}&status=failure&per_page=20`,
         ]).workflow_runs
-      ).filter(
-        (r) => r.id !== run.id && r.created_at < run.created_at,
-      );
+      ).filter((r) => r.id !== run.id && r.created_at < run.created_at);
       const current = jobs.filter((j) => j.run_attempt === latest);
       flaky.push(
         ...flakyAcrossRuns(

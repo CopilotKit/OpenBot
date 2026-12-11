@@ -110,13 +110,20 @@ function ghSh(
 }
 
 const now = () => Math.floor(Date.now() / 1000);
-const plenty = (): Core => ({ remaining: 900, limit: 1000, reset: now() + 3000 });
+const plenty = (): Core => ({
+  remaining: 900,
+  limit: 1000,
+  reset: now() + 3000,
+});
 
 describe("the token's hourly limit spent (403, remaining 0)", () => {
   test("a check waits for GitHub's reset, then goes on: one more call, no sooner", () => {
     const run = ghSh(
       ["api", "repos/o/r/actions/runs"],
-      [{ code: 1, err: RATE_LIMIT_403 }, { code: 0, out: '{"ok":true}' }],
+      [
+        { code: 1, err: RATE_LIMIT_403 },
+        { code: 0, out: '{"ok":true}' },
+      ],
       { remaining: 0, limit: 1000, reset: now() + 2 },
       { GH_RATE_LIMIT_MAX_WAIT: "10" },
     );
@@ -159,7 +166,11 @@ describe("the token's hourly limit spent (403, remaining 0)", () => {
 test("a secondary limit (403, requests left) waits at least GitHub's minute, doubling, within the cap", () => {
   const run = ghSh(
     ["api", "repos/o/r/issues"],
-    [{ code: 1, err: SECONDARY_403 }, { code: 1, err: SECONDARY_403 }, { code: 0, out: "[]" }],
+    [
+      { code: 1, err: SECONDARY_403 },
+      { code: 1, err: SECONDARY_403 },
+      { code: 0, out: "[]" },
+    ],
     plenty(),
     // A minute shortened to 1 s so the test is quick; the doubling is the rule under test.
     { GH_RATE_LIMIT_MAX_WAIT: "10", GH_RATE_LIMIT_DELAY: "1" },
@@ -195,7 +206,10 @@ test("a low-priority caller under its reserve makes no call at all", () => {
 test("a blip (502) is tried again; a 404 fails at once with gh's own status", () => {
   const blip = ghSh(
     ["release", "list"],
-    [{ code: 1, err: "gh: Bad Gateway (HTTP 502)" }, { code: 0, out: "v1" }],
+    [
+      { code: 1, err: "gh: Bad Gateway (HTTP 502)" },
+      { code: 0, out: "v1" },
+    ],
     plenty(),
   );
   expect(blip.code).toBe(0);
@@ -214,7 +228,10 @@ test("a blip (502) is tried again; a 404 fails at once with gh's own status", ()
 test("a body read from stdin is sent again on each try", () => {
   const run = ghSh(
     ["api", "-X", "PATCH", "repos/o/r/issues/1", "--input", "-"],
-    [{ code: 1, err: "gh: Service Unavailable (HTTP 503)" }, { code: 0, out: "{}" }],
+    [
+      { code: 1, err: "gh: Service Unavailable (HTTP 503)" },
+      { code: 0, out: "{}" },
+    ],
     plenty(),
     {},
     '{"body":"x"}',
@@ -232,9 +249,10 @@ test("what never leaves the machine (gh auth token) runs as it is", () => {
 });
 
 // Live: GitHub's real `rate_limit` through gh.sh, which every reserve and wait reads. Free: it is not
-// counted against the limit. Skipped without a token (a fork, a laptop without one).
+// counted against the limit. Run with OPENBOT_LIVE_GITHUB=1 and a token (the network guard,
+// tests/support/network-guard.ts, closes egress otherwise); skipped without them.
 const token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? "";
-test.skipIf(!token || !Bun.which("gh"))(
+test.skipIf(!token || !process.env.OPENBOT_LIVE_GITHUB || !Bun.which("gh"))(
   "live: the real rate_limit answers the core and GraphQL counts gh.sh reads",
   () => {
     const run = Bun.spawnSync(
@@ -246,7 +264,13 @@ test.skipIf(!token || !Bun.which("gh"))(
         "--jq",
         "[.resources.core.limit, .resources.core.remaining, .resources.core.reset, .resources.graphql.limit] | @tsv",
       ],
-      { env: { ...process.env, GH_TOKEN: token } },
+      {
+        env: { ...process.env, GH_TOKEN: token },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 15_000,
+      },
     );
     expect(run.exitCode).toBe(0);
     const [limit, remaining, reset, graphql] = run.stdout

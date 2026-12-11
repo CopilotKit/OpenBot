@@ -300,7 +300,11 @@ describe("a run on main", () => {
 
   test("a failed run the sweep handed over is a flake source, as the one it would have read", () => {
     // A failed earlier run of the same commit: what the watch would have listed is what it is given.
-    const failed = { ...newest.run, id: newest.run.id - 1, conclusion: "failure" };
+    const failed = {
+      ...newest.run,
+      id: newest.run.id - 1,
+      conclusion: "failure",
+    };
     const alone = watch(newest, {
       issues: [record, ...overIssues],
       earlier: [{ run: failed, jobs: newest.jobs } as unknown as Recorded],
@@ -311,7 +315,9 @@ describe("a run on main", () => {
       handed: [failed],
     });
     const read = (r: ReturnType<typeof watch>) =>
-      r.requests.filter((q) => q.some((a) => a.includes(`/runs/${failed.id}/jobs`))).length;
+      r.requests.filter((q) =>
+        q.some((a) => a.includes(`/runs/${failed.id}/jobs`)),
+      ).length;
     expect(read(swept)).toBe(read(alone));
   });
 

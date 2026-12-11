@@ -24,7 +24,8 @@ import { join, relative } from "node:path";
 const ROOT = join(import.meta.dir, "..");
 
 /** `gh` subcommands that call GitHub's API. `auth`, `config`, `help`, `version` make no call. */
-const API = "api|run|pr|issue|release|workflow|label|repo|search|cache|secret|variable|gist|project|ruleset|attestation";
+const API =
+  "api|run|pr|issue|release|workflow|label|repo|search|cache|secret|variable|gist|project|ruleset|attestation";
 /** A raw call: `gh <subcommand>` at a command's start (after a pipe, `$(`, `&&`, `retry.sh`...). */
 const RAW_SH = new RegExp(String.raw`(^|[\s;&|($\x60!])gh\s+(${API})\b`);
 /** The exemption, on a comment in the same step or near the top of the file. */
@@ -42,7 +43,8 @@ export function rawShellCalls(script: string): string[] {
   let routed = false;
   for (const line of script.split("\n")) {
     const code = line.replace(/(^|\s)#.*$/, "");
-    if (/\bgh\s*\(\)\s*\{[^}]*(gh\.sh|\$\{?gh_sh|\$\{?GH_SH)/.test(code)) routed = true;
+    if (/\bgh\s*\(\)\s*\{[^}]*(gh\.sh|\$\{?gh_sh|\$\{?GH_SH)/.test(code))
+      routed = true;
     if (!RAW_SH.test(code)) continue;
     // `retry.sh gh ...` is raw even after a gh() function: retry.sh runs the gh binary.
     const viaRetry = /retry\.sh"?\s+gh\s/.test(code);
@@ -57,7 +59,10 @@ export function rawTsSpawns(source: string): string[] {
   const found: string[] = [];
   // A script whose one runner hands every "gh" argv to GH (`cmd[0] === "gh" ? [...GH, ...]`), so
   // its call sites (and the tests that fake them) keep naming "gh".
-  if (/\[0\] === "gh"/.test(source) && /\[\.\.\.GH, \.\.\.\w+\.slice\(1\)\]/.test(source))
+  if (
+    /\[0\] === "gh"/.test(source) &&
+    /\[\.\.\.GH, \.\.\.\w+\.slice\(1\)\]/.test(source)
+  )
     return found;
   const spawn =
     /(?:spawnSync|spawn|exec|run|command|historyCommand)\(\s*\[?\s*"gh"\s*,\s*(?:\[\s*)?(?:"(\w+)"|\.\.\.)/g;
@@ -72,7 +77,8 @@ export function rawTsSpawns(source: string): string[] {
 function walk(dir: string, keep: (path: string) => boolean): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name.startsWith(".") && name !== ".github") continue;
+    if (name === "node_modules" || (name.startsWith(".") && name !== ".github"))
+      continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) out.push(...walk(path, keep));
     else if (keep(path)) out.push(path);
@@ -92,7 +98,8 @@ function workflowSteps() {
     ...walk(join(ROOT, ".github/workflows"), (p) => /\.ya?ml$/.test(p)),
     ...walk(join(ROOT, ".github/actions"), (p) => /action\.ya?ml$/.test(p)),
   ];
-  const steps: { where: string; file: string; run: string; text: string }[] = [];
+  const steps: { where: string; file: string; run: string; text: string }[] =
+    [];
   for (const file of files) {
     const text = readFileSync(file, "utf8");
     const doc = Bun.YAML.parse(text) as {
@@ -176,7 +183,10 @@ describe("every GitHub API call CI makes goes through scripts/gh.sh", () => {
   test("each exemption is still there, and still needed", () => {
     for (const file of EXEMPTED) {
       const text = readFileSync(join(ROOT, file), "utf8");
-      expect({ file, exempt: text.includes(EXEMPT) }).toEqual({ file, exempt: true });
+      expect({ file, exempt: text.includes(EXEMPT) }).toEqual({
+        file,
+        exempt: true,
+      });
     }
   });
 });
@@ -184,18 +194,24 @@ describe("every GitHub API call CI makes goes through scripts/gh.sh", () => {
 describe("the check itself catches what it is for", () => {
   test("raw calls in shell are caught, routed ones are not", () => {
     expect(rawShellCalls('gh api "repos/$R/actions/runs"')).toHaveLength(1);
-    expect(rawShellCalls('x=$(gh run list --json id)')).toHaveLength(1);
-    expect(rawShellCalls("bash scripts/retry.sh gh release download v1")).toHaveLength(1);
-    expect(rawShellCalls('  echo hi | gh pr view 3')).toHaveLength(1);
+    expect(rawShellCalls("x=$(gh run list --json id)")).toHaveLength(1);
+    expect(
+      rawShellCalls("bash scripts/retry.sh gh release download v1"),
+    ).toHaveLength(1);
+    expect(rawShellCalls("  echo hi | gh pr view 3")).toHaveLength(1);
     expect(rawShellCalls("# gh api in a comment")).toEqual([]);
     expect(rawShellCalls("gh auth token")).toEqual([]);
     expect(rawShellCalls("bash scripts/gh.sh api rate_limit")).toEqual([]);
     expect(
-      rawShellCalls('gh() { bash scripts/gh.sh "$@"; }\ngh api repos/x\ngh run cancel 1'),
+      rawShellCalls(
+        'gh() { bash scripts/gh.sh "$@"; }\ngh api repos/x\ngh run cancel 1',
+      ),
     ).toEqual([]);
     // retry.sh runs the binary, not the function.
     expect(
-      rawShellCalls('gh() { bash scripts/gh.sh "$@"; }\nbash scripts/retry.sh gh release list'),
+      rawShellCalls(
+        'gh() { bash scripts/gh.sh "$@"; }\nbash scripts/retry.sh gh release list',
+      ),
     ).toHaveLength(1);
   });
 
@@ -203,7 +219,9 @@ describe("the check itself catches what it is for", () => {
     expect(rawTsSpawns('spawnSync("gh", ["api", path])')).toHaveLength(1);
     expect(rawTsSpawns('Bun.spawnSync(["gh", "api", url])')).toHaveLength(1);
     expect(rawTsSpawns('Bun.spawnSync(["gh", ...args])')).toHaveLength(1);
-    expect(rawTsSpawns('run([\n    "gh",\n    "release",\n    "list"])').length).toBeGreaterThan(0);
+    expect(
+      rawTsSpawns('run([\n    "gh",\n    "release",\n    "list"])').length,
+    ).toBeGreaterThan(0);
     expect(
       rawTsSpawns(
         'const r = (cmd) => spawn(cmd[0] === "gh" ? [...GH, ...cmd.slice(1)] : cmd);\nr(["gh", "api", "x"]);',

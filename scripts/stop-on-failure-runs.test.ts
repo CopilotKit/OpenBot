@@ -111,7 +111,9 @@ function requests(calls: string[]) {
   const graphql = calls.filter((call) => call.startsWith("api graphql"));
   const rest = calls.filter(
     (call) =>
-      call.startsWith("api ") && !graphql.includes(call) && !writes.includes(call),
+      call.startsWith("api ") &&
+      !graphql.includes(call) &&
+      !writes.includes(call),
   );
   return { rest: rest.length, graphql: graphql.length, writes: writes.length };
 }

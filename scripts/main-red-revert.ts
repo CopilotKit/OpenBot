@@ -297,7 +297,8 @@ function redRun(repo: string, runId: string): Run {
     const event = JSON.parse(readFileSync(path, "utf8")) as {
       workflow_run?: Run;
     };
-    if (String(event.workflow_run?.id) === runId) return event.workflow_run as Run;
+    if (String(event.workflow_run?.id) === runId)
+      return event.workflow_run as Run;
   }
   return api<Run>(`${repo}/actions/runs/${runId}`);
 }

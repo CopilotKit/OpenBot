@@ -123,14 +123,18 @@ export async function rateLimited(response: Response): Promise<boolean> {
     .text()
     .catch(() => "");
   return (
-    rateLimitWait(
-      response.status,
-      Object.fromEntries(response.headers),
-      body,
-      0,
-      0,
-    ) !== undefined
+    rateLimitWait(response.status, headersOf(response.headers), body, 0, 0) !==
+    undefined
   );
+}
+
+/** A response's headers as a plain record, lower-cased as fetch gives them. */
+function headersOf(headers: Headers): Record<string, string> {
+  const out: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    out[key] = value;
+  });
+  return out;
 }
 
 const defaultMaxWaitMs = () => {
@@ -178,7 +182,7 @@ export async function fetchWithRetry(
           .catch(() => "");
         const seconds = rateLimitWait(
           response.status,
-          Object.fromEntries(response.headers),
+          headersOf(response.headers),
           body,
           limitedWaits,
           now(),

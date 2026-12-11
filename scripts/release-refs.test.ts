@@ -487,7 +487,17 @@ describe("release-refs.ts freeze", () => {
     const git = (...args: string[]) =>
       spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" });
     git("init", "-q");
-    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "Fix the sidebar (#3500)");
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "Fix the sidebar (#3500)",
+    );
     const base = git("rev-parse", "HEAD").stdout.trim();
     const gh = github({});
     const result = gh.runWith(
@@ -505,7 +515,17 @@ describe("release-refs.ts freeze", () => {
       budgets["release-refs freeze, not behind a release"]?.rest ?? -1,
     );
     // And behind a release, read over git, it still checks the release PR through the API.
-    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "Release v1.2.15 (#3413)");
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "Release v1.2.15 (#3413)",
+    );
     const release = git("rev-parse", "HEAD").stdout.trim();
     const behind = gh.runWith(
       { cwd: repo, env: { RELEASE_REFS_GIT: "1" } },

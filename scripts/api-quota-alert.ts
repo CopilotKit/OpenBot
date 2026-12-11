@@ -37,7 +37,8 @@ export function decide(
   const shares = Object.values(buckets)
     .filter((b) => b.limit > 0)
     .map((b) => (b.remaining * 100) / b.limit);
-  if (shares.some((share) => share < LOW_PERCENT)) return open ? "none" : "open";
+  if (shares.some((share) => share < LOW_PERCENT))
+    return open ? "none" : "open";
   if (open && shares.every((share) => share > BACK_PERCENT)) return "close";
   return "none";
 }
@@ -83,14 +84,20 @@ async function main() {
   const counts = describe(buckets);
   console.log(`The token's quota: ${counts}.`);
   const issues = JSON.parse(
-    gh(["api", `repos/${repository}/issues?labels=${LABEL}&state=open&per_page=10`]),
+    gh([
+      "api",
+      `repos/${repository}/issues?labels=${LABEL}&state=open&per_page=10`,
+    ]),
   ) as { number: number; pull_request?: unknown }[];
   const issue = issues.find((one) => !one.pull_request);
   const action = decide(buckets, issue !== undefined);
   const summary = (line: string) => {
     console.log(line);
     if (process.env.GITHUB_STEP_SUMMARY)
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### API quota\n\n${line}\n`);
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `### API quota\n\n${line}\n`,
+      );
   };
   if (action === "open") {
     console.log(

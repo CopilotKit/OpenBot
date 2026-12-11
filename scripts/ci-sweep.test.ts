@@ -365,12 +365,18 @@ describe("each tick", () => {
     );
     // CI watch read the recorded run whole (its own count is held in ci-watch-requests.test.ts).
     expect(
-      ghLogs.some((r) => r.some((a) => a.includes(`/runs/${newest.run.id}/jobs`))),
+      ghLogs.some((r) =>
+        r.some((a) => a.includes(`/runs/${newest.run.id}/jobs`)),
+      ),
     ).toBe(true);
     const sweep = result.seen.filter(
-      (p) => p !== "rate_limit" && !/check-suites|check-runs\/\d+\/annotations\?per_page=100/.test(p),
+      (p) =>
+        p !== "rate_limit" &&
+        !/check-suites|check-runs\/\d+\/annotations\?per_page=100/.test(p),
     );
-    const listings = sweep.filter((p) => /\/actions\/workflows\/(ci|desktop)\.yml\/runs/.test(p));
+    const listings = sweep.filter((p) =>
+      /\/actions\/workflows\/(ci|desktop)\.yml\/runs/.test(p),
+    );
     expect(sweep.length - listings.length).toBeLessThanOrEqual(
       budgets["ci-sweep per tick, finding its window"]?.rest ?? -1,
     );
