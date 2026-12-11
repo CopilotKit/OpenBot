@@ -201,14 +201,12 @@ describe("a job that checks out a few files has every file its scripts need", ()
   });
 
   test("the rule catches the stop-on-failure action checked out without scripts/gh.sh", () => {
-    expect(needs(".github/actions/stop-on-failure")).toContain(
-      "scripts/gh.sh",
-    );
+    expect(needs(".github/actions/stop-on-failure")).toContain("scripts/gh.sh");
     expect(needs("scripts/release-freeze.ts")).toEqual(
       expect.arrayContaining(["scripts/gh.ts", "scripts/gh.sh"]),
     );
-    expect(
-      covered("scripts/gh.sh", [".github/actions/stop-on-failure"]),
-    ).toBe(false);
+    expect(covered("scripts/gh.sh", [".github/actions/stop-on-failure"])).toBe(
+      false,
+    );
   });
 });

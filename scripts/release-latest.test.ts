@@ -356,7 +356,9 @@ test("publish-release.yml publishes a stable release not Latest and hands the de
   const signWindows =
     steps.find((step) => step.name === "Start signing the Windows build")
       ?.run ?? "";
-  expect(signWindows).toContain("bash scripts/gh.sh workflow run desktop-signing.yml");
+  expect(signWindows).toContain(
+    "bash scripts/gh.sh workflow run desktop-signing.yml",
+  );
   expect(signWindows).toContain(
     '-f signing-mode=keyvault -f release-tag="$VERSION"',
   );

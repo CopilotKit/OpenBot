@@ -768,6 +768,7 @@ ${before.replace("docker run --rm", "docker run --rm --pull=never")}`;
       expect(problems("scripts/x.ts", line), line).toHaveLength(1);
     // A TypeScript message that names a gh command runs nothing, and `gh auth token` asks no API.
     for (const line of [
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of TypeScript, as the rule reads it.
       "throw new Error(`gh api ${path} failed`);",
       '  Bun.spawnSync(["gh", "auth", "token"]).stdout.toString().trim();',
       '  const result = Bun.spawnSync([...GH, "api", path], {',
@@ -778,6 +779,7 @@ ${before.replace("docker run --rm", "docker run --rm --pull=never")}`;
       "zizmor --offline .",
       'started=$(bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)',
       'out=$(bash "$GH_SH" api -X GET "repos/$REPOSITORY/actions/runs")',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of shell, as the rule reads it.
       'bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release upload "$tag" latest.json --clobber',
       'if retry gh run cancel "$RUN_ID" --repo "$REPOSITORY"; then',
       "gh auth token",
@@ -832,7 +834,9 @@ ${env}        run: bash scripts/gh.sh api repos/x/y
     for (const path of copies) {
       const text = readFileSync(join(ROOT, path), "utf8");
       const copy = path.endsWith(".ts")
-        ? /const GH_TRANSIENT =\s*\/(.+)\/i;/.exec(text)?.[1]?.replace(/\\\//g, "/")
+        ? /const GH_TRANSIENT =\s*\/(.+)\/i;/
+            .exec(text)?.[1]
+            ?.replace(/\\\//g, "/")
         : /grep -qiE '([^']+)' "\$err"/.exec(text)?.[1];
       expect({ path, copy }).toEqual({ path, copy: words });
     }
