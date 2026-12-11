@@ -278,6 +278,20 @@ function ProviderDetails({
   const retired = signInRetired(entry);
   // A provider OpenBot no longer offers: nothing changes it or makes it the default; it is removed.
   const gone = providerRetired(entry);
+  /*
+   * A plan inside OpenBot Desktop runs only while it is the default (its engine runs beside the
+   * default alone), so the server lists one beside the default as not answering, and making it the
+   * default is its fix: Make default starts its engine first.
+   */
+  const waitsForDefault =
+    desktop && entry.login === "plan" && entry.problem?.code === "unreachable";
+  const canMakeDefault = entry.ready || waitsForDefault;
+  // The way to fix a connection that can't run, as the Change row names it.
+  const fixLabel = retired
+    ? GOOGLE_SIGN_IN_ENDED.action
+    : isSignIn(entry.login)
+      ? "Sign in again"
+      : "Replace key";
 
   /**
    * After a removal, back to the list. A person whose runs now have no AI, where one is required, is
@@ -442,22 +456,35 @@ function ProviderDetails({
               <ItemContent>
                 <ItemTitle>Make it the default</ItemTitle>
                 <ItemDescription>
-                  {entry.ready
+                  {canMakeDefault
                     ? "Bots use the default when nobody picked a model."
                     : "Fix it before you make it the default."}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
-                <Button
-                  disabled={busy || !entry.ready}
-                  onClick={() => makeDefault.mutate({ entry, desktop })}
-                  size="sm"
-                  variant="outline"
-                >
-                  {makeDefault.isPending
-                    ? "Making it the default…"
-                    : "Make default"}
-                </Button>
+                {canMakeDefault ? (
+                  <Button
+                    disabled={busy}
+                    onClick={() => makeDefault.mutate({ entry, desktop })}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {makeDefault.isPending
+                      ? "Making it the default…"
+                      : "Make default"}
+                  </Button>
+                ) : (
+                  // Never a dead end: the fix itself, right where it is asked for.
+                  <Button
+                    render={(props) => (
+                      <Link {...paths.change(entry.id, scope)} {...props} />
+                    )}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {fixLabel}
+                  </Button>
+                )}
               </ItemActions>
             </Item>
           </PageRows>
@@ -651,6 +678,7 @@ export function ConnectProviderPage({ scope }: { scope: ConnectionScope }) {
             signIns: list.signIns,
             connected: list.connections,
             owner: providers.owner,
+            inDesktop: providers.inDesktop && scope === "organization",
           }}
           onBack={() => void navigate(paths.list())}
           onConnected={({ connection }) =>
@@ -790,6 +818,7 @@ export function ChangeProviderPage({
                   provider: entry.provider,
                   login: entry.login,
                   reconnecting: name,
+                  inDesktop: providers.inDesktop && scope === "organization",
                 }
           }
           onBack={() => void navigate(paths.provider(id, scope))}
