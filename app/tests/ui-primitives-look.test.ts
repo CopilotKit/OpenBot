@@ -354,17 +354,20 @@ describe("the primitives keep the look", () => {
   );
 
   /*
-   * A badge is shadcn's, a pill in shadcn's one size (components/ui/badge.tsx), in regular words.
-   * A status is its color's words on its 10% tint, as the design's kit draws it; the contrast test
-   * holds those words at 4.5:1. A chip is the same badge rendered as a link or a button.
+   * A badge is shadcn's, a pill in shadcn's size (components/ui/badge.tsx), in regular words, with
+   * the kit's 32px chip beside it as `lg`, for a row of chips that filters a list. A status is its
+   * color's words on its 10% tint, as the design's kit draws it; the contrast test holds those
+   * words at 4.5:1. A chip is the same badge rendered as a link or a button.
    */
-  test("a badge is a pill in one size", () => {
+  test("a badge is a pill in shadcn's size, with the kit's 32px chip beside it", () => {
     const all = classes(source("badge.tsx"));
     expect(all).toContain("rounded-full");
-    expect(all).toContain("h-5");
     expect(all).toContain("text-xs");
+    expect(all).toContain("text-sm");
     expect(all.filter((name) => /^(h|text)-(\d|sm|base)/.test(name))).toEqual([
       "h-5",
+      "h-8",
+      "text-sm",
     ]);
   });
 

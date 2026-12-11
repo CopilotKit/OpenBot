@@ -547,6 +547,20 @@ for (const engine of engines)
           [first.id, second.id],
         );
         expect(gap).toBe(8);
+        // The categories are the kit's chips: pressable badges, 32px pills.
+        const chips = await page
+          .getByRole("group", { name: "Categories" })
+          .getByRole("button")
+          .evaluateAll((all) =>
+            all.map((chip) => [
+              chip.getAttribute("data-slot"),
+              Math.round(chip.getBoundingClientRect().height),
+            ]),
+          );
+        expect(chips.length).toBeGreaterThan(0);
+        expect(new Set(chips.map((chip) => chip.join(" ")))).toEqual(
+          new Set(["badge 32"]),
+        );
 
         // Reached with the keyboard: the solid `ring`, then Enter opens the details.
         await page.keyboard.press("Tab");

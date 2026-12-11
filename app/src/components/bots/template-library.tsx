@@ -7,7 +7,6 @@ import { AppsToolbar } from "@/components/connections/apps-toolbar";
 import { IconSearch } from "@/components/icons";
 import { PageEmpty, PageSection } from "@/components/layout/page-shell";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemContent,
@@ -65,26 +64,26 @@ export function TemplateLibrary({
         mayAdd={false}
         onSearch={onSearch}
         placeholder="Search templates"
+        // No line under the categories: they lead straight into the cards, as the design draws it.
+        ruled={false}
         search={search}
       >
         {/*
-         * The chosen category is `secondary`, pressed, as on Browse apps: the filled main variant
-         * stays the page's New Bot. Pressing it again shows every category.
+         * The categories are the kit's chips (`Badge`'s `lg`, rendered as buttons): outlined at rest,
+         * the chosen one `secondary`, pressed. Pressing it again shows every category.
          */}
-        <fieldset
-          aria-label="Categories"
-          className="mt-2 flex flex-wrap gap-1.5"
-        >
+        <fieldset aria-label="Categories" className="mt-2 flex flex-wrap gap-2">
           {categories.map((name) => (
-            <Button
+            <Badge
               aria-pressed={category === name}
               key={name}
               onClick={() => onCategory(category === name ? null : name)}
-              size="xs"
+              render={<button type="button" />}
+              size="lg"
               variant={category === name ? "secondary" : "outline"}
             >
               {name}
-            </Button>
+            </Badge>
           ))}
         </fieldset>
       </AppsToolbar>
