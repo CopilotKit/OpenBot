@@ -12,17 +12,21 @@ migration never breaks a running server. CI enforces most of it; the page says w
 
 ## Changes the server must serve
 
-`main` never gets ahead of what the OpenBot server serves. A pull request that changes the API spec
-(`api/`), or the routes and words of the app's screens (`app/src/`) that the server's guide to them
-points at, merges only once the server serves it.
+`main` never gets ahead of what the OpenBot server serves. A pull request that changes what the
+server is built from or tested against (the API spec in `api/`, the shared packages, the app's
+screens, the design tokens and fonts, the package list and lockfile) merges only once the server
+serves it.
 
-- **The check.** `server serves this commit` runs the server's own checks against the pull
-  request's merge with `main`, which is what merges. A pull request that changes neither area passes
-  it in seconds. A pull request from a fork is checked once a maintainer opens it from a branch here.
-- **When it fails,** the server needs a change to serve yours. A maintainer opens that change and has
-  it name your pull request. The check then runs the two together. Re-run it, and merge once it
-  passes. The server change lands right after yours.
-- **Never get around it** with an admin merge. A spec the server doesn't serve breaks every server
+- **The check.** `server compatibility` is required on every pull request. Within a few minutes of
+  each push, the server's own checks run against the pull request's merge with `main`, which is what
+  merges, and the answer appears as this status on the head. A pull request that changes nothing the
+  server reads passes in seconds. A newer push is checked again.
+- **When it fails,** it names the first failing test and says to land the server half first: the
+  server needs a change to serve yours. A maintainer opens that change, paired with your pull request.
+  The next check runs the two together, and goes green when they pass. The server change lands right
+  after yours.
+- **From a fork,** the check is red until a maintainer has read the change and runs it.
+- **Never get around it** with an admin merge. A change the server doesn't serve breaks every server
   change that follows until the server catches up.
 
 ## The release note goes in the description, not in CHANGELOG.md
@@ -85,6 +89,9 @@ Every pull request meets the same gates, in this order:
 3. **A flaky test is set aside**, not retried until green: a test that failed and then passed opens
    a `flaky-test` issue, and stays set aside while it is open (`scripts/flaky-tests.ts`).
 4. **A run over its time or cost budget fails** (`.github/ci-budgets.json`, `scripts/ci-budget.ts`).
+   A budget is held to the median of the runs since its last change, or its job's: lower a budget
+   in the pull request that makes its job faster, and the runs from before it never count against
+   it.
 5. **Main's own run is the gate for what ships.** A pull request merges on its own run's
    `verify`; every push to `main` runs everything, and every release, publish, signing and deploy
    workflow first checks that CI is green at its exact commit (`.github/actions/main-green`).

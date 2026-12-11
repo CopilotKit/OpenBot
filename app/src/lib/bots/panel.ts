@@ -39,6 +39,7 @@ export function orderBots<T extends Ordered>(
     const live = latest.get(bot.id) ?? null;
     if (server === null) return live;
     if (live === null) return server;
+    // biome-ignore lint/complexity/useMathMinMax: ISO timestamps compared as strings; Math.max would turn them into NaN.
     return live > server ? live : server;
   };
   return [...bots]

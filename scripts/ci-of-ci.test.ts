@@ -5,10 +5,18 @@
  * red on a CI-only change; here it would miss app/ and desktop/.
  */
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checks, ciOfCi } from "./ci-of-ci";
+import { staleTools } from "./installed-tools";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (1,345 ms on a laptop), at least 15 s, not bun's default 5 s.
 setDefaultTimeout(15_000);
@@ -299,6 +307,33 @@ describe("`run` checks the format, lint and types of what changed", () => {
     expect(results[0]?.output).toContain("scripts/old.ts:4");
   });
 
+  // Biome 2.6 names files by their absolute, resolved path. On a Mac the temporary folder is a link
+  // (/var -> /private/var), so its warnings matched no changed file and were dropped: the test above
+  // failed on every Mac and passed on CI's Linux. A checkout reached through a link shows it anywhere.
+  test("a checkout reached through a link still fails on a warning and a type error the change wrote", () => {
+    const root = change(
+      { "scripts/old.ts": debt },
+      {
+        "scripts/old.ts": `${debt}function anotherUnused() {}\nexport const wrong: number = "x";\n`,
+      },
+    );
+    // The link sits in the real temp folder (on a Mac, /private/var), so tsc, run from the checkout's
+    // real folder, names the file through `..`, as it does on Linux.
+    const links = mkdtempSync(join(realpathSync(tmpdir()), "ci-of-ci-link-"));
+    try {
+      const link = join(links, "checkout");
+      symlinkSync(root, link);
+      const results = checks(link, "base");
+      expect(failed(results)).toEqual(["format and lint", "types"]);
+      expect(results[0]?.output).toContain("scripts/old.ts:4");
+      expect(results.find((c) => c.name === "types")?.output).toContain(
+        "scripts/old.ts",
+      );
+    } finally {
+      rmSync(links, { recursive: true, force: true });
+    }
+  });
+
   test("a package the change's package lists but this machine has not installed is reported, not failed", () => {
     const root = change(
       {
@@ -345,5 +380,52 @@ describe("`run` checks the format, lint and types of what changed", () => {
     checks(root, "base");
     expect(snapshot()).toBe(before);
     expect(before).toBe("");
+  });
+});
+
+/**
+ * A checkout whose node_modules predates a bump runs the old tool: a Mac still on Biome 2.5.10 after
+ * main pinned 2.6.10 checked something other than CI. The tools `run` and the repo's Biome scripts
+ * use must be the ones package.json pins.
+ */
+describe("the tools a checkout runs are the ones it pins", () => {
+  const pinned = (installed: Record<string, string>) =>
+    tree({
+      "package.json": JSON.stringify({
+        devDependencies: {
+          "@biomejs/biome": "2.6.10",
+          "@typescript/native": "npm:typescript@^7.0.2",
+        },
+      }),
+      ...Object.fromEntries(
+        Object.entries(installed).map(([name, version]) => [
+          `node_modules/${name}/package.json`,
+          JSON.stringify({ version }),
+        ]),
+      ),
+    });
+
+  test("an older installed Biome, or one not installed, is named with what to run", () => {
+    const root = pinned({ "@biomejs/biome": "2.5.10" });
+    expect(staleTools(root, ["@biomejs/biome", "@typescript/native"])).toEqual([
+      "@biomejs/biome: node_modules has 2.5.10, package.json asks for 2.6.10 (run bun install)",
+      "@typescript/native: not installed (run bun install)",
+    ]);
+  });
+
+  test("tools installed at what package.json pins, an alias's range included, pass", () => {
+    const root = pinned({
+      "@biomejs/biome": "2.6.10",
+      "@typescript/native": "7.0.2",
+    });
+    expect(staleTools(root, ["@biomejs/biome", "@typescript/native"])).toEqual(
+      [],
+    );
+  });
+
+  test("this checkout runs the Biome and tsc it pins", () => {
+    expect(staleTools(ROOT, ["@biomejs/biome", "@typescript/native"])).toEqual(
+      [],
+    );
   });
 });
