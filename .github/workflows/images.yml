@@ -259,10 +259,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p manifests
-          : > subjects.txt
-          while IFS=$'\t' read -r image repository digest; do
+          # Each image side by side: one after another took 140 s for sixteen on CI (run 48827196088),
+          # longer than building them.
+          tag() {
+            local image="$1" repository="$2" digest="$3" tag named
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-            tag_args=()
+            local tag_args=()
             while IFS= read -r tag; do
               [ -z "$tag" ] && continue
               tag_args+=(--tag "$repository:$tag")
@@ -273,13 +275,21 @@ jobs:
               named="$(docker buildx imagetools inspect "$repository:$tag" --format '{{.Manifest.Digest}}')"
               if [ "$named" != "$digest" ]; then
                 echo "::error::$repository:$tag names $named, not the verified $digest."
-                exit 1
+                return 1
               fi
             done <<< "$TAGS"
             jq -n --arg name "$image" --arg repository "$repository" --arg digest "$digest" \
               '{name: $name, repository: $repository, digest: $digest}' > "manifests/$image.json"
-            echo "${digest#sha256:}  $repository" >> subjects.txt
+          }
+          pids=()
+          while IFS=$'\t' read -r image repository digest; do
+            (set -euo pipefail; tag "$image" "$repository" "$digest") &
+            pids+=("$!")
           done < <(jq -r '.[] | [.image, .repository, .digest] | @tsv' <<< "$REUSE")
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          [ "$failed" = 0 ]
+          jq -r '.[] | "\(.digest | ltrimstr("sha256:"))  \(.repository)"' <<< "$REUSE" > subjects.txt
       # What a name now means and where its bytes came from, signed, for a release or any build that
       # moves a tag beyond `sha-<commit>`: verify with `gh attestation verify --predicate-type`.
       - name: Write the promotion

@@ -293,7 +293,27 @@ export async function readIndex(
   return { digest, platforms };
 }
 
-async function verify(
+/**
+ * The first verification runs alone: `gh` sets up its Sigstore trust cache on first use, and sixteen
+ * first uses at once on a fresh runner fail with "no valid Sigstore verifiers could be initialized"
+ * (seen on CI, 11 Dec 2026). The rest run side by side once it is warm.
+ */
+let first: Promise<unknown> | undefined;
+function verify(
+  repository: string,
+  image: string,
+  digest: string,
+): Promise<Verified[]> {
+  if (first)
+    return first
+      .catch(() => undefined)
+      .then(() => verifyNow(repository, image, digest));
+  const call = verifyNow(repository, image, digest);
+  first = call;
+  return call;
+}
+
+async function verifyNow(
   repository: string,
   image: string,
   digest: string,
