@@ -36,8 +36,11 @@ export function browserTimingsFile(engine: Engine): string {
   return `scripts/browser-timings/${engine}.json`;
 }
 
-/** The longest a pull request's job may take, start to end, queue excluded. */
-export const JOB_BUDGET_MINUTES = 8;
+/**
+ * The longest a cross-browser shard may take, start to end, queue excluded: its budget in
+ * .github/ci-budgets.json.
+ */
+export const JOB_BUDGET_MINUTES = 4;
 
 /**
  * What a shard spends outside its test step on the 16-core runners: set-up, checkout, installs,
@@ -71,7 +74,8 @@ export const MAX_FILE_MINUTES = 2.5;
 
 /**
  * Files longer than MAX_FILE_MINUTES by design, each with why: one test that can't be cut, and how
- * long it took. Each sets its shard's length on its own.
+ * long it took. Each runs in a job of its own (ci.yml's `app-browser-soak`), beside the shards,
+ * never in one: in a shard it set that shard's length on its own.
  */
 export const LONG_BY_DESIGN: Record<string, string> = {
   "app/tests/live-turn-memory.test.tsx":

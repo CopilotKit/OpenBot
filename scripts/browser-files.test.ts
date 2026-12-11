@@ -15,6 +15,7 @@ import {
   CHROMIUM_ONLY,
   IN_NO_JOB,
 } from "./browser-files";
+import { LONG_BY_DESIGN } from "./browser-timings";
 
 // It starts real processes (scripts/test-timeouts.ts): git and the CLI, at least 15 s.
 setDefaultTimeout(15_000);
@@ -39,9 +40,13 @@ describe("each real-browser job's files, found in this tree", () => {
 
   test("are every job's own, none run twice, and as many as the written lists held", () => {
     // On 11 December, before the lists were found rather than written: 49 in Chromium (one more,
-    // composer-keeps-draft, ran in both lists), 251 in both engines, 3 for the desktop window.
+    // composer-keeps-draft, ran in both lists), 250 in both engines, the memory soak on its own,
+    // 3 for the desktop window.
     expect(lists["app-browser"].length).toBeGreaterThanOrEqual(49);
-    expect(lists["app-browser-webkit"].length).toBeGreaterThanOrEqual(251);
+    expect(lists["app-browser-webkit"].length).toBeGreaterThanOrEqual(250);
+    expect(lists["app-browser-soak"]).toEqual(
+      Object.keys(LONG_BY_DESIGN).sort(),
+    );
     expect(lists["app-browser-desktop"].length).toBeGreaterThanOrEqual(3);
     const all = BROWSER_JOBS.flatMap(fromRoot);
     expect(all.length).toBe(new Set(all).size);

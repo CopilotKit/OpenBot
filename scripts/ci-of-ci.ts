@@ -262,7 +262,8 @@ function biome(root: string, changed: ReturnType<typeof changes>): Check {
       output: "no file biome reads changed",
     };
   const problems: string[] = [];
-  // Lint, one diagnostic per line with its range (the GitHub reporter's annotations).
+  // Lint, one diagnostic per line with its range (the GitHub reporter's annotations). An info is a
+  // notice, and fails like the rest: `bun run lint` fails on it too (scripts/biome-lint.ts).
   const lint = spawn(
     [
       join(TOOLS, "biome"),
@@ -278,7 +279,7 @@ function biome(root: string, changed: ReturnType<typeof changes>): Check {
   let annotated = false;
   for (const line of lint.output.split("\n")) {
     const at =
-      /^::(?:error|warning) title=([^,]*),file=([^,]+),line=(\d+),endLine=(\d+)[^:]*::(.*)$/.exec(
+      /^::(?:error|warning|notice) title=([^,]*),file=([^,]+),line=(\d+),endLine=(\d+)[^:]*::(.*)$/.exec(
         line,
       );
     if (!at) continue;

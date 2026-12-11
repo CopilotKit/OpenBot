@@ -28,7 +28,12 @@
     "indentStyle": "space"
   },
   "linter": {
-    "enabled": true
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "complexity": { "noUselessLoneBlockStatements": "warn" },
+      "style": { "useTemplate": "warn" }
+    }
   },
   "css": {
     "parser": {
