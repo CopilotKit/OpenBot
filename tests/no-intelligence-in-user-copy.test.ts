@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * Guard: no text a person reads names Intelligence. To a person it is all OpenBot, and the part of
@@ -55,8 +58,38 @@ function logged(node: ts.Node): boolean {
   return false;
 }
 
+/**
+ * Five tests here read the same tree for different words. Each file is read and parsed once, and
+ * every piece of text a person could read in it kept, so each test only matches its word against
+ * them: parsing the tree five times took the tests past a second each on CI (11 Dec 2026).
+ */
+const scriptPieces = new Map<string, { at: string; said: string }[]>();
+const nativePieces = new Map<string, { at: string; said: string }[]>();
+const fileLists = new Map<string, string[]>();
+const listed = (directory: string, source: RegExp) => {
+  const key = `${directory}\0${source.source}`;
+  let list = fileLists.get(key);
+  if (!list) {
+    list = [...files(directory, source)];
+    fileLists.set(key, list);
+  }
+  return list;
+};
+
 /** Every piece of text in a TypeScript file that says `word`, as `file:line  text`. */
 function scriptText(path: string, word = WORD): string[] {
+  let pieces = scriptPieces.get(path);
+  if (!pieces) {
+    pieces = readScript(path);
+    scriptPieces.set(path, pieces);
+  }
+  return pieces
+    .filter((piece) => word.test(piece.said))
+    .map((piece) => `${piece.at}  ${piece.said.trim()}`);
+}
+
+/** Every piece of text in a TypeScript file that is not a log line, with where it is. */
+function readScript(path: string): { at: string; said: string }[] {
   const text = readFileSync(path, "utf8");
   const file = ts.createSourceFile(
     path,
@@ -65,7 +98,7 @@ function scriptText(path: string, word = WORD): string[] {
     true,
     path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
-  const found: string[] = [];
+  const found: { at: string; said: string }[] = [];
   const visit = (node: ts.Node) => {
     const said =
       ts.isStringLiteral(node) ||
@@ -76,9 +109,9 @@ function scriptText(path: string, word = WORD): string[] {
       ts.isJsxText(node)
         ? node.text
         : null;
-    if (said !== null && word.test(said) && !logged(node)) {
+    if (said !== null && !logged(node)) {
       const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
-      found.push(`${relative(REPO, path)}:${line + 1}  ${said.trim()}`);
+      found.push({ at: `${relative(REPO, path)}:${line + 1}`, said });
     }
     ts.forEachChild(node, visit);
   };
@@ -92,14 +125,28 @@ function scriptText(path: string, word = WORD): string[] {
  * is a log line.
  */
 function nativeText(path: string, word = WORD): string[] {
+  let pieces = nativePieces.get(path);
+  if (!pieces) {
+    pieces = readNative(path);
+    nativePieces.set(path, pieces);
+  }
+  return pieces
+    .filter((piece) => word.test(piece.said))
+    .map((piece) => `${piece.at}  ${piece.said.replace(/\\\n\s*/g, "")}`);
+}
+
+/** Every string literal in a Rust file's own code that is not a log line, with where it is. */
+function readNative(path: string): { at: string; said: string }[] {
   const text = readFileSync(path, "utf8");
-  const found: string[] = [];
+  const found: { at: string; said: string }[] = [];
   // Strings, comments and braces in one pass, so neither a `//` nor a brace inside a string counts.
   const token =
     /#\[cfg\(test\)\]\s*mod \w+\s*\{|(?<!\w)b?r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\])'|[{}]/g;
   let depth = 0;
   // The depth a test module opened at, while inside one.
   let tests: number | null = null;
+  let line = 1;
+  let counted = 0;
   for (const match of text.matchAll(token)) {
     const literal = match[0];
     if (literal.startsWith("#")) {
@@ -113,7 +160,6 @@ function nativeText(path: string, word = WORD): string[] {
       if (depth === tests) tests = null;
     }
     if (tests !== null || !/^b?r?#*"/.test(literal)) continue;
-    if (!word.test(literal)) continue;
     const before = text.slice(0, match.index);
     const statement = before.slice(
       Math.max(
@@ -124,10 +170,10 @@ function nativeText(path: string, word = WORD): string[] {
     );
     if (/\b(e?println|eprint|print|debug_assert\w*)!\s*\(/.test(statement))
       continue;
-    const line = before.split("\n").length;
-    found.push(
-      `${relative(REPO, path)}:${line}  ${literal.replace(/\\\n\s*/g, "")}`,
-    );
+    // Counted on from the last literal, not by splitting the whole file before each one.
+    for (; counted < match.index; counted++)
+      if (text.charCodeAt(counted) === 10) line++;
+    found.push({ at: `${relative(REPO, path)}:${line}`, said: literal });
   }
   return found;
 }
@@ -146,23 +192,23 @@ const FIELD_OF_WORK = {
 
 function shown(word = WORD): string[] {
   const found = [
-    ...["desktop/src", "app/src", "extension/src"].flatMap((root) => [
-      ...files(join(REPO, root), /\.tsx?$/),
-    ]),
+    ...["desktop/src", "app/src", "extension/src"].flatMap((root) =>
+      listed(join(REPO, root), /\.tsx?$/),
+    ),
     join(REPO, "shared/recorder-disclosure.ts"),
   ].flatMap((path) => scriptText(path, word));
   // The templates' names, summaries, descriptions and examples are shown on the Templates tab.
   found.push(
     ...[
       join(REPO, FIELD_OF_WORK.file),
-      ...files(join(REPO, FIELD_OF_WORK.dir), /\.ts$/),
+      ...listed(join(REPO, FIELD_OF_WORK.dir), /\.ts$/),
     ]
       .flatMap((path) => scriptText(path, word))
       .filter((hit) => word.test(hit.replace(FIELD_OF_WORK.text, ""))),
   );
   found.push(
-    ...[...files(join(REPO, "desktop/src-tauri/src"), /\.rs$/)].flatMap(
-      (path) => nativeText(path, word),
+    ...listed(join(REPO, "desktop/src-tauri/src"), /\.rs$/).flatMap((path) =>
+      nativeText(path, word),
     ),
   );
   return found;
