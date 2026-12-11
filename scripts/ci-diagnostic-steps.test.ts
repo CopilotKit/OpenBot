@@ -147,8 +147,18 @@ const REQUIRED: Record<string, string> = {
     "the image manifest the app is built against",
   ".github/workflows/desktop-macos-signing.yml | publish | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
     "the signed disk images it publishes",
-  ".github/workflows/desktop-signing.yml | sign-update | actions/download-artifact ${{ needs.sign.outputs.artifact }}":
+  ".github/workflows/desktop-signing.yml | sign-update | actions/download-artifact openbot-windows-signed-${{ github.run_id }}-${{ github.run_attempt }}":
     "the signed installers the update is signed from",
+  ".github/workflows/publish-release.yml | signed-installers | Find the signing run of this tree at the cut":
+    "which signing run's installers the release attaches, or that it is signed from its tag",
+  ".github/workflows/publish-release.yml | signed-installers | actions/download-artifact ${{ steps.cut.outputs.mac_arm64 }}":
+    "the signed Apple silicon installer the release attaches",
+  ".github/workflows/publish-release.yml | signed-installers | actions/download-artifact ${{ steps.cut.outputs.mac_x64 }}":
+    "the signed Intel installer the release attaches",
+  ".github/workflows/publish-release.yml | signed-installers | actions/download-artifact ${{ steps.cut.outputs.windows }}":
+    "the signed Windows installer the release attaches",
+  ".github/workflows/publish-release.yml | signed-installers | actions/download-artifact ${{ steps.cut.outputs.updater }}":
+    "the Windows installer's updater signature the release attaches",
   ".github/workflows/desktop-signing.yml | publish | actions/download-artifact ${{ needs.sign.outputs.artifact }}":
     "the signed installers it publishes",
   ".github/workflows/desktop-signing.yml | publish | actions/download-artifact ${{ needs.sign-update.outputs.artifact }}":
