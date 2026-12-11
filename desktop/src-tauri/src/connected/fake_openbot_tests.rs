@@ -20,6 +20,8 @@ loopback port that answers the addresses the app uses as the real one does.
 - revocation (RFC 7009);
 - `/api/copilotkit/info` and a few `/api/v2` addresses that honour a Bearer access token and nothing else, one
   of them a stream and one a WebSocket;
+- getPerson as the real one answers it, with the release the server runs, which a test changes as an
+  admin's upgrade does (`runs`);
 - the person's own sign-in requests (read one, submit one), to a Bearer access token or, on
   organization `default`, the install token `INSTALL_TOKEN`;
 - on request, a proxy's idle close of a kept-open connection at the moment it is used.
@@ -237,6 +239,9 @@ struct State {
     kept_homes: usize,
     /// What that page reported, in order.
     kept: Vec<serde_json::Value>,
+    /// The release getPerson says the server runs (`openbotVersion`, `v1.2.10`), changed by `runs`
+    /// as an admin's upgrade changes it. None is a server built without one, which says null.
+    release: Option<String>,
 }
 
 /// The window's session cookie, as Better Auth names it on an http address (a `__Secure-` name
@@ -889,6 +894,12 @@ impl FakeOpenBot {
             answer.map(|(status, error)| (status, error.map(str::to_owned)));
     }
 
+    /// From now on the server runs `release` (`v1.2.10`), as getPerson says it: an admin upgraded
+    /// it. None is a server built without one.
+    pub fn runs(&self, release: Option<&str>) {
+        self.state.lock().unwrap().release = release.map(str::to_owned);
+    }
+
     /// The `end_session_endpoint` that `Shape::EndSession` publishes.
     pub fn end_session_endpoint(&self) -> String {
         format!("{}{END_SESSION_PATH}", self.address)
@@ -1205,10 +1216,27 @@ async fn answer(
         ("GET", people_me)
             if people_me == format!("/api/v2/organizations/{PERSON_ORGANIZATION}/people/me") =>
         {
+            // getPerson, as the real one answers it (`GetPersonResponse`, `MePerson` in
+            // api/openapi/accounts.yaml): the whole person, and the release the server runs.
             match authorized {
                 Some(_) => json(
                     StatusCode::OK,
-                    serde_json::json!({ "person": { "email": PERSON_EMAIL } }),
+                    serde_json::json!({
+                        "person": {
+                            "id": "2fn8w1c6y4tq7h0mbe3s",
+                            "email": PERSON_EMAIL,
+                            "name": "Ada",
+                            "image": null,
+                            "role": "member",
+                            "needsName": false,
+                            "onboarding": { "step": 3, "completedAt": "2026-11-05T10:02:47.000Z" },
+                            "providers": ["google"],
+                            "lastSignedInAt": "2026-11-13T17:41:30.000Z",
+                            "revoked": false,
+                            "configuredAdmin": false,
+                        },
+                        "openbotVersion": state.lock().unwrap().release.clone(),
+                    }),
                 ),
                 None => refused(),
             }
