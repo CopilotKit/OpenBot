@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   mkdirSync,
@@ -11,6 +11,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (170 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const SETUP_TEST = "desktop/src/setupLayout.browser.test.ts";

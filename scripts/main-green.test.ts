@@ -3,10 +3,13 @@
  * answers of the Actions API (scripts/main-green.fixtures, read by workflow as the script reads
  * them): a main commit whose CI passed, one whose CI failed, and v1.2.15's release commit.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Job, type Run, verdict } from "./main-green";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const fixture = <T>(name: string): T =>
   JSON.parse(

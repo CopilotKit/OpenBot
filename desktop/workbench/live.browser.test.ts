@@ -1,6 +1,10 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test, setDefaultTimeout } from "bun:test";
 import type { Browser } from "playwright-core";
 import { ensureServer, HOOK_START_MS, HOOK_STOP_MS } from "./server";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
+
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 let browser: Browser | undefined;
 let server: Awaited<ReturnType<typeof ensureServer>> | undefined;

@@ -391,6 +391,7 @@ wait_for_openbot() {
 wait_for() {
   local url="$1" name="$2" tries="${3:-40}"
   for _ in $(seq 1 "$tries"); do
+    # not a download: a readiness probe of this machine's server, polled in a loop, which is its retry
     curl -fsS --max-time 3 "$url" >/dev/null 2>&1 && { green "  $name ready"; return 0; }
     sleep 1
   done

@@ -6,7 +6,7 @@
  * the in-place updater puts on every Mac, so both signing workflows are held to bundling it here,
  * and the scripts that sign and check the Mac bundle are run on a stand-in.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   copyFileSync,
   mkdirSync,
@@ -18,6 +18,9 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CLI_OVERLAY, planSignedBuild, type Runner } from "./signed-build";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (469 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const repository = resolve(import.meta.dir, "..", "..");
 const scripts = import.meta.dir;

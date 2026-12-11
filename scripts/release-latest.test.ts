@@ -2,7 +2,7 @@
  * Which release `releases/latest` serves, and what a re-run of the publish workflow may replace.
  * The scripts run as the workflows run them, against a pretend `gh`.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -13,6 +13,9 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { type FakeRepo, fakeRepo, runScript } from "./release-fakes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (223 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 const becomesLatest = join(root, "scripts/release-becomes-latest.sh");

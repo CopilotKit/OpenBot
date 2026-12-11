@@ -569,22 +569,10 @@ export const ALLOWED: Allowed[] = [
     why: "image registries, never OpenBot's server",
   },
   {
-    file: "scripts/ci-watch.ts",
+    file: "scripts/fetch-retry.ts",
     what: "fetch()",
     rule: "third-party",
-    why: "GitHub's API, for a CI job's log, never OpenBot's server",
-  },
-  {
-    file: "scripts/ci-sweep.ts",
-    what: "fetch()",
-    rule: "third-party",
-    why: "GitHub's API, for the runs of CI and Desktop that finished since the last sweep, never OpenBot's server",
-  },
-  {
-    file: "scripts/flaky-tests.ts",
-    what: "fetch()",
-    rule: "third-party",
-    why: "GitHub's API, for the open flaky-test issues that set a test aside, never OpenBot's server",
+    why: "the one bounded retry CI scripts send their outside requests through (GitHub's API, release assets, model providers' lists), never OpenBot's server",
   },
   {
     file: "scripts/flaky-tests-watch.ts",
@@ -593,22 +581,10 @@ export const ALLOWED: Allowed[] = [
     why: "GitHub's API, for the notes CI's test jobs left on a run, never OpenBot's server",
   },
   {
-    file: "scripts/date-bomb.ts",
-    what: "fetch()",
-    rule: "third-party",
-    why: "libfaketime's source at its pinned commit, from GitHub, never OpenBot's server",
-  },
-  {
     file: "scripts/model-compat.ts",
     what: /^(fetch\(\)|\/health|\/api\/agents\/openbot\/generate)$/,
     rule: "third-party",
     why: "model providers' listings and the harness images the model check starts on this machine, never OpenBot's server",
-  },
-  {
-    file: "scripts/model-lifecycle.ts",
-    what: "fetch()",
-    rule: "third-party",
-    why: "model providers' model lists, Google's countTokens and its deprecations page, for the shipped-model check, never OpenBot's server",
   },
   // Scripts that run and stop a server on this machine.
   {

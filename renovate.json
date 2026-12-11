@@ -40,7 +40,13 @@
         "management-agent/package.json",
         "tokens/package.json"
       ],
-      "matchPackageNames": ["@copilotkit/**", "ai", "@ai-sdk/**"],
+      "matchPackageNames": [
+        "@copilotkit/**",
+        "@ag-ui/client",
+        "@ag-ui/core",
+        "ai",
+        "@ai-sdk/**"
+      ],
       "enabled": true,
       "groupName": "CopilotKit runtime and AI SDK",
       "groupSlug": "copilotkit-and-ai-sdk",

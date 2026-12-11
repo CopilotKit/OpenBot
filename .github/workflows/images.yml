@@ -57,7 +57,7 @@ jobs:
   # after twenty images have been pushed without it.
   components:
     name: components
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # a list, in seconds
     outputs:
       components: ${{ steps.components.outputs.components }}
@@ -231,7 +231,7 @@ jobs:
         platform:
           # 16 Depot cores: these builds are CPU-bound, and a release waits on them.
           - arch: amd64
-            runner: "${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04-16' }}"
+            runner: depot-ubuntu-24.04-16
           # Depot's Arm runner, with the 4 cores GitHub's standard Arm runner had.
           - arch: arm64
             runner: depot-ubuntu-24.04-arm-4

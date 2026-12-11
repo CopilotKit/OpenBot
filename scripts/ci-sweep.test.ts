@@ -21,6 +21,9 @@ import {
   windowOf,
 } from "./ci-sweep";
 
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (448 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
+
 /**
  * The CI sweep (scripts/ci-sweep.ts, .github/workflows/ci-sweep.yml) replaces a run of CI watch and
  * of Flaky tests per run of CI and Desktop. What must not change: every completed run is read, and

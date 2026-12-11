@@ -44,6 +44,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ciRoot, type Run } from "./ci-budget";
+import { fetchWithRetry } from "./fetch-retry";
 import {
   type FinishedRun,
   GitHub,
@@ -167,12 +168,11 @@ function api() {
     "",
   );
   const get = async <T>(path: string): Promise<T> => {
-    const response = await fetch(`${base}/${path}`, {
+    const response = await fetchWithRetry(`${base}/${path}`, {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: "application/vnd.github+json",
       },
-      signal: AbortSignal.timeout(30_000),
     });
     if (!response.ok)
       throw new ApiError(`GET ${path}: HTTP ${response.status}`);

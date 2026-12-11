@@ -1,5 +1,5 @@
 // ci-reads: none (the fake docker's log the test writes itself)
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmod,
   mkdir,
@@ -10,6 +10,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /** One setting from the file the server's container was handed, as Compose reads it. */
 function serverSetting(file: string, name: string): string | undefined {

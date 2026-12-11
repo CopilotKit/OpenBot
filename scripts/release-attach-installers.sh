@@ -108,7 +108,7 @@ for i in "${!installers[@]}"; do
   else
     if [ "$outcome" = kept ]; then
       # The installer as the release has it, which may be the signed one.
-      gh release download "$version" --pattern "$name" --dir "$from_release" --clobber
+      bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$version" --pattern "$name" --dir "$from_release" --clobber
       cp "$from_release/$name" "$fixed_dir/$fixed"
     else
       cp "$installer" "$fixed_dir/$fixed"

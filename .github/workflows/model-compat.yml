@@ -54,7 +54,7 @@ jobs:
   harnesses:
     name: List the harnesses to check
     if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 5
     permissions:
       contents: read
@@ -144,7 +144,7 @@ jobs:
     name: Report
     needs: [harnesses, check]
     if: always() && needs.harnesses.result == 'success'
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
     permissions:
       contents: read
@@ -237,7 +237,7 @@ jobs:
     name: Refresh the model lock
     needs: [harnesses, check, lifecycle]
     if: always() && needs.harnesses.result == 'success'
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
     permissions:
       contents: write # push the one refresh branch
@@ -384,4 +384,4 @@ jobs:
           if [ "$LOCK" != "success" ]; then parts+=("refreshing the lock failed ($LOCK)."); fi
           text="Daily model check: ${parts[*]} $RUN"
           jq -n --arg text "$text" '{text: $text}' |
-            curl --fail --silent --show-error --retry 3 -H 'content-type: application/json' --data-binary @- "$WEBHOOK"
+            curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 --fail --silent --show-error -H 'content-type: application/json' --data-binary @- "$WEBHOOK"

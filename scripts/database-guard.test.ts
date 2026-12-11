@@ -3,11 +3,14 @@
  * real git, on today's release-policy.json. Two pull requests that each change the database block in
  * different places merge cleanly into each other without the guard; with it, the second conflicts.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check, GUARD, guardText } from "./database-guard";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (216 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const POLICY = readFileSync(join(ROOT, "release-policy.json"), "utf8");
