@@ -60,6 +60,37 @@ function scrollerOf(element: HTMLElement): HTMLElement | null {
 }
 
 /**
+ * A ResizeObserver whose callback runs in the next frame, once per frame however many sizes changed.
+ *
+ * What it does resizes what it watches (a fold that opens or shuts, a card that grows), and doing
+ * that inside the observer's own callback is what the browser reports as "ResizeObserver loop
+ * completed with undelivered notifications", a page error (as `shareOnPhone` in the model picker
+ * says). The first measure runs in the commit, before the first paint, so nothing is drawn unfolded.
+ */
+function nextFrameObserver(run: () => void): {
+  observer: ResizeObserver | null;
+  stop: () => void;
+} {
+  if (typeof ResizeObserver === "undefined")
+    return { observer: null, stop: () => {} };
+  let frame: number | null = null;
+  const observer = new ResizeObserver(() => {
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      run();
+    });
+  });
+  return {
+    observer,
+    stop: () => {
+      observer.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
+    },
+  };
+}
+
+/**
  * How tall the conversation around `ref` shows, in pixels: its viewport's height, or the window's
  * where nothing scrolls. Null until it has been read, which is before the first paint.
  */
@@ -77,10 +108,7 @@ export function useVisibleChatHeight(
      * which is what a stylesheet landing does to it.
      */
     let watched: HTMLElement | null = null;
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(() => read());
+    const { observer, stop } = nextFrameObserver(() => read());
     const read = () => {
       const scroller = scrollerOf(element);
       if (scroller !== watched) {
@@ -95,11 +123,14 @@ export function useVisibleChatHeight(
     window.addEventListener("resize", read);
     return () => {
       window.removeEventListener("resize", read);
-      observer?.disconnect();
+      stop();
     };
   }, [ref]);
   return height;
 }
+
+/** How much shorter than its fold a folded card must get before it unfolds by itself. */
+const STAY_FOLDED_PX = 48;
 
 /** Room kept around a card: its own margins, and a line of the conversation above or below it. */
 const AROUND_PX = 24;
@@ -152,7 +183,16 @@ export function ChatFold({
     const inner = content.current;
     const element = box.current;
     if (!inner || !element || limit === null) return;
-    setLong(inner.offsetHeight > limit + 1);
+    /*
+     * Folded once, a card unfolds only when it is clearly short enough again. A conversation whose
+     * scrollbar comes and goes with the card's height (one with no `scrollbar-gutter`) changes the
+     * card's width as it folds, its words wrap again, and a card on the edge would fold and unfold
+     * every frame.
+     */
+    const height = inner.offsetHeight;
+    setLong((was) =>
+      was ? height > limit - STAY_FOLDED_PX : height > limit + 1,
+    );
     const card = element.closest("[data-chat-card]");
     if (card instanceof HTMLElement)
       setRest(Math.max(0, card.offsetHeight - element.offsetHeight));
@@ -162,12 +202,12 @@ export function ChatFold({
   useLayoutEffect(measure);
   useLayoutEffect(() => {
     const inner = content.current;
-    if (!inner || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
+    const { observer, stop } = nextFrameObserver(measure);
+    if (!inner || !observer) return stop;
     observer.observe(inner);
     const card = box.current?.closest("[data-chat-card]");
     if (card) observer.observe(card);
-    return () => observer.disconnect();
+    return stop;
   }, [measure]);
 
   useEffect(() => {

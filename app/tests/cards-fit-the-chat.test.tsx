@@ -174,6 +174,8 @@ function answer(path: string, method: string): unknown {
 
 let browser: Browser | undefined;
 let script: string;
+/** What each page reported as a page error. */
+const pageErrors = new WeakMap<Page, string[]>();
 
 beforeAll(async () => {
   if (!asked) return;
@@ -201,7 +203,12 @@ async function open(
     reducedMotion: "reduce",
     timezoneId: "UTC",
   });
-  page.on("pageerror", (error) => console.error(error));
+  const errors: string[] = [];
+  pageErrors.set(page, errors);
+  page.on("pageerror", (error) => {
+    errors.push(error.message);
+    console.error(error);
+  });
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
@@ -228,14 +235,17 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/cards.js"></script></body></html>`,
     });
   });
+  // Waited on by what it draws, not the load event: the bundle is the app's conversation, and on a
+  // loaded runner its load alone ran past Playwright's 30 seconds.
   await page.goto(
     `${ORIGIN}/?card=${encodeURIComponent(card)}&visible=${column.visible}`,
+    { waitUntil: "commit" },
   );
   await page
     .locator("[data-card-under-test]")
     .getByText(lastOf(card))
     .first()
-    .waitFor({ state: "attached", timeout: 20_000 });
+    .waitFor({ state: "attached", timeout: 40_000 });
   // CopilotKit's stylesheet first, then the app's, as main.tsx imports them.
   await page.addStyleTag({ content: COPILOTKIT_CSS });
   await restyle(page);
@@ -388,8 +398,8 @@ describe.skipIf(!asked)(
       ...Object.keys(GALLERY_FIXTURES),
       ...Object.keys(CONVERSATION_CARDS),
     ])
-      test(`${card}: no taller than the chat shows, no wider than its column, all of it reachable`, async () => {
-        for (const column of COLUMNS)
+      for (const column of COLUMNS)
+        test(`${card}, ${column.name}: no taller than the chat shows, no wider than its column, all of it reachable`, async () => {
           for (const theme of themes) {
             const page = await open(card, column, theme);
             try {
@@ -432,10 +442,16 @@ describe.skipIf(!asked)(
               const opened = await measure(page);
               expect(opened.sideways).toBe(false);
               expect(opened.outside).toEqual([]);
+              // A fold that measures inside its own observer's callback loops it: a page error.
+              expect(
+                (pageErrors.get(page) ?? []).filter((message) =>
+                  message.includes("ResizeObserver loop"),
+                ),
+              ).toEqual([]);
             } finally {
               await page.close();
             }
           }
-      }, 120_000);
+        }, 60_000);
   },
 );

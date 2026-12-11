@@ -323,8 +323,9 @@ function Conversation() {
   return (
     <div className="flex h-svh flex-col bg-background text-foreground">
       {/* The transcript's viewport: as tall as the conversation shows, and the thing that scrolls. */}
+      {/* Its scrollbar as the transcript's viewport keeps it (`MessageScroller`): a stable gutter. */}
       <div
-        className="min-h-0 shrink-0 overflow-y-auto"
+        className="min-h-0 shrink-0 overflow-y-auto [scrollbar-gutter:stable]"
         data-chat-viewport
         style={{ height: visible }}
       >
