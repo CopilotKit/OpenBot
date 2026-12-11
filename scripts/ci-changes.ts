@@ -456,6 +456,11 @@ export type Decision = {
    */
   unproven?: Set<string>;
   /**
+   * Per output, what changed since the commit where its job last passed: the files that run has to
+   * answer for, the pull request's own and anything main took on since without that job passing.
+   */
+  untested?: Record<string, Change[]>;
+  /**
    * The commit a narrowed suite is selected against: `tests (changed files)` runs `bun test
    * --changed=<it>` for Bun's import graph before the files only the additions reach.
    */
@@ -648,7 +653,22 @@ export function narrowPullRequest(
   let changed: Change[];
   let graph: ReturnType<NonNullable<Deps["graph"]>>;
   try {
-    changed = changes().filter(
+    // Everything each narrowed job has not passed on yet: the pull request's own changes, and what
+    // main took on since the job last passed there. A change main merged without that job (a CI-only
+    // change merged by an admin) is owed by the next run that narrows it, not dropped.
+    const owed = new Map<string, Change>();
+    for (const change of changes()) owed.set(change.path, change);
+    for (const output of [
+      "suite",
+      "app_browser",
+      "app_browser_webkit",
+      "startup",
+    ]) {
+      for (const change of decision.untested?.[output] ?? []) {
+        if (!owed.has(change.path)) owed.set(change.path, change);
+      }
+    }
+    changed = [...owed.values()].filter(
       (change) => !isIgnored(change.path) && !manualOnly(change.path),
     );
     graph = deps.graph?.();
@@ -873,6 +893,7 @@ function decideFrom(
   const run: Record<string, boolean> = { partial: false };
   const reasons: string[] = [];
   const unproven = new Set<string>();
+  const untested: Record<string, Change[]> = {};
   const decision: Decision = {
     run,
     tests: [],
@@ -881,6 +902,7 @@ function decideFrom(
     desktopBrowserTests: [],
     reasons,
     unproven,
+    untested,
   };
   /**
    * What changed since the rule's job last passed, or undefined to run it regardless. With more than
@@ -909,12 +931,13 @@ function decideFrom(
       changes.filter(
         (change) => !manualOnly(change.path) && rule.reads(change.path),
       ).length;
-    return (
+    const chosen =
       usable.find((changes) => changes.length === 0) ??
       usable.reduce((best, changes) =>
         readBy(changes) < readBy(best) ? changes : best,
-      )
-    );
+      );
+    untested[rule.output] = chosen;
+    return chosen;
   };
 
   for (const rule of rules) {
