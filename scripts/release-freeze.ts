@@ -84,7 +84,10 @@ export function verdict(
   frozenFor: string | undefined,
 ): { pass: boolean; message: string } {
   if (!frozenFor)
-    return { pass: true, message: "No release is in progress, so main is open." };
+    return {
+      pass: true,
+      message: "No release is in progress, so main is open.",
+    };
   const decision = decide(pull, repository);
   return {
     pass: decision.allowed,
@@ -142,13 +145,16 @@ export function stale(
   const latest = new Map<string, Run>();
   for (const run of runs) {
     const seen = latest.get(run.head_sha);
-    if (!seen || run.created_at > seen.created_at) latest.set(run.head_sha, run);
+    if (!seen || run.created_at > seen.created_at)
+      latest.set(run.head_sha, run);
   }
   const out: { pull: Pull; run: Run }[] = [];
   for (const pull of pulls) {
     const run = latest.get(pull.head.sha);
-    if (!run || run.status !== "completed") continue;
-    const now = verdict(pull, repository, frozenFor).pass ? "success" : "failure";
+    if (run?.status !== "completed") continue;
+    const now = verdict(pull, repository, frozenFor).pass
+      ? "success"
+      : "failure";
     if (run.conclusion !== now) out.push({ pull, run });
   }
   return out;
@@ -186,7 +192,9 @@ function api(path: string, method = "GET", body?: unknown): unknown {
 /** A write, or with --dry-run what it would have been. */
 function write(path: string, method: string, body?: unknown) {
   if (dryRun) {
-    console.log(`Would ${method} ${path}${body ? ` ${JSON.stringify(body)}` : ""}`);
+    console.log(
+      `Would ${method} ${path}${body ? ` ${JSON.stringify(body)}` : ""}`,
+    );
     return;
   }
   api(path, method, body);
@@ -198,9 +206,8 @@ const markerRepository =
 const prefix = process.env.RELEASE_FREEZE_MARKER_PREFIX || MARKER_PREFIX;
 
 function markerRefs(): { ref: string }[] {
-  return (api(
-    `repos/${markerRepository}/git/matching-refs/heads/${prefix}`,
-  ) ?? []) as { ref: string }[];
+  return (api(`repos/${markerRepository}/git/matching-refs/heads/${prefix}`) ??
+    []) as { ref: string }[];
 }
 
 function frozenFor(): string | undefined {
@@ -263,7 +270,11 @@ function setMarker(version: string) {
   const existing = markerRefs().map((marker) => marker.ref);
   if (existing.includes(ref)) console.log(`${ref} is already there.`);
   // At main's tip, so its workflows are main's and the workflow's token may create it.
-  else write(`repos/${repository}/git/refs`, "POST", { ref, sha: main.object.sha });
+  else
+    write(`repos/${repository}/git/refs`, "POST", {
+      ref,
+      sha: main.object.sha,
+    });
   console.log(`${dryRun ? "Would freeze" : "Froze"} main for ${version}.`);
 }
 
@@ -283,7 +294,9 @@ if (import.meta.main) {
   if (command === "check" && rest.length === 1) {
     // Read now, not from the event: a run started again by the sweep keeps its first payload, and
     // the labels may have changed since.
-    const pull = api(`repos/${repository}/pulls/${rest[0]}`) as Pull | undefined;
+    const pull = api(`repos/${repository}/pulls/${rest[0]}`) as
+      | Pull
+      | undefined;
     if (!pull) fail(`${repository}#${rest[0]} does not exist.`);
     const result = verdict(pull, repository, frozenFor());
     if (!result.pass) fail(result.message);

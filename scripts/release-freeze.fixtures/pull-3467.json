@@ -1,1 +1,12 @@
-{"base":{"ref":"main"},"draft":false,"head":{"ref":"release/publish/v1.2.16","repo":{"full_name":"CopilotKit/OpenBot"},"sha":"8ff2aab880c8dd440b7139515810016f940b8ad4"},"labels":[{"name":"release"}],"number":3467,"state":"closed"}
+{
+  "base": { "ref": "main" },
+  "draft": false,
+  "head": {
+    "ref": "release/publish/v1.2.16",
+    "repo": { "full_name": "CopilotKit/OpenBot" },
+    "sha": "8ff2aab880c8dd440b7139515810016f940b8ad4"
+  },
+  "labels": [{ "name": "release" }],
+  "number": 3467,
+  "state": "closed"
+}
