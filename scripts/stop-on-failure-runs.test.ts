@@ -89,6 +89,8 @@ function runStop(
     "github.event.pull_request.head.ref": ours.head_branch,
     "github.event.repository.default_branch": "main",
     "github.workflow_ref": `${REPOSITORY}/.github/workflows/${file}@refs/pull/1/merge`,
+    // The action's own folder: it runs scripts/gh.sh from its repository's copy beside it.
+    "github.action_path": join(ROOT, ".github/actions/stop-on-failure"),
   });
   return fake.bash(
     stopStep.run ?? "",

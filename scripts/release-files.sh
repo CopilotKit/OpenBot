@@ -40,8 +40,10 @@ if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
 fi
 
 # The files are the whole image: a folder, /release, and nothing to run. A container is made from it,
-# never started, only so its files can be copied out.
-container="$(docker create "$repository@$digest" /release)"
+# never started, only so its files can be copied out. The image is pulled first, tried again through
+# a blip (scripts/pull-image.sh), so the create never pulls it itself, once.
+bash "$(dirname "$0")/pull-image.sh" "$repository@$digest"
+container="$(docker create --pull never "$repository@$digest" /release)"
 trap 'docker rm -f "$container" >/dev/null' EXIT
 mkdir -p "$directory"
 docker cp "$container:/release/." "$directory" >&2

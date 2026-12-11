@@ -18,6 +18,7 @@
  *
  * Env: GITHUB_REPOSITORY and GH_TOKEN (actions: write, pull-requests: write).
  */
+import { GH } from "./gh";
 
 /** How long a CopilotKit job may wait for a runner before contributor CI makes way. */
 export const WAIT_MINUTES = 3;
@@ -256,7 +257,7 @@ export function planWatching(
 // ---------------------------------------------------------------------------------------------
 
 function gh(args: string[], allowFailure = false): string {
-  const result = Bun.spawnSync(["gh", "api", ...args], {
+  const result = Bun.spawnSync([...GH, "api", ...args], {
     stdout: "pipe",
     stderr: "pipe",
   });

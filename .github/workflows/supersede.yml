@@ -53,18 +53,42 @@ jobs:
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -uo pipefail
+          # gh, tried again as scripts/gh.sh tries it (this job checks nothing out, so the script is not
+          # here; scripts/ci-downloads.test.ts holds this copy to its words): a 5xx, a rate limit or a
+          # dropped connection is tried again, GH_ATTEMPTS times in all (4), GH_FIRST_DELAY seconds later (5),
+          # doubling, a rate limit at least GH_RATE_LIMIT_DELAY (60); anything else fails at once, as gh's own.
+          retry() {
+            local out err status attempt wait attempts="${GH_ATTEMPTS:-4}" delay="${GH_FIRST_DELAY:-5}" limited="${GH_RATE_LIMIT_DELAY:-60}"
+            out=$(mktemp)
+            err=$(mktemp)
+            for ((attempt = 1; attempt <= attempts; attempt++)); do
+              "$@" >"$out" 2>"$err" && status=0 || status=$?
+              if [ "$status" = 0 ] || [ "$attempt" -ge "$attempts" ] || ! grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error' "$err"; then
+                break
+              fi
+              wait="$delay"
+              if grep -qi 'rate limit' "$err" && [ "$wait" -lt "$limited" ]; then wait="$limited"; fi
+              echo "$1 $2 failed for a moment (try $attempt of $attempts): $(head -c 300 "$err" | tr '\n' ' '). Trying again in ${wait}s." >&2
+              sleep "$wait"
+              delay=$((delay * 2))
+            done
+            cat "$out"
+            cat "$err" >&2
+            rm -f "$out" "$err"
+            return "$status"
+          }
           if ! [[ "$TRIGGER" =~ ^[0-9]+$ ]]; then
             echo "::error::Not a run id: $TRIGGER"
             exit 1
           fi
-          older=$(gh api -X GET "repos/$REPOSITORY/actions/runs" \
+          older=$(retry gh api -X GET "repos/$REPOSITORY/actions/runs" \
             -f branch="$HEAD_BRANCH" -f event=pull_request -f per_page=100 \
             --jq ".workflow_runs[] | select(.id < $TRIGGER and .status != \"completed\" and .head_sha != \"$HEAD_SHA\" and .head_branch == \"$HEAD_BRANCH\" and .head_repository.full_name == \"$REPOSITORY\") | \"\(.id) \(.path | split(\"@\")[0])\"") \
             || { echo "::warning::Could not list the pull request's runs."; exit 0; }
           [ -n "$older" ] || { echo "No run of an older head is left."; exit 0; }
           while read -r id path; do
             [ -n "${id:-}" ] || continue
-            if gh api -X POST "repos/$REPOSITORY/actions/runs/$id/force-cancel" --silent; then
+            if retry gh api -X POST "repos/$REPOSITORY/actions/runs/$id/force-cancel" --silent; then
               echo "Force-cancelled run $id ($path): its head is no longer the pull request's."
             else
               echo "::warning::Could not force-cancel run $id ($path); it may be over already."

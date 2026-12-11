@@ -101,6 +101,9 @@ function watch(
       GITHUB_OUTPUT: output,
       FAKE_GH_WORLD: worldFile,
       FAKE_GH_LOG: log,
+      // The fake answers the same every time, so scripts/gh.sh tries once here; its retries are
+      // held to scripts/ci-downloads.test.ts.
+      GH_ATTEMPTS: "1",
     },
     stdout: "pipe",
     stderr: "pipe",
