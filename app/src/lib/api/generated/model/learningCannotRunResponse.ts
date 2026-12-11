@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * Learning can't start: it is switched off in the backend, or it has no model to learn with.
+ * Learning can't start: it is switched off in the backend, it has no model to learn with, or the backend's Learning runs no analysis on request (LEARNING_RUNS_NOT_OFFERED).
  */
 export type LearningCannotRunResponse = Problem;

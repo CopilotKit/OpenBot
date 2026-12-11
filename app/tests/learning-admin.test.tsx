@@ -1242,9 +1242,38 @@ describe("reviewing proposed skills", () => {
     const posts = serveLearning();
     const view = shared();
     await view.findByRole("button", { name: /Refund triage/ });
-    fireEvent.click(view.getByRole("button", { name: "Learn now" }));
+    fireEvent.click(await view.findByRole("button", { name: "Learn now" }));
     await view.findByText("Learning started.", { exact: false });
     expect([...posts]).toEqual([LEARNING.runs]);
+  });
+
+  test("where the backend's Learning runs no analysis on request, Learn now and the runs are gone and the page says what Learning does", async () => {
+    const posts = serveLearning();
+    override((request) =>
+      request.path === LEARNING.runs && request.method === "GET"
+        ? served(learningContract.ListOrganizationLearningRunsResponse, {
+            runs: [],
+            nextCursor: null,
+            runsOffered: false,
+          })
+        : undefined,
+    );
+    const view = shared();
+    // What still works stays: the proposals, and the skills published.
+    await view.findByRole("button", { name: /Refund triage/ });
+    await view.findByText("Published skills");
+    await waitFor(() =>
+      expect(
+        view.getAllByText(
+          "Learning collects your conversations; new Insights arrive with the next Learning engine.",
+        ).length,
+      ).toBeGreaterThanOrEqual(1),
+    );
+    expect(view.queryByRole("button", { name: "Learn now" })).toBeNull();
+    expect(view.queryByText("Analysis runs")).toBeNull();
+    expect(view.queryByText(/Schedules stay in the backend/)).toBeNull();
+    expect(view.queryByText(/switched off/)).toBeNull();
+    expect([...posts]).toEqual([]);
   });
 
   test("lists analysis runs and drops the link out to them", async () => {

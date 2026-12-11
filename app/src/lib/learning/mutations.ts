@@ -39,7 +39,11 @@ import {
 } from "./queries";
 
 /** The admin's runs list as `learningRunsQueryOptions` reads it: newest first. */
-type LearningRuns = { containerId: string | null; runs: LearningRun[] };
+type LearningRuns = {
+  containerId: string | null;
+  runs: LearningRun[];
+  runsOffered: boolean;
+};
 
 const FALLBACK = "Couldn't save your Learning settings. Try again.";
 const DECISION_FALLBACK = "Couldn't save your decision. Try again.";

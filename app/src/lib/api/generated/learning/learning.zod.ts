@@ -1243,6 +1243,12 @@ export const getPersonLearningReviewResponseSpacesItemLatestRunOneProposalCountM
 export const getPersonLearningReviewResponseSpacesItemLatestRunOneInsightCountMin = 0;
 
 export const GetPersonLearningReviewResponse = zod.object({
+  runsOffered: zod
+    .boolean()
+    .optional()
+    .describe(
+      "Whether the backend's Learning runs an analysis on request, so Learn now and a space's runs mean something. False where Learning is on and collects conversations, but this backend runs no analysis on request: no run is listed, Learn now is refused with LEARNING_RUNS_NOT_OFFERED, and an app shows neither. Absent, as from a server before it, read it as true.",
+    ),
   canReview: zod
     .boolean()
     .describe("Whether the person decides on proposals themselves."),
@@ -2132,7 +2138,7 @@ export const GetLearningEvidenceResponse = zod.object({
 });
 
 /**
- * Return one page of the runs over the space every Bot learns into, or over one Bot's own, newest first, each with why it stopped if it failed. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the runs over the space every Bot learns into, or over one Bot's own, newest first, each with why it stopped if it failed. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list. Where the backend's Learning collects conversations but runs no analysis on request, the list is empty and runsOffered is false.
  * @summary List Learning's runs over a space
  */
 
@@ -2193,6 +2199,12 @@ export const listOrganizationLearningRunsResponseNextCursorRegExp = new RegExp(
 );
 
 export const ListOrganizationLearningRunsResponse = zod.object({
+  runsOffered: zod
+    .boolean()
+    .optional()
+    .describe(
+      "Whether the backend's Learning runs an analysis on request, so Learn now and a space's runs mean something. False where Learning is on and collects conversations, but this backend runs no analysis on request: no run is listed, Learn now is refused with LEARNING_RUNS_NOT_OFFERED, and an app shows neither. Absent, as from a server before it, read it as true.",
+    ),
   runs: zod
     .array(
       zod
