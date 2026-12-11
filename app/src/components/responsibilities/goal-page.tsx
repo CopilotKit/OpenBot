@@ -547,30 +547,49 @@ export function GoalPage({
       {goal.subscriptions.length > 0 ? (
         <PageSection title="Events">
           <PageRows>
-            {goal.subscriptions.map((subscription, index) => (
-              <Fragment
-                key={`${subscription.source}:${subscription.eventType}`}
-              >
-                {index > 0 ? <Separator /> : null}
-                <Item size="sm">
-                  <ItemContent>
-                    <ItemTitle>{describeEvent(subscription)}</ItemTitle>
-                    {/* The exact identifier under the words: this is where a person checks it. */}
-                    <ItemDescription className="line-clamp-none break-all">
-                      {eventIdentifier(subscription)}
-                    </ItemDescription>
-                    {/* Saved before such events were refused: said plainly, with what to do instead. */}
-                    {matched &&
-                    triggers.data &&
-                    !subscriptionStarts(subscription, matched, triggerKinds) ? (
-                      <ItemDescription className="line-clamp-none text-destructive">
-                        {neverStartsWords(subscription)}
+            {goal.subscriptions.map((subscription, index) => {
+              /*
+               * Whether it starts the goal, once the server has said which sources it matches and
+               * the triggers are read: on the row as `data-starts` ("yes" or "never"), beside the
+               * subscription as `data-event` (source:eventType), the state its words follow.
+               */
+              const starts =
+                matched && triggers.data
+                  ? subscriptionStarts(subscription, matched, triggerKinds)
+                  : undefined;
+              return (
+                <Fragment
+                  key={`${subscription.source}:${subscription.eventType}`}
+                >
+                  {index > 0 ? <Separator /> : null}
+                  <Item
+                    data-event={`${subscription.source}:${subscription.eventType}`}
+                    data-starts={
+                      starts === undefined
+                        ? undefined
+                        : starts
+                          ? "yes"
+                          : "never"
+                    }
+                    size="sm"
+                  >
+                    <ItemContent>
+                      <ItemTitle>{describeEvent(subscription)}</ItemTitle>
+                      {/* The exact identifier under the words: this is where a person checks it. */}
+                      <ItemDescription className="line-clamp-none break-all">
+                        {eventIdentifier(subscription)}
                       </ItemDescription>
-                    ) : null}
-                  </ItemContent>
-                </Item>
-              </Fragment>
-            ))}
+                      {/* Saved before such events were refused: said plainly, with what to do instead. */}
+                      {starts === false ? (
+                        <ItemDescription className="line-clamp-none text-destructive">
+                          {neverStartsWords(subscription)}
+                        </ItemDescription>
+                      ) : null}
+                    </ItemContent>
+                  </Item>
+                </Fragment>
+              );
+            })}
           </PageRows>
         </PageSection>
       ) : null}

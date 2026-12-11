@@ -284,6 +284,52 @@ test("a question can be put down without answering it", async () => {
   );
 });
 
+/*
+ * Each control that answers an approval carries the answer it sends as `data-decision`, so the
+ * end-to-end journeys find "allow once" by what it does, not by its words (#3426 renamed "Always
+ * allow here", and every journey that named it went red). Pressing each sends exactly its value.
+ */
+test("every answer on a waiting action carries the decision it sends", async () => {
+  const offered = {
+    ask: ["allow_once", "deny"],
+    hand_off: ["deny", "handled"],
+  } as const;
+  for (const behaviour of ["ask", "hand_off"] as const) {
+    for (const decision of offered[behaviour]) {
+      inbox = {
+        ...base,
+        requests: [request("r1", "expenses", behaviour)],
+        questions: [],
+      };
+      serving();
+      const view = draw(<BotNeedsYou agentId="expenses" />);
+      const answers = () => [
+        ...view.container.querySelectorAll<HTMLElement>("[data-decision]"),
+      ];
+      // On the row: the answers it offers, each marked with what it sends.
+      await waitFor(() =>
+        expect(
+          answers()
+            .map((control) => control.dataset.decision)
+            .sort(),
+        ).toEqual([...offered[behaviour]]),
+      );
+      const control = answers().find(
+        (each) => each.dataset.decision === decision,
+      );
+      fireEvent.click(control as HTMLElement);
+      await waitFor(() =>
+        expect(sent).toContainEqual({
+          path: "/api/v2/organizations/default/people/me/approvals/r1/decide",
+          method: "POST",
+          body: { decision },
+        }),
+      );
+      cleanup();
+    }
+  }
+});
+
 test("a hand-off is marked done by the person, never allowed on their behalf", async () => {
   inbox = {
     ...base,
