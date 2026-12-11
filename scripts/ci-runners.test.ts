@@ -117,9 +117,9 @@ describe("each job keeps its cores, on Depot", () => {
     }
   });
 
-  test("release-freeze.yml: switching the release freeze runs on Depot's small runner", () => {
+  test("release-freeze.yml: switching the release freeze runs on Depot's 4 cores", () => {
     expect(jobs("release-freeze.yml").freeze?.["runs-on"]).toBe(
-      "depot-ubuntu-24.04",
+      "depot-ubuntu-24.04-4",
     );
   });
 

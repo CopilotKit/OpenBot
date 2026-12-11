@@ -36,7 +36,7 @@ concurrency:
 jobs:
   freeze:
     name: release freeze
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # a few API calls, and one per check to run again
     permissions:
       # To make and delete the marker branch, at main's tip.

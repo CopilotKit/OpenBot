@@ -12,7 +12,7 @@
  * does. The third holds the release workflows to switching the freeze on at the cut and off at
  * Latest.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -33,6 +33,9 @@ import {
   stale,
   verdict,
 } from "./release-freeze";
+
+// The command-line tests start bun and a stand-in gh for each call: a second or two each.
+setDefaultTimeout(30_000);
 
 const root = join(import.meta.dir, "..");
 const fixture = <T>(name: string) =>

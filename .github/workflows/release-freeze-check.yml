@@ -16,16 +16,16 @@ on:
 
 permissions: {}
 
-# One at a time per pull request, the latest last, so its answer is the one that stands. Never
-# cancelled: a run is seconds, and a label's run must not end the push's.
+# A newer push replaces the run before it. A label change waits for the run in progress instead,
+# then runs, so the latest answer is the one that stands.
 concurrency:
   group: release-freeze-check-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event.action != 'labeled' && github.event.action != 'unlabeled' }}
 
 jobs:
   check:
     name: release freeze
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 5 # two API reads
     permissions:
       contents: read

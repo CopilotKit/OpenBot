@@ -322,9 +322,9 @@ jobs:
 
       # A stable release, or the final that finishes a candidate, is cut: from now until it is
       # Latest, main takes only this release's own pull requests, in this repository and in those
-      # released with it (scripts/release-freeze.ts). Started here, after its PR is open, so that PR
-      # gets its passing check in the same run. A dispatch, because the freeze runs on main with
-      # the release freeze App's token, which only main's environment holds. A candidate or beta
+      # released with it (scripts/release-freeze.ts). Started here, after its PR is open, so the
+      # switch's sweep gives that PR its passing check. A dispatch, so the freeze is switched by
+      # main's own workflow, the one a person runs by hand to turn it off. A candidate or beta
       # never becomes Latest, so it freezes nothing.
       - name: Freeze main for the release
         if: '!inputs.dry_run && (inputs.kind == ''stable'' || inputs.kind == ''final'')'
