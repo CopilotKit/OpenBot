@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -7,6 +14,9 @@ import { dismissPersonQuestionMutationOptions } from "@/lib/approvals";
 import { moveHereMutationOptions } from "@/lib/moves/mutations";
 import { invalidateAppConnection } from "@/lib/plugins/mutations";
 import { settleReactWork } from "./settle-react-work";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * A SMALL WRITE READS AGAIN WHAT IT MOVED, NOT EVERYTHING ON SCREEN. Putting a question down,

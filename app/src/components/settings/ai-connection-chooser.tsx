@@ -206,6 +206,13 @@ export type ChooserMode =
       /** And on the connection's own way in, where the provider offers it: a key asks for the key. */
       login?: AiConnectionLogin | null;
       reconnecting?: string;
+      /**
+       * The organization's list inside OpenBot Desktop, which runs a ChatGPT or Claude plan and a
+       * provider sign-in itself: each is offered here as the setup window offers it, beside the
+       * sign-ins the server runs (`signIns`, none on Desktop's own OpenBot). Without it a plan
+       * connected at setup could never be connected again once removed.
+       */
+      inDesktop?: boolean;
     };
 
 export type ChooserSurface = "dialog" | "card";
@@ -346,8 +353,16 @@ function loginsFor(
   mode: ChooserMode,
   served: readonly string[],
 ) {
-  if (mode.kind === "personal" || mode.kind === "adding")
-    return personalLogins(provider, mode.signIns);
+  if (mode.kind === "personal") return personalLogins(provider, mode.signIns);
+  if (mode.kind === "adding") {
+    const server = personalLogins(provider, mode.signIns);
+    if (!mode.inDesktop) return server;
+    // Inside Desktop: its own plan and sign-ins too, in the setup window's order.
+    const desktop = loginsHere(provider, true, served);
+    return provider.logins.filter(
+      (login) => server.includes(login) || desktop.includes(login),
+    );
+  }
   if (mode.share && !mode.inDesktop)
     return sharedLogins(provider, mode.share.signIns);
   return loginsHere(provider, mode.inDesktop, served);
@@ -360,7 +375,7 @@ function providerSummary(
   served: readonly string[],
 ) {
   if (mode.kind === "organization" && mode.inDesktop) return provider.summary;
-  return isSignIn(loginsFor(provider, mode, served)[0] ?? null)
+  return loginsFor(provider, mode, served).some(isSignIn)
     ? provider.summary
     : provider.keySummary;
 }
@@ -462,12 +477,12 @@ export function ChooseConnection({
       ? mode.share
       : null;
   // The server runs the sign-in (Connect your AI's), never OpenBot Desktop.
-  const serverRun = serverOwned || share !== null;
+  const serverRuns = serverOwned || share !== null;
   // Inside OpenBot Desktop, which can take a plan's redirect for the server's sign-in.
   const inDesktopWindow = desktopShell() !== null;
   // ChatGPT's first way: its browser sign-in where Desktop takes the redirect, a code elsewhere.
   const firstChatGptWay: ChatGptWay =
-    serverRun && inDesktopWindow ? "browser" : "code";
+    serverRuns && inDesktopWindow ? "browser" : "code";
   const [providerId, setProviderId] = useState<AiProvider["id"] | null>(null);
   const provider = providerById(providerId);
   // The sign-ins Desktop runs that this OpenBot serves: one it doesn't name is not offered.
@@ -478,13 +493,18 @@ export function ChooseConnection({
    * (shared/ai-providers.ts). A row with no way in this page can offer (Cloudflare signs in through
    * Desktop) would open onto nothing, so it is listed only once it is connected.
    */
-  const listed = providersShownFirst(
+  const isConnected = (row: AiProvider) =>
+    adding?.connected.some((one) => one.provider === row.id) === true;
+  const shown = providersShownFirst(
     AI_PROVIDERS.filter(
-      (row) =>
-        loginsFor(row, mode, served).length > 0 ||
-        adding?.connected.some((one) => one.provider === row.id),
+      (row) => loginsFor(row, mode, served).length > 0 || isConnected(row),
     ),
   );
+  // A provider already connected is never behind Show more: it is listed with the first ones.
+  const listed = {
+    first: [...shown.first, ...shown.more.filter(isConnected)],
+    more: shown.more.filter((row) => !isConnected(row)),
+  };
   /*
    * Open from the start where the row to come back to is behind it (the one just connected, whose
    * focus is restored), so nothing the person had in hand is hidden.
@@ -505,6 +525,17 @@ export function ChooseConnection({
       );
   }
   const [login, setLogin] = useState<AiConnectionLogin | null>(null);
+  /*
+   * A plan or a sign-in OpenBot Desktop runs for the organization's list, where the server runs no
+   * sign-in for that provider: Desktop signs in, as the organization's chooser does inside Desktop.
+   */
+  const desktopHeld =
+    adding?.inDesktop === true &&
+    !!provider &&
+    login !== null &&
+    isSignIn(login) &&
+    !personalLogins(provider, adding.signIns).includes(login);
+  const serverRun = serverRuns && !desktopHeld;
   const kept = keptSignIn(mode, provider, login);
   // The admin's own sign-in, offered first in the list when it can be shared as it is.
   const mineProvider = share?.mine
@@ -1007,7 +1038,11 @@ export function ChooseConnection({
   function send(body: AiConnectionInput) {
     if (connect.isPending) return;
     connect.mutate(
-      { input: body, desktop: inDesktop, onPhase: setPhase },
+      {
+        input: body,
+        desktop: inDesktop || adding?.inDesktop === true,
+        onPhase: setPhase,
+      },
       {
         onSuccess: (connected) => {
           setApiKey("");

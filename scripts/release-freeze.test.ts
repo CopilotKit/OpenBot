@@ -193,7 +193,7 @@ describe("the check's answer", () => {
       ),
     ).toEqual([]);
     // A bot's pull request: its pull_request run waits for approval and never ran, newer than the
-    // dispatched run that gave it its check (scripts/bot-pr-checks.ts). The dispatch is re-run.
+    // dispatched run that gave it its check (by hand). The dispatch is re-run.
     expect(
       stale(
         pulls,
@@ -638,8 +638,8 @@ describe("the release PR merges the moment what it publishes is there", () => {
     expect(waits("release/publish/v1.2.18", "someone/fork")).toBe(false);
     expect(waits("ci/a-change")).toBe(false);
     expect(waits("main-images/v1.2.17")).toBe(false);
-    // The release opens its pull request with GITHUB_TOKEN, so its check comes from a dispatch on the
-    // branch (scripts/bot-pr-checks.ts): no head_ref and no pull_request in the event. It waits too.
+    // A check dispatched by hand on a release branch has no head_ref and no pull_request in the
+    // event. It waits too.
     const dispatched = (ref_name: string) =>
       evaluateWith(String(wait.if), {
         github: {
@@ -961,5 +961,41 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
     expect(
       (job.steps ?? []).map((step) => step.run ?? "").join("\n"),
     ).toContain('bun scripts/release-freeze.ts check "$PULL"');
+  });
+
+  // FOUND ON 11 Dec 2026: a pull request's check kept failing after the fix was on main,
+  // reruns included, because each run used the pull request's merge ref, and a re-run replays its
+  // event's commit. The check reads its rule from main at run time, so a fix on main reaches every
+  // open pull request at its next run, and it never checks out or runs the pull request's code.
+  test("the check runs main's rule at run time, and never checks out or runs the pull request's code", () => {
+    const job = workflow("release-freeze-check.yml").jobs.check as Job;
+    const steps = (job.steps ?? []) as (Step & {
+      with?: Record<string, unknown>;
+      env?: Record<string, unknown>;
+    })[];
+    const checkouts = steps.filter((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(checkouts.length).toBeGreaterThan(0);
+    for (const checkout of checkouts) {
+      expect(checkout.with?.ref).toBe("main");
+      expect(checkout.with?.repository).toBeUndefined();
+      expect(checkout.with?.["persist-credentials"]).toBe(false);
+    }
+    // No step fetches the pull request's tree another way; what it reads of the pull request is
+    // data, through the API.
+    const text = JSON.stringify(steps);
+    for (const pattern of [
+      /gh pr checkout/,
+      /git (fetch|checkout|switch|worktree)/,
+      /refs\/pull\//,
+      /head\.ref\b/,
+    ])
+      expect(text).not.toMatch(pattern);
+    const wait = steps.find((step) =>
+      (step.run ?? "").includes("release-images.ts published"),
+    );
+    expect(wait?.run).toContain("contents/backend-images.env?ref=$HEAD_SHA");
+    expect(wait?.run).not.toMatch(/(^|[\s"(])backend-images\.env(\s|$)/);
   });
 });

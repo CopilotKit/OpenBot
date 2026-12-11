@@ -4,7 +4,7 @@
  * flags and why), with what it scans and its allow-list in .github/real-clock-bounds.json; and the
  * guard's own controls, each shape planted in files on disk.
  */
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,9 @@ import {
   testFiles,
   unmatched,
 } from "../scripts/real-clock-bounds";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const REPO = join(import.meta.dir, "..");
 

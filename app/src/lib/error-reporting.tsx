@@ -378,10 +378,49 @@ export function fromExtension(
   return lines.some((line) => !inPage(line, page));
 }
 
+/*
+ * THE BROWSER'S OWN NOISE IS NOT AN ERROR OF OPENBOT'S.
+ *
+ * Some messages say nothing OpenBot can act on, wherever they come from: "ResizeObserver loop
+ * completed with undelivered notifications" is the browser saying a resize took more than one frame
+ * to settle (the page is drawn right, and nothing threw), and "Script error." is all a browser tells
+ * of an error in a script from another origin. Both reached OpenBot as errors of its own on 1.2.18,
+ * from Chrome, Edge and Safari, with no stack to tell them by.
+ *
+ * Left out by their words, as Sentry's JavaScript SDK leaves them out of every app by default: its
+ * `DEFAULT_IGNORE_ERRORS` (packages/core/src/integrations/eventFilters.ts, read 11 December 2026),
+ * taken whole, so the next one it adds is one line here.
+ */
+const BROWSER_NOISE = [
+  /^Script error\.?$/,
+  /^Javascript error: Script error\.? on line 0$/,
+  /^ResizeObserver loop completed with undelivered notifications.$/,
+  /^Cannot redefine property: googletag$/,
+  /^Can't find variable: gmo$/,
+  /^undefined is not an object \(evaluating 'a\.[A-Z]'\)$/,
+  /can't redefine non-configurable property "solana"/,
+  /vv\(\)\.getRestrictions is not a function/,
+  /Can't find variable: _AutofillCallbackHandler/,
+  /Object Not Found Matching Id:\d+, MethodName:simulateEvent/,
+  /Java exception was raised during method invocation$/,
+  /Java object is gone$/,
+];
+
+/** Whether this error is one of the browser's own messages that no app can act on. */
+export function browserNoise(report: {
+  type: string;
+  message: string;
+}): boolean {
+  // Sentry reads both the message and "Type: message"; so does this.
+  const said = [report.message, `${report.type}: ${report.message}`];
+  return BROWSER_NOISE.some((noise) => said.some((words) => noise.test(words)));
+}
+
 /**
  * Tell OpenBot about an error the app did not handle. Never throws, never waits. `where` is where it
  * was thrown, when known (`thrownAt`). Cloudflare's own errors are left out (`fromCloudflare`), and
- * so are browser extensions' and injected scripts' (`fromExtension`).
+ * so are browser extensions' and injected scripts' (`fromExtension`), and the browser's own noise
+ * (`browserNoise`).
  */
 export function reportAppError(
   source: AppErrorSource,
@@ -390,7 +429,11 @@ export function reportAppError(
 ): void {
   try {
     const report = described(error);
-    if (fromCloudflare(error, report, where) || fromExtension(report, where))
+    if (
+      fromCloudflare(error, report, where) ||
+      fromExtension(report, where) ||
+      browserNoise(report)
+    )
       return;
   } catch {
     // Reading the page went wrong: the error is told, as any other.

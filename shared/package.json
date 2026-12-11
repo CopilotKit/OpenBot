@@ -13,12 +13,13 @@
   },
   "dependencies": {
     "canonicalize": "5.1.0",
+    "cldr-bcp47": "49.0.0",
     "jose": "6.2.10",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^20.11.2",
-    "happy-dom": "^20.11.2",
-    "typescript": "^5.9.3"
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "happy-dom": "^20.11.2"
   }
 }

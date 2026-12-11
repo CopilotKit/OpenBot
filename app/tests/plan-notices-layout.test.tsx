@@ -7,6 +7,7 @@ import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * Where an organization's plan shows, drawn by a real Chromium with the app's stylesheet: the bar
@@ -204,7 +205,7 @@ async function restyle(page: Page, key: string) {
     css = await stylesheet([...new Set(classes)]);
     styled.set(key, css);
   }
-  await page.addStyleTag({ content: css });
+  await addStyle(page, css);
   await page.evaluate(() => document.fonts.ready);
   // Styled after it was drawn, so a button's colour transition runs from the browser's own link
   // blue: wait it out, or the picture catches it half way.
@@ -238,6 +239,7 @@ function sideways(page: Page): Promise<boolean> {
   );
 }
 
+// One test at a time, not side by side (scripts/browser-timings.ts, ONE_TEST_AT_A_TIME says why).
 describe.skipIf(!asked)("an organization's plan, where people see it", () => {
   for (const scene of SCENES)
     for (const state of STATES)
@@ -303,6 +305,7 @@ describe.skipIf(!asked)("an organization's plan, where people see it", () => {
   }, 60_000);
 });
 
+// One test at a time, not side by side (scripts/browser-timings.ts, ONE_TEST_AT_A_TIME says why).
 describe.skipIf(!asked)(
   "OpenBot Cloud's sign-in, wide and on a phone, light and dark",
   () => {

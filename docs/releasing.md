@@ -1092,9 +1092,17 @@ Then, in order:
   `ghcr.io/copilotkit/openbot-<name>`. Those are `linux/amd64` and `linux/arm64`, built on native
   runners of each architecture and joined into one manifest list, because the machines pulling them
   are laptops as well as servers. `.github/published-images.json` is the list, and CI fails if it
-  stops matching the Dockerfiles in the tree
+  stops matching the Dockerfiles in the tree. Build once, promote by digest: every push to `main`
+  builds them under `sha-<commit>` (`commit-images.yml`), and a Bot whose Dockerfile inputs have not
+  changed since such a build is not built again. Its digest is tagged with the release's version
+  after its provenance verifies (images.yml of this repository, from `main` or a release branch, an
+  ancestor of the release commit, at most 7 days old, both architectures), so the release ships the
+  bytes `main` built. The run's summary says which Bots were reused and why each other one was built
+  (`scripts/image-reuse.ts`)
 - a build provenance attestation is signed with the workflow's OIDC identity and pushed alongside
-  every one of those
+  every image built, and a reused image gets a promotion attestation
+  (`https://open.bot/attestations/promotion/v1`) naming the tags it was given and the build it came
+  from
 - a GitHub Release is created on the tag, carrying the changelog section as its notes
   (for a candidate or beta, what is under `## Unreleased`), `container-images.json`, the source
   archive, the `openbot` and `openbot-bundle` chart packages, the release manifest,
@@ -1178,6 +1186,10 @@ gh attestation verify oci://ghcr.io/copilotkit/openbot-agent-langgraph-agui:v1.0
 ```
 
 The OpenBot images of releases up to 1.0.3 carry an attestation, checked the way the Bot image is.
+
+A Bot image a release reused from `main` verifies the same way; its provenance names the `main`
+commit that built it. Its promotion to the release's tags is checked with
+`--predicate-type https://open.bot/attestations/promotion/v1`.
 
 ## What has to be green
 
@@ -1407,20 +1419,43 @@ address rows in `shared/ai-providers.ts`, the Desktop's learning model, the sign
 example Bots):
 
 - Anthropic, `GET /v1/models`: `lifecycle`, `deprecated_at`, `retires_at`. `deprecated` means
-  closed to new adopters.
-- OpenAI, `GET /v1/models`: `shutdown_date`.
+  closed to new adopters. Its deprecations page
+  (`https://platform.claude.com/docs/en/about-claude/model-deprecations.md`) gives each retired
+  model's date and recommended replacement, including models the list no longer shows.
+- OpenAI, `GET /v1/models`: `shutdown_date`. Its deprecations page
+  (`https://developers.openai.com/api/docs/deprecations.md`) gives each model's shutdown date and
+  recommended replacement.
 - Google: its model list, which still shows models it has closed, so also its published
   deprecations schedule (`https://aistudio.google.com/docs/deprecations.md`) and a free
   `countTokens` per Gemini ID, which answers 404 "no longer available (to new users)".
 - xAI, `GET /v1/language-models`, when `XAI_API_KEY` is set.
 
 It fails when a shipped ID is retired, closed to new users or missing from its provider's
-catalogue, when a default has a shutdown date, or when a catalogue with a key couldn't be read. A
-model only the lock offers with a future shutdown date is listed as a warning: people may pick it
-until then, and the lock refresh refuses it the day it's retired. A failing daily run posts one
-line naming the IDs, with the run's link, to #staging-alerts. To fix one, move the default to the
-provider's replacement and merge **Refresh the model lock**. Run it locally with
-`bun scripts/model-lifecycle.ts --env-file .env`.
+catalogue, when a default has a shutdown date, or when a catalogue or deprecations page with a key
+couldn't be read or no longer parses. A model only the lock offers with a future shutdown date is
+listed as a warning: people may pick it until then, and the lock refresh refuses it the day it's
+retired. A failing daily run posts one line naming the IDs, with the run's link, to
+#staging-alerts. To fix one, move the default to the provider's replacement and merge **Refresh the
+model lock**. Run it locally with `bun scripts/model-lifecycle.ts --env-file .env`.
+
+Where the provider names a replacement, the verdict ends `replacement: \`<id>\``, and the lock's
+refused reason carries it. `replacementOf(reason)` in `shared/model-lock.ts` reads it back (it
+also reads Google's own "update your code to use models/<id>"), so anything that moves a person off
+a retired model reads the same replacement the provider named.
+
+Model IDs hard-coded somewhere OpenBot can't read, such as another repository's or a deployment's
+own, are checked as defaults with `--defaults <file.json>` (repeatable): a JSON array of
+`{ "model": "openai/gpt-6.1-terra", "where": "src/sign-in.ts: fallback" }`. A scheduled shutdown of
+any of them fails the check before the provider starts answering 404. A name no provider checked
+here serves, such as a gateway's own, is listed under "Not checked".
+
+Hard-coded IDs in this repository are held at pull-request time by
+[`scripts/retired-model-ids.test.ts`](../scripts/retired-model-ids.test.ts): any tracked source
+file that quotes a model ID the lock refuses as retired or closed fails it, with the provider's
+replacement named. Files that name a retired ID on purpose (tests of the retirement rules
+themselves) are listed in it, each with its reason, and a listed file that no longer names one
+fails it too, so the list only shrinks. Since the lock learns of a retirement the day it happens,
+an ID that is retired after it was written fails the next pull request.
 
 ### Python lockfiles
 

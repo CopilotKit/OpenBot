@@ -307,12 +307,12 @@ identifies_as_openbot() {
     # A field of this server's own payload. A stray 200 does not carry it.
     server)
       curl -fsS --max-time 3 -H "$INSTALL_TOKEN_HEADER" "http://localhost:$port/api/copilotkit/info" 2>/dev/null \
-        | grep -q '"licenseStatus"'
+        | grep '"licenseStatus"' >/dev/null
       ;;
     # The app is static HTML with nothing to interrogate, so its title is the identity available.
     app)
       curl -fsS --max-time 3 "http://localhost:$port/" 2>/dev/null \
-        | grep -qi '<title>[^<]*OpenBot'
+        | grep -i '<title>[^<]*OpenBot' >/dev/null
       ;;
     # Compose services on dedicated loopback ports, answering a route named for this stack.
     *)
@@ -686,7 +686,7 @@ done
 # gateway's own address, as before, which each computer relays (COMPUTER_LOOPBACK_RELAYS above).
 # An Intelligence somewhere else is reached at its own address either way.
 GATEWAY_WS_URL="$(setting INTELLIGENCE_GATEWAY_WS_URL "")"
-if printf '%s' "$GATEWAY_WS_URL" | grep -qE '^[a-zA-Z][a-zA-Z0-9+.-]*://(localhost|127\.0\.0\.1|\[::1\])([:/]|$)' \
+if printf '%s' "$GATEWAY_WS_URL" | grep -E '^[a-zA-Z][a-zA-Z0-9+.-]*://(localhost|127\.0\.0\.1|\[::1\])([:/]|$)' >/dev/null \
    && [ -n "$(setting OPENBOT_PUBLIC_URL "")" ]; then
   export OPENBOT_GATEWAY_PROXY=on
   export OPENBOT_BROWSER_GATEWAY_WS_URL=""
@@ -747,7 +747,7 @@ wait_for_openbot "$SERVER_PORT" server 90
 has_table() {
   docker compose exec -T postgres \
     psql -U openbot -d openbot -tAc "select to_regclass('public.$1')" 2>/dev/null \
-    | grep -q "^$1$"
+    | grep "^$1$" >/dev/null
 }
 for table in agent_profiles agent_preferences; do
   for _ in $(seq 1 30); do

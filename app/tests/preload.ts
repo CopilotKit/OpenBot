@@ -96,6 +96,25 @@ GlobalRegistrator.unregister();
 const { freeEveryPlace } = await import("../src/lib/client");
 beforeEach(() => freeEveryPlace());
 
+/*
+ * EVERY TEST FILE STARTS WITH NOTHING READ. The app has one query client (src/query-client.ts), and
+ * bun runs the test files one after another in one process, so whatever one file left in it is
+ * what the next file's first test starts with. A deployment answer left by another file was read as
+ * this server's: app/tests/bot-change-only-what-changed.test.tsx passed on its own and failed after
+ * host-token-admin.test.tsx, whose deployment answer said nothing of partialBotChanges. A file is
+ * one page, so the first test of each file starts as a page just loaded. Within a file, each file
+ * keeps its own rule (most clear after each test). A preload's `beforeAll` runs once for the whole
+ * run, not once a file (bun 1.4, tried), so the file is told apart by `Bun.main`, the test file
+ * running. A file that seeds the client for all its tests does it in `beforeEach`.
+ */
+const { queryClient } = await import("../src/query-client");
+let lastFile: string | undefined;
+beforeEach(() => {
+  if (Bun.main === lastFile) return;
+  lastFile = Bun.main;
+  queryClient.clear();
+});
+
 /** The longest stretch of a node's markup a failed assertion prints. */
 const PRINTED_NODE_CHARS = 300;
 

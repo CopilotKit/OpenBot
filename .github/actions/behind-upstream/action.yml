@@ -1,0 +1,60 @@
+name: Behind upstream
+description: >-
+  Reads each pin's upstream registry (npm for @copilotkit/*, @ag-ui/* and the Intelligence CLI;
+  Intelligence's published chart for a chart's `intelligence` dependency) and fails when a pin is
+  behind a stable release that has been out longer than the window, keeping the one
+  `behind-upstream` issue in the repository the workflow runs in: opened or reopened when behind,
+  updated while it stays so, closed when every pin is current or held with a date. Nobody is
+  assigned, and nothing is posted anywhere else. The job needs `issues: write` and
+  `pull-requests: read`.
+
+# Kept once, here, for every repository that runs the check (.github/shared-ci.json), and brings its
+# script (scripts/behind-upstream.ts). The caller lists its own pins with its own
+# scripts/check-stable-pins.ts (`--list`) and keeps its holds in its own prerelease-pins.json and
+# held-pins.json.
+
+inputs:
+  pins:
+    description: The JSON file of pins the caller's `check-stable-pins.ts --list` wrote.
+    required: true
+  ignore:
+    description: Path prefixes, one a line, whose pins are left out.
+    required: false
+    default: ""
+  window-days:
+    description: How long a newer stable release may be out before a pin behind it is red.
+    required: false
+    default: "7"
+  dry-run:
+    description: Say what would change on the issue, and change nothing.
+    required: false
+    default: "false"
+  token:
+    description: The token that reads pull requests and writes the issue.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: 1.4.5
+        no-cache: true
+    - name: Behind upstream
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PINS: ${{ inputs.pins }}
+        IGNORE: ${{ inputs.ignore }}
+        WINDOW: ${{ inputs.window-days }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        SCRIPT: ${{ github.action_path }}/../../../scripts/behind-upstream.ts
+      run: |
+        set -uo pipefail
+        args=(--pins "$PINS" --root "$GITHUB_WORKSPACE" --window "$WINDOW")
+        while IFS= read -r prefix; do
+          if [ -n "$prefix" ]; then args+=(--ignore "$prefix"); fi
+        done <<< "$IGNORE"
+        if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+        bun "$SCRIPT" "${args[@]}"
