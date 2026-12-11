@@ -151,6 +151,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts.",
       ),
+    learning: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this organization has Learning: automatic learning, its review, skill sharing and recording a task for it, and the Bots' Learning tools. False, an app shows none of Learning's screens, rows or links. Skills learned before keep reaching Bots either way. Absent from a server older than it, where Learning is offered.",
+      ),
     hostedSignIn: zod
       .boolean()
       .optional()
