@@ -88,6 +88,8 @@ describe("default look tokens", () => {
         token !== "--success" &&
         token !== "--warning" &&
         token !== "--in-progress" &&
+        token !== "--border-lit" &&
+        token !== "--hairline" &&
         !token.startsWith("--empty-pattern"),
     );
     expect(extra).toEqual([]);
@@ -113,9 +115,9 @@ describe("default look tokens", () => {
 describe("fonts", () => {
   const styles = read("../src/styles.css");
 
-  // The app and OpenDuet are set in Figtree.
-  test("Figtree loads", () => {
-    expect(styles).toContain('@import "@fontsource-variable/figtree"');
+  // The app and OpenDuet are set in Inter.
+  test("Inter loads", () => {
+    expect(styles).toContain('@import "@fontsource-variable/inter"');
   });
 });
 

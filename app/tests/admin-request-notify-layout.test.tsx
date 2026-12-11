@@ -155,12 +155,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const requested = new URL(route.request().url()).pathname;
     if (requested === "/admin-request-notify.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, requested.split("/").pop() ?? "");
+    const font = join(inter, requested.split("/").pop() ?? "");
     if (requested.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.

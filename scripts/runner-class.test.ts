@@ -464,6 +464,33 @@ describe("every job runs on Depot or GitHub's own runners, whatever a repository
   });
 });
 
+/**
+ * Every Arm leg builds on Depot's 16 Arm cores, as its amd64 twin builds on 16, so neither half of
+ * an image is the slow one a release waits on.
+ */
+const ARM = "depot-ubuntu-24.04-arm-16";
+
+describe("every Arm leg runs on 16 Arm cores", () => {
+  test("each job's Arm runner, on every kind of run, is the 16-core one", () => {
+    const offenders = new Set<string>();
+    for (const [file, id, job] of runnerJobs)
+      for (const run of [...PRIORITY_RUNS, ...STANDARD_RUNS])
+        for (const runner of runners(file, job, run, {}))
+          if (/(^|-)arm(-|$)/.test(runner) && runner !== ARM)
+            offenders.add(`${file}: ${id} ${runner}`);
+    expect([...offenders]).toEqual([]);
+  });
+
+  test("the image builds have Arm legs, so the check above reads them", () => {
+    const arm = runnerJobs
+      .filter(([file, , job]) =>
+        runners(file, job, PRIORITY_RUNS[0], {}).includes(ARM),
+      )
+      .map(([file, id]) => `${file}:${id}`);
+    expect(arm).toContain("images.yml:component-images");
+  });
+});
+
 /** The workflows a job calls in this repository. */
 const called = (uses: string | undefined) =>
   /^(?:\$|\.)\/\.github\/workflows\/([^@]+)$/.exec(uses ?? "")?.[1];

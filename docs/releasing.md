@@ -14,14 +14,27 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    for the person deciding whether to upgrade. Anything the API deprecated since the last release
    must be in the notes, under "Before upgrading", with its sunset; the release refuses to write a
    changelog that doesn't list one ([api/README.md](../api/README.md#deprecating)).
-3. Run it again without `dry_run`. Leave `kind` as `stable`.
+3. Cut it with one command, as yourself: `bash scripts/release-cut.sh patch` (or `minor`, `major`).
+   It runs Create release PR without `dry_run` (`kind` stays `stable`), starts the release PR's
+   checks as you by closing and reopening it (a pull request a workflow opens starts none), turns
+   on auto-merge as you, and stays until the release PR has merged. It has to be you, not a
+   workflow: a merge made with a workflow's token starts no workflow, and the publish runs on that
+   merge. By hand it is the same four steps: run Create release PR, close and reopen the pull
+   request it opens, `gh pr merge <number> --auto --squash`, and wait.
 4. Review the pull request it opens. It updates `package.json`, writes the notes into
    [CHANGELOG.md](../CHANGELOG.md) under `## X.Y.Z`, below an empty `## Unreleased`, moves the
    desktop Cargo package/lockfile to the same version, and pins `backend-images.env` to `vX.Y.Z`, so a checkout of the release runs the
    OpenBot server, computer and supervisor images of that release. Those images must be published
    at `vX.Y.Z` before it merges, with their release files (`ghcr.io/copilotkit/openbot:charts-vX.Y.Z`),
    which carry the two Helm charts and the name of the last migration. Tauri reads its version directly from the root `package.json`.
-5. Merge it. That is the publish. After a stable release, the publish workflow opens a PR that puts
+   Its `release freeze` check waits for them, read the way the publish reads them
+   (`scripts/release-images.ts`, and the signature through `scripts/release-files.sh --check`), and
+   passes the moment they are there; if they take longer than it waits, Release freeze runs it again
+   once they are, and the release PR's Desktop upgrade too. Nobody can merge it before them, admins
+   included.
+5. It merges itself once every required check passes. That is the publish. Auto-merge does not
+   wait for the smoke journey on the pull request's checklist: run it while the images are being
+   published. After a stable release, the publish workflow opens a PR that puts
    `main` back in `backend-images.env`, so main runs the images built from main again. A PR opened
    by a workflow starts no CI, so push an empty commit to its `main-images/vX.Y.Z` branch, or close
    and reopen it, and merge it once its checks pass.
@@ -177,6 +190,11 @@ When it runs:
   finishes. The tag alone would not start it, because GitHub starts no workflow from a push made
   with `GITHUB_TOKEN`; a `workflow_dispatch` is the exception. The run still waits for a required
   reviewer of the `macos-signing` environment to approve it.
+- off a pull request, the regressions do not run again on a tree they already passed on by
+  themselves, in a run of this workflow (the release PR's, for a release):
+  [`scripts/job-passed-on-tree.ts`](../scripts/job-passed-on-tree.ts) looks first, and signing
+  goes straight on. On a tree nobody tested, or anything it cannot read, they run as before.
+  `desktop-signing.yml` does the same for **Signing regressions (no Azure access)**.
 - **Actions → Desktop macOS signing → Run workflow** with `signing-mode: developer-id` signs any
   ref and keeps the results as Actions artifacts for 14 days. Set `release-tag` to an existing
   release, e.g. `v0.2.1`, to also attach the `.dmg` files, the updater archives and their `.sig`
@@ -884,7 +902,12 @@ It has three parts:
   signing run that would make it Latest leaves it not Latest
   ([`scripts/release-make-latest.sh`](../scripts/release-make-latest.sh)). So `releases/latest`,
   `downloads.copilotkit.ai/latest/` and both update feeds keep serving the release before it. Its
-  images are still tagged `latest`. Set the variable before the release PR merges.
+  images are still tagged `latest`. Set the variable before the release PR merges: a signing run
+  sees it as it was when the run was dispatched, so a tag added later is not seen. To hold a release
+  whose signing has already started, push the branch `release-hold-latest/<tag>`
+  (`gh api repos/CopilotKit/OpenBot/git/refs -f ref=refs/heads/release-hold-latest/v1.1.0 -f sha=<any commit>`):
+  the run that would make it Latest reads it at that moment and holds the release the same way.
+  Delete the branch when the hold ends.
 - **Rollout files.** Instead of making it Latest, that signing run starts Downloads sync with
   `rollout` set. The sync copies the release's images and `releases/<tag>/` files as for any tag,
   and puts under `rollout/<tag>/` what `latest/` would hold if it were Latest: each signed installer
@@ -1250,13 +1273,23 @@ from the Actions tab. One job per harness in `.github/published-images.json` run
   plan runs through the same Claude Code CLI as an Anthropic key, so the key's rows cover it.
 
 It writes a pass, fail or skipped row per harness, image, provider and model, with the provider's
-own words, to the run's summary. On any failure the run fails and opens or updates one issue,
-**Model compatibility check failing**, and the first passing run closes it. It runs only on a
-schedule or by hand on `main`, never on a pull request.
+own words, to the run's summary. It runs only on a schedule or by hand on `main`, never on a pull
+request.
 
-Some failures are expected every day (models that aren't chat models, a provider's retirements),
-so the run is red most days. It posts one line with the run's link to #staging-alerts
-(`STAGING_ALERTS_SLACK_WEBHOOK`) only for what needs a person: a model the lock verifies that stopped
+The run is red only on what needs a fix in `main`: a model the provider serves that a harness built
+from `main` can't run, or a harness that didn't run. Then it opens or updates one issue, **Model
+compatibility check failing**, and the first green run closes it. These are listed but don't turn it
+red:
+
+- a model the provider doesn't serve on the endpoint the harnesses call: retired, Interactions API
+  only, or not a chat model (`gemini-decision-1`, `genie-4`, the omni previews). One harness's
+  provider-worded refusal and no answer anywhere is enough; the lock refuses it;
+- a refusal about the check's own key, a rate limit or a model this account can't see (not checked);
+- a failure only the published image has: fixed on `main`, released next.
+
+It was red every night from 19 November to 11 December 2026 on those alone, so a real break, the
+CrewAI Bot on Gemini, went unread. It posts one line with the run's link to #staging-alerts
+(`STAGING_ALERTS_SLACK_WEBHOOK`) for what needs a person: a red run, a model the lock verifies that stopped
 answering through `main`'s client but still answers through the published one (the same guard a
 client change is held to), or a lock that would change, which means merging **Refresh the model
 lock**. That pull request is opened with `GITHUB_TOKEN`, so its checks wait for a maintainer to

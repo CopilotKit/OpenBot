@@ -432,6 +432,8 @@ function RouteComponent() {
            * with it, so on a first visit it can never show before the box does.
            */}
           <div className="mt-2 flex w-full max-w-3xl flex-col" data-intro="box">
+            {/* Short enough for one line on a phone in Inter (308px of the 328px a 390px window leaves
+                it), so the face arriving can't wrap it and move the heading. */}
             {/*
              * In the page from the first paint and invisible until there is a Bot to send to, so its
              * arrival moves nothing. Said out loud: a message that silently reaches somebody you did
@@ -444,7 +446,7 @@ function RouteComponent() {
                 (!fallback || lockedBot) && "invisible",
               )}
             >
-              OpenBot picks the right Bot. Type @ to choose one.
+              OpenBot picks the right Bot. Type @ to choose.
             </p>
             {/* The starter tasks start at the box's left edge, over its first word. */}
             <div

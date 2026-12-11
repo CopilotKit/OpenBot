@@ -165,14 +165,14 @@ async function open(engine: string, role: Role, theme: Theme): Promise<Page> {
   await page.addInitScript((who) => {
     (window as unknown as { openbotTestRole: string }).openbotTestRole = who;
   }, role);
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
     if (where === "/app.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     if (where === "/app.css")
       return route.fulfill({ contentType: "text/css", body: css });
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.includes(".")) return route.fulfill({ status: 404, body: "" });
