@@ -376,6 +376,64 @@ test("Take over to sign in puts the person at the wheel of the Bot's browser in 
   ).toEqual([{ requestId: CONTROL }]);
 });
 
+/*
+ * Taken over, then reloaded: the person still holds the wheel for this sign-in, and "Open the Bot's browser" in the
+ * card's dialog opens the screen again without asking the computer for a wheel already in their hands.
+ */
+test("Open the Bot's browser while already at the wheel for the sign-in opens it, and takes nothing", async () => {
+  const held = {
+    holder: "human",
+    heldBy: "usr_me",
+    since: "2026-12-10T15:17:00Z",
+    requested: false,
+    transitioning: false,
+    resumeSnapshotRequired: false,
+    recoveryRequired: false,
+    reason: `Sign in to ${SITE}`,
+    request: {
+      id: "control-1",
+      status: "taken",
+      reason: `Sign in to ${SITE}`,
+      source: "bot",
+      createdAt: "2026-12-10T15:17:00Z",
+      updatedAt: "2026-12-10T15:17:00Z",
+    },
+  };
+  const writes: string[] = [];
+  global.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), "http://127.0.0.1").pathname;
+      if ((init?.method ?? "GET") === "POST") writes.push(path);
+      if (path === SIGN_IN_REQUESTS)
+        return Response.json({ signInRequests: [takenOver], nextCursor: null });
+      if (path === `${SIGN_IN_REQUESTS}/${takenOver.id}`)
+        return Response.json({ signInRequest: takenOver });
+      if (path.endsWith(`/computers/${BOT}/control`))
+        return Response.json(held);
+      return Response.json({ detail: "Not found" }, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const kept = new Registry();
+  const { view } = open(kept, DrivablePanel);
+  await drawn(kept, view);
+  fireEvent.click(
+    await view.findByRole(
+      "button",
+      { name: /Open private sign-in/ },
+      { timeout: 4000 },
+    ),
+  );
+  const dialog = await view.findByRole("dialog");
+  fireEvent.click(
+    await within(dialog).findByRole("button", {
+      name: "Open the Bot's browser",
+    }),
+  );
+  await view.findByText("The Bot's screen, full size");
+  expect(writes.filter((path) => path.endsWith("/control/take"))).toEqual([]);
+});
+
 test("a held sign-in whose request has ended says so, never waiting with nothing to press", async () => {
   // Closed at its time, or left behind once the conversation went on: no longer listed.
   serving([]);
