@@ -1,6 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { liveDraft } from "./ci-changes";
 import { GH } from "./gh";
+
+// Imports a script that starts processes (scripts/test-timeouts.ts): its tests take milliseconds,
+// so the 15-second floor rather than bun's 5-second default, for a busy runner.
+setDefaultTimeout(15_000);
 
 /**
  * FOUND ON CI (11 Dec 2026): a pull request opened as a draft and marked ready seconds later. The
