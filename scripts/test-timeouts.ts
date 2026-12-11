@@ -14,9 +14,18 @@
  *   default (https://playwright.dev/docs/test-timeouts), and Vitest's for hooks in browser mode
  *   (https://vitest.dev/config/hooktimeout). A cold runner starts a browser slowly.
  * - No launch passes a `timeout` below Playwright's own default for a browser to start, 180
- *   seconds (https://playwright.dev/docs/api/class-browsertype). Launch once in `beforeAll` and
- *   share the browser, as Playwright's worker-scoped `browser` fixture does
- *   (https://playwright.dev/docs/test-fixtures).
+ *   seconds (https://playwright.dev/docs/api/class-browsertype).
+ *
+ * Where several tests share one browser, server or other process, start it once at the test file's
+ * top level and stop it in `afterAll`, not in `beforeAll` (read 2026-12-11). Playwright's
+ * worker-scoped `browser` fixture (https://playwright.dev/docs/test-fixtures) and Jest's
+ * `globalSetup` (https://jestjs.io/docs/puppeteer) both start a shared browser apart from the
+ * tests, so one test's timeout can't take it down. In bun 1.4.3 a timeout kills every process the
+ * file's tests and hooks started that is still running, `beforeAll`'s included, not only the
+ * timed-out test's own (https://bun.com/docs/test/writing-tests#zombie-process-killer,
+ * https://github.com/oven-sh/bun/issues/46373, still open). One slow test then stops the shared
+ * browser, and every later test in the file fails on it. A process started at the file's top level
+ * is left alone, unless the run uses `--parallel` or `--isolate`.
  *
  * A process or a browser started in a module of this repository the test imports counts as the
  * test's own. Files are read with TypeScript's parser, so a regular expression's `.exec()` or a
@@ -259,7 +268,7 @@ export function startsOf(path: string, seen = new Set<string>()): Module {
             // 0 is no limit at all.
             if (ms !== undefined && ms !== 0 && ms < BROWSER_LAUNCH_MS)
               own.shortLaunches.push(
-                `${relative(ROOT, path)}:${line(source, property)}: a browser launch given ${ms} ms to start, under ${BROWSER_LAUNCH_MS} ms (Playwright's default). Leave the launch's timeout at its default; launch once in beforeAll.`,
+                `${relative(ROOT, path)}:${line(source, property)}: a browser launch given ${ms} ms to start, under ${BROWSER_LAUNCH_MS} ms (Playwright's default). Leave the launch's timeout at its default. A browser several tests share is launched once at the file's top level, not in beforeAll, where a bun timeout kills it.`,
               );
           }
         }

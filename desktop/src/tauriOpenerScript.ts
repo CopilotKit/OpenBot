@@ -5,8 +5,12 @@
  * click on any link, that nothing before it cancelled is sent to the system browser by
  * `plugin:opener|open_url`, a loopback address included.
  *
+ * Desktop releases up to 1.2.18 run it on every page, and OpenBot's page still meets them, so a
+ * test runs it too. Newer shells build the plugin without it (`opener_without_link_script`), and
+ * windowPageScripts.ts includes it only while main.rs does.
+ *
  * Kept here so a test runs the window's own rule, not a likeness of it.
- * tests/artifact-links-open-in-app.test.tsx fails when Cargo.lock moves to another version, so
+ * app/tests/artifact-links-open-in-app.test.tsx fails when Cargo.lock moves to another version, so
  * this is read again from the new one.
  */
 export const TAURI_OPENER_VERSION = "2.5.5";

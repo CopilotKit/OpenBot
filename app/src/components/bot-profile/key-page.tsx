@@ -21,7 +21,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
-import { profileUpdateInput } from "@/lib/agents/form";
+import { botChange } from "@/lib/agents/form";
 import {
   removeAgentKeyMutationOptions,
   updateAgentMutationOptions,
@@ -126,7 +126,8 @@ function KeyForm({ agent }: { agent: AgentProfile }) {
     try {
       await update.mutateAsync({
         agentId: agent.id,
-        input: profileUpdateInput(agent, { authValue: value }),
+        // The key alone: every other field stays as the server has it.
+        input: botChange({ authValue: value }),
       });
       await out.leave();
     } catch (failure) {

@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { fileSize, kindLabel, type SentFile } from "@/lib/computers/sent-file";
+import { isPlainClick } from "@/lib/link-clicks";
 import { appPagePath } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { AttachmentLightbox, unavailableSentence } from "./attachment-view";
@@ -640,16 +641,7 @@ function FixLink({ url, label }: { url: string; label: string }) {
           <a
             href={path}
             onClick={(event) => {
-              if (
-                !router ||
-                event.defaultPrevented ||
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
-                return;
+              if (!router || !isPlainClick(event)) return;
               event.preventDefault();
               void router.navigate({ href: path });
             }}
