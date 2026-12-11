@@ -258,6 +258,49 @@ test("a browser extension's and an injected script's errors are not reported, an
   ]);
 });
 
+/**
+ * FOUND ON OPENBOT 1.2.18, 11 December 2026: the browser's own messages, with no stack, reported as
+ * OpenBot's errors from Chrome, Edge and Safari, beside two extensions' (a wallet's, and one making a
+ * Trusted Types policy of its own). The browser's noise is left out as Sentry leaves it out by
+ * default; the extensions' by where they were thrown. Each as the browser hands it to the page.
+ */
+test("the browser's own noise and these extensions' errors are not reported, and OpenBot's own still are", async () => {
+  installAppErrorReporting();
+  const page = window.location.href;
+  // A resize that took more than a frame to settle: the browser fires a bare message, no error.
+  window.dispatchEvent(
+    new ErrorEvent("error", {
+      message: "ResizeObserver loop completed with undelivered notifications.",
+    }),
+  );
+  // An error in another origin's script, of which the browser tells nothing.
+  window.dispatchEvent(new ErrorEvent("error", { message: "Script error." }));
+  // A wallet extension's script in the page, with nothing to connect to.
+  const wallet = "chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn";
+  const metamask = new Error("Failed to connect to MetaMask");
+  metamask.stack = `Error: ${metamask.message}\n    at Object.connect (${wallet}/scripts/inpage.js:9:5362)`;
+  rejectUnhandled(metamask);
+  // An extension making a Trusted Types policy of its own, which the page's rule refuses.
+  const extension = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+  const policy = new TypeError(
+    `Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy "QB_Executor_Policy" disallowed.`,
+  );
+  policy.stack = `TypeError: ${policy.message}\n    at ${extension}/executor.js:1:2268\n    at ${extension}/executor.js:1:2676`;
+  throwAtWindow(policy, `${extension}/executor.js`, 1, 2268);
+
+  // OpenBot's own error, from its own file, still told: noise is known by its words alone.
+  const ownFile = new URL("/assets/mermaid-HWGCJPDP-D_njsHuy.js", page).href;
+  const own = new TypeError("Failed to fetch");
+  own.stack = `TypeError: ${own.message}\n    at load (${ownFile}:3:120)`;
+  throwAtWindow(own, ownFile, 3, 120);
+
+  await waitFor(() => expect(reports).toHaveLength(1));
+  await settleReactWork();
+  expect(reports.map((report) => report.body.message)).toEqual([
+    "Failed to fetch",
+  ]);
+});
+
 test("the app's error screen is the reporting one", () => {
   expect(appRouter.options.defaultErrorComponent).toBe(ReportedErrorComponent);
 });
