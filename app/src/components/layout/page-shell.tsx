@@ -71,7 +71,7 @@ export function PageShell({
 }) {
   // `wide` is the prose column made wider: its class comes after the column's own, and wins.
   const className = width === "wide" ? cn(WIDE_COLUMN, given) : given;
-  const backButton = useBackToOpener(useBackToTab(ownBackButton));
+  const backButton = usePageBack(ownBackButton);
   /*
    * The bar carries the toggle and the Back link, and is drawn when it has at least one of them.
    * The screens with a Back link already drew exactly this bar, so for them nothing changes; what
@@ -107,45 +107,10 @@ export function PageShell({
     />
   );
 
-  /*
-   * The Back link is often a name somebody chose (a Bot's, on every page under it), and a name can
-   * be 80 characters. It takes the bar's width and no more, and gives way with an ellipsis, as a
-   * long name does in the sidebar; the link still says the whole name to a screen reader.
-   */
-  const backClass = "min-w-0 max-w-full shrink";
-  const backLabel = <span className="truncate">{backButton?.label}</span>;
-  /*
-   * Back is a link to the page it names. When that page is the one before this in the history, it
-   * goes back to it instead, so it comes back as it was left and Forward still returns here.
-   */
-  const backTo = useBackTo(backButton?.linkProps as LinkOptions | undefined);
   const barRow = bar ? (
     <div className="max-w-7xl w-full h-14 flex items-center gap-1 px-3">
       {showToggle ? <SidebarToggle /> : null}
-      {!backButton ? null : backButton.disabled ? (
-        <Button className={backClass} disabled variant="ghost">
-          <IconChevronLeft />
-          {backLabel}
-        </Button>
-      ) : (
-        <Button
-          className={backClass}
-          variant="ghost"
-          render={(props) => (
-            <Link
-              {...backButton.linkProps}
-              {...props}
-              onClick={(event) => {
-                backTo?.(event);
-                props.onClick?.(event);
-              }}
-            />
-          )}
-        >
-          <IconChevronLeft />
-          {backLabel}
-        </Button>
-      )}
+      {backButton ? <PageBackLink back={backButton} /> : null}
     </div>
   ) : null;
 
@@ -178,11 +143,74 @@ export function PageShell({
   );
 }
 
-type BackButton = {
+export type BackButton = {
   linkProps: LinkProps;
   label: string;
   disabled?: boolean;
 };
+
+/**
+ * Where a page's Back goes, given the page's own (`PageShell`'s `backButton`): to the tab it was
+ * opened from (`useBackToTab`), or to the conversation it was opened from (`useBackToOpener`), in
+ * place of its own. A page opened from a conversation has a Back even with none of its own.
+ */
+export function usePageBack(
+  own: BackButton | undefined,
+): BackButton | undefined {
+  return useBackToOpener(useBackToTab(own));
+}
+
+/**
+ * The Back link every screen reached from another one draws: a ghost button, a chevron and the name
+ * of where it goes. `PageShell` draws it in the bar above its header; a full page that is not a
+ * `PageShell` (Teach a Bot, whose browser takes the pane) draws this same link above its title, so a
+ * screen never needs the sidebar as its only way out. Pass what `usePageBack` answered.
+ *
+ * The label is often a name somebody chose (a Bot's, on every page under it), and a name can be 80
+ * characters. It takes the width it is given and no more, and gives way with an ellipsis, as a long
+ * name does in the sidebar; the link still says the whole name to a screen reader.
+ */
+export function PageBackLink({
+  back,
+  className,
+}: {
+  back: BackButton;
+  className?: string;
+}) {
+  /*
+   * Back is a link to the page it names. When that page is the one before this in the history, it
+   * goes back to it instead, so it comes back as it was left and Forward still returns here.
+   */
+  const backTo = useBackTo(back.linkProps as LinkOptions);
+  const backClass = cn("min-w-0 max-w-full shrink", className);
+  const label = <span className="truncate">{back.label}</span>;
+  if (back.disabled)
+    return (
+      <Button className={backClass} disabled variant="ghost">
+        <IconChevronLeft />
+        {label}
+      </Button>
+    );
+  return (
+    <Button
+      className={backClass}
+      variant="ghost"
+      render={(props) => (
+        <Link
+          {...back.linkProps}
+          {...props}
+          onClick={(event) => {
+            backTo?.(event);
+            props.onClick?.(event);
+          }}
+        />
+      )}
+    >
+      <IconChevronLeft />
+      {label}
+    </Button>
+  );
+}
 
 /**
  * A Back to one tab of a page drawn as tabs (a Bot's, the Chief of Staff's) goes to the tab the
