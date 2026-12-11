@@ -17,16 +17,16 @@
  *   runs in one there.
  * - Docs only. Nothing runs but the tests that name a changed document. CHANGELOG.md runs nothing at
  *   all, not even the tests that name it.
- * - A release PR: labelled `release`, from this repository's `release/publish/v*` branch, changing
- *   only the release files, each version file only by its version (scripts/release-ci-gate.ts says
- *   which). Only the checks the release gate itself re-runs on such a commit run: `format, lint,
- *   types`, the tests that read CHANGELOG.md or release-policy.json, and `API spec`, whose
- *   support window counts a new deprecation's days from the release.
+ * And code: the suite and the real-browser jobs run only the tests the pull request's own diff
+ * reaches by the import graph (narrowPullRequest), as Google's TAP and Meta select tests before a
+ * change lands.
  *
  * A pull request merges once its own checks pass, with no merge queue, so main's own run of each push
- * is the first run of the merged tree and runs everything. So does every other event (the release's
- * own call of CI, a schedule) and a pull request labelled `full-ci`. Desktop's run of a release
- * commit on main (decideDesktopMainPush) builds nothing: the signing runs build it.
+ * is the first run of the merged tree and runs everything, and a red one is reverted
+ * (main-red-revert.yml). So does every other event (the release's own call of CI, a schedule), a pull
+ * request labelled `full-ci` or `release` (the release PR and the pins), and one whose own diff
+ * changes a file on .github/ci-run-everything.json. Desktop's run of a release PR, and of a release
+ * commit on main (decideDesktopMainPush), builds nothing: the signing runs build it.
  *
  * CHANGELOG.md is never a reason to run anything (isIgnored): the release writes it, and a change
  * to it is left out of every decision above.
@@ -47,7 +47,12 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildTestGraph, entryModules, type TestGraph } from "./ci-affected";
+import {
+  buildTestGraph,
+  entryModules,
+  type TestGraph,
+  testHarness,
+} from "./ci-affected";
 import { changedFiles } from "./release-candidate-check";
 import { GH } from "./gh";
 import { type CiRun, releaseFileViolations } from "./release-ci-gate";
@@ -445,12 +450,28 @@ export type Deps = {
    * fast path. Absent, or undefined, and nothing is narrowed.
    */
   graph?: () => TestGraph | undefined;
+  /**
+   * The test harness (scripts/ci-affected.ts, testHarness): the preloads and the scripts that run
+   * and select the tests, with every module they import. A pull request changing one runs
+   * everything, as for a file on .github/ci-run-everything.json.
+   */
+  harness?: () => ReadonlySet<string>;
 };
 
-/** The tests that read the release files, as publish-release.yml's `checks needed` finds them. */
-export const RELEASE_FILES_READ_BY_TESTS = [
-  "CHANGELOG.md",
-  "release-policy.json",
+/** The scripts that select, run and count the tests in CI (ci.yml's changes, test and changed-tests). */
+export const CI_TEST_ENTRIES = [
+  "scripts/ci-changes.ts",
+  "scripts/ci-run-tests.ts",
+  "scripts/test-ci.ts",
+  "scripts/test-ci-aggregate.ts",
+];
+
+/** Every bunfig.toml the suite's runs read: the root's, and each one `bun test` is run beside. */
+export const BUNFIGS = [
+  "bunfig.toml",
+  "app/bunfig.toml",
+  "desktop/bunfig.toml",
+  "extension/bunfig.toml",
 ];
 
 export type Decision = {
@@ -467,15 +488,11 @@ export type Decision = {
   /** Why, a line per job, for the step summary. */
   reasons: string[];
   /**
-   * The outputs that run because no passing commit could be compared with, rather than because
-   * something they read changed. The fast path never narrows these.
+   * The outputs that run because no passing commit could be compared with (none in reach, or the
+   * history unreadable), rather than because something they read changed. The fast path never
+   * narrows these: what cannot be read is run whole.
    */
   unproven?: Set<string>;
-  /**
-   * Per output, what changed since the commit where its job last passed: the files that run has to
-   * answer for, the pull request's own and anything main took on since without that job passing.
-   */
-  untested?: Record<string, Change[]>;
   /**
    * The commit a narrowed suite is selected against: `tests (changed files)` runs `bun test
    * --changed=<it>` for Bun's import graph before the files only the additions reach.
@@ -554,6 +571,38 @@ export function decide(
     );
   }
 
+  const checkout = workflow === "ci" ? (pr.checkout ?? pr.head) : pr.head;
+  if (workflow === "ci") {
+    // The release PR and every other PR labelled `release` (a pin of the release policy or the
+    // backend images) run the whole suite: what they pin is what the release ships.
+    if (pr.labels.includes("release")) {
+      return fullDecision(
+        workflow,
+        "A release or pin PR (labelled release): everything runs.",
+        deps,
+        () => deps.diff(pr.base, checkout),
+      );
+    }
+    // A pull request whose own diff changes a file every test or job reads however it is imported
+    // (.github/ci-run-everything.json) runs everything, as main does.
+    const harness = deps.harness?.() ?? new Set<string>();
+    const shared = deps
+      .diff(pr.base, checkout)
+      .find(
+        (change) =>
+          isCode(change.path) &&
+          (runsEverything(change.path) || harness.has(change.path)),
+      );
+    if (shared) {
+      return fullDecision(
+        workflow,
+        `${shared.path} is ${harness.has(shared.path) ? "part of the test harness (a preload, or what runs the tests, or a module one imports)" : "on .github/ci-run-everything.json"}: everything runs.`,
+        deps,
+        () => deps.diff(pr.base, checkout),
+      );
+    }
+  }
+
   if (releaseShaped(pr)) {
     let violations: string[];
     try {
@@ -562,12 +611,11 @@ export function decide(
       violations = [`its diff could not be read: ${String(error)}`];
     }
     if (violations.length === 0) {
-      return releaseDecision(workflow, rules, deps);
+      return releaseDecision(rules);
     }
     // A release PR that changes more than the release files is checked like any other PR.
   }
 
-  const checkout = workflow === "ci" ? (pr.checkout ?? pr.head) : pr.head;
   const histories = [deps.ancestors(checkout)];
   if (workflow === "ci" && checkout !== pr.head)
     histories.push(deps.ancestors(pr.head));
@@ -586,46 +634,33 @@ export function decide(
 }
 
 /**
- * Changes the module graph cannot answer for: what every test or build reads however it is
- * imported (installs, compiler and runner configuration, the stylesheets every page is drawn with,
- * the test runner's preloads and support), and how CI itself runs. A pull request that changes one
- * runs every job that reads it whole.
+ * The one list of what a pull request cannot narrow (.github/ci-run-everything.json): what every
+ * test or build reads however it is imported (installs, compiler, runner and lint configuration, the
+ * stylesheets every page is drawn with, the test runner's preloads and support, the scripts that
+ * select and run the tests), how CI itself runs (.github/**), and the release pins. A pull request
+ * whose own diff changes one runs everything, as main's push does. scripts/ci-run-everything.test.ts
+ * holds every configuration file in the tree to being on it or excluded with a reason.
  */
-export const isSharedInfra = (path: string) =>
-  ciInputs(path) || sharedInfra(path);
-const sharedInfra = matcher(
-  "**/package.json",
-  "**/bun.lock",
-  "**/package-lock.json",
-  "**/bunfig.toml",
-  "**/tsconfig*.json",
-  "biome.json",
-  "**/vite.config.ts",
-  "**/*.d.ts",
-  "**/*.css",
-  "tokens/**",
-  "app/index.html",
-  "app/tests/preload.ts",
-  "tests/support/**",
-  ".env*",
-  "scripts/ci-*",
-  "scripts/test-ci*",
-  "scripts/test-floor.ts",
-  "scripts/test-timings.json",
-  "scripts/browser-timings/**",
-  "scripts/flaky-tests*",
-  "scripts/generate-app-config.ts",
-);
+export const RUN_EVERYTHING = JSON.parse(
+  readFileSync(
+    join(import.meta.dir, "..", ".github", "ci-run-everything.json"),
+    "utf8",
+  ),
+) as { runEverything: string[]; notRunEverything: Record<string, string> };
+
+export const runsEverything = matcher(...RUN_EVERYTHING.runEverything);
 
 /** A file a test imports, the module graph's kind; anything else a test can only name. */
 const isModule = (path: string) => /\.(?:[cm]?[jt]sx?)$/.test(path);
 
 /**
- * What a narrowed pull request may run on the standard runner of `tests (changed files)`, by the
- * files' recorded durations (scripts/test-timings.json, scripts/browser-timings/). More than this
- * and the job's sharded run on the larger runners is the faster way, so it runs instead.
+ * What a narrowed pull request may run in `tests (changed files)`, by the files' recorded durations
+ * one after another (scripts/test-timings.json, scripts/browser-timings/). The suite's files there run
+ * side by side on 16 cores (scripts/ci-run-tests.ts, SUITE_PARALLEL), so up to one shard's share of
+ * the whole suite (about 2,500 s over 5 shards) finishes no later than the sharded run; more, and
+ * the shards are the faster way, so they run instead. The browser files there run one after another.
  */
-export const NARROW_BUDGET_MS = { suite: 180_000, browser: 300_000 };
+export const NARROW_BUDGET_MS = { suite: 480_000, browser: 300_000 };
 
 /** A test's recorded duration when it has none: a new file. */
 const UNKNOWN_MS = { suite: 2_000, browser: 30_000 };
@@ -635,26 +670,28 @@ const STARTUP_TEST = "app/tests/build-cache.test.ts";
 
 /**
  * The fast path of a pull request: the suite, the real-browser jobs and `startup` run only the test
- * files the pull request's changes can reach, in `tests (changed files)`, as `bun test --changed`
- * and Playwright's `--only-changed` select them, by the module graph (scripts/ci-affected.ts). main
- * and the release's call never narrow: they run each job whole.
+ * files the pull request's own changes can reach, in `tests (changed files)`, as `bun test --changed`
+ * and Playwright's `--only-changed` select them, by the module graph (scripts/ci-affected.ts). This
+ * is presubmit as Google's TAP and Meta run it: main's push runs everything after the merge, and a
+ * red main is reverted (main-red-revert.yml). main and the release's call never narrow.
  *
  * Each of the three narrows on its own, and only when every file it reads that the pull request
  * changed is answered: a module some test reaches by an import or a fixture it bundles, or another
- * file a test names by its path or its name. A job runs whole when the pull request changes shared
- * infrastructure (isSharedInfra), removes a file, changes a module no test reaches (the app's own
- * entry reaches it, and only whole-app builds test that), or reaches more tests than the standard
- * runner finishes sooner than the sharded job (NARROW_BUDGET_MS).
+ * file a test names by its path or its name. A job runs whole when the pull request changes a file
+ * on .github/ci-run-everything.json (runsEverything; decide runs everything first), removes a test,
+ * or reaches more tests than `tests (changed files)` finishes sooner than the sharded job
+ * (NARROW_BUDGET_MS). A module no test reaches but the app loads runs the real-browser jobs and
+ * `startup` whole, the jobs that load the whole app.
  */
 export function narrowPullRequest(
   decision: Decision,
   base: string,
   changes: () => Change[],
-  deps: Pick<Deps, "graph" | "mentions" | "read">,
+  deps: Pick<Deps, "graph" | "mentions" | "read" | "harness">,
 ) {
   const { run, reasons } = decision;
   // Only a job that runs because something it reads changed: one with no passing commit to compare
-  // with runs whole, as it always has.
+  // with (or history that could not be read) runs whole, as it always has.
   const changedFor = (output: string) =>
     run[output] === true && !decision.unproven?.has(output);
   const suite = changedFor("suite");
@@ -669,22 +706,12 @@ export function narrowPullRequest(
   let changed: Change[];
   let graph: ReturnType<NonNullable<Deps["graph"]>>;
   try {
-    // Everything each narrowed job has not passed on yet: the pull request's own changes, and what
-    // main took on since the job last passed there. A change main merged without that job (a CI-only
-    // change merged by an admin) is owed by the next run that narrows it, not dropped.
-    const owed = new Map<string, Change>();
-    for (const change of changes()) owed.set(change.path, change);
-    for (const output of [
-      "suite",
-      "app_browser",
-      "app_browser_webkit",
-      "startup",
-    ]) {
-      for (const change of decision.untested?.[output] ?? []) {
-        if (!owed.has(change.path)) owed.set(change.path, change);
-      }
-    }
-    changed = [...owed.values()].filter(
+    // The pull request's own changes, and nothing main took on: main's own push runs everything on
+    // each commit it takes, and a red one is reverted (main-red-revert.yml), as Google's TAP
+    // splits presubmit (what the change reaches) from post-submit (everything, with the culprit
+    // rolled back). Before, a CI-only change main took without the suite passing on it yet (any
+    // workflow edit) made every pull request opened in that window run the whole suite.
+    changed = changes().filter(
       (change) => !isIgnored(change.path) && !manualOnly(change.path),
     );
     graph = deps.graph?.();
@@ -702,8 +729,12 @@ export function narrowPullRequest(
     return whole(`${removedTest.path} is removed: each job runs whole.`);
   }
   const code = changed.filter((change) => isCode(change.path));
+  const harness = deps.harness?.() ?? new Set<string>();
   const blocker = code.find(
-    (change) => unusualPath(change.path) || isSharedInfra(change.path),
+    (change) =>
+      unusualPath(change.path) ||
+      runsEverything(change.path) ||
+      harness.has(change.path),
   );
   if (blocker) {
     return whole(
@@ -711,6 +742,8 @@ export function narrowPullRequest(
     );
   }
   const selected = new Set<string>();
+  /** A changed module only the whole app reaches: the real-browser jobs and `startup` run whole. */
+  let appWhole: string | undefined;
   /** Of those, what `bun test --changed` selects itself: the changed tests and their importers. */
   const byImports = new Set<string>(
     changed
@@ -734,13 +767,12 @@ export function narrowPullRequest(
           ],
     );
     const reached = [...graph.testsReaching(path), ...named].filter(isBunTest);
-    // A module no test reaches but a page loads is tested only by the builds of the whole app,
-    // which the suite and the browser jobs run. One neither reaches (the phone app's screens, which
-    // `native types` checks) no test here reads.
+    // A module no test reaches but a page loads is tested only by what loads the whole app: the
+    // real-browser jobs and `startup`, which then run whole. No suite test imports or names it, so
+    // the suite's selection is unchanged by it. One no page loads either (the phone app's screens,
+    // which `native types` checks) no test here reads.
     if (reached.length === 0 && isModule(path) && graph.reachesEntry(path)) {
-      return whole(
-        `${path} is a module no test reaches but the app loads: each job runs whole.`,
-      );
+      appWhole ??= path;
     }
     for (const test of reached) selected.add(test);
     for (const test of graph.testsReachingByImports(path)) byImports.add(test);
@@ -798,7 +830,11 @@ export function narrowPullRequest(
         (webkitList.has(file) ? (webkit[file] ?? UNKNOWN_MS.browser) : 0),
       0,
     );
-    if (webkitList.size === 0) {
+    if (appWhole) {
+      reasons.push(
+        `Fast path: the real-browser jobs run whole, ${appWhole} is a module no test reaches but the app loads.`,
+      );
+    } else if (webkitList.size === 0) {
       reasons.push(
         "Fast path: the real-browser jobs run whole, their WebKit list could not be read.",
       );
@@ -818,7 +854,7 @@ export function narrowPullRequest(
     }
   }
 
-  if (startup && !selected.has(STARTUP_TEST)) {
+  if (startup && !appWhole && !selected.has(STARTUP_TEST)) {
     run.startup = false;
     reasons.push(
       `Fast path: startup skipped, no change reaches ${STARTUP_TEST}.`,
@@ -909,7 +945,6 @@ function decideFrom(
   const run: Record<string, boolean> = { partial: false };
   const reasons: string[] = [];
   const unproven = new Set<string>();
-  const untested: Record<string, Change[]> = {};
   const decision: Decision = {
     run,
     tests: [],
@@ -918,7 +953,6 @@ function decideFrom(
     desktopBrowserTests: [],
     reasons,
     unproven,
-    untested,
   };
   /**
    * What changed since the rule's job last passed, or undefined to run it regardless. With more than
@@ -952,7 +986,6 @@ function decideFrom(
       usable.reduce((best, changes) =>
         readBy(changes) < readBy(best) ? changes : best,
       );
-    untested[rule.output] = chosen;
     return chosen;
   };
 
@@ -1319,11 +1352,7 @@ export function byEngine(
   return sorted;
 }
 
-function releaseDecision(
-  workflow: Workflow,
-  rules: Rule[],
-  deps: Deps,
-): Decision {
+function releaseDecision(rules: Rule[]): Decision {
   const run: Record<string, boolean> = { partial: false };
   for (const rule of rules) run[rule.output] = false;
   const decision: Decision = {
@@ -1333,29 +1362,9 @@ function releaseDecision(
     webkitTests: [],
     desktopBrowserTests: [],
     reasons: [
-      "A release PR changing only the release files: only the checks publishing re-runs on it run, and the API spec's support window, which counts from the release.",
+      "A release PR changing only the release files: Desktop builds nothing here; the release's signing runs build, test and sign its installers.",
     ],
   };
-  if (workflow === "ci") {
-    run.static = true;
-    // The 12-month support window (`API spec`, scripts/support-window.ts) depends on the version
-    // the release PR sets: once it is newer than every release, a deprecation no release has served
-    // yet is counted from today, the day this release is about to serve it. On any other PR such a
-    // deprecation is held only to having a sunset, so this is the first run that counts its days.
-    // v1.2.8's skipped it, and two sunsets 364 days after its release failed main once it was out.
-    run.api = true;
-    // The release PR pins backend-images.env to its own version: the first run that can hold the
-    // policy to the database its images publish, before publishing does.
-    run.release_policy = true;
-    decision.tests = deps
-      .mentions(RELEASE_FILES_READ_BY_TESTS)
-      .filter(isBunTest)
-      .sort();
-    run.partial = decision.tests.length > 0;
-    decision.reasons.push(
-      `tests (changed files): ${decision.tests.join(", ")}.`,
-    );
-  }
   return decision;
 }
 
@@ -1481,8 +1490,14 @@ function historyCommands(maximumMs: number, perCommandMs = 5_000) {
     requested !== undefined && /^\d+$/.test(requested)
       ? Math.min(maximumMs, Number(requested))
       : maximumMs;
-  const deadline = performance.now() + budgetMs;
-  const remaining = () => Math.max(0, Math.floor(deadline - performance.now()));
+  // The clock starts at the first remote command, so the local work before it (the pull request's
+  // own diff, the test harness) never spends the remote history's time.
+  let deadline: number | undefined;
+  const remaining = () => {
+    const now = performance.now();
+    if (deadline === undefined) deadline = now + budgetMs;
+    return Math.max(0, Math.floor(deadline - now));
+  };
   return {
     remaining,
     run: (cmd: string[]) => {
@@ -1506,6 +1521,7 @@ function liveDeps(
       ["app_browser", "app_browser_webkit"].includes(rule.output),
     ).flatMap((rule) => rule.checks),
   );
+  let harness: Set<string> | undefined;
   const records = new Map<string, Map<string, Set<string>>>();
   const recordsAt = (sha: string): Map<string, Set<string>> => {
     const cached = records.get(sha);
@@ -1710,6 +1726,8 @@ function liveDeps(
         ),
       );
     },
+    harness: () =>
+      (harness ??= testHarness(process.cwd(), BUNFIGS, CI_TEST_ENTRIES)),
   };
 }
 

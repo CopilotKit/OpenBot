@@ -16,7 +16,8 @@ import { join } from "node:path";
 //   format, lint, types 1.2 vs 1.1 minutes; API spec 1.6 vs 1.7; each python harness 0.9 vs 0.9;
 //   native types, compose config and the TypeScript engine under a minute on either; Desktop core
 //   1.3 vs 1.2): Depot's 4 cores, as GitHub's standard runner had.
-// - The browser jobs, the test shards and the build: Depot's 16 cores.
+// - The browser jobs, the test shards, a pull request's narrowed tests and the build: Depot's 16
+//   cores.
 //
 // A pull request from a fork keeps GitHub's own standard runners.
 
@@ -58,7 +59,6 @@ const LIGHT: Record<string, string[]> = {
     "static",
     "api",
     "mobile",
-    "changed-tests",
     "langgraph-ts",
     "python-harness",
     "python-harness-compose",
@@ -73,6 +73,8 @@ const LARGER: Record<string, string[]> = {
     "app-browser-webkit",
     "app-browser-desktop",
     "test",
+    // A pull request's narrowed suite, run side by side a worker per core (scripts/ci-run-tests.ts).
+    "changed-tests",
     "build",
   ],
   "desktop.yml": ["live"],

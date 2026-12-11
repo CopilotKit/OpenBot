@@ -27,6 +27,7 @@ import {
   PUBLISHED_IMAGES,
   type PullRequest,
   PYTHON_HARNESSES,
+  rulesOf,
   SHARDS,
   SUITE_RULE,
   testedCheckout,
@@ -1693,14 +1694,17 @@ describe("the checkout a passing run proves", () => {
     ] as const) {
       const result = actionsDecision({
         event: "pull_request",
+        // The workflow on the base, so the pull request's own diff is the browser file alone: a
+        // pull request that changes a workflow runs everything (.github/ci-run-everything.json).
         commits: [
           {
-            [file]: "process.env.OPENBOT_APP_BROWSER",
             ".github/workflows/ci.yml": readTracked(
               ".github/workflows/ci.yml",
             ) as string,
           },
+          { [file]: "process.env.OPENBOT_APP_BROWSER" },
         ],
+        baseIndex: 1,
         responses: (sha, commits) => ({
           [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
             {
@@ -2119,7 +2123,7 @@ describe("a release PR", () => {
     "tests/release-policy.test.ts",
   ];
 
-  test("of only the release files runs the lint, the tests that read them, and the API spec's support window", () => {
+  test("of only the release files runs everything, as main does: no test selection on what ships", () => {
     const decision = decide(
       "ci",
       RELEASE,
@@ -2132,18 +2136,29 @@ describe("a release PR", () => {
         },
       }),
     );
-    // `API spec` too: its support window counts a new deprecation from the release, so a sunset too
-    // close to it fails here rather than on main once it is published (v1.2.8 skipped it, and two
-    // sunsets 364 days after v1.2.8 failed main's checks after the release).
-    // And the release policy: the release PR pins the backend tag to its own version, so the policy
-    // is first held to the database the release's images publish here, not at the publish.
-    expect(running(decision)).toEqual([
-      "api",
-      "partial",
-      "release_policy",
-      "static",
-    ]);
-    expect(decision.tests).toEqual(RELEASE_TESTS);
+    // Every job, `API spec` (its support window counts a new deprecation from the release) and the
+    // release policy (the release PR pins the backend tag to its own version) among them.
+    expect(running(decision)).toEqual(
+      rulesOf("ci")
+        .map((rule) => rule.output)
+        .sort(),
+    );
+    expect(decision.run.partial).toBe(false);
+  });
+
+  test("a pin labelled release, the release policy alone, runs everything too", () => {
+    // Release policy for 1.2.18 (#3535): `release`-labelled, off a branch of its own.
+    const decision = decide(
+      "ci",
+      { ...PR, labels: ["release"], headRef: "release-policy-1-2-18" },
+      deps({
+        passed: {},
+        changes: { m0: [".github/database-guard", "release-policy.json"] },
+      }),
+    );
+    expect(decision.run.suite).toBe(true);
+    expect(decision.run.app_browser_webkit).toBe(true);
+    expect(decision.run.partial).toBe(false);
   });
 
   test("builds no Desktop app", () => {
