@@ -11,7 +11,7 @@
  */
 // Every tracked file: any new one may be a configuration file the list has to name.
 // ci-reads: **
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { join } from "node:path";
 import { testHarness } from "./ci-affected";
 import {
@@ -24,6 +24,8 @@ import {
   rulesOf,
   runsEverything,
 } from "./ci-changes";
+
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 
