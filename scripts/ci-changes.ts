@@ -1216,7 +1216,7 @@ function fullBrowserFiles(
         // skipped job never passed, so it proves nothing either way.
         [
           "needs.changes.outputs.app_browser_webkit == 'true'",
-          "needs.changes.outputs.app_browser_webkit == 'true' && !github.event.pull_request.draft",
+          "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'",
         ].includes(String(job.if)) &&
         JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
           '["engine","shard"]' &&
@@ -1733,6 +1733,8 @@ function liveDeps(
 
 type PullRequestEvent = {
   pull_request?: {
+    number?: number;
+    draft?: boolean;
     labels?: { name: string }[];
     head: { ref: string; sha: string; repo?: { full_name?: string } | null };
     base: { sha: string };
@@ -1740,6 +1742,41 @@ type PullRequestEvent = {
   /** A push's previous head of the branch. */
   before?: string;
 };
+
+/**
+ * Whether this run is a draft pull request's, as the pull request is NOW, not as the event that
+ * started the run saw it: the jobs a draft leaves out read it (`needs.changes.outputs.draft`).
+ * A pull request opened as a draft and marked ready seconds later gave its opening run a draft's
+ * jobs; marking ready now waits for that run instead of cancelling it
+ * (scripts/workflow-concurrency.test.ts), so read live, the opening run runs everything and the
+ * ready run finds it all passed. One request, only when the event said draft; unreadable (no
+ * `pull-requests: read`, an outage), the event's word stands, as before.
+ */
+export function liveDraft(
+  eventName: string,
+  event: PullRequestEvent,
+  repository: string,
+  command: (cmd: string[]) => string = exec,
+): boolean {
+  const pull = eventName === "pull_request" ? event.pull_request : undefined;
+  if (pull?.draft !== true) return false;
+  if (!pull.number || !repository) return true;
+  try {
+    const now = command([
+      ...GH,
+      "api",
+      `repos/${repository}/pulls/${pull.number}`,
+      "--jq",
+      ".draft",
+    ]).trim();
+    return now === "false" ? false : true;
+  } catch (error) {
+    console.log(
+      `Could not read whether the pull request is still a draft, so the event's word stands: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return true;
+  }
+}
 
 /**
  * Why a push to main is more than a release commit (empty when it is only that), or undefined when
@@ -1775,12 +1812,12 @@ if (import.meta.main) {
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
   let decision: Decision;
   let fallbackChanges: { base: string; head: string } | undefined;
+  const event = (
+    process.env.GITHUB_EVENT_PATH
+      ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"))
+      : {}
+  ) as PullRequestEvent;
   try {
-    const event = (
-      process.env.GITHUB_EVENT_PATH
-        ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"))
-        : {}
-    ) as PullRequestEvent;
     const pull = eventName === "pull_request" ? event.pull_request : undefined;
     const pr: PullRequest | undefined = pull && {
       labels: (pull.labels ?? []).map((label) => label.name),
@@ -1850,6 +1887,7 @@ if (import.meta.main) {
   for (const [output, value] of Object.entries(decision.run)) {
     writeOutput(output, String(value));
   }
+  writeOutput("draft", String(liveDraft(eventName, event, repository)));
   writeOutput("changed_base", decision.changedBase ?? "");
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));
