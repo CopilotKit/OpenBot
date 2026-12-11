@@ -166,8 +166,35 @@ test("elsewhere it can be skipped, and reads Continue once an AI is connected", 
   expect(view.queryByRole("button", { name: "Skip for now" })).toBeNull();
 });
 
-test("Sign out is there", async () => {
+test("the step has no Signed in as, and no Sign out", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
-  await button(view, "Sign out");
+  await chooser(view);
+  await button(view, "Continue");
+  expect(view.queryByRole("button", { name: "Sign out" })).toBeNull();
+  expect(view.queryByText(/^Signed in as/)).toBeNull();
+});
+
+test("every provider is in one list that scrolls, with no Show more", async () => {
+  serveOnboarding("cloud-owner");
+  const view = openOnboarding("/onboarding?step=ai");
+  const scope = await chooser(view);
+  await view.findByRole("button", { name: /^OpenAI/ });
+  expect(view.queryByRole("button", { name: /^Show (more|less)$/ })).toBeNull();
+  // The rows Show more used to hide are in the list, which scrolls inside the card.
+  const list = scope.querySelector<HTMLElement>("[data-ai-providers-scroll]");
+  expect(list).not.toBeNull();
+  expect(list?.querySelector("button")).not.toBeNull();
+  expect(
+    (list?.querySelectorAll("[data-slot=item]") ?? []).length,
+  ).toBeGreaterThan(6);
+});
+
+test("a chosen provider has Back, which goes back to the list", async () => {
+  serveOnboarding("cloud-owner");
+  const view = openOnboarding("/onboarding?step=ai");
+  fireEvent.click(await view.findByRole("button", { name: /^Anthropic/ }));
+  fireEvent.click(await button(view, "Back"));
+  await view.findByRole("button", { name: /^OpenAI/ });
+  expect(view.queryByRole("button", { name: "Back" })).toBeNull();
 });

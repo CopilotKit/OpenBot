@@ -2174,20 +2174,17 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
     }, 60_000);
 
   for (const engine of engines)
-    test(`the step lets them work in another organization of theirs, or sign out, in ${engine}`, async () => {
+    test(`the step lets them work in another organization of theirs, and says nothing of who is signed in, in ${engine}`, async () => {
       // Default has no AI and neither do they; Acme has one for everyone.
       const server = new FakeServer("none", true);
       server.acme = personalFor("organization");
       const page = await open("/", server, engine, "light", WIDE);
       try {
         await heading(page, YOUR_AI);
-        // Styled: the way out is drawn beside the words on a desktop and under the chooser on a
-        // phone, and the stylesheet is what shows one of them.
-        await page.getByText("Signed in as dana@example.com").first().waitFor();
-        await style(page);
         await page
           .getByRole("heading", { name: "Or work in another organization" })
           .waitFor();
+        await style(page);
         // Only the others: Default is where they are.
         const others = page.getByRole("group", {
           name: "Or work in another organization",
@@ -2202,33 +2199,124 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await page.close();
       }
 
-      // In one organization there is no list, and Sign out is always there.
+      // In one organization there is no list. Who is signed in, and Sign out, are the account
+      // menu's: the step has neither.
       const alone = new FakeServer("none", true);
       const single = await open("/", alone, engine, "light", WIDE);
       try {
         await heading(single, YOUR_AI);
-        await single
-          .getByText("Signed in as dana@example.com")
-          .first()
-          .waitFor();
-        await style(single);
-        // One of the two is shown: beside the words here, at a desktop's width.
-        expect(
-          await single
-            .getByText("Signed in as dana@example.com")
-            .filter({ visible: true })
-            .count(),
-        ).toBe(1);
+        await single.locator("[data-ai-scope]").waitFor();
         expect(
           await single
             .getByRole("heading", { name: "Or work in another organization" })
             .count(),
         ).toBe(0);
-        await single.getByRole("button", { name: "Sign out" }).click();
-        await single.locator("[data-sign-in]").waitFor();
-        expect(alone.signOuts).toBe(1);
+        expect(
+          await single.getByText("Signed in as dana@example.com").count(),
+        ).toBe(0);
+        expect(
+          await single.getByRole("button", { name: "Sign out" }).count(),
+        ).toBe(0);
       } finally {
         await single.close();
+      }
+    }, 90_000);
+
+  /*
+   * Your AI opens as the prototype's does: the providers' room grows, so the sentence above glides
+   * up rather than jumping. And the providers are one list that scrolls inside its card, its foot
+   * fading while there is more below and its top once it is scrolled.
+   */
+  for (const engine of engines)
+    test(`Your AI opens smoothly, onto one list whose edges fade where it scrolls, in ${engine}`, async () => {
+      // The page's classes, read from the step once it is open, style the page measured below
+      // from its first frame.
+      const first = await open(
+        "/onboarding?step=ai",
+        new FakeServer("none", true),
+        engine,
+        "light",
+        WIDE,
+      );
+      let classes: string[];
+      try {
+        await first.locator("[data-ai-providers-scroll]").waitFor();
+        classes = await first.evaluate(() => [
+          ...new Set(
+            [...document.querySelectorAll("[class]")].flatMap((element) => [
+              ...element.classList,
+            ]),
+          ),
+        ]);
+      } finally {
+        await first.close();
+      }
+      const page = await open(
+        "/onboarding?step=ai",
+        new FakeServer("none", true),
+        engine,
+        "light",
+        WIDE,
+        false,
+        "no-preference",
+      );
+      try {
+        const title = page.getByRole("heading", { name: YOUR_AI });
+        await title.waitFor();
+        await page.addStyleTag({ content: await stylesheet(classes) });
+        // Every frame's top of the sentence, until the providers have opened.
+        await page.evaluate(() => {
+          const tops: number[] = [];
+          (window as unknown as { tops_: number[] }).tops_ = tops;
+          const look = () => {
+            const h1 = document.querySelector("h1");
+            if (h1) tops.push(h1.getBoundingClientRect().top);
+            if (!document.querySelector("[data-ai-providers-open]"))
+              requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        });
+        await page.locator("[data-ai-providers-open]").waitFor();
+        const tops = await page.evaluate(
+          () => (window as unknown as { tops_: number[] }).tops_,
+        );
+        const steps = tops.slice(1).map((top, at) => Math.abs(top - tops[at]));
+        // It moved, and never by much in one frame.
+        expect(Math.max(...tops) - Math.min(...tops)).toBeGreaterThan(40);
+        expect(Math.max(...steps)).toBeLessThan(20);
+
+        const list = page.locator("[data-ai-providers-scroll]");
+        const edges = () =>
+          list.evaluate((element) => ({
+            scrolls: element.scrollHeight > element.clientHeight,
+            above: element.hasAttribute("data-more-above"),
+            below: element.hasAttribute("data-more-below"),
+            fades: /transparent|rgba\(0, 0, 0, 0\)/.test(
+              getComputedStyle(element).maskImage,
+            ),
+          }));
+        expect(await edges()).toEqual({
+          scrolls: true,
+          above: false,
+          below: true,
+          fades: true,
+        });
+        await list.evaluate((element) => {
+          element.scrollTop = element.scrollHeight;
+        });
+        await page.waitForFunction(() =>
+          document
+            .querySelector("[data-ai-providers-scroll]")
+            ?.hasAttribute("data-more-above"),
+        );
+        expect(await edges()).toEqual({
+          scrolls: true,
+          above: true,
+          below: false,
+          fades: true,
+        });
+      } finally {
+        await page.close();
       }
     }, 90_000);
 

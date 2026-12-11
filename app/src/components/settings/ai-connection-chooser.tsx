@@ -273,6 +273,49 @@ export function ChooserCard({ children }: { children: ReactNode }) {
 }
 
 /**
+ * Rows in a list that scrolls inside its card, about four and a half rows tall, so the one cut off
+ * at the foot says there are more. An edge with more beyond it fades out: the top once the list is
+ * scrolled down, the foot until it reaches the end. A mask, so the fade is the card's own color in
+ * light and in dark.
+ */
+function ScrollingRows({ children }: { children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ above: false, below: false });
+  useLayoutEffect(() => {
+    const list = scroller.current;
+    if (!list) return;
+    const read = () =>
+      setMore({
+        above: list.scrollTop > 1,
+        below: list.scrollTop + list.clientHeight < list.scrollHeight - 1,
+      });
+    read();
+    list.addEventListener("scroll", read, { passive: true });
+    const resized =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
+    resized?.observe(list);
+    if (list.firstElementChild) resized?.observe(list.firstElementChild);
+    return () => {
+      list.removeEventListener("scroll", read);
+      resized?.disconnect();
+    };
+  }, []);
+  const fade = `linear-gradient(to bottom, ${more.above ? "transparent" : "black"}, black 3rem, black calc(100% - 3rem), ${more.below ? "transparent" : "black"})`;
+  return (
+    <div
+      className="-mx-1 max-h-80 overflow-y-auto px-1 py-0.5"
+      data-ai-providers-scroll=""
+      data-more-above={more.above ? "" : undefined}
+      data-more-below={more.below ? "" : undefined}
+      ref={scroller}
+      style={{ maskImage: fade, WebkitMaskImage: fade }}
+    >
+      <div className="flex flex-col gap-2">{children}</div>
+    </div>
+  );
+}
+
+/**
  * A provider's mark on the row's tile, or a cloud for the row that stands for every provider. A
  * named provider whose owner gives no mark we may use (Google Gemini, Grok, Amazon Bedrock:
  * shared/ai-provider-brands.ts) keeps its tile empty, so its name reads alone and no other
@@ -425,10 +468,17 @@ export function ChooseConnection({
   connection,
   connectedHere = false,
   initialFocusProvider,
+  list = "more",
   mode,
   onBack,
   onConnected,
 }: {
+  /**
+   * How the providers are listed. `more`: the first six, the rest behind Show more (Settings and
+   * its dialogs). `scroll`: every one, in a list that scrolls inside the card with its edges fading
+   * where there is more (onboarding's Your AI, where Show more grew the step and moved it).
+   */
+  list?: "more" | "scroll";
   /** The connection in use, for its kept keys. Absent when adding one more beside it. */
   connection?: AiConnection;
   /** Restore focus to this provider when the list remounts after a connection. */
@@ -1029,11 +1079,14 @@ export function ChooseConnection({
   };
   /*
    * Back from a chosen provider: to the dialog's previous screen for the organization's AI, as it
-   * always was; to the list for a person's own, which has no screen before it on a page.
+   * always was; to the list for a person's own, and for any chooser with no screen before it (on a
+   * page, as onboarding's Your AI is), so a chosen provider always has a way back.
    */
   // Reconnecting one connection has no list to go back to: Back is the dialog's.
   const back =
-    serverOwned && provider && !adding?.provider ? () => choose(null) : onBack;
+    provider && !adding?.provider && (serverOwned || !onBack)
+      ? () => choose(null)
+      : onBack;
 
   /** One provider's row: in the list, or alone once it is chosen. */
   function renderRow(row: AiProvider) {
@@ -1165,8 +1218,14 @@ export function ChooseConnection({
           aria-label="AI provider"
           className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
         >
-          {(provider ? [provider] : listed.first).map(renderRow)}
-          {provider || listed.more.length === 0 ? null : (
+          {list === "scroll" && !provider ? (
+            <ScrollingRows>
+              {[...listed.first, ...listed.more].map(renderRow)}
+            </ScrollingRows>
+          ) : (
+            (provider ? [provider] : listed.first).map(renderRow)
+          )}
+          {provider || list === "scroll" || listed.more.length === 0 ? null : (
             <Collapsible
               className="flex flex-col gap-2"
               onOpenChange={showMore}

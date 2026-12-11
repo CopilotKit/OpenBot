@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useReducedMotionConfig } from "motion/react";
+import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 import {
   ChooseConnection,
@@ -16,12 +16,14 @@ import {
 } from "@/lib/ai-connection/queries";
 import type { AiStepKind } from "@/lib/onboarding/steps";
 import { AiWayOut } from "./ai-way-out";
-import { Reveal, Stage } from "./stage";
+import { SETTLE_EASE, Stage } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
 
 /** How long the providers wait after the sentence ends, so it is read first. */
 const PROVIDERS_AFTER_MS = 2000;
+/** How long the providers' room takes to open. */
+const OPEN_S = 0.7;
 
 /**
  * Your AI. One sentence, at the pace of every step, then, two seconds after it ends, the
@@ -35,8 +37,8 @@ const PROVIDERS_AFTER_MS = 2000;
  * - `desktop`: OpenBot Desktop on this computer, through the Desktop window, with no "Only for me".
  *
  * `holdsBack` (OpenBot Cloud, nothing connected): Continue waits for a connection. Anywhere else
- * the button reads "Skip for now" until one is connected. Sign out, and another organization with
- * an AI for everyone, are the ways out.
+ * the button reads "Skip for now" until one is connected. Another organization with an AI for
+ * everyone is the way out; Sign out is the account menu's, not this step's.
  */
 export function AiOnboardingStep({
   next,
@@ -56,6 +58,8 @@ export function AiOnboardingStep({
 
   const [said, setSaid] = React.useState(false);
   const [open, setOpen] = React.useState(false);
+  // Once open: drawn without clipping, so a focus ring or a menu at its edge shows whole.
+  const [opened, setOpened] = React.useState(false);
   React.useEffect(() => {
     if (!said) return;
     if (reduce) {
@@ -96,6 +100,7 @@ export function AiOnboardingStep({
       own ? (
         <ChooseConnection
           connection={own.connection}
+          list="scroll"
           mode={{ kind: "personal", signIns: own.signIns }}
           onConnected={(result) => setConnected(result.connection)}
         />
@@ -103,6 +108,7 @@ export function AiOnboardingStep({
     ) : organization.data ? (
       <ChooseConnection
         connection={organization.data}
+        list="scroll"
         mode={{ kind: "organization", inDesktop, organizationWide, share }}
         onConnected={(result) => setConnected(result.connection)}
       />
@@ -118,51 +124,77 @@ export function AiOnboardingStep({
           onDone={() => setSaid(true)}
           text="Bring your own AI, we won't restrict your usage."
         />
-        {open ? (
-          <Reveal className="flex flex-col gap-4">
-            <div data-ai-scope={scope}>
-              <ChooserCard>
-                {connected ? (
-                  <div className="flex flex-col gap-4">
-                    <ConnectedRow
-                      connection={connected}
-                      owner={scope === "organization" ? "organization" : "you"}
-                    />
-                    <div className="flex justify-end">
-                      <Button
-                        onClick={() => setConnected(null)}
-                        size="sm"
-                        variant="ghost"
-                      >
-                        Change
-                      </Button>
+        {/*
+         * The providers open as the prototype's do: the room for them grows smoothly, so the
+         * sentence above moves up with it instead of jumping, and they fade in as it grows.
+         */}
+        <motion.div
+          animate={
+            open ? { height: "auto", opacity: 1 } : { height: 0, opacity: 0 }
+          }
+          className={opened ? undefined : "overflow-hidden"}
+          data-ai-providers-open={opened ? "" : undefined}
+          initial={false}
+          onAnimationComplete={() => {
+            if (open) setOpened(true);
+          }}
+          transition={
+            reduce
+              ? { duration: 0 }
+              : {
+                  height: { duration: OPEN_S, ease: SETTLE_EASE },
+                  opacity: { duration: 0.5, ease: "easeOut", delay: 0.15 },
+                }
+          }
+        >
+          {open ? (
+            <div className="flex flex-col gap-4">
+              <div data-ai-scope={scope}>
+                <ChooserCard>
+                  {connected ? (
+                    <div className="flex flex-col gap-4">
+                      <ConnectedRow
+                        connection={connected}
+                        owner={
+                          scope === "organization" ? "organization" : "you"
+                        }
+                      />
+                      <div className="flex justify-end">
+                        <Button
+                          onClick={() => setConnected(null)}
+                          size="sm"
+                          variant="ghost"
+                        >
+                          Change
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  chooser
-                )}
-              </ChooserCard>
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {onlyForMe && !connected ? (
-                <Button
-                  onClick={() =>
-                    setScope(
-                      scope === "organization" ? "personal" : "organization",
-                    )
-                  }
-                  variant="ghost"
-                >
-                  {scope === "organization" ? "Only for me" : "For everyone"}
+                  ) : (
+                    chooser
+                  )}
+                </ChooserCard>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {onlyForMe && !connected ? (
+                  <Button
+                    onClick={() =>
+                      setScope(
+                        scope === "organization" ? "personal" : "organization",
+                      )
+                    }
+                    variant="ghost"
+                  >
+                    {scope === "organization" ? "Only for me" : "For everyone"}
+                  </Button>
+                ) : null}
+                <Button disabled={holdsBack && !has} onClick={next}>
+                  {has || holdsBack ? "Continue" : "Skip for now"}
                 </Button>
-              ) : null}
-              <Button disabled={holdsBack && !has} onClick={next}>
-                {has || holdsBack ? "Continue" : "Skip for now"}
-              </Button>
+              </div>
+              <AiWayOut />
             </div>
-            <AiWayOut />
-          </Reveal>
-        ) : null}
+          ) : null}
+        </motion.div>
       </div>
     </Stage>
   );
