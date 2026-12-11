@@ -22034,6 +22034,84 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/wake:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Windows computer
+      operationId: wakeWindowsComputer
+      summary: Wake the Windows computer
+      description: |-
+        Start the Windows computer OpenBot manages for the caller when it is asleep (machine.state sleeping), then wait up to 45 seconds for its link to OpenBot to open. One already waking or still being created is not started again, only waited for. The status alone doesn't say it is awake: read available and machine.
+
+        202: it is still starting when the wait ends, whether it was asleep, waking or being created. unavailableReason is starting. Read it again with getWindowsComputer to see when it is ready.
+
+        200: there was nothing more to wait for. When its link opened, already or within the wait, available and unavailableReason are what the computer itself answers. Otherwise it is the computer as it is, not available: ready but not connected, failed, being removed, or asleep again because the start was refused or failed in the wait. In that last case machine.state is sleeping and machine.error says so, and the caller can wake it again.
+
+        503: it is asleep and this OpenBot isn't set up to start Windows computers. Nothing was started. A computer in any other state is answered as above, without that setup.
+
+        409: the Idempotency-Key was used for a different request, or the first request with it is still waiting (IDEMPOTENCY_IN_PROGRESS): try it again with the same key after Retry-After. The same key after the first answer gets that answer back, so a later wake needs a new key.
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Nothing more to wait for. The Windows computer, awake when its link opened, or as it is when there was nothing to start or the start was refused or failed. Read available and machine to tell which.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputer'
+              examples:
+                awake:
+                  $ref: '#/components/examples/WindowsComputerWakeAwakeExample'
+                nothingToStart:
+                  $ref: '#/components/examples/WindowsComputerWakeFailedExample'
+                startFailed:
+                  $ref: '#/components/examples/WindowsComputerWakeStartFailedExample'
+        '202':
+          description: 'The Windows computer is still starting after the wait: it is waking or still being created. It is not ready yet.'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputer'
+              examples:
+                waking:
+                  $ref: '#/components/examples/WindowsComputerStartingExample'
+                creating:
+                  $ref: '#/components/examples/WindowsComputerWakeCreatingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerWakeNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerWakeUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/windows-computer/control/take:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -52210,7 +52288,7 @@ components:
           description: True when a Windows computer was connected with an enrollment code and not disconnected since.
         unavailableReason:
           type: string
-          description: 'Why it isn''t available, when it isn''t: not_enrolled, not_connected, locked, secure_desktop, driver_down, stopped, unavailable or unreachable.'
+          description: 'Why it isn''t available, when it isn''t: not_enrolled, not_connected, locked, secure_desktop, driver_down, stopped, unavailable, unreachable, sleeping (it is asleep) or starting (it is waking up or still being created).'
         control:
           description: Who is using it. Null when the Windows computer did not answer.
           oneOf:
@@ -52238,14 +52316,16 @@ components:
                   x-extensible-enum:
                     - creating
                     - ready
+                    - sleeping
+                    - waking
                     - failed
                     - removing
-                  description: 'Where it is: being created, ready, failed or being removed.'
+                  description: 'Where it is: being created, ready, asleep (sleeping), starting again (waking), failed or being removed.'
                 error:
                   type:
                     - string
                     - 'null'
-                  description: 'Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.'
+                  description: 'Why creating, waking or removing it failed, when it did. A sleeping machine whose wake failed says so, and the person can wake it again. A removing machine with an error is no longer being removed: remove it again. It is null for a ready machine whose sleep failed: the person isn''t told about a failed sleep.'
             - type: 'null'
     WindowsComputerRecordingStart:
       type: object
@@ -52360,9 +52440,11 @@ components:
           x-extensible-enum:
             - creating
             - ready
+            - sleeping
+            - waking
             - failed
             - removing
-          description: 'Where it is: being created, ready, failed or being removed.'
+          description: 'Where it is: being created, ready, asleep (sleeping), starting again (waking), failed or being removed.'
         stateSince:
           type: string
           format: date-time
@@ -52371,7 +52453,7 @@ components:
           type:
             - string
             - 'null'
-          description: 'Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.'
+          description: 'Why creating, waking or removing it failed, when it did. A sleeping machine whose wake failed says so, and the person can wake it again. A removing machine with an error is no longer being removed: remove it again. For a ready machine it is why its last sleep failed; the person isn''t shown it.'
         createdAt:
           type: string
           format: date-time
@@ -60837,8 +60919,13 @@ components:
                 requestId: req_example
                 traceId: trace_example
     IdempotencyConflict:
-      description: The Idempotency-Key was already used for a different request.
+      description: 'The Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
       headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -60855,6 +60942,17 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inProgress:
+              value:
+                type: https://open.bot/errors/idempotency-in-progress
+                title: The first request with that Idempotency-Key is still in progress.
+                status: 409
+                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
+                code: IDEMPOTENCY_IN_PROGRESS
+                category: conflict
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
     InvalidPerson:
@@ -66520,9 +66618,69 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
-    WindowsComputerConflict:
-      description: 'The Windows computer can''t do this now: a recording is already running, or none is, or the Windows computer refused, or OpenBot manages the caller''s Windows computer. Or the Idempotency-Key was already used for a different request.'
+    WindowsComputerWakeNotFound:
+      description: OpenBot doesn't manage a Windows computer for the caller (code WINDOWS_COMPUTER_NOT_FOUND), or Windows computers are not on for this OpenBot (code NOT_FOUND).
       headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              summary: OpenBot manages no Windows computer for the caller.
+              value:
+                type: https://open.bot/errors/windows-computer-not-found
+                title: Windows computer not found.
+                status: 404
+                detail: OpenBot doesn't manage a Windows computer for you.
+                code: WINDOWS_COMPUTER_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            'off':
+              summary: Windows computers are off.
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Windows computers aren't on for this OpenBot.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerWakeUnavailable:
+      description: 'The Windows computer is asleep, and this OpenBot isn''t set up to start Windows computers. Nothing was started, and asking again won''t start it until an admin sets this OpenBot up. It is the problem creating one answers, with the same code, type and title: the same setup makes and starts them.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/windows-computer-creation-unavailable
+                title: Windows computer creation is unavailable.
+                status: 503
+                detail: OpenBot can't start Windows computers now.
+                code: WINDOWS_COMPUTER_CREATION_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerConflict:
+      description: 'The Windows computer can''t do this now: a recording is already running, or none is, or the Windows computer refused, or OpenBot manages the caller''s Windows computer. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -66572,6 +66730,17 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inProgress:
+              value:
+                type: https://open.bot/errors/idempotency-in-progress
+                title: The first request with that Idempotency-Key is still in progress.
+                status: 409
+                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
+                code: IDEMPOTENCY_IN_PROGRESS
+                category: conflict
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
     WindowsComputerUnavailable:
@@ -66695,8 +66864,13 @@ components:
                 requestId: req_example
                 traceId: trace_example
     WindowsComputerCreateConflict:
-      description: The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request.
+      description: 'The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
       headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -66757,6 +66931,17 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inProgress:
+              value:
+                type: https://open.bot/errors/idempotency-in-progress
+                title: The first request with that Idempotency-Key is still in progress.
+                status: 409
+                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
+                code: IDEMPOTENCY_IN_PROGRESS
+                category: conflict
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
     WindowsComputerCreationUnavailable:
@@ -66823,8 +67008,13 @@ components:
                 requestId: req_example
                 traceId: trace_example
     WindowsComputerForgetConflict:
-      description: 'OpenBot can delete the Windows computer''s VM, so it is not forgotten: remove it instead. Nothing was done. Or the Idempotency-Key was already used for a different request.'
+      description: 'OpenBot can delete the Windows computer''s VM, so it is not forgotten: remove it instead. Nothing was done. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
       headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -66852,6 +67042,17 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inProgress:
+              value:
+                type: https://open.bot/errors/idempotency-in-progress
+                title: The first request with that Idempotency-Key is still in progress.
+                status: 409
+                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
+                code: IDEMPOTENCY_IN_PROGRESS
+                category: conflict
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
     SignInBotNotFound:
@@ -74438,6 +74639,103 @@ components:
             rejected: 0
           gaps: 0
           buffered: 0
+    WindowsComputerWakeAwakeExample:
+      value:
+        available: true
+        connected: true
+        enrolled: true
+        control:
+          holder: bot
+          since: '2026-11-20T09:12:00.000Z'
+          snapshotRequired: false
+        machine:
+          provider: azure
+          state: ready
+          error: null
+        recording:
+          state: idle
+          events:
+            received: 0
+            sent: 0
+            pending: 0
+            rejected: 0
+          gaps: 0
+    WindowsComputerWakeFailedExample:
+      value:
+        available: false
+        connected: false
+        enrolled: true
+        unavailableReason: not_connected
+        control: null
+        machine:
+          provider: azure
+          state: failed
+          error: OpenBot couldn't create your Windows computer. An admin can see why.
+        recording:
+          state: idle
+          events:
+            received: 0
+            sent: 0
+            pending: 0
+            rejected: 0
+          gaps: 0
+    WindowsComputerWakeStartFailedExample:
+      value:
+        available: false
+        connected: false
+        enrolled: true
+        unavailableReason: sleeping
+        control: null
+        machine:
+          provider: azure
+          state: sleeping
+          error: OpenBot couldn't start your Windows computer. Wake it again.
+        recording:
+          state: idle
+          events:
+            received: 0
+            sent: 0
+            pending: 0
+            rejected: 0
+          gaps: 0
+    WindowsComputerStartingExample:
+      value:
+        available: false
+        connected: false
+        enrolled: true
+        unavailableReason: starting
+        control: null
+        machine:
+          provider: azure
+          state: waking
+          error: null
+        recording:
+          state: idle
+          events:
+            received: 0
+            sent: 0
+            pending: 0
+            rejected: 0
+          gaps: 0
+    WindowsComputerWakeCreatingExample:
+      value:
+        available: false
+        connected: false
+        enrolled: false
+        unavailableReason: starting
+        control: null
+        machine:
+          provider: azure
+          state: creating
+          error: null
+        recording:
+          state: idle
+          events:
+            received: 0
+            sent: 0
+            pending: 0
+            rejected: 0
+          gaps: 0
     WindowsComputerControlTakenExample:
       value:
         holder: human

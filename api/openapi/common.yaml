@@ -541,6 +541,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/browser/narration: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1narration' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser/clear: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1clear' }
   /api/v2/organizations/{organizationId}/windows-computer: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer' }
+  /api/v2/organizations/{organizationId}/windows-computer/wake: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1wake' }
   /api/v2/organizations/{organizationId}/windows-computer/control/take: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1control~1take' }
   /api/v2/organizations/{organizationId}/windows-computer/control/release: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1control~1release' }
   /api/v2/organizations/{organizationId}/windows-computer/recording/start: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1recording~1start' }
@@ -1648,8 +1649,17 @@ components:
                 traceId: trace_example
     BotNotFound: { $ref: './bots.yaml#/components/responses/BotNotFound' }
     IdempotencyConflict:
-      description: The Idempotency-Key was already used for a different request.
+      description: >-
+        The Idempotency-Key was already used for a different request
+        (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with
+        it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again
+        with the same key after Retry-After).
       headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -1666,6 +1676,17 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inProgress:
+              value:
+                type: https://open.bot/errors/idempotency-in-progress
+                title: The first request with that Idempotency-Key is still in progress.
+                status: 409
+                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
+                code: IDEMPOTENCY_IN_PROGRESS
+                category: conflict
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
     InvalidPerson: { $ref: './accounts.yaml#/components/responses/InvalidPerson' }
