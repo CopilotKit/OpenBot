@@ -91,6 +91,7 @@ beforeAll(async () => {
   if (!asked) return;
   files = await bundle();
   server = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
       const name = new URL(request.url).pathname.slice(1);
