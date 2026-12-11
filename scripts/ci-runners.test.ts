@@ -92,6 +92,10 @@ describe("each job keeps its cores, on Depot", () => {
         expect(jobs(file)[id]?.["runs-on"]).toContain("'depot-ubuntu-24.04-16'");
       });
 
+  test("ci-sweep.yml: the housekeeping sweep runs on Depot's small runner, never a standard one", () => {
+    expect(jobs("ci-sweep.yml").sweep?.["runs-on"]).toBe("depot-ubuntu-24.04");
+  });
+
   test("no workflow names GitHub's 16-core pool any more", () => {
     for (const file of readdirSync(join(ROOT, ".github/workflows"))) {
       const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");

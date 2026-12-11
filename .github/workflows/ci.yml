@@ -32,8 +32,8 @@ permissions:
 #
 # Pull requests from forks share one group, so contributors' CI runs one at a time and cannot fill
 # the shared standard runners, and one contributor's push never cancels another's run. A fork run
-# GitHub drops from the group's one pending slot is re-run later by Contributor CI
-# (scripts/contributor-ci.ts), which also pauses fork runs while CopilotKit's are waiting.
+# GitHub drops from the group's one pending slot is re-run later by the CI sweep's Contributor CI
+# step (scripts/contributor-ci.ts), which also pauses fork runs while CopilotKit's are waiting.
 #
 # A pull request's newer push, or the `full-ci` label, starts a replacement run. Any other label waits
 # for the run in progress instead of cancelling it: once that run is done, the waiting run finds every
