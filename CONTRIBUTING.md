@@ -104,6 +104,13 @@ then holds it to working from another repository (a workflow callable with its d
 checking nothing out, an action that runs only the scripts it brings) and to naming no other
 repository, secret or variable.
 
+Some repositories fetch a few of these files on their own, without the rest of this one (a sparse
+checkout of `main`). `.github/fetched-by-other-repos.json` lists each such fetch and the exact files
+it takes, so those repositories can read their list from it rather than keep a copy. A listed file may import, source or run
+only files listed in the same fetch: `scripts/fetched-by-other-repos.test.ts` copies each fetch's
+files alone into an empty folder and builds them there. Giving a listed file a new import means
+adding that file to its fetch in the same pull request.
+
 A CI-only change (workflows, CI scripts and their tests) never merges without CI's own tests: right
 before merging, rebase it on the current `main` and run `bun scripts/ci-of-ci.ts run` (tests, format,
 lint, typecheck): every test that reads CI, then biome and the types of the files the change touched,

@@ -27,7 +27,7 @@ import { GALLERY as CHARTS } from "@/components/gallery/charts";
 import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { servedBuild } from "@/lib/chunk-recovery";
+import { askServedBuild } from "@/lib/chunk-recovery";
 import { generativeUiProviderOptions, OPENBOT_UI } from "@/lib/copilot/a2ui";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { parseSearchText } from "@/lib/search-text";
@@ -358,7 +358,7 @@ function Artifacts() {
 function Chunk() {
   const [build, setBuild] = useState<string | null | undefined>(undefined);
   useEffect(() => {
-    servedBuild().then(setBuild);
+    askServedBuild().then((served) => setBuild(served?.build ?? null));
   }, []);
   return (
     <p className="m-4 text-sm" data-served-build={build ?? ""}>

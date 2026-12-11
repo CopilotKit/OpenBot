@@ -91,7 +91,7 @@
   "Release freeze check": {
     "limits": {
       "slowest job": 1,
-      "why": "The release freeze's check (.github/workflows/release-freeze-check.yml): one job that reads the pull request and the freeze's marker in seconds, on every push. Not swept: its time is its runner's start."
+      "why": "The release freeze's check (.github/workflows/release-freeze-check.yml): one job that reads the pull request and the freeze's marker in seconds, on every push. On the release's own pull request alone it also waits for the release's images (up to 25 minutes), which costs a runner nothing but its wait, once per release. Not swept: its time is its runner's start."
     }
   },
   "Desktop": {

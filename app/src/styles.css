@@ -3,7 +3,7 @@
 @import "shadcn/tailwind.css";
 /* Composer chips/dropdown. Reads the shadcn tokens declared below, so it themes itself. */
 @import "prompt-area/tailwind.css";
-@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/inter";
 @import "./theme.css";
 @import "./skins/skins.css";
 /*
@@ -155,6 +155,17 @@
   )
   > main {
   padding-top: 40px;
+}
+
+/*
+ * The sidebar opening and folding: 300ms that moves at once and settles at the end. The primitive's
+ * 200ms ease-in-out moved most of the panel's width in a few frames, so a panel folding away read as
+ * one vanishing. The page's panel follows the sidebar's edge, so both carry the same timing.
+ */
+[data-slot="sidebar-wrapper"] [data-slot="sidebar-container"],
+[data-slot="sidebar-wrapper"] [data-slot="sidebar-gap"] {
+  transition-duration: 300ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /*
