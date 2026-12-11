@@ -85,6 +85,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.",
       ),
+    partialBotChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.",
+      ),
     conversationSearchWords: zod
       .boolean()
       .optional()

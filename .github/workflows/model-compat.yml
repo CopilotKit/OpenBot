@@ -70,7 +70,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - id: list
         run: echo "images=$(bun scripts/model-compat.ts harnesses)" >> "$GITHUB_OUTPUT"
 
@@ -91,7 +91,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       # Writes its results and exits 0 whatever they say: the report job below decides.
       - name: One request per model through this harness
         env:
@@ -125,7 +125,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       # Every listed model, not only the shipped ones: a model the lock dropped is checked again
       # tomorrow, and must not come back verified on the old key's answer.
       - name: Every listed model's lifecycle
@@ -167,7 +167,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: model-compat-*
@@ -248,6 +248,7 @@ jobs:
     permissions:
       contents: write # push the one refresh branch
       pull-requests: write # open or update its pull request
+      actions: write # start its required checks (scripts/bot-pr-checks.ts)
     outputs:
       changed: ${{ steps.lock.outputs.changed }}
       pr: ${{ steps.pr.outputs.url }}
@@ -260,7 +261,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: model-compat-*
@@ -338,7 +339,7 @@ jobs:
             echo "From $RUN_URL. Every run that finds a change updates this pull request. See docs/releasing.md, \"Model lock\"."
             if [ "$TOKEN_KIND" != app ]; then
               echo
-              echo "**CI must be started by hand.** This pull request was opened with \`GITHUB_TOKEN\`, so its CI runs wait for a maintainer to approve them."
+              echo "Opened with \`GITHUB_TOKEN\`, whose pushes start no checks of their own: the refresh starts this pull request's required checks itself (scripts/bot-pr-checks.ts)."
             fi
           } > "$body"
           number=$(bash scripts/gh.sh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq ".[0].number // empty")
@@ -350,6 +351,14 @@ jobs:
           fi
           url=$(bash scripts/gh.sh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json url --jq ".[0].url // empty")
           echo "url=$url" >> "$GITHUB_OUTPUT"
+      # A push with GITHUB_TOKEN starts no pull_request run (its runs wait for approval instead), so
+      # the refresh sat with no checks: the required ones are dispatched on its branch, every push.
+      - name: Start the pull request's required checks
+        if: steps.pr.outputs.url != '' && steps.app-token.outputs.token == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+        run: bun scripts/bot-pr-checks.ts "$PR_URL"
 
   # One line to #staging-alerts, only for what needs a person (see the top of this file).
   alert:

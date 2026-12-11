@@ -254,13 +254,15 @@ test("Create asks first, and Cancel makes nothing", async () => {
   expect(posts).toHaveLength(0);
 });
 
-test("a person with none gets Create Windows computer, which asks and then reads Creating…", async () => {
+test("a person with none gets Create Windows computer, which asks and then reads Creating", async () => {
   const view = await draw();
   const buttons = await view.findAllByRole("button", { name: CREATE });
   expect(buttons).toHaveLength(2);
   await confirmCreate(view, buttons[1]);
   await waitFor(() => expect(posts).toHaveLength(1));
-  expect(await view.findByText(/Creating…/)).toBeTruthy();
+  expect(
+    await view.findByText(/Creating\. This takes a few minutes\./),
+  ).toBeTruthy();
   expect(view.getAllByRole("button", { name: CREATE })).toHaveLength(1);
 });
 
@@ -270,6 +272,62 @@ test("a person with one shows its state and isn't offered another", async () => 
   await view.findAllByRole("button", { name: CREATE });
   expect(await view.findByText(/Windows computer: Ready/)).toBeTruthy();
   expect(view.getAllByRole("button", { name: CREATE })).toHaveLength(1);
+});
+
+test.each([
+  ["sleeping", "Asleep"],
+  ["waking", "Waking up"],
+])("a %s Windows computer reads %s, as Computers does", async (state, said) => {
+  machines = [machineFor("sam", state)];
+  const view = await draw();
+  expect(
+    await view.findByText(new RegExp(`Windows computer: ${said}$`)),
+  ).toBeTruthy();
+});
+
+/** What the server writes when a wake passes its deadline (operations.ts WAKE_DEADLINE_ERROR). */
+const WAKE_DEADLINE = "It didn't wake. Asking again starts it again.";
+/** Azure's reason for a sleep it refused, as the server words it (azure-errors.ts). */
+const SLEEP_REFUSED =
+  "Azure could not complete the request (OperationNotAllowed): Operation 'deallocate' is not allowed while the VM is being updated.";
+
+test.each([
+  [
+    "sleeping",
+    WAKE_DEADLINE,
+    `Asleep. ${WAKE_DEADLINE} They can wake it again from their Windows computer page.`,
+  ],
+  [
+    "ready",
+    SLEEP_REFUSED,
+    `Ready. ${SLEEP_REFUSED} OpenBot tries to put it to sleep again when it's next idle.`,
+  ],
+])(
+  "a %s Windows computer with an error says why once, and what happens next",
+  async (state, error, said) => {
+    machines = [{ ...machineFor("sam", state), error }];
+    const view = await draw();
+    expect(await view.findByText(`Windows computer: ${said}`)).toBeTruthy();
+  },
+);
+
+test("a wake past its deadline is said once", async () => {
+  machines = [{ ...machineFor("sam", "sleeping"), error: WAKE_DEADLINE }];
+  const view = await draw();
+  const row = await view.findByText(/^Windows computer: Asleep\./);
+  expect(row.textContent).not.toContain("Couldn't wake it. It didn't wake.");
+});
+
+test("a long reason shows whole and wraps, as on Computers", async () => {
+  const unspaced = `Azure could not complete the request: /subscriptions/${"0".repeat(36)}/resourceGroups/openbot/providers/Microsoft.Compute/virtualMachines/openbot-sam-${"a".repeat(40)}`;
+  machines = [{ ...machineFor("sam", "sleeping"), error: unspaced }];
+  const view = await draw();
+  const row = await view.findByText(/^Windows computer: Asleep\./);
+  expect(row.getAttribute("data-slot")).toBe("item-description");
+  // ItemDescription cuts at two lines unless told otherwise; a long id has no space to break at.
+  expect(row.className).toContain("line-clamp-none");
+  expect(row.className).toContain("[overflow-wrap:anywhere]");
+  expect(row.textContent).toContain(unspaced);
 });
 
 test("a refusal is said where it was made", async () => {
@@ -285,7 +343,7 @@ test("a refusal is said where it was made", async () => {
   expect(alert.textContent).toContain(
     "Sam connected their own Windows computer.",
   );
-  expect(view.queryByText(/Creating…/)).toBeNull();
+  expect(view.queryByText(/Creating\./)).toBeNull();
 });
 
 test("a Windows computer that couldn't be removed says why", async () => {

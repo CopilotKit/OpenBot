@@ -294,7 +294,7 @@ test("the PR that runs main's images writes `main`, never a line copied from an 
     step.uses?.startsWith("actions/checkout@"),
   );
   expect(checkout?.with?.["sparse-checkout"]).toBe(
-    "scripts/release-main-images.sh\nscripts/release-refs.ts\nscripts/gh.ts\nscripts/gh.sh\n",
+    "scripts/release-main-images.sh\nscripts/release-refs.ts\nscripts/bot-pr-checks.ts\nscripts/gh.ts\nscripts/gh.sh\n",
   );
 });
 

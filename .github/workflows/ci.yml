@@ -14,6 +14,11 @@ on:
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
+  # A pull request a workflow opens with GITHUB_TOKEN (the release, the model lock refresh, the
+  # main-red revert) starts no pull_request run, so that workflow dispatches this one on its branch
+  # instead, and the run's `verify` reports on the pull request's head (scripts/bot-pr-checks.ts).
+  # A dispatched run runs everything, as a push to main does.
+  workflow_dispatch:
 
 # Least privilege by default. Jobs that need more must declare it locally.
 permissions:
@@ -60,11 +65,11 @@ jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
   # files alone run just those tests (removing one reruns the suite's count floor), docs alone run
-  # only the tests that name them, and a release PR
-  # of only the release files runs the checks publishing re-runs on it. A push to main, the release's
-  # own call of these checks and a pull request labelled `full-ci` run everything. CHANGELOG.md is
-  # never a reason to run anything: the release writes it, so a pull request leaves its change out of
-  # every decision.
+  # only the tests that name them, and code runs only the tests its own diff reaches by the import
+  # graph. A push to main, the release's own call of these checks, a pull request labelled `full-ci`
+  # or `release`, and one changing a file on .github/ci-run-everything.json run everything; a red
+  # main is reverted (main-red-revert.yml). CHANGELOG.md is never a reason to run anything: the
+  # release writes it, so a pull request leaves its change out of every decision.
   changes:
     name: changes
     # Depot's 4 cores, as GitHub's standard runner had: it reads the API for a few seconds, and every other job waits on it.
@@ -134,7 +139,7 @@ jobs:
           overwrite: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       # A change to the database merges only once it is up to date with main: its line in
       # .github/database-guard conflicts with any other that merged first (scripts/database-guard.ts).
       - name: A database change carries its guard line
@@ -179,7 +184,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run format:check
       - run: bun run lint
@@ -263,7 +268,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - name: The bundled spec matches its sources
         run: |
@@ -498,7 +503,7 @@ jobs:
       # modules); the root's `bun test` runs the rest without them (mobile/tests/with-packages/run.ts).
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: npm run --prefix mobile test:packages
       # Expo's own checks of the project: its config, its lockfile, and one version of each native
       # module. The comparison against Expo's live list of versions is left out: a patch Expo
@@ -560,7 +565,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       # The tests set aside, as `changes` read them for the run, written where the test steps read
       # them; they hold no token (.github/actions/flaky-tests-quarantine). As in every test job.
@@ -604,7 +609,8 @@ jobs:
       # its files staying with their conversation across a switch and a reload, and a picture a Bot
       # made drawn as the sent file's card is, in every state, opening full size. And a component
       # published in the Playground drawn in a conversation for a Bot holding it, and refused for
-      # one held back from it, with its grants arriving after the page opened. And the Recorder,
+      # one held back from it, with its grants arriving after the page opened. A paused run's card
+      # in every state, beside the approval card, read whole in a chat's column. And the Recorder,
       # built as it ships and loaded in Chromium: a tab it followed lets its service worker stay
       # stopped once nothing records, and its recording mark asks what lies under it only when the
       # page changes. The
@@ -652,6 +658,7 @@ jobs:
             app/tests/opendots-rail-badge.test.tsx
             app/tests/organization-menu-names.test.tsx
             app/tests/playground-component-in-chat.test.tsx
+            app/tests/run-paused-card-layout.test.tsx
             app/tests/skins-window-buttons.test.tsx
             app/tests/status-fill-paint.test.tsx
             app/tests/task-report-chip.test.tsx
@@ -857,7 +864,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
       - uses: $/.github/actions/flaky-tests-quarantine
@@ -1179,7 +1186,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: desktop
@@ -1234,7 +1241,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.suite == 'true'
     runs-on: *pool-linux
-    timeout-minutes: 15 # usually about 4 minutes
+    timeout-minutes: 15 # usually about 2 minutes
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1244,15 +1251,19 @@ jobs:
       # shard's. On a pull request the first failure anywhere stops the whole run instead
       # (.github/actions/stop-on-failure).
       fail-fast: false
+      # Three: each shard runs its files a worker per core (scripts/test-ci.ts), so five shards took
+      # 30 to 67 s of testing each (run 48830581591), the longest held up by its slowest file
+      # (extension/tests/recording.test.ts, about 68 s on its own). Three keep each shard at about
+      # that file's length and save two runners a push.
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - uses: $/.github/actions/test-shard
         with:
           shard: ${{ matrix.shard }}/${{ strategy.job-total }}
@@ -1313,7 +1324,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: test-shard-*
@@ -1340,17 +1351,19 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
-  # The test files `changes` picked when the suite itself was not needed: the ones changed since the
-  # suite last passed and every test that names a changed file, or for a release PR the tests that
-  # read the release files. A browser test runs in a real browser, as `app (real browser)` runs it.
+  # A pull request's tests, as Google's TAP and Meta run them before a change lands: the files its own
+  # diff reaches by the import graph (scripts/ci-changes.ts, narrowPullRequest; scripts/ci-affected.ts),
+  # and every test that names a changed file. main's push runs everything, and a red main is reverted
+  # (main-red-revert.yml). A browser test runs in a real browser, as `app (real browser)` runs it.
   # Not a shard, so passing here never stands in for the suite: the next push is still compared with
   # the commit where every shard last passed.
   changed-tests:
     name: tests (changed files)
     needs: changes
     if: needs.changes.outputs.partial == 'true'
-    # 4 Depot cores: a few files, as a fork's standard runner runs them (scripts/ci-runners.test.ts).
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    # Depot's 16 cores, as a shard: the suite's files run side by side, a worker per core, and a
+    # narrowed pull request can reach up to one shard's share of the suite (scripts/ci-runners.test.ts).
+    runs-on: *pool-linux
     timeout-minutes: 25 # pulls Playwright's image when a browser test changed, then runs a few files
     permissions:
       contents: read
@@ -1362,7 +1375,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       # The same installs as a shard, since a picked file can be anywhere the suite looks.
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
@@ -1398,7 +1411,7 @@ jobs:
     name: startup (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.startup == 'true' && needs.changes.outputs.draft != 'true'
-    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') }}
+    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || 'macos-latest' }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read
@@ -1407,10 +1420,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The legs keep GitHub's names, which the budgets and the flaky-test watch read. This
-        # repository's runs take Depot's macOS 26 and Windows Server 2025 (the images GitHub's
-        # macos-latest and windows-latest name today), clear of GitHub's five-macOS-job cap; a
-        # fork's run keeps GitHub's own.
+        # The legs keep GitHub's names, which the budgets and the flaky-test watch read. Windows
+        # takes Depot's Windows Server 2025 in this repository's runs. macOS takes GitHub's own
+        # pool: Depot's macOS ran one job at a time on Dec 11 and the Desktop builds and signing
+        # need it, so this one-minute leg held every main run and every verify for up to 45 minutes.
         os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1428,7 +1441,7 @@ jobs:
       # ("Unable to locate executable file") instead of downloading Bun.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: ${{ runner.os == 'Windows' }}
       - run: bun install --frozen-lockfile
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
@@ -1523,7 +1536,7 @@ jobs:
       # Bun runs scripts/flaky-tests.ts, which wraps the harness's tests as every test step is.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # The tests set aside, as `changes` read them for the run.
       - uses: $/.github/actions/flaky-tests-quarantine
@@ -1568,7 +1581,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
@@ -1619,7 +1632,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run build
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
@@ -1867,7 +1880,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions.
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun scripts/ci-budget.ts
@@ -2024,7 +2037,7 @@ jobs:
       - if: github.event_name == 'pull_request'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: The base branch's tip now
         id: main-tip

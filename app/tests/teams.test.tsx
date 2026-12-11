@@ -929,7 +929,8 @@ test("a maintainer who isn't an admin renames their team, adds a person, makes t
       method: "PATCH",
       path: team,
       key: KEY,
-      body: { name: "Sales Europe", description: null },
+      // Only the name changed, so only the name is sent.
+      body: { name: "Sales Europe" },
     },
     {
       method: "PUT",
@@ -1396,7 +1397,7 @@ test("an admin renames a team, moves it under another, and deletes it only after
       method: "PATCH",
       path: team,
       key: KEY,
-      body: { name: "Sales Europe", description: null },
+      body: { name: "Sales Europe" },
     },
     { method: "PATCH", path: team, key: KEY, body: { parentTeamId: null } },
     { method: "DELETE", path: team, key: KEY, body: undefined },

@@ -61,12 +61,13 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/main-red-revert.ts
+            scripts/bot-pr-checks.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Rerun the failed jobs, and warn the culprit
         env:
@@ -87,8 +88,9 @@ jobs:
     permissions:
       # To push the revert's branch.
       contents: write
-      # To read main's runs and the red run's jobs.
-      actions: read
+      # To read main's runs and the red run's jobs, and to start the revert's required checks
+      # (scripts/bot-pr-checks.ts).
+      actions: write
       # To open the revert pull request.
       pull-requests: write
       # To open the issue and comment on the culprit's pull request.
@@ -101,7 +103,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Find the culprit, open its revert and the issue
         env:

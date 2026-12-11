@@ -58,7 +58,7 @@ jobs:
           echo "TIP=the pull request merged onto main at ${tip:0:9}" >> "$GITHUB_ENV"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - name: The packages
         run: timeout 5m bun install --frozen-lockfile --ignore-scripts
       - name: The guards

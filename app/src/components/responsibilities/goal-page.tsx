@@ -55,6 +55,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useGoalEventSources } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useDraft } from "@/lib/use-draft";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
@@ -238,9 +239,13 @@ export function GoalPage({
   back: LinkProps;
 }) {
   const formId = useId();
-  const [title, setTitle] = useState(goal.title);
-  const [instruction, setInstruction] = useState(goal.instruction);
-  const [successCriteria, setSuccessCriteria] = useState(goal.successCriteria);
+  // Only what the person changed is saved; what they left alone follows the goal (use-draft.ts).
+  const draft = useDraft({
+    title: goal.title,
+    instruction: goal.instruction,
+    successCriteria: goal.successCriteria,
+  });
+  const { title, instruction, successCriteria } = draft.values;
   const [criteriaMissing, setCriteriaMissing] = useState(false);
   const triggers = useGoalTriggers(goal.id);
   const matched = useGoalEventSources();
@@ -253,10 +258,7 @@ export function GoalPage({
   const remove = useMutation(deleteResponsibilityMutationOptions(queryClient));
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const navigate = useNavigate();
-  const changed =
-    title !== goal.title ||
-    instruction !== goal.instruction ||
-    successCriteria !== goal.successCriteria;
+  const changed = draft.changed;
   // Not known: the sentence that leaves no schedule out.
   const starters =
     routines === undefined || routines.some((routine) => routine.enabled)
@@ -431,7 +433,7 @@ export function GoalPage({
             }
             edit.mutate({
               id: goal.id,
-              patch: { title, instruction, successCriteria },
+              patch: draft.changes,
             });
           }}
         >
@@ -442,9 +444,7 @@ export function GoalPage({
                 <Button
                   disabled={!changed || edit.isPending}
                   onClick={() => {
-                    setTitle(goal.title);
-                    setInstruction(goal.instruction);
-                    setSuccessCriteria(goal.successCriteria);
+                    draft.discard();
                     setCriteriaMissing(false);
                     edit.reset();
                   }}
@@ -470,7 +470,7 @@ export function GoalPage({
                 <Input
                   id={`${formId}-title`}
                   maxLength={160}
-                  onChange={(event) => setTitle(event.target.value)}
+                  onChange={(event) => draft.set("title", event.target.value)}
                   required
                   value={title}
                 />
@@ -482,7 +482,9 @@ export function GoalPage({
                 <Textarea
                   id={`${formId}-instruction`}
                   maxLength={6000}
-                  onChange={(event) => setInstruction(event.target.value)}
+                  onChange={(event) =>
+                    draft.set("instruction", event.target.value)
+                  }
                   required
                   value={instruction}
                 />
@@ -498,7 +500,7 @@ export function GoalPage({
                   id={`${formId}-criteria`}
                   maxLength={3000}
                   onChange={(event) => {
-                    setSuccessCriteria(event.target.value);
+                    draft.set("successCriteria", event.target.value);
                     setCriteriaMissing(false);
                   }}
                   value={successCriteria}

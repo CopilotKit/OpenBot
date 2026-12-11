@@ -103,9 +103,15 @@ export default function BotSetupScreen() {
   );
   const pull = usePull(bot.refresh, catalogue.refresh, handoff.refresh);
   const [draft, setDraft] = useState<SetupDraft>();
+  // The form as it opened: what Save compares with, so a field nobody typed in is never sent back.
+  const [opened, setOpened] = useState<SetupDraft>();
   const [errors, setErrors] = useState<SetupErrors>({});
   useEffect(() => {
-    if (value && !draft) setDraft(setupDraftOf(value));
+    if (value && !draft) {
+      const form = setupDraftOf(value);
+      setDraft(form);
+      setOpened(form);
+    }
   }, [value, draft]);
   if (!session && !isPending) return <Redirect href="/" />;
   if (!value || !draft)
@@ -116,23 +122,35 @@ export default function BotSetupScreen() {
     );
 
   const editable = maySetUp(value);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(setupDraftOf(value));
+  const dirty =
+    JSON.stringify(draft) !== JSON.stringify(opened ?? setupDraftOf(value));
+  // Whether this OpenBot takes a change naming only what changes (`botUpdate`).
+  const partial = context.offers?.partialBotChanges === true;
   const isolation = isolationRow(value, context.offers);
   const fields = FIELDS.filter(({ field }) => draft[field] !== undefined);
 
   const save = () => {
-    const { errors: found, request } = setupRequest(value, draft);
+    const { errors: found, request } = setupRequest(value, draft, {
+      ...(opened ? { opened } : {}),
+      partial,
+    });
     setErrors(found);
     if (!request) return;
     void action.run("save", async () => {
       const saved = await updateBot(ORGANIZATION_ID, botId, request);
-      setDraft(setupDraftOf(saved.bot));
+      const form = setupDraftOf(saved.bot);
+      setDraft(form);
+      setOpened(form);
       await bot.refresh();
     });
   };
   const setIsolated = (isolated: boolean) =>
     void action.run("isolated", async () => {
-      await updateBot(ORGANIZATION_ID, botId, botUpdate(value, { isolated }));
+      await updateBot(
+        ORGANIZATION_ID,
+        botId,
+        botUpdate(value, { isolated }, partial),
+      );
       await bot.refresh();
     });
 
@@ -145,7 +163,7 @@ export default function BotSetupScreen() {
         await updateBot(
           ORGANIZATION_ID,
           botId,
-          botUpdate(value, { defaultModel: null }),
+          botUpdate(value, { defaultModel: null }, partial),
         );
         await bot.refresh();
       });
@@ -159,7 +177,7 @@ export default function BotSetupScreen() {
       await updateBot(
         ORGANIZATION_ID,
         botId,
-        botUpdate(value, { defaultModel: picked.saved }),
+        botUpdate(value, { defaultModel: picked.saved }, partial),
       );
       await bot.refresh();
     });
