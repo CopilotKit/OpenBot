@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
 import { IconLock } from "@/components/icons";
@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { onPrivateSignInAsked } from "@/lib/passwords/form-asked";
 import { readSignIn, requestSignIn } from "@/lib/passwords/mutations";
 import {
   FINAL_SIGN_IN,
@@ -195,6 +196,16 @@ function SignInCard({
    */
   const ended = held && lookup && isFetchedAfterMount && !requestId;
   const waiting = running && !ended;
+  // Back to the private sign-in from the Bot's browser: this card's form opens again, at the step it left.
+  const asked = waiting ? requestId : undefined;
+  useEffect(() => {
+    if (!asked) return;
+    return onPrivateSignInAsked((id) => {
+      if (id !== asked) return false;
+      setOpen(true);
+      return true;
+    });
+  }, [asked]);
   return (
     <div className="flex flex-col gap-2">
       <ToolLine

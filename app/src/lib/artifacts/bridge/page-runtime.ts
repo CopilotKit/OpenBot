@@ -1,5 +1,6 @@
 import type { OpenBotPage } from "@openbot/shared/artifacts/page-runtime";
 import { createOpenBotPage } from "@openbot/shared/artifacts/page-runtime";
+import { installPresenting } from "./page-presenting";
 import { installPageStorage } from "./page-storage";
 import {
   BRIDGE_PROTOCOL,
@@ -14,7 +15,8 @@ import {
 /*
  * THE BRIDGE'S PAGE RUNTIME: the first script of every artifact page OpenBot serves, bundled on
  * its own into the artifacts kit's runtime.js. It imports nothing but the constants in wire.ts, the
- * in-memory storage a sandboxed page is given (page-storage.ts), and the page side of the person's
+ * in-memory storage a sandboxed page is given (page-storage.ts), the full screen a page's own Present
+ * asks for (page-presenting.ts), and the page side of the person's
  * capabilities (shared/artifacts/page-runtime.ts, plain TypeScript with no imports of its own), and
  * runs as it loads.
  *
@@ -217,6 +219,8 @@ export function install(): void {
 
   // Before any of the page's own scripts: the storage the sandbox refuses it, held in memory.
   installPageStorage();
+  // Before them too, so it hears whether the page asks for full screen itself.
+  installPresenting();
 
   let port: MessagePort | null = null;
   const queue: Outgoing[] = [];
