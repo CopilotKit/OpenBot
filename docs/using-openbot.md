@@ -150,10 +150,18 @@ worked. Tick **Save to Vault** to keep it, and next time choose it under **Use a
 Some sites sign you in with Google or your company's single sign-on. The Bot hands those to you by
 itself, and you can take any sign-in over:
 
-1. Press **Take over to sign in**.
-2. Press **Open the Bot's browser**. In a conversation it opens beside it, so you don't leave.
-3. Press **Take control**, and sign in there yourself.
-4. Press **I've signed in**, or **Hand back** in the Bot's browser. The Bot carries on.
+1. Press **Take over to sign in**. The Bot's browser opens full size, with you in control. In a
+   conversation you don't leave it.
+2. Sign in there yourself.
+3. Press **I've signed in** in the Bot's browser. The Bot carries on.
+
+A sign-in the Bot handed you by itself shows **Open the Bot's browser** instead: press it, and
+carry on from step 2.
+
+Changed your mind? Press **Back to private sign-in**, under the Bot's browser's address bar or in
+the private sign-in. The Bot's browser goes back to the Bot, and you're back on the private sign-in
+at the step you left: your login, the verification code, or the approval. The Bot keeps waiting, so
+nothing is lost.
 
 ### The sites a Bot stays signed in to
 

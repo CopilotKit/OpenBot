@@ -150,7 +150,9 @@ async function open(
   engine: string,
   theme: "light" | "dark",
   width: keyof typeof WIDTHS,
-  state: "login" | "taken" | "refused" | "fresh" | "ended",
+  state: "login" | "taken" | "refused" | "fresh" | "ended" | "back",
+  /** A phone's touch screen: taps, not a mouse. */
+  touch = false,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -158,6 +160,7 @@ async function open(
     viewport: WIDTHS[width],
     colorScheme: theme,
     reducedMotion: "reduce",
+    ...(touch ? { hasTouch: true, isMobile: true, deviceScaleFactor: 3 } : {}),
   });
   page.on("pageerror", (error) => console.error(error));
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
@@ -349,6 +352,82 @@ describe.skipIf(!asked)("A private sign-in handed to the person", () => {
             }
             await style(page);
             await shoot(page, "fresh-refused", name);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        /*
+         * THE WAY BACK FROM A TAKE-OVER. Taking over was a one-way door: once pressed, the person
+         * could only sign in by hand or cancel. Here they take over, go back, and sign in on the
+         * private form after all, on a phone's touch screen with taps and on a desktop with a mouse.
+         */
+        test(`a take-over goes back to the private sign-in, which then signs in, in ${name}`, async () => {
+          const touch = width === "phone";
+          const page = await open(engine, theme, width, "back", touch);
+          const press = (target: ReturnType<Page["getByRole"]>) =>
+            touch ? target.tap() : target.click();
+          const presses = () =>
+            page.evaluate(
+              () =>
+                (window as unknown as { signInPresses: string[] })
+                  .signInPresses,
+            );
+          try {
+            const openForm = page.getByRole("button", {
+              name: "Open private sign-in",
+            });
+            await openForm.waitFor({ timeout: 15_000 });
+            await style(page);
+            await press(openForm);
+            const dialog = page.getByRole("dialog");
+            await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+            await style(page);
+            await press(
+              dialog.getByRole("button", { name: "Take over to sign in" }),
+            );
+
+            // One press into the Bot's browser (#3444); the way back is on that screen, beside why they hold it.
+            const screen = await driving(page, name, "back-taken-over");
+            const back = screen.getByRole("button", {
+              name: "Back to private sign-in",
+            });
+            expect(await back.isVisible()).toBe(true);
+            expect(
+              await screen
+                .getByRole("button", { name: "I've signed in" })
+                .isVisible(),
+            ).toBe(true);
+            expect(await sideways(page)).toBe(false);
+
+            // Back: the screen closes, and the private sign-in opens again at the login.
+            await press(back);
+            await screen.waitFor({ state: "hidden", timeout: 10_000 });
+            await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+            await style(page);
+            await shoot(page, "back-form-again", name);
+            expect(
+              await dialog
+                .getByRole("button", { name: "I've signed in" })
+                .count(),
+            ).toBe(0);
+            expect(await sideways(page)).toBe(false);
+
+            await dialog
+              .getByRole("textbox", { name: "Username or email" })
+              .fill("me@example.com");
+            await dialog.getByLabel("Password").fill("the-password");
+            await press(dialog.getByRole("button", { name: /^Sign in$/ }));
+            await page
+              .getByLabel("Password")
+              .waitFor({ state: "detached", timeout: 10_000 });
+            await style(page);
+            await shoot(page, "back-signed-in", name);
+            expect(await presses()).toEqual([
+              "take-over",
+              "back-to-form",
+              "submit",
+            ]);
           } finally {
             await page.close();
           }

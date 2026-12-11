@@ -1,7 +1,8 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
 import { COMPUTER_START_WAIT_MS } from "@openbot/shared/computer-start";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import {
   type CSSProperties,
   type ReactNode,
@@ -53,8 +54,11 @@ import {
   startComputer,
 } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { useOffersSignInBackToForm } from "@/lib/deployment/queries";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
+import { askForPrivateSignIn } from "@/lib/passwords/form-asked";
+import { backToSignInFormMutationOptions } from "@/lib/passwords/mutations";
 import { passwordKeys } from "@/lib/passwords/queries";
 import { queryClient } from "@/query-client";
 import { ChannelAvatar } from "../channels/avatar";
@@ -1075,6 +1079,39 @@ export function ComputerView({
   const wheelHere = driving && !settled;
   /** The sign-in the person holds the wheel for, whose hand-back is "I've signed in" (`useSignInAtWheel`). */
   const signInAtWheel = useSignInAtWheel(control, wheelHere);
+  /*
+   * THE WAY BACK, WHERE THE PERSON IS. A take-over is one press into this screen, so the private sign-in it came from
+   * is a dialog they have left. Going back is said here, beside why they hold the wheel: the sign-in returns to the
+   * step it was taken from, the server takes the browser back for the Bot, this screen closes, and the private
+   * sign-in opens again (the conversation's card, or the sign-in's own page). Only where the server offers it.
+   */
+  const offersBackToForm = useOffersSignInBackToForm();
+  const goingBack = useMutation(backToSignInFormMutationOptions(queryClient));
+  const router = useRouter({ warn: false });
+  const backToForm =
+    signInAtWheel && offersBackToForm ? (
+      <Button
+        className="h-auto px-0 align-baseline"
+        size="sm"
+        variant="link"
+        disabled={goingBack.isPending}
+        onClick={() => {
+          const id = signInAtWheel.id;
+          goingBack.mutate(id, {
+            onSuccess: () => {
+              setExpanded(false);
+              if (!askForPrivateSignIn(id))
+                void router?.navigate({
+                  to: "/sign-in/$requestId",
+                  params: { requestId: id },
+                });
+            },
+          });
+        }}
+      >
+        {goingBack.isPending ? "Going back…" : "Back to private sign-in"}
+      </Button>
+    ) : null;
   /** What the Bot asked for the wheel for, when it asked, and that the page wants a passkey once it does. */
   const reason = waitingReason(control);
   /** The page in front of the person holding the wheel asked for a passkey: the way through, said where they are. */
@@ -1235,8 +1272,16 @@ export function ComputerView({
    * after "Click and type on t…".
    */
   const wheelNotice = control?.transitioning ? null : driving ? (
-    drivingReason ? (
-      <span className="text-muted-foreground">{drivingReason}</span>
+    drivingReason || backToForm ? (
+      <span className="text-muted-foreground">
+        {drivingReason}
+        {backToForm ? (
+          <>
+            {drivingReason ? " " : null}
+            {backToForm}
+          </>
+        ) : null}
+      </span>
     ) : null
   ) : someoneElse ? (
     <span className="text-muted-foreground">Someone else has control.</span>
