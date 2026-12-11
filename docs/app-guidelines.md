@@ -408,10 +408,10 @@ changes, for every screen at once, in a change agreed first.
    with its name alone. Under the pointer a row that opens something takes `muted`. A setting's
    row carries its icon: a 20px glyph on a 44px tile of `secondary` (`ItemMedia variant="icon"`).
    A row in a list of things, such as skills, keys or people, has none, unless the icon tells the
-   rows apart: an app's mark, a file's kind, an avatar. A list with nothing in it is the same
-   card with no fill (`PageEmpty`): the hairline where the rows will be, the kind's icon on the
-   tile, what is missing as its name, how the first one arrives as its line, and the button that
-   adds it at the end. A section's title heads its cards
+   rows apart: an app's mark, a file's kind, an avatar. A list with nothing in it is the
+   row without its card (`PageEmpty`): no fill and no hairline, the kind's icon on the tile at the
+   column's edge, what is missing as its name, how the first one arrives as its line, and the
+   button that adds it at the end. A section's title heads its cards
    (`PageSection`: `text-base`, semibold, `foreground`), 12px above them, with a count after it
    when it has one (`count`); sections are 36px apart. A page or a section says what it is for in
    one short sentence, 4px under its title. A longer explanation goes behind "Learn more"

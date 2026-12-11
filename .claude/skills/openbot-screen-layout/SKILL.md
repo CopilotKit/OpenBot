@@ -48,7 +48,7 @@ PageShell        the page: header (title, one-sentence description, action, back
   PageSection    a group of unrelated decisions under its 16px semibold title, 36px above it
     PageRows     the list: each row a card of its own, 8px from the next
       Item       one row, size="sm", a card (PageRows gives it variant="card"), <Separator /> between
-    PageEmpty    what a section says when it has nothing to list, a row-shaped card with no fill
+    PageEmpty    what a section says when it has nothing to list, the row without its card
 ```
 
 `PageShell` takes a `width`: `prose` (`max-w-3xl`, 768px) is the default, and every
@@ -88,9 +88,8 @@ A page with one section gives that section no `title`: the page title already na
 (`connections.index.tsx`). A count or filter that belongs to a search sits on the search's row, not
 on a line of its own.
 
-`PageEmpty` is a card the shape of the row that will be there, where the rows would be: the row's
-card with no fill, so the page shows through its hairline, with an `icon` for the kind of thing on
-the row's tile, a `title` ("No rules yet", "No matches", "Background research is off") as the row's
+`PageEmpty` is the row that will be there without its card, where the rows would be: no fill and
+no hairline, its tile at the column's edge, with an `icon` for the kind of thing on the row's tile, a `title` ("No rules yet", "No matches", "Background research is off") as the row's
 name, one sentence of description saying how the first one arrives as its line, and an `action` —
 the same Add button the page already has — at the row's end, when there is one to offer. Don't repeat "Add one with X" in the description when
 the action is right there. A search with no results uses `IconSearch` and "No matches".

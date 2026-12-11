@@ -359,14 +359,14 @@ export function PageCard({
 }
 
 /**
- * What a section says when it has nothing to list: a card the shape of the row that will be there,
- * as the design draws an empty list (its "Horizontal Card", Empty).
+ * What a section says when it has nothing to list: the row that will be there without its card, as
+ * the design draws an empty list (its Empty state, "No matches").
  *
- * It is the row's card with its fill left out: the hairline marks the place where rows will
- * appear, and the page shows through, so it never reads as a row someone can open. The icon, on
- * the row's 44px tile, says what kind of thing would be here, the title says that there is none,
- * the description says how one arrives, and `action` is the button that adds the first one, at
- * the row's end where a row keeps its control.
+ * It is the row's parts with the card left out: no fill, no hairline, its tile at the column's
+ * edge, so it never reads as a row someone can open. The icon, on the row's 44px tile, says what
+ * kind of thing would be here, the title says that there is none, the description says how one
+ * arrives, and `action` is the button that adds the first one, at the row's end where a row keeps
+ * its control.
  *
  * Only the description is required. A section that is empty for a reason rather than because
  * nothing was added yet (a feature turned off, a search with no match) can say just that. Its
@@ -386,7 +386,8 @@ export function PageEmpty({
   return (
     <Item
       className={cn(
-        "mt-3 bg-transparent",
+        // The card's look without the card: no fill, no hairline, no inset.
+        "mt-3 border-0 bg-transparent p-0",
         /*
          * Its words keep at least 192px, so on a phone the button goes under them, at the card's
          * left, rather than leaving them a column a few words wide.
