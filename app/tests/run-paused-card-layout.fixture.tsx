@@ -26,7 +26,7 @@ import { queryClient } from "@/query-client";
 const params = new URLSearchParams(location.search);
 const width = Number(params.get("width") ?? 420);
 
-window.fetch = (async () => Response.json({})) as typeof fetch;
+window.fetch = (async () => Response.json({})) as unknown as typeof fetch;
 setCurrentOrganization("default");
 
 const PROGRESSING: RunPausedArgs = {
@@ -167,11 +167,14 @@ function Page() {
       />
       <Row
         approval={
+          // Executing with nothing to answer with, as the app draws a decision it can't answer yet.
           <ApprovalCard
-            args={APPROVAL}
-            respond={undefined}
-            result={undefined}
-            status="executing"
+            {...({
+              args: APPROVAL,
+              respond: undefined,
+              result: undefined,
+              status: "executing",
+            } as unknown as Parameters<typeof ApprovalCard>[0])}
           />
         }
         paused={<RunPausedCard args={PROGRESSING} sending />}

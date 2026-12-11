@@ -197,7 +197,8 @@ export function RunPausedCard({ args, arriving, answer, asked }: DecisionArgs) {
             })
       }
     >
-      {summary ? <Text className="text-sm leading-5">{summary}</Text> : null}
+      {/* At the approval card's size: its summary is a Bot's markdown, and so is what this one found. */}
+      {summary ? <BotMarkdown text={summary} /> : null}
       {found ? (
         <View
           accessibilityLabel="What it found"
