@@ -1398,7 +1398,7 @@ jobs:
     name: startup (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.startup == 'true' && needs.changes.outputs.draft != 'true'
-    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') }}
+    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || 'macos-latest' }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read
@@ -1407,10 +1407,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The legs keep GitHub's names, which the budgets and the flaky-test watch read. This
-        # repository's runs take Depot's macOS 26 and Windows Server 2025 (the images GitHub's
-        # macos-latest and windows-latest name today), clear of GitHub's five-macOS-job cap; a
-        # fork's run keeps GitHub's own.
+        # The legs keep GitHub's names, which the budgets and the flaky-test watch read. Windows
+        # takes Depot's Windows Server 2025 in this repository's runs. macOS takes GitHub's own
+        # pool: Depot's macOS ran one job at a time on Dec 11 and the Desktop builds and signing
+        # need it, so this one-minute leg held every main run and every verify for up to 45 minutes.
         os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
