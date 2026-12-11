@@ -13,7 +13,7 @@
  * and deletes the branch. No check within five minutes fails the run.
  *
  * Usage: `bun scripts/bot-pr-canary.ts`. Env: GH_TOKEN (the App's token: contents and pull requests
- * write), READ_TOKEN (this run's GITHUB_TOKEN: actions write, checks read), GITHUB_REPOSITORY,
+ * write), READ_TOKEN (this run's GITHUB_TOKEN: actions write, checks and pull requests read), GITHUB_REPOSITORY,
  * GITHUB_RUN_ID.
  */
 import { appendFileSync } from "node:fs";
