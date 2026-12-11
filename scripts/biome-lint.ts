@@ -16,6 +16,8 @@
  * the JSON reporter is marked experimental) to a temporary file, counted.
  *
  *   bun scripts/biome-lint.ts [path ...]   (default: .)
+ *
+ * ci-reads: ** (Biome lints every file biome.json includes)
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
