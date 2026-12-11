@@ -187,10 +187,14 @@ async function main() {
           ),
         ) as CanaryRun[];
         polls.push(runs);
+        // Force: a plain cancel leaves a run's always() jobs going (CI's push budget ran on through
+        // four minutes of cancels, 11 Dec 2026). Force-cancel "bypasses conditions that would
+        // otherwise cause a workflow execution to continue", as supersede.yml does
+        // (https://docs.github.com/en/rest/actions/workflow-runs#force-cancel-a-workflow-run).
         for (const id of stillGoing(runs))
           try {
             gh(
-              ["api", "-X", "POST", `${repo}/actions/runs/${id}/cancel`],
+              ["api", "-X", "POST", `${repo}/actions/runs/${id}/force-cancel`],
               read,
             );
           } catch {
@@ -209,8 +213,10 @@ async function main() {
       );
     }
   }
+  const measured =
+    seconds >= 0 ? ` "${CHECK}" started ${seconds}s after ${url} opened.` : "";
   const line = problem
-    ? `::error title=Bot pull request canary::${problem}`
+    ? `::error title=Bot pull request canary::${problem}${measured}`
     : `A pull request opened with the CI App's token started "${CHECK}" ${seconds}s after it opened (${url}).`;
   console.log(line);
   if (process.env.GITHUB_STEP_SUMMARY)
