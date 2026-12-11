@@ -406,7 +406,9 @@ function LevelMark({ level }: { level: keyof typeof LEVEL_WORDS }) {
 function fileOf(url: string): string {
   try {
     const parsed = new URL(url);
-    return parsed.pathname.split("/").filter(Boolean).at(-1) || parsed.host;
+    // The page's own script, at an address ending in a folder, is "(index)", as Chrome's console names it.
+    if (parsed.pathname.endsWith("/")) return "(index)";
+    return parsed.pathname.split("/").at(-1) || parsed.host;
   } catch {
     return url;
   }

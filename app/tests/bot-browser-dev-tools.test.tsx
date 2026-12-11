@@ -354,6 +354,9 @@ test("the console reads the tab shown while the Bot drives, follows it from the 
     at: "2026-12-11T17:02:56.000Z",
     level: "info",
     text: "Retrying",
+    // The page's own script, whose address is a folder: named as Chrome's console names it.
+    url: "https://app.example.com/",
+    line: 16,
   });
   await nextRead();
   await waitFor(() =>
@@ -363,6 +366,10 @@ test("the console reads the tab shown while the Bot drives, follows it from the 
         .map((item) => item.getAttribute("data-level")),
     ).toEqual(["info"]),
   );
+  const [retrying] = within(
+    panel.getByRole("list", { name: "Console messages" }),
+  ).getAllByRole("listitem");
+  expect(retrying?.textContent).toContain("(index):16");
 });
 
 test("the network tab marks the failed request, filters to failures, opens its headers and body, and follows a pending request to its answer", async () => {
