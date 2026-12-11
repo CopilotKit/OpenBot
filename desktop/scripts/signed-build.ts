@@ -186,6 +186,8 @@ export function planSignedBuild(options: {
   windowsSigning?: boolean;
   /** Where warnings go. Default: stderr. */
   log?: (line: string) => void;
+  /** Waits between tries of a gh call, in seconds. Default: sleeps. */
+  wait?: (seconds: number) => void;
 }): Plan {
   const { desktop, platform, arch, overlay, repository, workDir, run } =
     options;
@@ -241,6 +243,7 @@ export function planSignedBuild(options: {
         "--clobber",
       ],
       desktop,
+      options.wait,
     );
     const manifestPath = join(workDir, "container-images.json");
     const manifest = readJson(manifestPath);
