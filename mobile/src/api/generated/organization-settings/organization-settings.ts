@@ -10,6 +10,7 @@ import type {
   InactiveComputersStopped,
   ListComputerActionsParams,
   ModelUsage,
+  OpenBotUpdate,
   OrganizationSettings,
   SetupChecklist,
   UpdateAppsSettingRequest,
@@ -393,6 +394,24 @@ export const checkSetup = async (
   return apiRequest<SetupChecklist>(getCheckSetupUrl(organizationId), {
     ...options,
     method: "POST",
+  });
+};
+
+export const getGetOpenBotUpdateUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/openbot-update`;
+};
+
+/**
+ * Return the release this OpenBot runs beside the newest one published, and whether this release has a security problem, so its administrators know to update it. An OpenBot a company runs itself can't update itself, so it tells them. It looks once a day, from the server and never from a browser, and sends nothing about itself: it reads the newest release from the repository it was built from, and the signed security floor of OpenBot by CopilotKit. The answer is kept between looks, so asking costs nothing. An OpenBot is updated as a whole, so this is answered only in the organization `default`, and only to its administrators. Where it doesn't look (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn't a release, an installation whose check was turned off with OPENBOT_UPDATE_CHECK=off, and any organization but `default`) it answers 404 with the code UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show. getDeployment's openbotUpdates says beforehand whether it looks.
+ * @summary Read whether a newer OpenBot is out
+ */
+export const getOpenBotUpdate = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OpenBotUpdate> => {
+  return apiRequest<OpenBotUpdate>(getGetOpenBotUpdateUrl(organizationId), {
+    ...options,
+    method: "GET",
   });
 };
 
