@@ -29,6 +29,8 @@
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fetchWithRetry } from "./fetch-retry";
+import { GH } from "./gh";
 
 /** Files every image's build reads besides its Dockerfile's sources. */
 export const ALWAYS_INPUTS = [".dockerignore", ".github/workflows/images.yml"];
@@ -247,7 +249,7 @@ async function registryToken(
     ? { Authorization: `Basic ${btoa(`token:${token}`)}` }
     : {};
   for (const auth of token ? [headers, {}] : [{}]) {
-    const response = await fetch(
+    const response = await fetchWithRetry(
       `https://${host}/token?scope=repository:${name}:pull&service=${host}`,
       { headers: auth },
     );
@@ -265,12 +267,15 @@ export async function readIndex(
   const [host, ...rest] = repository.split("/");
   const name = rest.join("/");
   const token = await registryToken(host, name);
-  const response = await fetch(`https://${host}/v2/${name}/manifests/${tag}`, {
-    headers: {
-      Accept: ACCEPT,
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  const response = await fetchWithRetry(
+    `https://${host}/v2/${name}/manifests/${tag}`,
+    {
+      headers: {
+        Accept: ACCEPT,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
     },
-  });
+  );
   if (response.status === 404) return null;
   if (!response.ok)
     throw new Error(
@@ -320,7 +325,7 @@ async function verifyNow(
 ): Promise<Verified[]> {
   const run = Bun.spawn(
     [
-      "gh",
+      ...GH,
       "attestation",
       "verify",
       `oci://${image}@${digest}`,

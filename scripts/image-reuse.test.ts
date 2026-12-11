@@ -7,7 +7,7 @@
  * attestation (agent-crewai v1.2.16, as `gh attestation verify --format json` gave them); the
  * workflow's wiring is evaluated with GitHub's own expression evaluator.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   mkdtempSync,
   readFileSync,
@@ -27,6 +27,9 @@ import {
   sameInputs,
   type Verified,
 } from "./image-reuse";
+
+// It runs git (a real repository): 5x its slowest test, at least 15 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const IMAGES = JSON.parse(
