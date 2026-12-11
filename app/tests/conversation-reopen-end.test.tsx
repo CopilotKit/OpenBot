@@ -256,6 +256,32 @@ const LONG_STORED: unknown[] = [
   { id: "a-last", role: "assistant", content: NEWEST },
 ];
 
+const BRIEF_THREAD = "brief-thread";
+
+/** The brief: an answer far taller than the view, which the person may not have read yet. */
+const BRIEF_ANSWER = "brief-answer";
+const BRIEF_STORED: unknown[] = [
+  { id: "brief-asked-1", role: "user", content: "Anything I should know?" },
+  { id: "brief-said-1", role: "assistant", content: "All quiet so far." },
+  { id: "brief-asked-2", role: "user", content: "What needs me today?" },
+  {
+    id: BRIEF_ANSWER,
+    role: "assistant",
+    content: [
+      "Here is your morning brief.",
+      ...Array.from(
+        { length: 14 },
+        (_, index) =>
+          `**${index + 1}. Item ${index + 1}.** The team moved the review to Thursday, two people are waiting on your answer about the budget, and the draft for the customer call is ready for you to read before noon so it can go out today.`,
+      ),
+      "That is everything for this morning.",
+    ].join("\n\n"),
+  },
+];
+
+/** What the brief's conversation does: see the tests that open it. */
+const brief = { unread: false, lagOnce: false, live: false };
+
 const SHORT_STORED: unknown[] = [
   { id: "notes-asked", role: "user", content: "Notes from the meeting?" },
   {
@@ -309,15 +335,25 @@ const PHONE_TURN: unknown[] = [
 const longThread = { phone: false, lagOnce: false };
 
 function storedMessages(threadId: string): unknown[] {
+  if (threadId === BRIEF_THREAD) return BRIEF_STORED;
   if (threadId !== LONG_THREAD) return SHORT_STORED;
   return longThread.phone ? [...LONG_STORED, ...PHONE_TURN] : LONG_STORED;
 }
 
-/** What a read of a thread is answered with now: see `longThread.lagOnce`. */
+/** What a read of a thread is answered with now: see `longThread.lagOnce` and `brief.lagOnce`. */
 function readMessages(threadId: string): { id: string; role: string }[] {
   const messages = storedMessages(threadId) as { id: string; role: string }[];
-  if (threadId !== LONG_THREAD || !longThread.lagOnce) return messages;
-  longThread.lagOnce = false;
+  // An answer still being written is not stored yet: the join streams it.
+  if (threadId === BRIEF_THREAD && brief.live)
+    return messages.filter((message) => message.id !== BRIEF_ANSWER);
+  const lags =
+    threadId === LONG_THREAD
+      ? longThread
+      : threadId === BRIEF_THREAD
+        ? brief
+        : null;
+  if (lags === null || !lags.lagOnce) return messages;
+  lags.lagOnce = false;
   return messages.slice(
     0,
     messages.findLastIndex((message) => message.role === "user"),
@@ -436,13 +472,15 @@ async function replay(
             role: "assistant",
           }),
         );
-        send(
-          "ag_ui_event",
-          event(runId, {
-            type: "TEXT_MESSAGE_CONTENT",
-            messageId: message.id,
-            delta: message.content,
-          }),
+        await sayWords(message, threadId, (delta) =>
+          send(
+            "ag_ui_event",
+            event(runId, {
+              type: "TEXT_MESSAGE_CONTENT",
+              messageId: message.id,
+              delta,
+            }),
+          ),
         );
         send(
           "ag_ui_event",
@@ -455,6 +493,30 @@ async function replay(
   }
   send("replay_complete", { latestEventId: `${threadId}-${seq}` });
   send("stream_idle", { latestEventId: `${threadId}-${seq}` });
+}
+
+/**
+ * How long between the pieces of an answer still being written as the conversation opens: inside
+ * the join's own deadline (`JOIN_DEADLINE_MS` in channel-chat.tsx), so the join streams it all.
+ */
+const LIVE_PART_MS = 50;
+
+/**
+ * An answer's words as the gateway streams them: whole, or, for the brief still being written as
+ * the conversation opens (`brief.live`), a paragraph at a time.
+ */
+async function sayWords(
+  message: Stored,
+  threadId: string,
+  say: (delta: string) => void,
+) {
+  if (!message.content) return;
+  if (!(threadId === BRIEF_THREAD && brief.live && message.id === BRIEF_ANSWER))
+    return say(message.content);
+  for (const part of message.content.split(/(?<=\n\n)/)) {
+    say(part);
+    await sleep(LIVE_PART_MS);
+  }
 }
 
 const BOT = {
@@ -472,12 +534,21 @@ const BOT = {
 const BOTS = [
   { ...BOT, id: "plan-bot", name: "Plan Bot" },
   { ...BOT, id: "notes-bot", name: "Notes Bot" },
+  { ...BOT, id: "brief-bot", name: "Brief Bot" },
 ];
 
 const threadOfBot = (botId: string) =>
-  botId === "plan-bot" ? LONG_THREAD : SHORT_THREAD;
+  botId === "plan-bot"
+    ? LONG_THREAD
+    : botId === "brief-bot"
+      ? BRIEF_THREAD
+      : SHORT_THREAD;
 const threadOfConversation = (conversationId: string) =>
-  conversationId === "long-conversation" ? LONG_THREAD : SHORT_THREAD;
+  conversationId === "long-conversation"
+    ? LONG_THREAD
+    : conversationId === "brief-conversation"
+      ? BRIEF_THREAD
+      : SHORT_THREAD;
 
 let port = 0;
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -571,7 +642,7 @@ function answer(
         ssoRequired: false,
       },
     };
-  if (/\/conversations\/[^/]+\/(activity|signal-busy)$/.test(path))
+  if (/\/conversations\/[^/]+\/(activity|signal-busy|mark-read)$/.test(path))
     return { status: 204 };
   if (/\/conversations\/[^/]+\/voice-sessions$/.test(path))
     return { json: { sessions: [], nextCursor: null } };
@@ -673,8 +744,11 @@ let script: string;
 /** The app's stylesheet for every class the conversations draw, served in the page from the start. */
 let css = "";
 
+/** The theme the next page opens in. */
+let theme: "light" | "dark" = "light";
+
 function html(): string {
-  return `<!doctype html><html lang="en" class="light" style="color-scheme: light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div><script>window.newest = ${JSON.stringify(NEWEST)};</script><script type="module" src="/conversation.js"></script></body></html>`;
+  return `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div><script>window.newest = ${JSON.stringify(NEWEST)}; window.briefUnread = ${brief.unread};</script><script type="module" src="/conversation.js"></script></body></html>`;
 }
 
 async function reply(request: Request, url: URL): Promise<Response> {
@@ -809,6 +883,12 @@ beforeAll(async () => {
       .waitFor({ timeout: 20_000 });
     await switchTo(page, "Quarter review");
     await page.getByText(NEWEST).waitFor({ timeout: 20_000 });
+    await switchTo(page, "Morning brief");
+    await page
+      .locator(`[data-message-id="${BRIEF_ANSWER}"]`)
+      .waitFor({ timeout: 20_000 });
+    await switchTo(page, "Quarter review");
+    await page.getByText(NEWEST).waitFor({ timeout: 20_000 });
     await sleep(PICTURE_MS * 2);
     const classes = await page.evaluate(() => [
       ...((window as { classesSeen?: Set<string> }).classesSeen ?? []),
@@ -824,12 +904,14 @@ afterAll(async () => {
   server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
 
-async function open(engine: string, conversation: string): Promise<Page> {
+async function open(
+  engine: string,
+  conversation: string,
+  viewport = { width: 1280, height: 800 },
+): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
-  const page = await browser.newPage({
-    viewport: { width: 1280, height: 800 },
-  });
+  const page = await browser.newPage({ viewport, colorScheme: theme });
   page.on("pageerror", (error) => console.error(error));
   await page.addInitScript(TIMELINE);
   await page.goto(`${origin()}/channel/${conversation}`);
@@ -1110,6 +1192,201 @@ describe.skipIf(!asked)("a long conversation opened again", () => {
         await expectAtTheEnd(page, `back-phone-turn-${engine}`);
       } finally {
         longThread.phone = false;
+        await page.close();
+      }
+    }, 60_000);
+  }
+});
+
+/** Where the brief's answer starts below the top of the view, and what the view offers. */
+type AnswerPlace = {
+  /** The answer's first line, below the top of the view: negative when it is above it. */
+  top: number;
+  /** The view's own height, so `top` can be read against it. */
+  height: number;
+  /** Whether the scroll-to-end button is offered. */
+  button: boolean;
+  /** How far the view is from the end of the conversation. */
+  fromEnd: number;
+};
+
+function answerPlace(page: Page, id = BRIEF_ANSWER): Promise<AnswerPlace> {
+  return page.evaluate((wanted) => {
+    const view = document.querySelector<HTMLElement>(
+      "[data-slot=message-scroller-viewport]",
+    );
+    const row = view?.querySelector(`[data-message-id="${wanted}"]`);
+    if (!view || !row)
+      return { top: Number.NaN, height: 0, button: false, fromEnd: Number.NaN };
+    const button = document.querySelector(
+      "[data-slot=message-scroller-button]",
+    );
+    return {
+      top: Math.round(
+        row.getBoundingClientRect().top - view.getBoundingClientRect().top,
+      ),
+      height: view.clientHeight,
+      button: button?.getAttribute("data-active") === "true",
+      fromEnd: Math.max(
+        0,
+        Math.round(view.scrollHeight - view.scrollTop - view.clientHeight),
+      ),
+    };
+  }, id);
+}
+
+/** The answer's place once the view has held still for half a second. */
+async function restingAnswer(page: Page): Promise<AnswerPlace> {
+  let last = "";
+  let same = 0;
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const place = await answerPlace(page);
+    const now = JSON.stringify(place);
+    same = now === last ? same + 1 : 0;
+    last = now;
+    if (same >= 5 || Date.now() > deadline) return place;
+    await sleep(100);
+  }
+}
+
+/** Opened on the answer's start: its first line at the top of the view, the way to the end offered. */
+function expectOnTheAnswersStart(place: AnswerPlace) {
+  expect(place.top).toBeGreaterThanOrEqual(0);
+  // Within the transcript's own top padding and a line of the turn before it.
+  expect(place.top).toBeLessThanOrEqual(80);
+  expect(place.fromEnd).toBeGreaterThan(0);
+  expect(place.button).toBe(true);
+}
+
+const SIZES = [
+  { width: 1440, height: 900 },
+  { width: 480, height: 900 },
+] as const;
+
+/**
+ * WHERE A CONVERSATION OPENS WHEN A BOT HAS SAID SOMETHING THE PERSON HASN'T READ.
+ *
+ * Reported on the Chief of Staff's chat: it opened at the bottom of its morning brief, a card taller
+ * than the window, with the brief's opening lines above the fold. A conversation with a Bot's new
+ * answer now opens where that answer starts, as Teams opens a chat on the last message read and
+ * Slack offers to start where you left off, with the scroll-to-end button there to take the person
+ * to the newest line, as Teams' jump to newest does; one with
+ * nothing new still opens at its newest message (the tests above, and the read one here). The same
+ * for every Bot: it is the conversation's own transcript and the conversation's last-read time, not
+ * anything a Bot sends.
+ *
+ * The conversation is opened as the route opens it, marking it read as it does, so the place is
+ * decided from what was unread before the mark, not after.
+ */
+describe.skipIf(!asked)("a conversation with an answer not read yet", () => {
+  for (const engine of engines) {
+    for (const size of SIZES)
+      for (const pageTheme of ["light", "dark"] as const)
+        test(`opens where the unread answer starts, in ${engine}, ${pageTheme}, at ${size.width}px`, async () => {
+          Object.assign(brief, { unread: true, lagOnce: false, live: false });
+          theme = pageTheme;
+          const page = await open(engine, "brief-conversation", size);
+          try {
+            await page
+              .locator(`[data-message-id="${BRIEF_ANSWER}"]`)
+              .waitFor({ timeout: 20_000 });
+            await still(page);
+            const place = await restingAnswer(page);
+            await shoot(page, `unread-${engine}-${pageTheme}-${size.width}`);
+            expectOnTheAnswersStart(place);
+          } finally {
+            theme = "light";
+            await page.close();
+          }
+        }, 60_000);
+
+    test(`with nothing new, opens at its newest message as before, in ${engine}`, async () => {
+      Object.assign(brief, { unread: false, lagOnce: false, live: false });
+      const page = await open(engine, "brief-conversation", SIZES[0]);
+      try {
+        await page
+          .locator(`[data-message-id="${BRIEF_ANSWER}"]`)
+          .waitFor({ timeout: 20_000 });
+        await still(page);
+        const place = await restingAnswer(page);
+        await shoot(page, `read-${engine}`);
+        expect(place.fromEnd).toBeLessThanOrEqual(8);
+        expect(place.button).toBe(false);
+        // The answer is taller than the view, so at the end its start is above the top.
+        expect(place.top).toBeLessThan(0);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`opened from the sidebar, opens where the unread answer starts, and the scroll-to-end button goes to the newest line, in ${engine}`, async () => {
+      Object.assign(brief, { unread: true, lagOnce: false, live: false });
+      const page = await open(engine, "short-conversation", SIZES[0]);
+      try {
+        await page
+          .getByText("Here are the notes from today.")
+          .waitFor({ timeout: 20_000 });
+        await switchTo(page, "Morning brief");
+        await page
+          .locator(`[data-message-id="${BRIEF_ANSWER}"]`)
+          .waitFor({ timeout: 20_000 });
+        await still(page);
+        expectOnTheAnswersStart(await restingAnswer(page));
+        await page.locator("[data-slot=message-scroller-button]").click();
+        await still(page);
+        const atEnd = await restingAnswer(page);
+        expect(atEnd.fromEnd).toBeLessThanOrEqual(8);
+        expect(atEnd.button).toBe(false);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`opens where the unread answer starts when it arrives a moment after the conversation is drawn, in ${engine}`, async () => {
+      Object.assign(brief, { unread: true, lagOnce: true, live: false });
+      const page = await open(engine, "brief-conversation", SIZES[0]);
+      try {
+        await page
+          .locator(`[data-message-id="${BRIEF_ANSWER}"]`)
+          .waitFor({ timeout: 20_000 });
+        await sleep(READ_MS * 2);
+        await still(page);
+        const place = await restingAnswer(page);
+        await shoot(page, `unread-read-behind-${engine}`);
+        expectOnTheAnswersStart(place);
+      } finally {
+        brief.lagOnce = false;
+        await page.close();
+      }
+    }, 60_000);
+
+    /*
+     * Opened while the Bot is still writing the answer, as a Chief of Staff's first look or morning
+     * brief can be: it opens on the answer's start and stays there as the rest is written below,
+     * rather than following the newest line down past what the person is reading.
+     */
+    test(`opened while the answer is still being written, stays on its start as the rest comes in below, in ${engine}`, async () => {
+      Object.assign(brief, { unread: true, lagOnce: false, live: true });
+      const page = await open(engine, "brief-conversation", SIZES[0]);
+      try {
+        await page
+          .locator(`[data-message-id="${BRIEF_ANSWER}"]`)
+          .waitFor({ timeout: 20_000 });
+        // Written to its last paragraph.
+        await page
+          .getByText("That is everything for this morning.")
+          .waitFor({ timeout: 20_000 });
+        await still(page);
+        const place = await restingAnswer(page);
+        await shoot(page, `unread-live-${engine}`);
+        if (place.top < 0 || place.top > 80 || !place.button)
+          console.error(
+            `The view's timeline, live: ${JSON.stringify(place)} ${JSON.stringify(await page.evaluate(() => (window as unknown as { __tl: unknown }).__tl))}`,
+          );
+        expectOnTheAnswersStart(place);
+      } finally {
+        brief.live = false;
         await page.close();
       }
     }, 60_000);
