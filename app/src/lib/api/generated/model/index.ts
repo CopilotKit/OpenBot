@@ -449,7 +449,6 @@ export * from "./botDelegation";
 export * from "./botDelegationAgent";
 export * from "./botDelegationMode";
 export * from "./botEndpoint";
-export * from "./botFields";
 export * from "./botFilterParameter";
 export * from "./botForbiddenResponse";
 export * from "./botGrant";

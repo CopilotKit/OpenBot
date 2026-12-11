@@ -1119,7 +1119,6 @@ components:
     SharedAppsAfterChange: { $ref: './bots.yaml#/components/schemas/SharedAppsAfterChange' }
     UpdateBotResponse: { $ref: './bots.yaml#/components/schemas/UpdateBotResponse' }
     BotKey: { $ref: './bots.yaml#/components/schemas/BotKey' }
-    BotFields: { $ref: './bots.yaml#/components/schemas/BotFields' }
     CreateBotRequest: { $ref: './bots.yaml#/components/schemas/CreateBotRequest' }
     UpdateBotRequest: { $ref: './bots.yaml#/components/schemas/UpdateBotRequest' }
     AuditFilterText: { $ref: './audit-events.yaml#/components/schemas/AuditFilterText' }
