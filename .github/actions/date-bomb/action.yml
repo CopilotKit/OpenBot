@@ -65,3 +65,34 @@ runs:
       env:
         DAYS: ${{ inputs.days }}
       run: bun "$DATE_BOMB" run --days "$DAYS" --probe -- bun "$DATE_BOMB" probe
+    # The toolchains stay on the real clock (scripts/date-bomb.ts, REAL_CLOCK_COMMANDS): rustc hangs
+    # under the preload. Proven where cargo is installed: a Rust test with a date five days out is
+    # built by cargo, passes unmoved and fails moved (cargo test's exit 101), and never hangs.
+    - name: A Rust test builds on the real clock and runs on the moved one
+      shell: bash
+      env:
+        DAYS: ${{ inputs.days }}
+        CRATE: ${{ github.action_path }}/../../../scripts/date-bomb.fixtures/rust
+      run: |
+        set -uo pipefail
+        if ! command -v cargo >/dev/null; then
+          echo "No cargo on this runner: the Rust proof is skipped."
+          exit 0
+        fi
+        crate="$RUNNER_TEMP/date-bomb-rust"
+        mkdir -p "$crate"
+        cp "$CRATE/Cargo.toml" "$CRATE/lib.rs" "$crate/"
+        export DATE_BOMB_DUE_MS CARGO_TARGET_DIR="$crate/target"
+        DATE_BOMB_DUE_MS=$(bun -e 'console.log(Date.now() + 5 * 86_400_000)')
+        rust() { bun "$DATE_BOMB" run --days "$1" --label rust-proof --limit 5 -- cargo test --offline --manifest-path "$crate/Cargo.toml"; }
+        if ! rust 0; then
+          echo "::error title=Date bomb::The Rust proof failed with the clock unmoved."
+          exit 1
+        fi
+        rust "$DAYS"
+        status=$?
+        if [ "$status" -ne 101 ]; then
+          echo "::error title=Date bomb::The Rust proof at +$DAYS days exited $status, not cargo test's failure (101): the clock did not move, or a toolchain hung."
+          exit 1
+        fi
+        echo "The Rust proof built on the real clock, passed unmoved and failed at +$DAYS days, as it should."

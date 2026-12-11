@@ -1,0 +1,13 @@
+# Run by scripts/date-bomb.test.ts and .github/actions/date-bomb through `cargo test`: a crate of
+# its own with no dependencies, built offline, so a Rust leg is proven to build on the real clock
+# and to test on the moved one.
+[package]
+name = "date_bomb_fixture"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[workspace]
