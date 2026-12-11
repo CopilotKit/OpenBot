@@ -236,7 +236,7 @@ export async function open(options: {
   });
   page.on("pageerror", (error) => console.error(error));
   if (options.desktop) await page.addInitScript(installDesktopWindow);
-  const inter = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   const script = scripts[options.entry] as string;
   const html = (meta: string) =>
     `<!doctype html><html lang="en" class="${options.theme}" style="color-scheme: ${options.theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">${meta}</head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`;

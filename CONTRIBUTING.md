@@ -88,6 +88,8 @@ Every pull request meets the same gates, in this order:
 5. **Main's own run is the gate for what ships.** A pull request merges on its own run's
    `verify`; every push to `main` runs everything, and every release, publish, signing and deploy
    workflow first checks that CI is green at its exact commit (`.github/actions/main-green`).
+   Create release PR ships nothing, so it waits for none of that: it refuses only a commit whose CI
+   already went red, and Publish release holds the release to green CI on its tree.
 
 A pull request that changes only CI (workflows, CI scripts and their tests) may merge without the
 full CI run, but never without CI's own tests:
@@ -103,6 +105,13 @@ rather than keep a copy that drifts. To share a piece, list it there; `scripts/s
 then holds it to working from another repository (a workflow callable with its dispatch's inputs and
 checking nothing out, an action that runs only the scripts it brings) and to naming no other
 repository, secret or variable.
+
+Some repositories fetch a few of these files on their own, without the rest of this one (a sparse
+checkout of `main`). `.github/fetched-by-other-repos.json` lists each such fetch and the exact files
+it takes, so those repositories can read their list from it rather than keep a copy. A listed file may import, source or run
+only files listed in the same fetch: `scripts/fetched-by-other-repos.test.ts` copies each fetch's
+files alone into an empty folder and builds them there. Giving a listed file a new import means
+adding that file to its fetch in the same pull request.
 
 A CI-only change (workflows, CI scripts and their tests) never merges without CI's own tests: right
 before merging, rebase it on the current `main` and run `bun scripts/ci-of-ci.ts run` (tests, format,

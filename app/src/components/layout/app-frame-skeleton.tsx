@@ -1,6 +1,9 @@
 import { useRouterState } from "@tanstack/react-router";
 import type { JSX } from "react";
-import { SectionPanel } from "@/components/layout/section-panel";
+import {
+  INSET_BESIDE_PANEL,
+  SectionPanel,
+} from "@/components/layout/section-panel";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { Strip } from "@/components/layout/strip";
 import {
@@ -159,10 +162,7 @@ export function AppFrameSkeleton({
             )}
           </Strip>
           {panel ? (
-            <SectionPanel
-              className="group-data-[collapsible=icon]:hidden"
-              title={PANEL_TITLES[section]}
-            >
+            <SectionPanel title={PANEL_TITLES[section]}>
               <SidebarContent className="overflow-hidden">
                 <SidebarMenu>
                   {/* The classes are `ConversationsPanel`'s, with its search box's height. */}
@@ -180,7 +180,10 @@ export function AppFrameSkeleton({
           ) : null}
         </div>
       </Sidebar>
-      <SidebarInset aria-busy="true" className="min-h-0 overflow-hidden">
+      <SidebarInset
+        aria-busy="true"
+        className={cn("min-h-0 overflow-hidden", INSET_BESIDE_PANEL)}
+      >
         {line}
       </SidebarInset>
     </SidebarShell>

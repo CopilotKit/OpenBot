@@ -668,7 +668,7 @@ function wrapWebSocket(
   const nativeSend = proto.send;
   const wrappedSend = function (
     this: WebSocket,
-    data: string | ArrayBufferLike | Blob | ArrayBufferView,
+    data: Parameters<WebSocket["send"]>[0],
   ) {
     try {
       if (active() && typeof data === "string" && readers.has(this)) {

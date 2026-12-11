@@ -146,10 +146,20 @@ const setupWindow: Issue = {
   labels: ["ci-budget"],
 };
 
-/** The issues of the jobs these runs have over budget, already open. */
+/**
+ * The issues of the jobs these runs have over budget, already open. The test shards among them:
+ * these runs are from before each shard ran its files side by side, at about 6 minutes a shard
+ * against today's budget of 3.
+ */
 const overIssues: Issue[] = [
   webkit,
   setupWindow,
+  {
+    number: 3003,
+    title: "CI over budget: CI / tests (shard N of N)",
+    state: "open",
+    labels: ["ci-budget"],
+  },
   {
     number: 3002,
     title: "CI over budget: CI / (whole run on main)",
@@ -317,9 +327,9 @@ describe("a run on main", () => {
 
   test("a job newly over budget costs three requests, once: its issue is opened", () => {
     const { requests } = watch(newest, { issues: [record] });
-    // Three jobs newly over: for each, the ci-budget issues (to reopen one closed), the new issue,
-    // and the check for one opened at the same moment.
-    expect(requests).toHaveLength(4 + 3 * 3);
+    // Every job these runs have over budget is newly over: for each, the ci-budget issues (to
+    // reopen one closed), the new issue, and the check for one opened at the same moment.
+    expect(requests).toHaveLength(4 + overIssues.length * 3);
   });
 });
 

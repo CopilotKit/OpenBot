@@ -4,7 +4,7 @@
  * and a busy runner tipped scripts/ci-fast-path.test.ts over it at 5,003 ms.
  */
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allTimeoutProblems, timeoutProblems } from "./test-timeouts";
@@ -29,6 +29,34 @@ describe("a test file that starts processes sets its tests' time", () => {
   test("this repository's test files all do", () => {
     expect(allTimeoutProblems()).toEqual([]);
   }, 60_000);
+
+  // Another repository imports this file from its pinned OpenBot submodule and hands it its own test
+  // files (scripts/test-timeouts.ts, at the top): a file outside this tree is checked, and named.
+  test("another repository's test files, handed to it by path, are checked as this tree's are", () => {
+    const other = mkdtempSync(join(tmpdir(), "openbot-test-timeouts-other-"));
+    try {
+      const bad = join(other, "slow.test.ts");
+      writeFileSync(
+        bad,
+        `import { expect, test } from "bun:test";
+test("lists", () => {
+  expect(Bun.spawnSync(["git", "ls-files"]).exitCode).toBe(0);
+});`,
+      );
+      const good = join(other, "plain.test.ts");
+      writeFileSync(
+        good,
+        `import { expect, test } from "bun:test";
+test("adds", () => expect(1 + 1).toBe(2));`,
+      );
+      const problems = allTimeoutProblems([bad, good]);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain("slow.test.ts:");
+      expect(problems[0]).toContain("1 test(s) (line 2)");
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
 
   test("one that runs git on the 5-second default fails, and names its tests", () => {
     const why = check(`import { expect, test } from "bun:test";
@@ -134,6 +162,16 @@ test("renders", async () => { await open(); });`,
 export const open = () => chromium.launch({ headless: true, timeout: 5_000 });`,
       ),
     ).toContain("given 5000 ms to start");
+    // Its advice is the one that works on bun 1.4.3: a shared browser at the file's top level,
+    // never "launch once in beforeAll", where any test's timeout kills it (the test below).
+    const advice = check(
+      `import { setDefaultTimeout, test } from "bun:test";
+import { chromium } from "playwright";
+setDefaultTimeout(60_000);
+test("opens", async () => { await chromium.launch({ timeout: 5_000 }); });`,
+    );
+    expect(advice).toContain("at the file's top level");
+    expect(advice).not.toMatch(/launch once in beforeAll/i);
     expect(
       check(`import { setDefaultTimeout, test } from "bun:test";
 import { chromium } from "playwright";
@@ -162,5 +200,68 @@ test.skip("later", () => { Bun.spawnSync(["true"]); });`),
       check(`import { test } from "vitest";
 test("runs", () => { Bun.spawnSync(["true"]); });`),
     ).toBeUndefined();
+  });
+});
+
+/*
+ * What the rule says about a shared browser, checked against the bun that runs this file: a real
+ * `bun test` on a file that starts a child each way, lets an unrelated test time out, and reports
+ * which children still run. When bun stops killing beforeAll's children on another test's timeout
+ * (https://github.com/oven-sh/bun/issues/46373), the beforeAll case here fails, and the rule's
+ * advice to keep shared children out of beforeAll can be relaxed.
+ */
+describe("a child several tests share, when an unrelated test in the file times out", () => {
+  const FIXTURE = `import { afterAll, beforeAll, test } from "bun:test";
+import { spawn } from "node:child_process";
+const state = (child) => child.signalCode ?? (child.exitCode === null ? "running" : "exited");
+// At the file's top level: Bun.spawn, and node:child_process, which is how Playwright launches.
+const topLevel = Bun.spawn(["sleep", "60"]);
+const topLevelNode = spawn("sleep", ["60"]);
+let inBeforeAll;
+beforeAll(() => { inBeforeAll = Bun.spawn(["sleep", "60"]); });
+afterAll(() => { for (const child of [topLevel, topLevelNode, inBeforeAll]) child?.kill(); });
+test("an unrelated test runs past its timeout", async () => { await Bun.sleep(1_000); }, 50);
+test("who still runs", async () => {
+  await Bun.sleep(300);
+  console.log("STATES " + JSON.stringify({ topLevel: state(topLevel), topLevelNode: state(topLevelNode), inBeforeAll: state(inBeforeAll) }));
+});
+`;
+  let ran:
+    | Promise<{ output: string; states: Record<string, string> }>
+    | undefined;
+  const run = () => {
+    ran ??= (async () => {
+      const at = mkdtempSync(join(dir, "reap-"));
+      const file = join(at, "reap.test.ts");
+      writeFileSync(file, FIXTURE);
+      // Into files, not pipes: a child the fixture failed to stop would hold a pipe open.
+      const out = join(at, "out.txt");
+      const child = Bun.spawn([process.execPath, "test", file], {
+        cwd: at,
+        stdout: Bun.file(out),
+        stderr: Bun.file(join(at, "err.txt")),
+        env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+      });
+      await child.exited;
+      const output =
+        readFileSync(out, "utf8") + readFileSync(join(at, "err.txt"), "utf8");
+      const line = output.split("\n").find((l) => l.startsWith("STATES "));
+      return { output, states: JSON.parse(line?.slice(7) ?? "{}") };
+    })();
+    return ran;
+  };
+
+  test("started at the file's top level, it keeps running", async () => {
+    const { output, states } = await run();
+    // The timeout happened and bun's clean-up ran: this is the case, not a quiet run.
+    expect(output).toContain("(fail) an unrelated test runs past its timeout");
+    expect(output).toContain("dangling process");
+    expect(states.topLevel).toBe("running");
+    expect(states.topLevelNode).toBe("running");
+  });
+
+  test("started in beforeAll, it is killed with the timed-out test, on the bun CI runs", async () => {
+    const { states } = await run();
+    expect(states.inBeforeAll).toBe("SIGTERM");
   });
 });

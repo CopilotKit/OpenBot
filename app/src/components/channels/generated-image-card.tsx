@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { fileSize, kindLabel, type SentFile } from "@/lib/computers/sent-file";
+import { isPlainClick } from "@/lib/link-clicks";
 import { appPagePath } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { AttachmentLightbox, unavailableSentence } from "./attachment-view";
@@ -498,9 +499,19 @@ function Picture({
             </>
           ) : (
             <>
-              {/* `title` because a long prompt is cut, not wrapped, in the narrow column. */}
+              {/*
+               * `title` because a long prompt is cut, not wrapped, in the narrow column. A file's
+               * name (the caption a Bot gave, or what shows when nobody asked in words) wraps
+               * instead: it is what the picture is, and on the narrowest card it is wider than the
+               * line.
+               */}
               <span
-                className="block truncate font-medium text-sm"
+                className={cn(
+                  "block font-medium text-sm",
+                  askedFor && askedFor !== image?.name
+                    ? "truncate"
+                    : "line-clamp-2 break-words",
+                )}
                 title={askedFor || image?.name}
               >
                 {askedFor || image?.name}
@@ -630,16 +641,7 @@ function FixLink({ url, label }: { url: string; label: string }) {
           <a
             href={path}
             onClick={(event) => {
-              if (
-                !router ||
-                event.defaultPrevented ||
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
-                return;
+              if (!router || !isPlainClick(event)) return;
               event.preventDefault();
               void router.navigate({ href: path });
             }}

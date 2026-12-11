@@ -37,6 +37,7 @@ import { READ_ATTACHMENT_TOOL } from "./read-attachment";
 import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
+import { RUN_PAUSED_TOOL } from "./run-paused";
 import { SEND_FILE_CONTENTS_TOOL } from "./send-file";
 import { SUBAGENT_TOOL } from "./subagent";
 import { lowerFirst, nameInWords } from "./tool-name-words";
@@ -1899,6 +1900,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   openbot_morning_brief: {
     running: "Posting the morning brief",
     done: "Morning brief",
+  },
+  // A run nobody was watching, paused at its limit to ask the person: its card, which OpenBot puts on
+  // the run (run-paused.ts).
+  [RUN_PAUSED_TOOL]: {
+    running: "Pausing to check with you",
+    done: "Paused to check with you",
   },
   // A look that raised something: its card, which OpenBot says in the Chief of Staff's conversation.
   openbot_look_raised: {

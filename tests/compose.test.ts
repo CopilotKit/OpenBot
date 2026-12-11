@@ -1407,6 +1407,33 @@ test("gives the server the supervisor unless the deployment empties it", () => {
   expect(none?.AGENT_COMPUTER_URL).toBe("http://agent-computer:4100");
 });
 
+/**
+ * The image carries no release version: one image serves as any release of its commit, so the
+ * server is told which. By the release an update accepted when it names one, else by the tag the
+ * image was pulled by, as the Helm chart does.
+ */
+test("tells the server the release it runs as: the accepted release, else the image's tag", () => {
+  const release = (env: Record<string, string>) =>
+    runComposeConfig(env).services.server?.environment.OPENBOT_BUILD_VERSION;
+  expect(release({ OPENBOT_BACKEND_TAG: "v1.2.19" })).toBe("v1.2.19");
+  expect(
+    release({
+      OPENBOT_BACKEND_TAG: "v1.2.19",
+      OPENBOT_BUILD_VERSION: "v1.2.19-rc.1",
+    }),
+  ).toBe("v1.2.19-rc.1");
+  expect(release({}) ?? "").toBe("");
+});
+
+test("tells the server the public commit it is from, which its image does not carry", () => {
+  const commit = (env: Record<string, string>) =>
+    runComposeConfig(env).services.server?.environment.OPENBOT_BUILD_COMMIT;
+  const said = "0123456789abcdef0123456789abcdef01234567";
+  // OpenBot Desktop writes it from the release's image list; an update from the accepted release.
+  expect(commit({ OPENBOT_BUILD_COMMIT: said })).toBe(said);
+  expect(commit({}) ?? "").toBe("");
+});
+
 test("puts the server beside the database and the Bots, and nothing a Bot can reach beside the database", () => {
   const services = composeServices();
 

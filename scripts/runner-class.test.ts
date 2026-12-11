@@ -35,9 +35,12 @@ const VARIABLES = {
   OPENBOT_PRIORITY_RUNNER: "openbot-ubuntu-16core-priority",
   OPENBOT_PRIORITY_RUNNER_WINDOWS: "openbot-windows-16core-priority",
 };
-/** The jobs a draft still runs on the 16-core pool: the unit tests, the build, the lock checks. */
+/**
+ * The jobs a draft still runs on the 16-core pool: the unit tests (the shards, or only the tests the
+ * change reaches), the build, the lock checks.
+ */
 const DRAFT_FAST_SET: Record<string, string[]> = {
-  "ci.yml": ["test", "build"],
+  "ci.yml": ["test", "changed-tests", "build"],
   "model-lock.yml": ["changed", "check"],
 };
 /** Inputs a call can pass that reach a runner the defaults do not (the Linux installer). */
@@ -268,9 +271,23 @@ function truthy(value: data.ExpressionData): boolean {
 
 /**
  * Outputs of the jobs a job needs, as a run that has everything to do gives them: each plain
- * output 'true', each one read through fromJSON an object holding every path the `if` reads.
+ * output 'true', each one read through fromJSON an object holding every path the `if` reads. A
+ * `draft` output is the run's own (scripts/ci-changes.ts, liveDraft): 'true' on a draft only.
  */
-function everythingToDo(job: Job): Record<string, unknown> {
+function everythingToDo(job: Job, run: Run = READY): Record<string, unknown> {
+  const needs = allOutputsTrue(job);
+  const pull = (run.event?.pull_request ?? {}) as { draft?: boolean };
+  for (const need of Object.values(needs) as {
+    outputs: Record<string, unknown>;
+  }[])
+    if ("draft" in need.outputs)
+      need.outputs.draft = String(
+        run.event_name === "pull_request" && pull.draft === true,
+      );
+  return needs;
+}
+
+function allOutputsTrue(job: Job): Record<string, unknown> {
   const text = String(job.if ?? "");
   const needs: Record<
     string,
@@ -461,6 +478,33 @@ describe("every job runs on Depot or GitHub's own runners, whatever a repository
   });
 });
 
+/**
+ * Every Arm leg builds on Depot's 16 Arm cores, as its amd64 twin builds on 16, so neither half of
+ * an image is the slow one a release waits on.
+ */
+const ARM = "depot-ubuntu-24.04-arm-16";
+
+describe("every Arm leg runs on 16 Arm cores", () => {
+  test("each job's Arm runner, on every kind of run, is the 16-core one", () => {
+    const offenders = new Set<string>();
+    for (const [file, id, job] of runnerJobs)
+      for (const run of [...PRIORITY_RUNS, ...STANDARD_RUNS])
+        for (const runner of runners(file, job, run, {}))
+          if (/(^|-)arm(-|$)/.test(runner) && runner !== ARM)
+            offenders.add(`${file}: ${id} ${runner}`);
+    expect([...offenders]).toEqual([]);
+  });
+
+  test("the image builds have Arm legs, so the check above reads them", () => {
+    const arm = runnerJobs
+      .filter(([file, , job]) =>
+        runners(file, job, PRIORITY_RUNS[0], {}).includes(ARM),
+      )
+      .map(([file, id]) => `${file}:${id}`);
+    expect(arm).toContain("images.yml:component-images");
+  });
+});
+
 /** The workflows a job calls in this repository. */
 const called = (uses: string | undefined) =>
   /^(?:\$|\.)\/\.github\/workflows\/([^@]+)$/.exec(uses ?? "")?.[1];
@@ -493,12 +537,21 @@ describe("a draft runs only the fast set on the 16-core pool", () => {
       ([file, id, job]) => [`${file}: ${id}`, file, job] as const,
     ),
   )("%s", (_, file, job) => {
-    const needs = everythingToDo(job);
-    const ready = condition(job, { run: READY, file, vars: VARIABLES, needs });
+    const ready = condition(job, {
+      run: READY,
+      file,
+      vars: VARIABLES,
+      needs: everythingToDo(job, READY),
+    });
     if (!ready) return; // never runs on a pull request
-    expect(condition(job, { run: DRAFT, file, vars: VARIABLES, needs })).toBe(
-      false,
-    );
+    expect(
+      condition(job, {
+        run: DRAFT,
+        file,
+        vars: VARIABLES,
+        needs: everythingToDo(job, DRAFT),
+      }),
+    ).toBe(false);
     // And the rest runs once the draft is marked ready.
     expect(triggers(file).pull_request?.types ?? []).toContain(
       "ready_for_review",

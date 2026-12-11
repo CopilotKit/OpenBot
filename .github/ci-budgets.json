@@ -47,11 +47,11 @@
       "app (real browser, Chromium) (shard N of N)": 7,
       "app (real browser, WebKit) (shard N of N)": 7,
       "app (real browser, desktop setup window)": 8,
-      "tests (shard N of N)": 7,
+      "tests (shard N of N)": 3,
       "tests": 2,
       "tests (changed files)": 8,
       "startup (macos-latest)": 4,
-      "startup (windows-latest)": 4,
+      "startup (windows-latest)": 3,
       "typescript langgraph engine": 3,
       "python harness (agent-crewai)": 5,
       "python harness (agent-claude-sdk)": 5,
@@ -91,7 +91,7 @@
   "Release freeze check": {
     "limits": {
       "slowest job": 1,
-      "why": "The release freeze's check (.github/workflows/release-freeze-check.yml): one job that reads the pull request and the freeze's marker in seconds, on every push. Not swept: its time is its runner's start."
+      "why": "The release freeze's check (.github/workflows/release-freeze-check.yml): one job that reads the pull request and the freeze's marker in seconds, on every push. On the release's own pull request alone it also waits for the release's images (up to 25 minutes), which costs a runner nothing but its wait, once per release. Not swept: its time is its runner's start."
     }
   },
   "Desktop": {

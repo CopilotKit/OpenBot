@@ -142,7 +142,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Create the tag and the release's branches
         env:
@@ -190,7 +190,7 @@ jobs:
       # release branch can restore is one that a less careful branch could have written.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - env:
           VERSION: ${{ needs.metadata.outputs.version }}
@@ -344,7 +344,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - id: decide
         name: Decide what runs again
@@ -413,7 +413,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # The same installs as CI's, since a changed file can be anywhere the suite looks.
       - run: bun install --frozen-lockfile
@@ -519,8 +519,9 @@ jobs:
 
   # The release, once the images it describes are pushed, so nothing is announced that was not built.
   # Its tag already exists (`release refs`). The manifest is the useful artefact: it pins the digest, so a deploy or a rollback
-  # names an exact image rather than a tag somebody could move. The installers come after: the
-  # signing runs it starts build, sign and attach them, and for a candidate or beta `installers`
+  # names an exact image rather than a tag somebody could move. The installers come after:
+  # `signed installers` attaches the ones signed at the cut, or starts signing from the tag, and for
+  # a candidate or beta `installers`
   # attaches the ad-hoc and unsigned ones first if they are ready first. A stable release is
   # published not Latest, so `releases/latest` keeps serving the previous release's signed
   # installers until this one has all of its own (scripts/release-make-latest.sh).
@@ -537,8 +538,6 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-      # Only to dispatch Desktop macOS signing and Desktop Windows signing for the tag below.
-      actions: write
     steps:
       # No credential is left in the runner: the tag is created through the API (`release refs`)
       # rather than with `git push`, so nothing here needs one, and no later step or action can read
@@ -550,7 +549,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # The manifest the images above were recorded in, into the workspace, where the step below
       # attaches it to the release.
@@ -608,7 +607,8 @@ jobs:
         run: bun scripts/release-manifest.ts
       - id: source-provenance
         name: Authenticate release metadata, source archive and charts
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        # Tried again when Sigstore fails for a moment (.github/actions/attest).
+        uses: $/.github/actions/attest
         with:
           subject-path: |
             release-assets/release-manifest.json
@@ -688,8 +688,9 @@ jobs:
           {
             echo "### Installers for $VERSION"
             echo ""
-            echo "Desktop macOS signing and Desktop Windows signing build, sign and attach them, under"
-            echo "their own names and their fixed download names, once each is approved."
+            echo "\`signed installers\` attaches them, under their own names and their fixed download"
+            echo "names: the ones Release signing signed at the cut, or, when nothing signed this tree"
+            echo "there, the ones Desktop macOS signing and Desktop Windows signing sign from the tag."
             if [ "$PRERELEASE" = true ]; then
               echo "The ad-hoc and unsigned installers are attached by the \`installers\` job when they are built, unless a signed one is already there."
             fi
@@ -697,38 +698,132 @@ jobs:
               echo "They carry the CLI the candidate pinned."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-      # The tag was created with GITHUB_TOKEN, and GitHub starts no workflow from that push, so
-      # Mac signing is dispatched explicitly; a dispatch is the one event GITHUB_TOKEN may start. On
-      # the tag, so the signed build is this commit and carries the release version. The
-      # `macos-signing` environment's required reviewers still approve the signing itself. A
-      # candidate's signed build is pinned to this release's images, read from the
-      # container-images.json just attached. Both are started here, as soon as the release they
-      # attach to exists, so they build while the rest of this run finishes. Each signing run
-      # attaches its signed installers under both their names, replacing any unsigned ones. A
-      # stable release becomes Latest in whichever signing run, Mac or Windows, finishes second,
-      # once every signed installer is on it, when `verify` said it should
-      # (scripts/release-make-latest.sh).
+
+  # The signed installers onto the release, the moment it exists.
+  #
+  # A stable release was signed at its cut: Create release PR started Release signing on the release
+  # PR's branch, so its Mac and Windows builds were signed and notarized while its images were built.
+  # They are taken only when the commit that run signed has exactly this release commit's tree
+  # (scripts/release-signed-at-cut.ts), and attached here as the signing runs attach theirs:
+  # publish-signed-windows.sh, then publish-signed-mac.sh, the second of which makes the release
+  # Latest when `verify` said it should, once every signed installer is on it
+  # (scripts/release-make-latest.sh).
+  #
+  # Otherwise (a candidate or beta, whose signed build is pinned to the images just published; a
+  # release PR changed after its cut; a signing run that failed), signing starts here from the tag,
+  # as before: the tag was created with GITHUB_TOKEN, and GitHub starts no workflow from that push,
+  # so each is dispatched, the one event GITHUB_TOKEN may start. Each of those runs attaches its own
+  # installers, and the second to finish makes the release Latest.
+  signed-installers:
+    name: signed installers
+    needs: [metadata, verify, github-release]
+    if: >-
+      !cancelled() && needs.metadata.outputs.is_release == 'true' &&
+      needs.github-release.result == 'success'
+    # The same group as the signing runs' own attach jobs: each asks, once it has attached, whether
+    # every signed installer is on the release, so attaches of one release never overlap.
+    concurrency:
+      group: release-attach-${{ needs.metadata.outputs.version }}
+      cancel-in-progress: false
+    runs-on: depot-ubuntu-24.04-4
+    # Waits up to an hour for a signing run that is still running, then attaches in a minute or two.
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      # To read Release signing's run and download its artifacts, to start the signing runs on the
+      # tag, and to start Downloads sync when this makes the release Latest.
+      actions: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.metadata.outputs.version }}
+      BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - id: cut
+        name: Find the signing run of this tree at the cut
+        run: bun scripts/release-signed-at-cut.ts "$VERSION" "$GITHUB_SHA"
       - name: Start signing the Mac build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.metadata.outputs.version }}
-          BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
+        if: steps.cut.outputs.run == ''
         run: |
           set -euo pipefail
           bash scripts/gh.sh workflow run desktop-macos-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
             -f signing-mode=developer-id -f release-tag="$VERSION" -f make-latest="$BECOMES_LATEST"
-      # Windows signing, started the same way and for the same reason. It attaches the signed
-      # -setup.exe, pinned like the unsigned one for a candidate, and carries the same Latest
-      # decision as Mac signing.
       - name: Start signing the Windows build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.metadata.outputs.version }}
-          BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
+        if: steps.cut.outputs.run == ''
         run: |
           set -euo pipefail
           bash scripts/gh.sh workflow run desktop-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
             -f signing-mode=keyvault -f release-tag="$VERSION" -f make-latest="$BECOMES_LATEST"
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green), as in the
+      # signing runs' own attach jobs.
+      - if: steps.cut.outputs.run != ''
+        uses: $/.github/actions/main-green
+      - if: steps.cut.outputs.run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.cut.outputs.mac_arm64 }}
+          path: signed/mac
+          run-id: ${{ steps.cut.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.cut.outputs.run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.cut.outputs.mac_x64 }}
+          path: signed/mac
+          run-id: ${{ steps.cut.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.cut.outputs.run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.cut.outputs.windows }}
+          path: signed/windows
+          run-id: ${{ steps.cut.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.cut.outputs.run != '' && steps.cut.outputs.updater != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.cut.outputs.updater }}
+          path: signed/windows/updater-signature
+          run-id: ${{ steps.cut.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      # What each build says it is: a release build of this version, from the commit that run signed.
+      # The attach scripts check the version again; the tree was checked above.
+      - name: The signed builds are this release, from the commit signed at the cut
+        if: steps.cut.outputs.run != ''
+        env:
+          SIGNED_SHA: ${{ steps.cut.outputs.sha }}
+        run: |
+          set -euo pipefail
+          for build in signed/mac/build-version.json signed/windows/build-version.json; do
+            jq -e --arg sha "$SIGNED_SHA" --arg version "${VERSION#v}" \
+              '.sourceSha == $sha and .channel == "release" and .version == $version' "$build" > /dev/null || {
+              echo "::error::$build is not the release build of $VERSION from $SIGNED_SHA: $(cat "$build")"
+              exit 1
+            }
+          done
+      - name: Attach the signed Windows installer
+        if: steps.cut.outputs.run != ''
+        env:
+          ARTIFACTS: signed/windows
+          RELEASE_TAG: ${{ needs.metadata.outputs.version }}
+          MAKE_LATEST: ${{ needs.verify.outputs.becomes_latest }}
+          HOLD_LATEST: ${{ vars.RELEASE_HOLD_LATEST }}
+        run: desktop/scripts/publish-signed-windows.sh
+      - name: Attach the signed Mac installers and latest.json
+        if: steps.cut.outputs.run != ''
+        env:
+          ARTIFACTS: signed/mac
+          RELEASE_TAG: ${{ needs.metadata.outputs.version }}
+          MAKE_LATEST: ${{ needs.verify.outputs.becomes_latest }}
+          HOLD_LATEST: ${{ vars.RELEASE_HOLD_LATEST }}
+        run: desktop/scripts/publish-signed-mac.sh
 
   # The back end's and the cluster's images the Desktop app downloads for this release, listed by the
   # app's own code (desktop/src-tauri/src/release_images.rs) from this commit's Compose file, the
@@ -753,7 +848,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
@@ -875,6 +970,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # To start the merge back's required checks (scripts/bot-pr-checks.ts).
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -882,12 +979,13 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/release-refs.ts
+            scripts/bot-pr-checks.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Open the merge-back PR
         env:
@@ -962,9 +1060,10 @@ jobs:
 
           body="$VERSION was released from $BRANCH. This brings its version and the fixes made on that branch to main."
           body="$body"$'\n\n'"It comes from $MERGE_BRANCH, which is $BRANCH with main's own \`desktop/intelligence-cli.json\` and \`backend-images.env\`. The release pinned the Intelligence CLI and the OpenBot images to exact versions, and main keeps its own choices."
-          body="$body"$'\n\n'"A PR opened with GITHUB_TOKEN does not trigger CI. Push an empty commit to $MERGE_BRANCH or close and reopen this PR to run the checks before merging."
-          bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
-            --title "Merge $BRANCH back into main" --body "$body"
+          body="$body"$'\n\n'"Opened with GITHUB_TOKEN, whose pushes start no checks: the release starts this PR's required checks itself (scripts/bot-pr-checks.ts)."
+          url="$(bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
+            --title "Merge $BRANCH back into main" --body "$body")"
+          bun scripts/bot-pr-checks.ts "$url"
 
   # A stable release is cut from main, and its release PR pinned `backend-images.env` to the release's
   # version, so a checkout of the release runs the OpenBot images of that release. main runs the
@@ -972,8 +1071,8 @@ jobs:
   # (scripts/release-main-images.sh). It writes `main` rather than copying the line from the commit
   # the release PR merged onto: that copy was v1.2.4 after 1.2.4's own PR went unmerged, and 1.2.5
   # and 1.2.6 put it back. It is a PR and not a push, so a person reviews it. A PR
-  # opened with the workflow's token does not start CI, so the body says to push or close and reopen
-  # it before merging. A candidate, beta or final is published from `release/X.Y`, which keeps its
+  # opened with the workflow's token starts no CI of its own, so the job dispatches its required
+  # checks on its branch (scripts/bot-pr-checks.ts). A candidate, beta or final is published from `release/X.Y`, which keeps its
   # pin; the merge-back above puts main's copy back for a final.
   main-images:
     name: main images
@@ -987,6 +1086,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # To start the PR's required checks (scripts/bot-pr-checks.ts).
+      actions: write
     steps:
       # Only for the scripts: the file itself is read and written through the API.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -996,12 +1097,13 @@ jobs:
           sparse-checkout: |
             scripts/release-main-images.sh
             scripts/release-refs.ts
+            scripts/bot-pr-checks.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Open the PR that runs main's images again
         env:
@@ -1053,6 +1155,7 @@ jobs:
             -f content="$(base64 -w0 < "$RUNNER_TEMP/main-copy")" -f branch="$BRANCH" -f sha="${branch_copy%% *}" >/dev/null
 
           body="$VERSION pinned \`$FILE\` to its own version, so a checkout of $VERSION runs the OpenBot images of that release. This sets the line to \`main\` again, so main runs the images built from main."
-          body="$body"$'\n\n'"A PR opened with GITHUB_TOKEN does not trigger CI. Push an empty commit to $BRANCH or close and reopen this PR to run the checks before merging."
-          bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
-            --title "Run main's OpenBot images again after $VERSION" --body "$body"
+          body="$body"$'\n\n'"Opened with GITHUB_TOKEN, whose pushes start no checks: the release starts this PR's required checks itself (scripts/bot-pr-checks.ts)."
+          url="$(bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+            --title "Run main's OpenBot images again after $VERSION" --body "$body")"
+          bun scripts/bot-pr-checks.ts "$url"

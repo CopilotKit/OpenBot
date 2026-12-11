@@ -12,7 +12,14 @@
  * does. The third holds the release workflows to switching the freeze on at the cut and off at
  * Latest.
  */
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -24,6 +31,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+import { triggersAsGitHub } from "./github-yaml";
 import {
   decide,
   lifts,
@@ -35,6 +43,7 @@ import {
   stale,
   verdict,
 } from "./release-freeze";
+import { type Registry, startRegistry } from "./release-images.fixture";
 
 // The command-line tests start bun and a stand-in gh for each call: a second or two each.
 setDefaultTimeout(30_000);
@@ -183,6 +192,22 @@ describe("the check's answer", () => {
         "v1.2.17",
       ),
     ).toEqual([]);
+    // A bot's pull request: its pull_request run waits for approval and never ran, newer than the
+    // dispatched run that gave it its check (scripts/bot-pr-checks.ts). The dispatch is re-run.
+    expect(
+      stale(
+        pulls,
+        [
+          run(ciOnly, "success", 6),
+          {
+            ...run(ciOnly, "action_required", 7),
+            created_at: "2099-01-01T00:00:00Z",
+          },
+        ],
+        REPO,
+        "v1.2.17",
+      ).map((s) => s.run.id),
+    ).toEqual([6]);
   });
 });
 
@@ -246,8 +271,18 @@ if (method === "GET" && (x = /^pulls\\/(\\d+)$/.exec(rest))) {
 }
 if (method === "GET" && rest.startsWith("actions/workflows/release-freeze-check.yml/runs?"))
   out({ total_count: repo.runs.length, workflow_runs: repo.runs });
+// "List workflow runs for a workflow", filtered by head_sha as GitHub filters it.
+if (method === "GET" && rest.startsWith("actions/workflows/desktop-upgrade.yml/runs?")) {
+  const sha = /[?&]head_sha=([0-9a-f]+)/.exec(rest)?.[1];
+  const runs = (repo.upgradeRuns ?? []).filter((r) => !sha || r.head_sha === sha);
+  out({ total_count: runs.length, workflow_runs: runs });
+}
 if (method === "POST" && (x = /^actions\\/runs\\/(\\d+)\\/rerun$/.exec(rest))) {
   repo.reruns.push(Number(x[1])); save(); out(undefined);
+}
+// "Re-run failed jobs from a workflow run": 201 and no body.
+if (method === "POST" && (x = /^actions\\/runs\\/(\\d+)\\/rerun-failed-jobs$/.exec(rest))) {
+  (repo.failedReruns ??= []).push(Number(x[1])); save(); out(undefined);
 }
 if (method === "GET" && rest === "releases/latest") {
   if (!repo.latest) err(404, "Not Found");
@@ -275,7 +310,18 @@ type FakeRepo = {
   runs: Run[];
   reruns: number[];
   latest?: string;
+  /** Desktop upgrade's runs, and those whose failed jobs were run again. */
+  upgradeRuns?: Run[];
+  failedReruns?: number[];
 };
+
+// The release's images, as ghcr.io serves them (scripts/release-images.fixture.ts). Nothing is
+// published there until a test publishes it.
+let registry: Registry;
+beforeAll(async () => {
+  registry = await startRegistry();
+});
+afterAll(() => registry.stop());
 type FakeState = {
   repos: Record<string, FakeRepo>;
   /** "primary": every REST call is the spent-quota 403. */
@@ -362,6 +408,8 @@ function github() {
           // A blip is tried again at once here; the 5 s of a real run are scripts/gh.sh's.
           GH_FIRST_DELAY: "0",
           GITHUB_EVENT_PATH: "",
+          RELEASE_IMAGES_REGISTRY: registry.url,
+          RELEASE_IMAGES_RETRY_DELAY: "0",
           FAKE_STATE: statePath,
           FAKE_LOG: log,
           ...extra,
@@ -498,6 +546,145 @@ describe("release-freeze.ts on GitHub", () => {
 // 11 December 2026, 07:07: with no release in progress, the check failed on four pull requests
 // with "API rate limit exceeded for installation" (HTTP 403). The workflow token's REST quota is
 // 1,000 requests an hour for a repository, and every sweep and check in it spends from the same.
+describe("the release PR merges the moment what it publishes is there", () => {
+  // 1.2.17 (11 Dec 2026): the release PR's checks were green at 09:48, its images came later, and it
+  // waited for a person until 11:10. Its Desktop upgrade went red at 09:46 on
+  // `ghcr.io/copilotkit/openbot:v1.2.17: not found` and was run again by hand.
+  test("its check, failed waiting for its images, runs again once they are published, and its Desktop upgrade too, each once", () => {
+    const gh = github();
+    const head = releasePr.head.sha;
+    const failed = (id: number, run_attempt = 1): Run => ({
+      id,
+      head_sha: head,
+      status: "completed",
+      conclusion: "failure",
+      created_at: "2026-12-11T09:46:00Z",
+      run_attempt,
+    });
+    gh.edit((state) => {
+      const repo = state.repos[REPO] as FakeRepo;
+      repo.runs = repo.runs.map((run) => (run.id === 1 ? failed(1) : run));
+      repo.upgradeRuns = [failed(901)];
+    });
+    // The release PR's check run is id 1; other pull requests' checks are the freeze's business.
+    const checkReruns = () =>
+      (gh.state().repos[REPO]?.reruns ?? []).filter((id) => id === 1).length;
+    const upgradeReruns = () => gh.state().repos[REPO]?.failedReruns ?? [];
+
+    // Not published yet: its check fails at the cut and is not run again; the sweep says why.
+    const cut = gh.here("on", "v1.2.16");
+    expect(cut.status).toBe(0);
+    expect(cut.out).toContain(
+      "v1.2.16 is not published yet: ghcr.io/copilotkit/openbot:v1.2.16: not found",
+    );
+    expect(gh.here("sweep").status).toBe(0);
+    expect(checkReruns()).toBe(0);
+    expect(upgradeReruns()).toEqual([]);
+
+    // The images, but not yet their signed release files: still nothing.
+    registry.publish("v1.2.16", { signed: false });
+    gh.here("sweep");
+    expect(checkReruns()).toBe(0);
+
+    // Published: its check runs again, and its Desktop upgrade's failed jobs.
+    registry.publish("v1.2.16");
+    const ready = gh.here("sweep");
+    expect(ready.status).toBe(0);
+    expect(ready.out).toContain("v1.2.16 is published.");
+    expect(checkReruns()).toBe(1);
+    expect(upgradeReruns()).toEqual([901]);
+
+    // Failing again with the images there is a failure of its own: never run again for them.
+    gh.edit((state) => {
+      const repo = state.repos[REPO] as FakeRepo;
+      repo.runs = repo.runs.map((run) => (run.id === 1 ? failed(1, 2) : run));
+      repo.upgradeRuns = [failed(901, 2)];
+    });
+    gh.here("sweep");
+    expect(checkReruns()).toBe(1);
+    expect(upgradeReruns()).toEqual([901]);
+
+    // A check that passed is left alone, published or not.
+    gh.edit((state) => {
+      const repo = state.repos[REPO] as FakeRepo;
+      repo.runs = repo.runs.map((run) =>
+        run.id === 1 ? { ...failed(1, 3), conclusion: "success" } : run,
+      );
+    });
+    gh.here("sweep");
+    expect(checkReruns()).toBe(1);
+    gh.done();
+  });
+
+  test("the check waits for them on the release's own pull request only, with the code Publish release pins them with", () => {
+    const job = workflow("release-freeze-check.yml").jobs.check as Job;
+    const wait = (job.steps ?? []).find((step) =>
+      (step.run ?? "").includes("bun scripts/release-images.ts published"),
+    ) as Step & { if?: string };
+    expect(wait).toBeDefined();
+    expect(wait.run).toContain('bash scripts/release-files.sh --check "$tag"');
+    const waits = (head_ref: string, head = REPO) =>
+      evaluateWith(String(wait.if), {
+        github: {
+          event_name: "pull_request",
+          head_ref,
+          // A pull request's run is on its merge ref, never on the branch itself.
+          ref_name: "3536/merge",
+          repository: REPO,
+          event: { pull_request: { head: { repo: { full_name: head } } } },
+        },
+      });
+    expect(waits("release/publish/v1.2.18")).toBe(true);
+    expect(waits("release/publish/v1.2.18", "someone/fork")).toBe(false);
+    expect(waits("ci/a-change")).toBe(false);
+    expect(waits("main-images/v1.2.17")).toBe(false);
+    // The release opens its pull request with GITHUB_TOKEN, so its check comes from a dispatch on the
+    // branch (scripts/bot-pr-checks.ts): no head_ref and no pull_request in the event. It waits too.
+    const dispatched = (ref_name: string) =>
+      evaluateWith(String(wait.if), {
+        github: {
+          event_name: "workflow_dispatch",
+          head_ref: "",
+          ref_name,
+          repository: REPO,
+          event: { inputs: { pull_request: "3536" } },
+        },
+      });
+    expect(dispatched("release/publish/v1.2.18")).toBe(true);
+    expect(dispatched("main-images/v1.2.18")).toBe(false);
+    // It waits inside the job's time limit, and the sweep takes over after.
+    const seconds = Number(/--wait (\d+)/.exec(wait.run ?? "")?.[1]);
+    expect(seconds).toBeGreaterThan(0);
+    expect(seconds / 60).toBeLessThan(Number(job["timeout-minutes"]));
+  });
+});
+
+function evaluateWith(expression: string, context: Record<string, unknown>) {
+  const tree = new Parser(
+    new Lexer(expression).lex().tokens,
+    Object.keys(context),
+    [{ name: "startsWith", minArgs: 2, maxArgs: 2 }],
+  ).parse();
+  const value = new Evaluator(
+    tree,
+    JSON.parse(JSON.stringify(context), data.reviver) as data.Dictionary,
+    new Map([
+      [
+        "startswith",
+        {
+          call: (...args: data.ExpressionData[]) =>
+            new data.BooleanData(
+              String(args[0]?.coerceString())
+                .toLowerCase()
+                .startsWith(String(args[1]?.coerceString()).toLowerCase()),
+            ),
+        },
+      ],
+    ]) as never,
+  ).evaluate();
+  return (value as data.BooleanData).value;
+}
+
 describe("GitHub's rate limit is never a held pull request", () => {
   const freeze = (gh: ReturnType<typeof github>) =>
     gh.edit((state) => {
@@ -646,6 +833,7 @@ type Job = {
   name?: string;
   permissions?: Record<string, string>;
   steps?: Step[];
+  "timeout-minutes"?: number;
 };
 type Workflow = {
   on: Record<
@@ -731,7 +919,12 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
 
   test("Release freeze can be forced on or off by hand, and keeps itself in step on a schedule", () => {
     const freeze = workflow("release-freeze.yml");
-    expect(freeze.on.workflow_dispatch?.inputs?.action?.options).toEqual(
+    // As GitHub reads the options when it takes a dispatch, not as YAML 1.2 does: an unquoted on
+    // and off are true and false to GitHub, which refused `action=on` for 1.2.17.
+    const triggers = triggersAsGitHub(
+      readFileSync(join(root, ".github/workflows/release-freeze.yml"), "utf8"),
+    ) as Workflow["on"];
+    expect(triggers.workflow_dispatch?.inputs?.action?.options).toEqual(
       expect.arrayContaining(["on", "off", "sync"]),
     );
     expect(freeze.on).toHaveProperty("schedule");
@@ -768,5 +961,41 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
     expect(
       (job.steps ?? []).map((step) => step.run ?? "").join("\n"),
     ).toContain('bun scripts/release-freeze.ts check "$PULL"');
+  });
+
+  // FOUND ON 11 Dec 2026: a pull request's check kept failing after the fix was on main,
+  // reruns included, because each run used the pull request's merge ref, and a re-run replays its
+  // event's commit. The check reads its rule from main at run time, so a fix on main reaches every
+  // open pull request at its next run, and it never checks out or runs the pull request's code.
+  test("the check runs main's rule at run time, and never checks out or runs the pull request's code", () => {
+    const job = workflow("release-freeze-check.yml").jobs.check as Job;
+    const steps = (job.steps ?? []) as (Step & {
+      with?: Record<string, unknown>;
+      env?: Record<string, unknown>;
+    })[];
+    const checkouts = steps.filter((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(checkouts.length).toBeGreaterThan(0);
+    for (const checkout of checkouts) {
+      expect(checkout.with?.ref).toBe("main");
+      expect(checkout.with?.repository).toBeUndefined();
+      expect(checkout.with?.["persist-credentials"]).toBe(false);
+    }
+    // No step fetches the pull request's tree another way; what it reads of the pull request is
+    // data, through the API.
+    const text = JSON.stringify(steps);
+    for (const pattern of [
+      /gh pr checkout/,
+      /git (fetch|checkout|switch|worktree)/,
+      /refs\/pull\//,
+      /head\.ref\b/,
+    ])
+      expect(text).not.toMatch(pattern);
+    const wait = steps.find((step) =>
+      (step.run ?? "").includes("release-images.ts published"),
+    );
+    expect(wait?.run).toContain("contents/backend-images.env?ref=$HEAD_SHA");
+    expect(wait?.run).not.toMatch(/(^|[\s"(])backend-images\.env(\s|$)/);
   });
 });

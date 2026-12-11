@@ -585,7 +585,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -596,7 +596,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -754,8 +754,8 @@ describe.skipIf(!asked)("Make this an artifact, under a drawn answer", () => {
  * opened the artifacts host in a new tab, which said he wasn't signed in. Heidi, in OpenBot Desktop:
  * the same link opened Chrome on the same wall. Both are the person's own artifact, in the app
  * where they are signed in, so both open it here: beside the conversation, with no new tab and no
- * request to the artifacts host. The Desktop window runs Tauri's own opener script, word for word
- * (tests/tauri-opener-script.ts), which sends a new-tab link to the system browser unless the
+ * request to the artifacts host. The Desktop window runs its own scripts, word for word
+ * (desktop/src/windowPageScripts.ts), which send a new-tab link to the system browser unless the
  * app already took the click.
  */
 const SURFACES = ["web app", "OpenBot Desktop"] as const;
@@ -766,8 +766,8 @@ describe.skipIf(!asked)(
     for (const engine of engines)
       for (const surface of SURFACES)
         test(`from its card and from the Bot's link, in ${surface}, ${engine}`, async () => {
-          const { TAURI_OPENER_INIT_SCRIPT } = await import(
-            "./tauri-opener-script"
+          const { desktopPageScripts } = await import(
+            "../../desktop/src/windowPageScripts"
           );
           scene = {
             runs: [],
@@ -816,7 +816,8 @@ describe.skipIf(!asked)(
                 },
               };
             });
-            await context.addInitScript(TAURI_OPENER_INIT_SCRIPT);
+            for (const script of desktopPageScripts({ connected: false }))
+              await context.addInitScript(script);
           }
           const page = await context.newPage();
           // Any tab opened after this one: a link that left the app.

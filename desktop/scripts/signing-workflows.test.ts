@@ -46,17 +46,27 @@ const workflow = (path: string) => Bun.YAML.parse(read(path)) as Workflow;
 /** A workflow expression, as the YAML holds it. */
 const expression = (body: string) => `\${{ ${body} }}`;
 
-test("the publish workflow hands the Latest decision to both signing runs", () => {
-  const steps = workflow(".github/workflows/publish-release.yml").jobs[
-    "github-release"
-  ]?.steps;
+test("the publish workflow hands the Latest decision to both signing runs, or to its own attach", () => {
+  const job = workflow(".github/workflows/publish-release.yml").jobs[
+    "signed-installers"
+  ];
+  expect(job?.env?.BECOMES_LATEST).toBe(
+    expression("needs.verify.outputs.becomes_latest"),
+  );
   for (const name of [
     "Start signing the Mac build",
     "Start signing the Windows build",
   ]) {
-    const step = steps?.find((candidate) => candidate.name === name);
+    const step = job?.steps?.find((candidate) => candidate.name === name);
     expect(step?.run).toContain('-f make-latest="$BECOMES_LATEST"');
-    expect(step?.env?.BECOMES_LATEST).toBe(
+  }
+  // Installers signed at the cut are attached by the same scripts, with the same decision.
+  for (const script of [
+    "desktop/scripts/publish-signed-windows.sh",
+    "desktop/scripts/publish-signed-mac.sh",
+  ]) {
+    const step = job?.steps?.find((candidate) => candidate.run === script);
+    expect(step?.env?.MAKE_LATEST).toBe(
       expression("needs.verify.outputs.becomes_latest"),
     );
   }
@@ -131,21 +141,24 @@ test("Windows signing signs its installer for the updater with the Mac's key, th
   expect(build?.run).toContain("src-tauri/tauri.windows-signing.conf.json");
 
   const update = windows.jobs["sign-update"];
-  expect(update?.needs).toBe("sign");
+  // It needs no job, so its approval is asked for with `sign`'s, and it waits for `sign` itself
+  // (scripts/release-signing-approval.test.ts).
+  expect(update?.needs).toBeUndefined();
   expect(update?.environment).toBe("macos-signing");
-  expect(update?.permissions).toEqual({ contents: "read" });
-  // Only a run that attaches to a release, and only a build with the updater.
+  expect(update?.permissions).toEqual({ contents: "read", actions: "read" });
+  // Only a run that attaches to a release, or signs one at its cut.
   expect(update?.if).toContain("inputs.release-tag != ''");
-  expect(update?.if).toContain("needs.sign.outputs.updater == 'true'");
   const steps = update?.steps ?? [];
   const download = steps.find((step) =>
     step.uses?.startsWith("actions/download-artifact@"),
   );
   // The bytes the signing job verified, Authenticode signature and all.
-  expect(download?.with?.name).toBe(expression("needs.sign.outputs.artifact"));
+  expect(download?.with?.name).toBe(sign?.outputs?.artifact);
+  // Only a build with the updater is signed for it.
   const signing = steps.find((step) =>
     step.run?.includes("desktop/scripts/sign-windows-update.sh"),
   );
+  expect(signing?.if).toBe("steps.updater.outputs.signed == 'true'");
   expect(signing?.env?.TAURI_SIGNING_PRIVATE_KEY).toBe(
     expression("secrets.TAURI_SIGNING_PRIVATE_KEY"),
   );
@@ -160,15 +173,15 @@ test("Windows signing signs its installer for the updater with the Mac's key, th
   }
 
   const publish = windows.jobs.publish;
-  expect(publish?.needs).toEqual(["sign", "sign-update"]);
-  // A pinned build skips sign-update and is still attached.
-  expect(publish?.if).toContain("needs.sign-update.result == 'skipped'");
+  expect(publish?.needs).toEqual(["reuse", "checks", "sign", "sign-update"]);
+  // A pinned build's sign-update signs nothing, and it is still attached.
+  expect(publish?.if).toContain("needs.sign-update.result == 'success'");
   expect(
     publish?.steps?.find(
       (step) =>
         step.with?.name === expression("needs.sign-update.outputs.artifact"),
     )?.if,
-  ).toBe("needs.sign-update.result == 'success'");
+  ).toBe("needs.sign-update.outputs.signed == 'true'");
   expect(read("desktop/scripts/publish-signed-windows.sh")).toContain(
     '"$root/scripts/release-update-feed.sh" "windows-x86_64=$installer"',
   );
