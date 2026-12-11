@@ -47,6 +47,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENDPOINT_PRESETS } from "../shared/ai-providers";
 import type { LockProvider, ModelLock } from "../shared/model-lock";
+import { fetchWithRetry } from "./fetch-retry";
 import {
   cell,
   modelVendor,
@@ -680,10 +681,7 @@ async function getJson(
   scrub: (text: string) => string,
 ): Promise<{ ok: true; body: unknown } | { ok: false; error: string }> {
   try {
-    const response = await fetch(url, {
-      headers,
-      signal: AbortSignal.timeout(30_000),
-    });
+    const response = await fetchWithRetry(url, { headers });
     const text = await response.text();
     if (!response.ok)
       return {
@@ -698,13 +696,13 @@ async function getJson(
 
 async function countTokens(key: string, id: string): Promise<CountTokens> {
   try {
-    const response = await fetch(
+    // A count changes nothing, so a POST that failed to connect is safe to send again.
+    const response = await fetchWithRetry(
       `${SOURCES.google}/${encodeURIComponent(id)}:countTokens`,
       {
         method: "POST",
         headers: { "x-goog-api-key": key, "content-type": "application/json" },
         body: JSON.stringify({ contents: [{ parts: [{ text: "OK" }] }] }),
-        signal: AbortSignal.timeout(30_000),
       },
     );
     const body = (await response.json().catch(() => ({}))) as {
@@ -838,9 +836,7 @@ export async function run(options: {
     const listing = await googleListing(googleKey, scrub);
     let schedule: GoogleSchedule[] = [];
     try {
-      const page = await fetch(SOURCES.googleDeprecations, {
-        signal: AbortSignal.timeout(30_000),
-      });
+      const page = await fetchWithRetry(SOURCES.googleDeprecations);
       const text = await page.text();
       schedule = page.ok ? parseGoogleDeprecations(text) : [];
       if (!schedule.length)

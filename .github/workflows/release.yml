@@ -52,8 +52,9 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      # To read CI's runs at this commit (.github/actions/main-green).
-      actions: read
+      # To read CI's runs at this commit (.github/actions/main-green), and to start the release
+      # freeze (Release freeze, below).
+      actions: write
     steps:
       # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
       - uses: $/.github/actions/main-green
@@ -318,3 +319,20 @@ jobs:
           title: "Release v${{ steps.prepare.outputs.version }}"
           base: ${{ steps.prepare.outputs.base }}
           body-path: /tmp/pr-body.md
+
+      # A stable release, or the final that finishes a candidate, is cut: from now until it is
+      # Latest, main takes only this release's own pull requests, in this repository and in those
+      # released with it (scripts/release-freeze.ts). Started here, after its PR is open, so the
+      # switch's sweep gives that PR its passing check. A dispatch, so the freeze is switched by
+      # main's own workflow, the one a person runs by hand to turn it off. A candidate or beta
+      # never becomes Latest, so it freezes nothing.
+      - name: Freeze main for the release
+        if: '!inputs.dry_run && (inputs.kind == ''stable'' || inputs.kind == ''final'')'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v${{ steps.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f action=on -f version="$VERSION"
+          echo "Started the release freeze for $VERSION: main takes only its own pull requests until it is Latest."

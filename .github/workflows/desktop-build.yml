@@ -49,7 +49,7 @@ jobs:
   # the thing that breaks when a dependency is not portable.
   app:
     name: app (${{ matrix.platform }})
-    runs-on: ${{ matrix.platform == 'macos' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') ||matrix.platform == 'windows' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER_WINDOWS || 'depot-windows-2025-16') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04-16') }}
+    runs-on: ${{ matrix.platform == 'macos' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') ||matrix.platform == 'windows' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16') }}
     timeout-minutes: 60 # usually 6 to 12 minutes; one step alone may take 30
     strategy:
       fail-fast: false
@@ -142,7 +142,9 @@ jobs:
       - name: Name the runner image
         id: image
         if: matrix.platform == 'linux' && inputs.channel != 'release'
-        run: echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+        # Depot's image names its version "dev" on every build, so the installed packages name it
+        # too: the key moves when the image does, on either provider.
+        run: echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}-$(dpkg-query -W | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
       - name: Cache the Linux system libraries
         if: matrix.platform == 'linux' && inputs.channel != 'release'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

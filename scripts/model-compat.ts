@@ -56,6 +56,7 @@ import type {
   LockProvider,
   ModelLock,
 } from "../shared/model-lock";
+import { fetchWithRetry } from "./fetch-retry";
 
 const ROOT = join(import.meta.dir, "..");
 const REGISTRY = "ghcr.io/copilotkit/openbot-";
@@ -802,10 +803,11 @@ async function fetchJson(
   headers: Record<string, string> = {},
 ): Promise<{ ok: true; body: unknown } | { ok: false; error: string }> {
   try {
-    const response = await fetch(url, {
-      headers,
-      signal: AbortSignal.timeout(30_000),
-    });
+    const response = await fetchWithRetry(
+      url,
+      { headers },
+      { timeoutMs: 30_000 },
+    );
     const text = await response.text();
     if (!response.ok)
       return { ok: false, error: `HTTP ${response.status}: ${oneLine(text)}` };
@@ -1028,6 +1030,7 @@ async function runOne(
     let healthy = false;
     while (Date.now() < deadline) {
       try {
+        // not a download: the harness's readiness, polled by the loop around it.
         const health = await fetch(`${base}/health`, {
           signal: AbortSignal.timeout(5_000),
         });
@@ -1061,6 +1064,7 @@ async function runOne(
     const mastra = harness.image === "agent-mastra";
     let response: { status: number; body: string };
     try {
+      // not a download: the turn under test, sent once; its failure is the result.
       const reply = await fetch(
         mastra
           ? `${base}/api/agents/openbot/generate`

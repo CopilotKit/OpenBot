@@ -10,7 +10,14 @@
  *
  * The live eval, with real models, is live.ts: opt-in, never in CI.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import type { RunAgentInput } from "@ag-ui/core";
 import { NATIVE_UI_GUIDANCE } from "../../../app/src/lib/copilot/a2ui-guidance";
 import { BUSINESS_INTELLIGENCE_INSTRUCTIONS } from "../../../shared/bot-templates";
@@ -30,6 +37,9 @@ import { McpClient } from "./mcp";
 import { periodKey, scoreTurn, type TurnScore } from "./score";
 import { APP_KEY, startScriptedModel } from "./scripted-model";
 import { withStandIns } from "./stand-ins";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (329 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const { GlobalRegistrator } = await fromApp<
   typeof import("@happy-dom/global-registrator")

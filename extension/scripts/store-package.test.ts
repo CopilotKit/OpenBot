@@ -1,6 +1,12 @@
 // The store packages, made the way David makes them: the script run as a command against a built Recorder, with a
 // throwaway signing key made here (never the Recorder's real one), and the zips it writes opened again.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import {
   createPrivateKey,
   createPublicKey,
@@ -27,6 +33,9 @@ import {
   SIGNING_KEY_VARIABLE,
   signingKeyPath,
 } from "./store-package";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (182 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const SCRIPT = join(import.meta.dir, "store-package.ts");
 const REPO = join(import.meta.dir, "..", "..");

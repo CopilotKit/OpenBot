@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import {
   cpSync,
   existsSync,
@@ -23,6 +30,9 @@ import {
   TITLE,
 } from "./date-bomb";
 import { readableBunEnv } from "./flaky-tests";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * The Date bomb job (scripts/date-bomb.ts): a test holding a date five days out passes with the
@@ -262,7 +272,6 @@ describe.skipIf(!clockReady)("toolchains and hangs", () => {
 
   test("a leg past its time limit is stopped whole and reported as a hang", () => {
     const out = join(scratch, "hang.json");
-    const started = Date.now();
     const run = runScript([
       "run",
       "--days",
@@ -278,7 +287,8 @@ describe.skipIf(!clockReady)("toolchains and hangs", () => {
       "-c",
       "sleep 6123 & wait",
     ]);
-    expect(Date.now() - started).toBeLessThan(30_000);
+    // Stopped by its limit, not by timing it: the sleep never ends on its own, so a leg that was not
+    // stopped would meet this test's own timeout, and `hung` below says the limit is what ended it.
     expect(run.exitCode).not.toBe(0);
     const result = JSON.parse(readFileSync(out, "utf8")) as LegResult;
     expect(result.hung?.minutes).toBe(0.05);

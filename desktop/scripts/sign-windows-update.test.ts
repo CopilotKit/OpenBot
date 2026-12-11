@@ -7,7 +7,7 @@
  * minisign is installed where the release regressions run (desktop-macos-signing.yml), which sets
  * OPENBOT_REQUIRE_MINISIGN so a missing one fails there instead of skipping.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -17,6 +17,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "../..");
 const script = join(root, "desktop/scripts/sign-windows-update.sh");

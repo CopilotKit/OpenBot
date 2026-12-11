@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -18,6 +24,9 @@ import { scheme, TOKENS } from "../../tokens/src/scheme";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (281 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * The artifacts kit: what a Bot's page is compiled against (app/scripts/build-artifacts-kit.ts).

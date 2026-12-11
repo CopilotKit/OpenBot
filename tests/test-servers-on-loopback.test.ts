@@ -1,9 +1,12 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import path from "node:path";
 import {
   findInRepository,
   findInSource,
 } from "../scripts/test-servers-on-loopback";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (1,235 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * Every server a test starts listens on 127.0.0.1, port 0 (scripts/test-servers-on-loopback.ts).

@@ -141,17 +141,11 @@ test("facts already read are served at once, and fetched again in the background
   );
   queries.setQueryData(agentSkillsQueryOptions(BOT).queryKey, [], long);
 
-  const bot = await Promise.race([
-    factsFor(queries, BOT),
-    new Promise<"still waiting">((resolve) =>
-      setTimeout(() => resolve("still waiting"), 300),
-    ),
-  ]);
+  // The network never answers here, so facts that waited on it would never come: a plain await,
+  // and a step held on the network meets the test's own timeout.
+  const bot: BotFacts = await factsFor(queries, BOT);
 
-  expect(bot).not.toBe("still waiting");
-  expect((bot as BotFacts).components?.get("showRecord")).toBe(
-    RECORD.description,
-  );
+  expect(bot.components?.get("showRecord")).toBe(RECORD.description);
   // And the next step's facts are on their way.
   expect(asked).toContain(botComponentsPath(BOT));
 });

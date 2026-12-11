@@ -51,8 +51,8 @@ concurrency:
 # (measured 3-10 December 2026). The heavy checks take 16 cores (`depot-ubuntu-24.04-16`, as the
 # 16-core larger runners had), the light ones 4 (`-4`, as GitHub's standard runner has), and the
 # few-second jobs every run waits on, `changes` before the checks and `tests` and `verify` after
-# them, 2 (`depot-ubuntu-24.04`). Pull requests from forks stay on GitHub's free standard runners.
-# A release or blocking run takes the reserved runner OPENBOT_PRIORITY_RUNNER names, when set
+# them, 2 (`depot-ubuntu-24.04-4`). Pull requests from forks stay on GitHub's free standard runners.
+# Every run, a release's included, takes these labels: no repository variable picks another runner
 # (scripts/ci-runners.test.ts, scripts/runner-class.test.ts).
 jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
@@ -65,8 +65,8 @@ jobs:
   # every decision.
   changes:
     name: changes
-    # A small runner: it reads the API for a few seconds, and every other job waits on it.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    # Depot's 4 cores, as GitHub's standard runner had: it reads the API for a few seconds, and every other job waits on it.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 5 # usually under half a minute
     permissions:
       contents: read
@@ -147,7 +147,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # Formatting, linting, typing and tests are independent checks, so each reports its own result.
   static:
@@ -178,6 +178,10 @@ jobs:
       # port can be answered by another process on a busy machine.
       - name: Servers in tests listen on 127.0.0.1, port 0
         run: bun scripts/test-servers-on-loopback.ts
+      # No dependency on a pre-release without a reason and a date in prerelease-pins.json, and none
+      # past its date. See scripts/check-stable-pins.ts.
+      - name: Every pin is a stable release
+        run: bun scripts/check-stable-pins.ts
       - run: bun run typecheck
       # Desktop is not a root workspace; its test files still belong to its TypeScript project.
       - run: bun install --frozen-lockfile
@@ -195,7 +199,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # The API contract. api/openapi.yaml is the single source of truth every client is generated from,
   # so four things are checked about it, each its own step so a red run names which:
@@ -284,7 +288,7 @@ jobs:
           archive="$RUNNER_TEMP/oasdiff.tar.gz"
           # Retried on any error: github.com's release downloads answered some runs HTTP 618, which
           # curl's plain --retry does not count as transient, and failed the job on 30 November.
-          curl -fsSL --retry 5 --retry-all-errors -o "$archive" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -o "$archive" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
           echo "${OASDIFF_SHA256}  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" oasdiff
       # Held to the base branch as it is when this runs (fetched now, not the pull request's base
@@ -315,7 +319,7 @@ jobs:
       - name: The published releases
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+        run: bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
       # The spec of every release whose apps this tree's server still serves (scripts/support-window.ts
       # held-releases): each release of the last 12 months at or below this tree's version, and the
       # last release even once it has aged out, so a fix on a release branch is held to its own line.
@@ -395,7 +399,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   mobile:
     name: native types
@@ -443,7 +447,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # The app's and the desktop window's tests that need a real Chromium, asked for by name because a
   # machine running `bun test` is not required to have a browser. The browser is the one the root's
@@ -469,11 +473,9 @@ jobs:
     name: app (real browser)
     needs: changes
     if: needs.changes.outputs.app_browser == 'true' && !github.event.pull_request.draft
-    # The runner class (scripts/runner-class.test.ts): a fork's pull request a standard runner; a
-    # release, main and a pull request labelled `release` or `release-blocker` the
-    # reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER, which no other pull
-    # request can take; every other run the shared 16-core pool. Unset, everything stays on the pool.
-    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04-16' }}"
+    # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
+    # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
+    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
     timeout-minutes: 20 # usually about 4 minutes
     permissions:
       contents: read
@@ -607,7 +609,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # Dictation in the Desktop window on a Mac whose recognizer has no English (United Kingdom) on
   # the device, in Chromium and in WebKit, the engine the Mac window draws with: it listens in the
@@ -1075,7 +1077,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # The desktop setup window's, for the same reason as the list above: the AI step's form holding
   # still while the install behind it comes and goes. It bundles the window from the desktop's own
@@ -1139,7 +1141,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # The suite in shards, one runner each, so the run takes as long as its slowest shard rather than
   # as long as every file one after another. `bun test --shard` does the split, cut by the per-file
@@ -1208,7 +1210,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # One result for the suite, under the name the unsharded job had. A passing job must include the
   # expected test floor: import-time failures can otherwise skip files before their tests are
@@ -1217,8 +1219,8 @@ jobs:
   # add up to less than the floor (scripts/test-floor.ts).
   test-total:
     name: tests
-    # A small runner: it adds up the shards' counts in seconds.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    # Depot's 4 cores, as GitHub's standard runner had: it adds up the shards' counts in seconds.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 5 # usually seconds
     permissions:
       contents: read
@@ -1259,7 +1261,7 @@ jobs:
       - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # The test files `changes` picked when the suite itself was not needed: the ones changed since the
   # suite last passed and every test that names a changed file, or for a release PR the tests that
@@ -1313,13 +1315,13 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   startup:
     name: startup (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.startup == 'true' && !github.event.pull_request.draft
-    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER_WINDOWS || 'depot-windows-2025-16') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') }}
+    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read
@@ -1361,7 +1363,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # The TypeScript LangGraph engine, the default Bot engine: its type check and its own tests, on the
   # Node it ships on, from its own lockfile, as each Python harness below runs its own.
@@ -1393,7 +1395,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # One job per harness, side by side: each is a fresh venv, its own requirements and its own tests,
   # so nothing is shared between them and run in a row they took ten minutes. The list is
@@ -1469,7 +1471,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # The Compose file the harnesses are picked through, checked once rather than per harness.
   python-harness-compose:
@@ -1511,7 +1513,7 @@ jobs:
             *) echo "no pinned Compose v2.24.5 for $(uname -m)" >&2; exit 1 ;;
           esac
           compose="$RUNNER_TEMP/docker-compose-2.24.5"
-          curl -fsSL --retry 5 --retry-all-errors -o "$compose" "https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-linux-$arch"
+          curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -o "$compose" "https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-linux-$arch"
           echo "$sum  $compose" | sha256sum -c -
           chmod +x "$compose"
           "$compose" version
@@ -1522,7 +1524,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   build:
     name: build
@@ -1547,7 +1549,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # The images the release publishes from this tree: the Bots and the harnesses. Nothing else here
   # builds them: they are built by `docker compose up --build` or pulled by a harness pick, so a
@@ -1570,7 +1572,7 @@ jobs:
   # the one the builds below fan out over.
   component-list:
     name: component list
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 5 # usually seconds
     permissions:
       contents: read
@@ -1608,7 +1610,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # One runner per image, so the check takes as long as the slowest image rather than all of them
   # one after another. Each reads the build cache images.yml writes for the same image and
@@ -1655,7 +1657,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # The OpenBot server serves this commit: the API spec it would merge, and the screens' routes and
   # words the server's guide to them points at. The server's own checks run against the pull
@@ -1676,8 +1678,8 @@ jobs:
   server:
     name: server serves this commit
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    # A small runner: it starts the check elsewhere and waits.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    # Depot's 4 cores, as GitHub's standard runner had: it starts the check elsewhere and waits.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 30 # seconds when the spec and the app's source are unchanged; minutes when not
     permissions:
       contents: read
@@ -1764,7 +1766,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # What a push to a pull request costs, priced from the workflow files with each leg at its job's
   # budget (scripts/ci-budget.ts): over `pull request cost` in .github/ci-budgets.json, or over any
@@ -1773,7 +1775,7 @@ jobs:
   # required-checks step's on main.
   budget:
     name: budget (cost of a push)
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 5 # usually under a minute
     permissions:
       contents: read
@@ -1804,7 +1806,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04-4
 
   # One check for branch protection to require. A new job above is covered by this without anybody
   # remembering to add it to a list, and a job that was skipped for the wrong reason is not a pass.
@@ -1812,10 +1814,10 @@ jobs:
   # a decision that failed skips nothing.
   verify:
     name: verify
-    # A small runner: it reads the other jobs' results in seconds. On a busy pool a
+    # Depot's 4 cores, as GitHub's standard runner had: it reads the other jobs' results in seconds. On a busy pool a
     # cancelled run's verify, which runs always(), queued for a runner and held the run's
     # concurrency group, so the pull request's newer run sat pending behind a run nobody wanted.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     # Usually seconds. A pull request that changes a workflow, right behind a release, waits up to 10
     # minutes for the release's tag (below).
     timeout-minutes: 15
@@ -1826,7 +1828,7 @@ jobs:
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
       # as cancelled (.github/actions/stop-on-failure), so the results above do not say which.
       actions: read
-      # To read the release PR a pull request sits behind (the release freeze below).
+      # To read the release PR a pull request sits behind (the wait for its tag, below).
       pull-requests: read
     steps:
       - name: Require every check
@@ -1898,11 +1900,13 @@ jobs:
                 echo "::error::A required check reported $result"; exit 1 ;;
             esac
           done
-      # The release freeze. A release's refs are created when its PR merges, by Publish release's
-      # `release refs`, and GitHub refuses them to the workflow's token once main's
-      # .github/workflows differ from the release commit's. So a pull request that changes a
-      # workflow, while main's tip is a release not yet tagged, waits here until it is; any other
-      # passes at once (scripts/release-refs.ts freeze). Read against main's tip now, not the pull
+      # The wait for a release's tag. Not the release freeze, which holds main from a release's cut
+      # until it is Latest (.github/workflows/release-freeze.yml); this covers what may still merge
+      # then, a release's own pull requests, and a run without the freeze set up. A release's refs
+      # are created when its PR merges, by Publish release's `release refs`, and GitHub refuses
+      # them to the workflow's token once main's .github/workflows differ from the release
+      # commit's. So a pull request that changes a workflow, while main's tip is a release not yet
+      # tagged, waits here until it is; any other passes at once (scripts/release-refs.ts freeze). Read against main's tip now, not the pull
       # request's base commit, so a release that merged after the push still counts.
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

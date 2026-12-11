@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +30,9 @@ import {
   watchRun,
 } from "./flaky-tests-watch";
 import { FLAKY_JOBS, flakyWatched, type SweptRun } from "./ci-sweep";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (10,506 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(55_000);
 
 /**
  * Flaky tests set aside (scripts/flaky-tests.ts, scripts/flaky-tests-watch.ts), through real

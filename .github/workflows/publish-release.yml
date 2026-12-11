@@ -30,7 +30,7 @@ jobs:
   # because a commit message is something anybody can write.
   metadata:
     name: classify
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15 # reads the release, in seconds
     permissions:
       contents: read
@@ -126,7 +126,7 @@ jobs:
     name: release refs
     needs: metadata
     if: needs.metadata.outputs.is_release == 'true'
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # two API calls per ref
     permissions:
       contents: write
@@ -248,7 +248,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/release-manifests"
           while IFS= read -r version; do
-            gh release download "$version" --repo "$GITHUB_REPOSITORY" \
+            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
               --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
               || echo "$version attached no release manifest."
           done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
@@ -314,7 +314,7 @@ jobs:
     name: checks needed
     needs: [metadata, verify]
     if: needs.metadata.outputs.is_release == 'true'
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     # The decision waits up to 10 minutes for CI still running on a commit that would stand in
     # (MAX_WAIT_SECONDS in the script), then the release-file checks below run.
     timeout-minutes: 20
@@ -386,7 +386,7 @@ jobs:
         if: steps.decide.outputs.full_checks == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+        run: bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
       - name: The 12-month support window holds on the day this is published
         if: steps.decide.outputs.full_checks == 'false'
         run: bun scripts/support-window.ts check --releases "$RUNNER_TEMP/releases.json"
@@ -574,7 +574,7 @@ jobs:
           mkdir -p "$published"
           if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/existing-assets.json" 2>/dev/null; then
             if [ "$(jq '.assets | length' "$RUNNER_TEMP/existing-assets.json")" -gt 0 ]; then
-              gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$published"
+              bash scripts/retry.sh gh release download "$VERSION" --clobber --repo "$GITHUB_REPOSITORY" --dir "$published"
             fi
             echo "OPENBOT_PUBLISHED_ASSETS=$published" >> "$GITHUB_ENV"
           fi

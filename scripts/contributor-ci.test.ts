@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -11,6 +11,9 @@ import {
   teamMayWaitSoon,
   WAIT_MINUTES,
 } from "./contributor-ci";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const REPO = "CopilotKit/OpenBot";
 const NOW = Date.parse("2026-11-20T03:30:00Z");
@@ -271,7 +274,7 @@ describe("contributor CI looks every tick of the CI sweep, on a small runner of 
   test("it runs on a schedule, never per run, on the small runner", () => {
     expect(workflow.on.workflow_run).toBeUndefined();
     for (const job of Object.values(workflow.jobs))
-      expect(job["runs-on"]).toBe("depot-ubuntu-24.04");
+      expect(job["runs-on"]).toBe("depot-ubuntu-24.04-4");
     const crons = (workflow.on.schedule ?? []).map(({ cron }) => cron);
     expect(crons).toHaveLength(1);
     const [minute, ...rest] = (crons[0] ?? "").split(" ");
