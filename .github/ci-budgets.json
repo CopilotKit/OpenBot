@@ -42,6 +42,7 @@
       "changes": 2,
       "format, lint, types": 3,
       "API spec": 3,
+      "release policy": 4,
       "native types": 3,
       "app (real browser)": 8,
       "app (real browser, Chromium) (shard N of N)": 7,
