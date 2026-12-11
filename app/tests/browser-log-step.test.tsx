@@ -2,12 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import * as ReactCoreV2 from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import {
@@ -119,8 +114,10 @@ beforeAll(() => {
     // An ordinary conversation, which doesn't ask before each step.
     if (url.pathname.endsWith(approvalModePath("thread-1")))
       return approvalModeResponse(false);
-    if (url.pathname.includes("/browser/")) asked.push(url.pathname + url.search);
-    if (url.pathname.endsWith("/browser/console")) return Response.json(CONSOLE);
+    if (url.pathname.includes("/browser/"))
+      asked.push(url.pathname + url.search);
+    if (url.pathname.endsWith("/browser/console"))
+      return Response.json(CONSOLE);
     if (url.pathname.endsWith("/browser/network"))
       return Response.json({
         requests:
@@ -145,7 +142,10 @@ beforeAll(() => {
           detail: "That request isn't in the browser's log.",
           code: "NOT_FOUND",
         },
-        { status: 404, headers: { "content-type": "application/problem+json" } },
+        {
+          status: 404,
+          headers: { "content-type": "application/problem+json" },
+        },
       );
     return new Response("not found", { status: 404 });
   }) as typeof fetch;
@@ -232,7 +232,9 @@ test("the requests read as a step that opens to each request, a failed one marke
     dropped: 2,
   });
   expect(view.getByText("2 failed of 3 requests")).toBeTruthy();
-  const card = within(view.getByRole("region", { name: "The page's requests" }));
+  const card = within(
+    view.getByRole("region", { name: "The page's requests" }),
+  );
   const rows = card.getAllByRole("listitem");
   expect(rows.map((row) => row.hasAttribute("data-failed"))).toEqual([
     false,
@@ -259,7 +261,9 @@ test("a long list shows its newest rows and opens to the rest", async () => {
     requests: many,
     dropped: 0,
   });
-  const card = within(view.getByRole("region", { name: "The page's requests" }));
+  const card = within(
+    view.getByRole("region", { name: "The page's requests" }),
+  );
   expect(card.getAllByRole("listitem")).toHaveLength(8);
   // Newest last, so the newest show.
   expect(card.getByText("/item/19")).toBeTruthy();

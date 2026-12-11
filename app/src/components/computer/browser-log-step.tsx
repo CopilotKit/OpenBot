@@ -289,7 +289,7 @@ export function ConsoleCard({
                       </span>
                       {source ? (
                         <span
-                          className="truncate text-[11px] text-muted-foreground"
+                          className="truncate text-xs text-muted-foreground"
                           title={message.url ?? undefined}
                         >
                           {source}
@@ -376,7 +376,7 @@ export function NetworkCard({
                     key={request.id}
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground">
                         {request.method}
                       </span>
                       <span
@@ -387,11 +387,11 @@ export function NetworkCard({
                       </span>
                       <StatusBadge request={request} />
                     </span>
-                    <span className="truncate text-[11px] text-muted-foreground">
+                    <span className="truncate text-xs text-muted-foreground">
                       {meta.join(" · ")}
                     </span>
                     {request.failure ? (
-                      <span className="break-words font-mono text-[11px] text-destructive">
+                      <span className="break-words font-mono text-xs text-destructive">
                         {request.failure}
                       </span>
                     ) : null}
@@ -422,7 +422,7 @@ function Headers({
       </h4>
       <FoldedRows total={headers.length}>
         {(shown) => (
-          <dl className="grid min-w-0 gap-y-0.5 font-mono text-[11px] leading-4">
+          <dl className="grid min-w-0 gap-y-0.5 font-mono text-xs leading-4">
             {headers.slice(0, shown).map((header, index) => (
               <div className="min-w-0" key={`${header.name}-${index}`}>
                 <dt className="inline text-muted-foreground">{`${header.name}: `}</dt>
@@ -453,11 +453,11 @@ export function RequestCard({
         </span>
       }
     >
-      <p className="break-all px-3 py-2 font-mono text-[11px] text-muted-foreground leading-4">
+      <p className="break-all px-3 py-2 font-mono text-xs text-muted-foreground leading-4">
         {request.url}
       </p>
       {request.failure ? (
-        <p className="break-words border-border border-t px-3 py-1.5 font-mono text-[11px] text-destructive">
+        <p className="break-words border-border border-t px-3 py-1.5 font-mono text-xs text-destructive">
           {request.failure}
         </p>
       ) : null}
@@ -468,11 +468,11 @@ export function RequestCard({
           <h4 className="mb-1 font-medium text-muted-foreground text-xs">
             Response body
           </h4>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-4">
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-4">
             {request.body.text}
           </pre>
           {request.body.truncated ? (
-            <p className="mt-1 text-[11px] text-muted-foreground">
+            <p className="mt-1 text-xs text-muted-foreground">
               Only the start of the body is shown.
             </p>
           ) : null}
