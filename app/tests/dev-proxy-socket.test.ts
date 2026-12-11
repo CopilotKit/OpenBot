@@ -84,7 +84,10 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-function throughTheDevServer(host: string, frames: (string | Uint8Array)[]) {
+function throughTheDevServer(
+  host: string,
+  frames: (string | Uint8Array<ArrayBuffer>)[],
+) {
   const socket = new WebSocket(`ws://${host}:${appPort}${SOCKET}`);
   socket.binaryType = "arraybuffer";
   return new Promise<(string | Uint8Array)[]>((resolve, reject) => {
