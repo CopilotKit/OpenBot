@@ -1,11 +1,18 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  redirect,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import {
   FollowSystemMotion,
+  Part,
   Reveal,
+  STEP_FADE_MS,
   Stage,
   useSequence,
 } from "@/components/onboarding/stage";
@@ -17,6 +24,7 @@ import { Item, ItemContent, ItemMedia } from "@/components/ui/item";
 import { ClientError } from "@/lib/client";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailure } from "@/lib/load-failure";
+import { prefetchOnboardingFacts } from "@/lib/onboarding/facts";
 import { acceptServiceTermsMutationOptions } from "@/lib/service-terms/mutations";
 import {
   afterTerms,
@@ -68,25 +76,65 @@ export const Route = createFileRoute("/_authed/terms")({
  *
  * Once the server says there is nothing left to agree to, the person goes on to where they were
  * headed, or home, which hands a new person to onboarding as before.
+ *
+ * ONE FLOW WITH ONBOARDING. After Continue the screen stays up and fades out, as one onboarding
+ * step does before the next, while the page that comes next is loaded and onboarding's answers
+ * are asked. Only then does it move on, so the next page is drawn at once and no empty page shows
+ * between the two. Somebody who opens the screen with nothing left to agree to moves on at once.
  */
 function TermsScreen() {
   const navigate = useNavigate();
+  const router = useRouter();
+  const reduce = useReducedMotionConfig() ?? false;
   const { next } = Route.useSearch();
   const terms = useQuery(serviceTermsQueryOptions());
   const accept = useMutation(acceptServiceTermsMutationOptions(queryClient));
   const signOut = useSignOut();
   const [agreedTo, setAgreedTo] = React.useState<string | null>(null);
+  // Continue was pressed on this screen: agreeing then fades the screen out before moving on.
+  const [pressed, setPressed] = React.useState(false);
 
   const agreed = terms.data?.acceptanceNeeded === false;
+  const leaving = agreed && pressed;
   React.useEffect(() => {
-    if (agreed) void navigate({ href: afterTerms(next), replace: true });
-  }, [agreed, navigate, next]);
+    if (!agreed) return;
+    const to = afterTerms(next);
+    if (!pressed) {
+      void navigate({ href: to, replace: true });
+      return;
+    }
+    const preload = (href: string) => {
+      const url = new URL(href, window.location.origin);
+      return router.preloadRoute({
+        to: url.pathname,
+        search: () => Object.fromEntries(url.searchParams),
+      });
+    };
+    let stale = false;
+    void Promise.all([
+      new Promise((done) => setTimeout(done, reduce ? 0 : STEP_FADE_MS)),
+      // Neither is needed to move on: a failed read is asked again, and said, on the next page.
+      prefetchOnboardingFacts(queryClient).catch(() => undefined),
+      preload(to).catch(() => undefined),
+    ]).then(() => {
+      if (!stale) void navigate({ href: to, replace: true });
+    });
+    return () => {
+      stale = true;
+    };
+  }, [agreed, pressed, navigate, next, reduce, router]);
 
-  // Somebody who agreed to an earlier version is told what changed, not welcomed again.
-  const changed = Boolean(terms.data?.accepted);
+  /*
+   * Somebody who agreed to an earlier version is told what changed, not welcomed again. Decided by
+   * the first answer: agreeing here sets `accepted`, and the screen fading out keeps its look.
+   */
+  const firstAnswer = React.useRef<boolean | null>(null);
+  if (terms.data && firstAnswer.current === null)
+    firstAnswer.current = Boolean(terms.data.accepted);
+  const changed = firstAnswer.current ?? false;
   const { shown, next: then } = useSequence(changed ? 1 : 4);
 
-  if (terms.isPending || agreed) return null;
+  if (terms.isPending || (agreed && !pressed)) return null;
 
   const current = terms.data?.current ?? null;
   const checked = current !== null && agreedTo === current.version;
@@ -144,9 +192,11 @@ function TermsScreen() {
         </Button>
         <Button
           data-onboarding-primary=""
-          disabled={!checked || accept.isPending}
+          disabled={!checked || accept.isPending || leaving}
           onClick={() => {
-            if (current && checked) accept.mutate(current.version);
+            if (!current || !checked) return;
+            setPressed(true);
+            accept.mutate(current.version);
           }}
         >
           Continue
@@ -157,7 +207,21 @@ function TermsScreen() {
 
   return (
     // Outside `_app` like onboarding: no sidebar and no app frame until the person is in.
-    <div className="min-h-dvh w-full bg-background">
+    <motion.div
+      animate={
+        leaving
+          ? { opacity: 0, y: -8, filter: "blur(4px)" }
+          : { opacity: 1, y: 0, filter: "blur(0px)" }
+      }
+      className="min-h-dvh w-full bg-background"
+      data-terms-screen=""
+      initial={false}
+      transition={
+        reduce
+          ? { duration: 0 }
+          : { duration: STEP_FADE_MS / 1000, ease: "easeOut" }
+      }
+    >
       <Stage>
         {changed ? (
           <div className="flex flex-col gap-6">
@@ -174,18 +238,22 @@ function TermsScreen() {
               onDone={then}
               text={`Welcome to ${PRODUCT}`}
             />
-            {shown(1) ? <StruckLine onDone={then} /> : null}
-            {shown(2) ? <Reveal onShown={then}>{card}</Reveal> : null}
-            {shown(3) ? (
+            <Part shown={shown(1)}>
+              <StruckLine onDone={then} />
+            </Part>
+            <Part shown={shown(2)}>
+              <Reveal onShown={then}>{card}</Reveal>
+            </Part>
+            <Part shown={shown(3)}>
               <TextEffect
                 className="text-lg text-pretty"
                 text="We'll never sell your data or use it for training purposes."
               />
-            ) : null}
+            </Part>
           </div>
         )}
       </Stage>
-    </div>
+    </motion.div>
   );
 }
 

@@ -20,7 +20,7 @@ import {
 } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 import { BusinessCard } from "./business-card";
-import { Reveal, Stage, useSequence } from "./stage";
+import { Part, Reveal, Stage, useSequence } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
 
@@ -97,7 +97,7 @@ export function AboutStep({ next }: StepProps) {
           onDone={then}
           text="Tell us about yourself"
         />
-        {shown(1) ? (
+        <Part shown={shown(1)}>
           <Reveal onShown={then}>
             <BusinessCard
               email={user?.email ?? ""}
@@ -105,8 +105,8 @@ export function AboutStep({ next }: StepProps) {
               organization={team ? (organization ?? "") : undefined}
             />
           </Reveal>
-        ) : null}
-        {shown(2) ? (
+        </Part>
+        <Part shown={shown(2)}>
           <Reveal className="flex flex-col gap-6">
             <form
               className="contents"
@@ -159,7 +159,7 @@ export function AboutStep({ next }: StepProps) {
               </div>
             </form>
           </Reveal>
-        ) : null}
+        </Part>
       </div>
     </Stage>
   );

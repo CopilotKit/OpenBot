@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import {
   aiConnectionQueryOptions,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
-import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
@@ -44,7 +44,7 @@ export function useOnboardingFacts(): {
     enabled: admin,
   });
 
-  const edition = deployment.data?.edition === "personal" ? "personal" : "team";
+  const edition = editionOf(deployment.data?.edition);
   const canAdd = edition === "personal" || admin;
   const apps = useQuery({
     ...onboardingAppsQueryOptions(canAdd),
@@ -129,4 +129,33 @@ export function useOnboardingFacts(): {
     error,
     retry,
   };
+}
+
+const editionOf = (edition: string | undefined) =>
+  edition === "personal" ? "personal" : "team";
+
+/**
+ * EVERY ANSWER `useOnboardingFacts` WAITS FOR, ASKED AHEAD. The terms screen asks while it fades
+ * out after the person agrees (the server answers nothing else before that), so onboarding's
+ * first step is drawn the moment its page opens, with no empty page between the two. Nothing for
+ * somebody who has no onboarding left. A failed read is left to the page, which says so there.
+ */
+export async function prefetchOnboardingFacts(queryClient: QueryClient) {
+  const [user, deployment] = await Promise.all([
+    queryClient.fetchQuery(currentUserQueryOptions()),
+    queryClient.fetchQuery(deploymentCapabilitiesQueryOptions()),
+  ]);
+  if (!user || !needsOnboarding(user)) return;
+  const admin = user.role !== undefined && user.role !== "member";
+  const canAdd = editionOf(deployment.edition) === "personal" || admin;
+  await Promise.all([
+    queryClient.prefetchQuery(serviceTermsQueryOptions()),
+    queryClient.prefetchQuery(personalAiConnectionQueryOptions()),
+    queryClient.prefetchQuery(myCapabilitiesQueryOptions()),
+    queryClient.prefetchQuery(onboardingAppsQueryOptions(canAdd)),
+    ...(admin ? [queryClient.prefetchQuery(aiConnectionQueryOptions())] : []),
+    ...(webPushSupport() === "supported"
+      ? [queryClient.prefetchQuery(thisBrowserQueryOptions())]
+      : []),
+  ]);
 }

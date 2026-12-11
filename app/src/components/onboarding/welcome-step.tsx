@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
-import { Reveal, Stage, useSequence } from "./stage";
+import { Part, Reveal, Stage, useSequence } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
 
@@ -27,18 +27,18 @@ export function WelcomeStep({ next }: StepProps) {
           onDone={then}
           text={`Welcome to ${appConfig.brand.productName}`}
         />
-        {shown(1) ? (
+        <Part shown={shown(1)}>
           <TextEffect
             className="text-xl text-muted-foreground"
             onDone={then}
             text={where}
           />
-        ) : null}
-        {shown(2) ? (
+        </Part>
+        <Part shown={shown(2)}>
           <Reveal className="self-end">
             <Button onClick={next}>Continue</Button>
           </Reveal>
-        ) : null}
+        </Part>
       </div>
     </Stage>
   );

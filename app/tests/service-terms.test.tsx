@@ -337,13 +337,14 @@ async function open(
   engine: string,
   theme: Theme,
   window: Window,
+  motion: "reduce" | "no-preference" = "reduce",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
     viewport: window,
     colorScheme: theme,
-    reducedMotion: "reduce",
+    reducedMotion: motion,
   });
   page.on("pageerror", (error) => console.error(error));
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
@@ -522,6 +523,70 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await page.close();
       }
     }, 90_000);
+
+  /*
+   * The terms are onboarding's first screen, as in the prototype: agreeing fades them out and the
+   * first step comes in, with never a frame of empty page in between.
+   */
+  for (const engine of engines)
+    test(`agreeing hands over to onboarding's first step with no empty page between, in ${engine}`, async () => {
+      const server = new FakeServer("toAgree");
+      const page = await open(
+        "/",
+        server,
+        engine,
+        "light",
+        WIDE,
+        "no-preference",
+      );
+      try {
+        await heading(page, "Welcome to OpenBot");
+        await tick(page);
+        await primary(page).waitFor();
+        // Every frame from the press on: is a heading on the page, and how visible is the terms'.
+        await page.evaluate(() => {
+          const frames: { heading: boolean; terms: number | null }[] = [];
+          (window as unknown as { frames_: typeof frames }).frames_ = frames;
+          const look = () => {
+            const terms = document.querySelector("[data-terms-card]");
+            frames.push({
+              heading: document.querySelector("h1") !== null,
+              terms: terms
+                ? Number(
+                    getComputedStyle(
+                      terms.closest("[data-terms-screen]") ?? terms,
+                    ).opacity,
+                  )
+                : null,
+            });
+            if (frames.length < 600) requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        });
+        await primary(page).click();
+        await page
+          .getByRole("heading", { name: "Tell us about yourself" })
+          .waitFor();
+        const frames = await page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                frames_: { heading: boolean; terms: number | null }[];
+              }
+            ).frames_,
+        );
+        expect(frames.filter((frame) => !frame.heading)).toEqual([]);
+        // The terms fade out rather than vanish.
+        expect(
+          frames.some(
+            (frame) =>
+              frame.terms !== null && frame.terms > 0 && frame.terms < 1,
+          ),
+        ).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   for (const engine of engines)
     test(`terms that changed are asked again, then the page they were headed to, in ${engine}`, async () => {

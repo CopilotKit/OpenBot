@@ -1,6 +1,7 @@
 import { motion, useReducedMotionConfig } from "motion/react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
+import { usePlaying } from "./stage";
 
 /**
  * Onboarding's words, coming in one by one: each rises 20px out of a 12px blur, 0.05s after the
@@ -47,6 +48,8 @@ export function TextEffect({
   as?: "p" | "h1" | "h2";
 }) {
   const reduce = useReducedMotionConfig() ?? false;
+  // In a `Part` still to come, the words wait, hidden, and `onDone` waits with them.
+  const playing = usePlaying();
   const parts = text.split(/\s+/).filter(Boolean);
   const label = labelOf(parts);
   const stagger = STAGGER / speed;
@@ -57,13 +60,14 @@ export function TextEffect({
   const total = delay + Math.max(parts.length - 1, 0) * stagger + duration;
 
   useEffect(() => {
+    if (!playing) return;
     if (reduce) {
       done.current?.();
       return;
     }
     const timer = setTimeout(() => done.current?.(), Math.round(total * 1000));
     return () => clearTimeout(timer);
-  }, [reduce, total]);
+  }, [reduce, total, playing]);
 
   const Tag = as;
   /*
@@ -98,12 +102,20 @@ export function TextEffect({
               initial={
                 reduce ? false : { opacity: 0, y: 20, filter: "blur(12px)" }
               }
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              transition={{
-                delay: delay + index * stagger,
-                duration,
-                ease: "easeOut",
-              }}
+              animate={
+                playing
+                  ? { opacity: 1, y: 0, filter: "blur(0px)" }
+                  : { opacity: 0, y: 20, filter: "blur(12px)" }
+              }
+              transition={
+                reduce
+                  ? { duration: 0 }
+                  : {
+                      delay: delay + index * stagger,
+                      duration,
+                      ease: "easeOut",
+                    }
+              }
             >
               {content}
             </motion.span>

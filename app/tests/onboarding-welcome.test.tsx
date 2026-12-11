@@ -55,7 +55,7 @@ afterEach(() => {
   queryClient.setDefaultOptions(defaults);
 });
 
-function open(path: string) {
+function open(path: string, motion: "always" | "never" = "always") {
   const rootRoute = createRootRouteWithContext<RouterContext>()({
     component: Outlet,
   });
@@ -86,7 +86,7 @@ function open(path: string) {
     context: { queryClient },
   });
   const view = render(
-    <MotionConfig reducedMotion="always">
+    <MotionConfig reducedMotion={motion}>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router as never} />
       </QueryClientProvider>
@@ -185,4 +185,23 @@ test("Welcome on a company's OpenBot says the data stays on its servers, and Con
       "about",
     ),
   );
+});
+
+test("a part still to come holds its place from the start, and can't be pressed or read until it comes in", async () => {
+  serveOnboarding("company-admin");
+  const view = open("/onboarding?step=welcome", "never");
+  await view.findByRole("heading", { level: 1, name: "Welcome to OpenBot" });
+  // On the page already, taking its room, while the heading is still coming in.
+  const button = await waitFor(() => {
+    const found = [...view.container.querySelectorAll("button")].find(
+      (one) => one.textContent === "Continue",
+    );
+    if (!found) throw new Error("Continue isn't on the page");
+    return found;
+  });
+  expect(button.closest("[inert]")).not.toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+  // Once the words before it are in, it is a button like any other.
+  await view.findByRole("button", { name: "Continue" }, { timeout: 5000 });
+  expect(button.closest("[inert]")).toBeNull();
 });

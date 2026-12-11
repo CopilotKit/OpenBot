@@ -959,13 +959,14 @@ async function open(
   theme: Theme,
   window: Window,
   desktop: DesktopWindow = false,
+  motion: "reduce" | "no-preference" = "reduce",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
     viewport: window,
     colorScheme: theme,
-    reducedMotion: "reduce",
+    reducedMotion: motion,
   });
   page.on("pageerror", (error) => console.error(error));
   if (desktop)
@@ -1270,6 +1271,98 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await chooserOf(page)
           .getByRole("button", { name: /^Anthropic/ })
           .waitFor({ timeout: 500 });
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  /*
+   * A step's parts come in one after another, and what is already there stays put: the heading
+   * does not jump each time a sentence or the providers come in under it.
+   */
+  for (const engine of engines)
+    test(`what is on a step stays put while the rest comes in, in ${engine}`, async () => {
+      const server = new FakeServer("organization");
+      const page = await open(
+        "/onboarding?step=welcome",
+        server,
+        engine,
+        "light",
+        WIDE,
+        false,
+        "no-preference",
+      );
+      try {
+        const title = page.getByRole("heading", { name: "Welcome to OpenBot" });
+        await title.waitFor();
+        // The stage's own classes, drawn from the start, are what place it.
+        const classes = await page.evaluate(() =>
+          [...document.querySelectorAll("[class]")].flatMap((element) => [
+            ...element.classList,
+          ]),
+        );
+        await page.addStyleTag({
+          content: await stylesheet([...new Set(classes)]),
+        });
+        const tops: number[] = [];
+        const until = Date.now() + 4000;
+        while (Date.now() < until) {
+          const box = await title.boundingBox();
+          if (box) tops.push(Math.round(box.y));
+          await page.waitForTimeout(50);
+        }
+        await page.getByRole("button", { name: "Continue" }).waitFor();
+        expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  /*
+   * Moving on, the step on screen fades out first, then the next comes in, as in the prototype:
+   * never a cut from one to the other.
+   */
+  for (const engine of engines)
+    test(`the step on screen fades out before the next comes in, in ${engine}`, async () => {
+      const server = new FakeServer("organization");
+      const page = await open(
+        "/onboarding?step=welcome",
+        server,
+        engine,
+        "light",
+        WIDE,
+        false,
+        "no-preference",
+      );
+      try {
+        const go = page.getByRole("button", { name: "Continue" });
+        await go.waitFor();
+        await go.click();
+        const seen: { step: string | null; opacity: number; at: number }[] = [];
+        const start = Date.now();
+        while (Date.now() - start < 1500) {
+          seen.push({
+            ...(await page.evaluate(() => {
+              const step = document.querySelector("[data-onboarding-step]");
+              return {
+                step: step?.getAttribute("data-onboarding-step") ?? null,
+                opacity: step
+                  ? Number(
+                      getComputedStyle(step.parentElement ?? step).opacity,
+                    ) * Number(getComputedStyle(step).opacity)
+                  : 0,
+              };
+            })),
+            at: Date.now() - start,
+          });
+          await page.waitForTimeout(20);
+        }
+        const fading = seen.filter(
+          (one) => one.step === "welcome" && one.opacity > 0 && one.opacity < 1,
+        );
+        expect(fading.length).toBeGreaterThan(0);
+        const next = seen.find((one) => one.step === "about");
+        expect(next?.at ?? 0).toBeGreaterThanOrEqual(200);
       } finally {
         await page.close();
       }

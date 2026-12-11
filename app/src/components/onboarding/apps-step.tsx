@@ -26,7 +26,7 @@ import {
 } from "@/lib/onboarding/apps";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { cn } from "@/lib/utils";
-import { Reveal, Stage, useSequence } from "./stage";
+import { Part, Reveal, Stage, usePlaying, useSequence } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
 
@@ -88,22 +88,24 @@ export function AppsStep({ next }: StepProps) {
           onDone={then}
           text={sentence}
         />
-        {shown(1) ? (
+        <Part shown={shown(1)}>
           <TextEffect
             as="h2"
             className="text-xl text-muted-foreground"
             onDone={then}
             text="Bots work better with your apps"
           />
+        </Part>
+        {apps.data ? (
+          <Part shown={shown(2)}>
+            <AppGrid apps={apps.data} onShown={then} />
+          </Part>
         ) : null}
-        {shown(2) && apps.data ? (
-          <AppGrid apps={apps.data} onShown={then} />
-        ) : null}
-        {shown(3) ? (
+        <Part shown={shown(3)}>
           <Reveal className="self-end">
             <Button onClick={next}>Continue</Button>
           </Reveal>
-        ) : null}
+        </Part>
       </div>
     </Stage>
   );
@@ -120,8 +122,10 @@ function AppGrid({
   onShown: () => void;
 }) {
   const reduce = useReducedMotionConfig() ?? false;
+  const playing = usePlaying();
   // Continue comes once the last card is in.
   React.useEffect(() => {
+    if (!playing) return;
     if (reduce) {
       onShown();
       return;
@@ -131,15 +135,19 @@ function AppGrid({
       (apps.length * CARD_STAGGER + 0.4) * 1000,
     );
     return () => clearTimeout(timer);
-  }, [reduce, onShown, apps.length]);
+  }, [reduce, onShown, apps.length, playing]);
   return (
     <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-apps>
       {apps.map((app, index) => (
         <motion.li
-          animate={{ opacity: 1, y: 0 }}
+          animate={playing ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
           initial={reduce ? false : { opacity: 0, y: 12 }}
           key={app.key}
-          transition={{ duration: 0.4, delay: index * CARD_STAGGER }}
+          transition={
+            reduce
+              ? { duration: 0 }
+              : { duration: 0.4, delay: index * CARD_STAGGER }
+          }
         >
           <AppCard app={app} />
         </motion.li>

@@ -5,6 +5,7 @@ import {
   useReducedMotionConfig,
 } from "motion/react";
 import {
+  createContext,
   type ReactNode,
   useCallback,
   useContext,
@@ -70,9 +71,43 @@ export function useSequence(count: number): {
   return { shown, next };
 }
 
+/** Whether the parts inside may play their way in yet. Outside any `Part`, they may. */
+const Playing = createContext(true);
+
+/** True once the part this is in has had its turn (`Part`), or when it is in none. */
+export function usePlaying(): boolean {
+  return useContext(Playing);
+}
+
+/**
+ * ON THE PAGE FROM THE START, IN ITS TURN. A part of a step is drawn from the first frame, so the
+ * column is its full height at once and nothing already there moves when it comes in. Until its
+ * turn it is invisible, can't be pressed or reached with Tab (`inert`), and is not read; its words
+ * and cards wait (`usePlaying`), then play in when `shown` turns true.
+ */
+export function Part({
+  shown,
+  children,
+}: {
+  shown: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      aria-hidden={shown ? undefined : true}
+      className="contents"
+      inert={!shown}
+      style={shown ? undefined : { visibility: "hidden" }}
+    >
+      <Playing.Provider value={shown}>{children}</Playing.Provider>
+    </div>
+  );
+}
+
 /**
  * A part of a step that is not words (a card, a list, the buttons): it fades and rises in, then
- * calls `onShown`, so the part after it can come in. With "reduce motion" it is there at once.
+ * calls `onShown`, so the part after it can come in. In a `Part`, it waits for its turn. With
+ * "reduce motion" it is there at once.
  */
 export function Reveal({
   children,
@@ -84,22 +119,24 @@ export function Reveal({
   className?: string;
 }) {
   const reduce = useReducedMotionConfig() ?? false;
+  const playing = usePlaying();
   const shown = useRef(onShown);
   shown.current = onShown;
   useEffect(() => {
+    if (!playing) return;
     if (reduce) {
       shown.current?.();
       return;
     }
     const timer = setTimeout(() => shown.current?.(), REVEAL_MS);
     return () => clearTimeout(timer);
-  }, [reduce]);
+  }, [reduce, playing]);
   return (
     <motion.div
-      animate={{ opacity: 1, y: 0 }}
+      animate={playing ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
       className={className}
       initial={reduce ? false : { opacity: 0, y: 12 }}
-      transition={{ duration: REVEAL_MS / 1000, ease: "easeOut" }}
+      transition={{ duration: reduce ? 0 : REVEAL_MS / 1000, ease: "easeOut" }}
     >
       {children}
     </motion.div>
@@ -107,6 +144,12 @@ export function Reveal({
 }
 
 const REVEAL_MS = 400;
+
+/**
+ * How long a screen of onboarding takes to fade out before the next comes in, and the next to
+ * come in: a step, and the terms before the first step.
+ */
+export const STEP_FADE_MS = 300;
 
 /**
  * THE SYSTEM'S REDUCE MOTION, FOR EVERY ONBOARDING PAGE. Motion ignores it unless told to

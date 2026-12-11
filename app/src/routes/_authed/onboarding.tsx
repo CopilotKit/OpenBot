@@ -6,7 +6,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { motion, useReducedMotionConfig } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 import { AboutStep } from "@/components/onboarding/about-step";
 import { AiOnboardingStep } from "@/components/onboarding/ai-onboarding-step";
@@ -15,7 +15,11 @@ import { BusinessStep } from "@/components/onboarding/business-step";
 import { FirstTaskStep } from "@/components/onboarding/first-task-step";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
 import { PreviewBar } from "@/components/onboarding/preview-bar";
-import { FollowSystemMotion, Stage } from "@/components/onboarding/stage";
+import {
+  FollowSystemMotion,
+  STEP_FADE_MS,
+  Stage,
+} from "@/components/onboarding/stage";
 import type { StepProps } from "@/components/onboarding/step-props";
 import { WelcomeStep } from "@/components/onboarding/welcome-step";
 import { Button } from "@/components/ui/button";
@@ -416,9 +420,26 @@ function OnboardingSteps({
         initial={false}
         transition={{ duration: reduced ? 0 : 0.3, ease: "easeOut" }}
       >
-        <div data-onboarding-step={current} key={current}>
-          {screen}
-        </div>
+        {/*
+         * ONE STEP AT A TIME, AS IN THE PROTOTYPE: the step on screen fades out, then the next
+         * comes in. Never a cut, and never two at once. With "reduce motion" the change is at once.
+         */}
+        <AnimatePresence initial={false} mode="wait">
+          <motion.div
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            data-onboarding-step={current}
+            exit={{ opacity: 0, y: -8, filter: "blur(4px)" }}
+            initial={{ opacity: 0, y: 12, filter: "blur(4px)" }}
+            key={current}
+            transition={
+              reduced
+                ? { duration: 0 }
+                : { duration: STEP_FADE_MS / 1000, ease: "easeOut" }
+            }
+          >
+            {screen}
+          </motion.div>
+        </AnimatePresence>
       </motion.div>
     </>
   );

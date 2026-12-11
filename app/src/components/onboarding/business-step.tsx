@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { appConfig } from "@/lib/generated/application-config";
 import { BUSINESS_URL } from "@/lib/openbot-for-business";
 import { BookingCalendar } from "./booking-calendar";
-import { Reveal, Stage, useSequence } from "./stage";
+import { Part, Reveal, Stage, useSequence } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
 
@@ -40,7 +40,7 @@ export function BusinessStep({ next }: StepProps) {
           onDone={then}
           text={`${PRODUCT} for Business`}
         />
-        {shown(1) ? (
+        <Part shown={shown(1)}>
           <Reveal className="flex flex-col gap-4" onShown={then}>
             {open ? (
               <>
@@ -68,8 +68,8 @@ export function BusinessStep({ next }: StepProps) {
               </p>
             ) : null}
           </Reveal>
-        ) : null}
-        {shown(2) ? (
+        </Part>
+        <Part shown={shown(2)}>
           <Reveal className="flex flex-wrap justify-end gap-2">
             {!calendar ? (
               <Button onClick={() => setCalendar(true)} variant="outline">
@@ -94,7 +94,7 @@ export function BusinessStep({ next }: StepProps) {
               {open && booked ? "Continue" : "Not now"}
             </Button>
           </Reveal>
-        ) : null}
+        </Part>
       </div>
     </Stage>
   );

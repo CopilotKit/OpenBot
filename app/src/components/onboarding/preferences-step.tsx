@@ -20,7 +20,7 @@ import { failureSaid } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { NOT_ALLOWED } from "@/lib/web-push/mutations";
 import { AskFirstSwitch } from "./ask-first-switch";
-import { Reveal, Stage, useSequence } from "./stage";
+import { Part, Reveal, Stage, useSequence } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
 
@@ -49,17 +49,17 @@ export function PreferencesStep({
           onDone={then}
           text="What about your preferences?"
         />
-        {shown(1) ? (
+        <Part shown={shown(1)}>
           <Reveal className="flex flex-col gap-3" onShown={then}>
             {vigilant ? <AskFirstSwitch /> : null}
             {notifications ? <NotificationsSwitch /> : null}
           </Reveal>
-        ) : null}
-        {shown(2) ? (
+        </Part>
+        <Part shown={shown(2)}>
           <Reveal className="self-end">
             <Button onClick={next}>Continue</Button>
           </Reveal>
-        ) : null}
+        </Part>
       </div>
     </Stage>
   );
