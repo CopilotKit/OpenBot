@@ -176,6 +176,22 @@ const SCREENS: Record<string, Screen> = {
       expect(
         await page.getByRole("button", { name: "Work on it" }).count(),
       ).toBeGreaterThan(0);
+      // Cards a run is stopped on open where they are answered: Review for an approval card,
+      // Answer for any other.
+      expect(
+        await page
+          .getByRole("button", {
+            name: "Review: Post the launch note to #general",
+          })
+          .getAttribute("href"),
+      ).toBe("/channel/c-launch");
+      expect(
+        await page
+          .getByRole("button", {
+            name: "Answer: Keep going with the competitor pricing scan?",
+          })
+          .getAttribute("href"),
+      ).toBe("/channel/c-scan");
       expect(
         await page
           .getByRole("button", { name: /^Show done/ })

@@ -591,6 +591,31 @@ const ENTRIES = [
     rank: 3,
     conversationId: "c-q1",
   }),
+  // A task's run stopped on an approval card in its conversation, in the task's place.
+  entry({
+    id: "card:card_approve",
+    kind: "card",
+    title: "Post the launch note to #general",
+    detail: "Slack · Send message",
+    ask: "approval",
+    speed: "now",
+    rank: 3,
+    sourceApp: "Slack",
+    taskId: "launch",
+    conversationId: "c-launch",
+  }),
+  // A routine nobody is watching paused at its limit, outside any task.
+  entry({
+    id: "card:card_paused",
+    kind: "card",
+    title: "Keep going with the competitor pricing scan?",
+    detail:
+      "It stopped at its step limit after reading 14 pricing pages, and was still finding new ones.",
+    ask: "question",
+    rank: 3,
+    conversationId: "c-scan",
+    bots: [listBot("support", "holder")],
+  }),
   entry({
     id: "task:ready",
     kind: "task",
