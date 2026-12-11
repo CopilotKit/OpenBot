@@ -56,11 +56,16 @@ jobs:
       # freeze (Release freeze, below).
       actions: write
     steps:
-      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      # Nothing ships from here: the release PR's own required checks run CI on its tree, and
+      # Publish release ships it only on green CI there, reusing main's run when one passed
+      # (scripts/release-ci-gate.ts). So the cut does not wait for main's CI, which took 6 and 12
+      # minutes for 1.2.17 and 1.2.18. It refuses only a commit whose CI already went red.
       - uses: $/.github/actions/main-green
         # A release branch's commit has no run of main's CI; Publish release's own gate holds its
         # release to green CI (scripts/release-ci-gate.ts).
         if: github.ref == 'refs/heads/main'
+        with:
+          mode: cut
       # Two open release PRs would each carry a version computed before the other existed, and
       # whichever merged second would publish notes that skip a release.
       - name: Refuse a second open release PR
