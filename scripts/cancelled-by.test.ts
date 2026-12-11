@@ -34,10 +34,7 @@ import { join } from "node:path";
 setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
-const RECORDED = join(
-  import.meta.dir,
-  "cancelled-by.fixtures/run-48799773761",
-);
+const RECORDED = join(import.meta.dir, "cancelled-by.fixtures/run-48799773761");
 const REPOSITORY = "CopilotKit/OpenBot";
 const SHA = "cde666bab128112e779cd482db3eeaff7427de34";
 const RUN = "48799773761";
@@ -150,7 +147,10 @@ test("run 48799773761: `tests` names the newer run that replaced it, and no shar
 
 test("run 48799773761: a stop that failed after the run was cancelled is not named as its cause", async () => {
   const gh = fakeGh(RECORDED);
-  const { stdout, code } = await run(["bun", "scripts/cancelled-by.ts"], gh.env);
+  const { stdout, code } = await run(
+    ["bun", "scripts/cancelled-by.ts"],
+    gh.env,
+  );
   expect(code).toBe(0);
   expect(stdout.trim()).toBe(
     `::error title=What cancelled this run::${REPLACED}`,
@@ -174,7 +174,9 @@ test("a check that failed before the run was cancelled, with stop-on-failure's a
   cpSync(RECORDED, answers, { recursive: true });
   const page = JSON.parse(
     readFileSync(join(RECORDED, "check-runs-page-1.json"), "utf8"),
-  ) as { check_runs: { id: number; started_at: string; completed_at: string }[] };
+  ) as {
+    check_runs: { id: number; started_at: string; completed_at: string }[];
+  };
   for (const check of page.check_runs)
     if (check.id === 150035216728) {
       check.started_at = "2026-12-11T14:11:30Z";
