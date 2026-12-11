@@ -2,24 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["local>CopilotKit/renovate"],
   "dependencyDashboard": false,
-  "enabledManagers": [
-    "github-actions",
-    "bun",
-    "dockerfile",
-    "docker-compose",
-    "custom.regex"
-  ],
-  "customManagers": [
-    {
-      "description": "An image Compose runs unless a variable names another (`${PICKED_HARNESS_IMAGE:-busybox:1.37@sha256:…}`): the docker-compose manager skips a reference with a variable in it, so this reads the default after `:-`, and keeps its digest current as it does every other image's.",
-      "customType": "regex",
-      "managerFilePatterns": ["/(^|/)docker-compose\\.ya?ml$/"],
-      "matchStrings": [
-        ":-(?<depName>[a-z0-9][a-z0-9./_-]*):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]{64})\\}"
-      ],
-      "datasourceTemplate": "docker"
-    }
-  ],
+  "enabledManagers": ["github-actions", "bun", "dockerfile", "docker-compose"],
   "constraints": { "bun": "1.4.5" },
   "prConcurrentLimit": 6,
   "prBodyTemplate": "{{{header}}}{{{table}}}{{{warnings}}}{{{notes}}}\n\n## Changelog\n\nnone\n\n## Upstream release notes\n\n{{{changelogs}}}{{{configDescription}}}{{{controls}}}{{{footer}}}",
@@ -128,6 +111,30 @@
       "description": "A new major of an image (Python 4, Node 24 for a Node 22 image, pgvector 2) is a decision for a person, not a weekly pull request.",
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "A new Python (3.12 to 3.13) changes the interpreter every Bot image's packages run on: a decision for a person, as a major is. Its patches and rebuilt digests still come weekly.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python"],
+      "matchUpdateTypes": ["minor"],
+      "enabled": false
+    },
+    {
+      "description": "Bun's images move with the Bun pin (package.json's packageManager, held by scripts/bun-pins.test.ts): never proposed on their own.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["oven/bun"],
+      "enabled": false
+    },
+    {
+      "description": "CopilotKit's own images (OpenBot's, Intelligence's) are pinned by each release, by digest, and move with it: never proposed here.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/copilotkit/**"],
+      "enabled": false
+    },
+    {
+      "description": "Desktop's test fixtures are earlier releases' Compose files, kept as they shipped so an upgrade from them is tested: never pinned or moved.",
+      "matchFileNames": ["desktop/src-tauri/test-fixtures/**"],
       "enabled": false
     }
   ]

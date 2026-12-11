@@ -93,6 +93,9 @@ export function imageUses(): Use[] {
     readFileSync(path, "utf8")
       .split("\n")
       .forEach((line, index) => {
+        // The BuildKit frontend a `# syntax=` line pulls is an image too.
+        const syntax = /^#\s*syntax=(\S+)/.exec(line);
+        if (syntax?.[1]) add(path, index, syntax[1]);
         const from =
           /^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?/i.exec(
             line,
