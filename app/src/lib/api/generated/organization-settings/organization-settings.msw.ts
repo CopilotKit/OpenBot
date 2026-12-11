@@ -10,6 +10,8 @@ import type {
   ComputerActionPage,
   Deployment,
   InactiveComputersStopped,
+  McpAllowlistChange,
+  ModelAllowlistChange,
   ModelUsage,
   OrganizationSettings,
   SetupChecklist,
@@ -138,6 +140,75 @@ export const getGetAppsSettingResponseMock = (): AppsSetting => ({
 
 export const getUpdateAppsSettingResponseMock = (): AppsSetting => ({
   lockedDown: true,
+});
+
+export const getUpdateModelAllowlistResponseMock =
+  (): OrganizationSettings => ({
+    ssoRequired: false,
+    actionRecording: true,
+    inactiveComputerDays: 14,
+    modelAllowlist: {
+      enabled: true,
+      models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
+    },
+    mcpAllowlist: { enabled: false, servers: [] },
+    skillSharing: false,
+    proactiveDailyRuns: 24,
+    modelSelection: true,
+    context: {
+      builtInModel: "openai/gpt-5.6-terra",
+      directoryGroups: ["Finance", "Sales"],
+      apps: [
+        {
+          id: "composio-gmail",
+          title: "Gmail",
+          url: "https://mcp.composio.dev/gmail",
+        },
+      ],
+      defaultDestinations: ["github.com", "registry.npmjs.org"],
+      scim: {
+        configured: true,
+        connectionId: "directory",
+        baseUrl: "https://openbot.acme.com/api/auth/scim/v2",
+        rotating: false,
+      },
+      otel: { configured: false },
+      actionRecordRetentionDays: 30,
+    },
+  });
+
+export const getUpdateMcpAllowlistResponseMock = (): OrganizationSettings => ({
+  ssoRequired: false,
+  actionRecording: true,
+  inactiveComputerDays: 14,
+  modelAllowlist: {
+    enabled: true,
+    models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
+  },
+  mcpAllowlist: { enabled: false, servers: [] },
+  skillSharing: false,
+  proactiveDailyRuns: 24,
+  modelSelection: true,
+  context: {
+    builtInModel: "openai/gpt-5.6-terra",
+    directoryGroups: ["Finance", "Sales"],
+    apps: [
+      {
+        id: "composio-gmail",
+        title: "Gmail",
+        url: "https://mcp.composio.dev/gmail",
+      },
+    ],
+    defaultDestinations: ["github.com", "registry.npmjs.org"],
+    scim: {
+      configured: true,
+      connectionId: "directory",
+      baseUrl: "https://openbot.acme.com/api/auth/scim/v2",
+      rotating: false,
+    },
+    otel: { configured: false },
+    actionRecordRetentionDays: 30,
+  },
 });
 
 export const getGetWindowsAllowlistResponseMock = (): WindowsAllowlist => ({
@@ -429,6 +500,66 @@ export const getUpdateAppsSettingMockHandler = (
   );
 };
 
+export const getUpdateModelAllowlistMockHandler = (
+  overrideResponse?:
+    | OrganizationSettings
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, ModelAllowlistChange>
+        >[0],
+      ) => Promise<OrganizationSettings> | OrganizationSettings),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, ModelAllowlistChange>(
+    "*/api/v2/organizations/:organizationId/settings/model-allowlist",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, ModelAllowlistChange>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateModelAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateMcpAllowlistMockHandler = (
+  overrideResponse?:
+    | OrganizationSettings
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, McpAllowlistChange>
+        >[0],
+      ) => Promise<OrganizationSettings> | OrganizationSettings),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, McpAllowlistChange>(
+    "*/api/v2/organizations/:organizationId/settings/mcp-allowlist",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, McpAllowlistChange>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateMcpAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetWindowsAllowlistMockHandler = (
   overrideResponse?:
     | WindowsAllowlist
@@ -670,6 +801,8 @@ export const getOrganizationSettingsMock = () => [
   getStopInactiveComputersMockHandler(),
   getGetAppsSettingMockHandler(),
   getUpdateAppsSettingMockHandler(),
+  getUpdateModelAllowlistMockHandler(),
+  getUpdateMcpAllowlistMockHandler(),
   getGetWindowsAllowlistMockHandler(),
   getUpdateWindowsAllowlistMockHandler(),
   getGetModelUsageMockHandler(),

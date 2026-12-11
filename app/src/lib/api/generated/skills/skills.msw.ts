@@ -11,6 +11,7 @@ import type {
   SkillTeamGrants,
   SkillTeamGrantsInput,
   SkillUpload,
+  TeamGrantsChange,
 } from "../model";
 
 export const getListSkillsResponseMock = (): SkillPage => ({
@@ -70,6 +71,10 @@ export const getGetSkillTeamGrantsResponseMock = (): SkillTeamGrants => ({
 });
 
 export const getReplaceSkillTeamGrantsResponseMock = (): SkillTeamGrants => ({
+  teams: ["Tm4Qx8LpV2nWc7RbY1sKd0Ze"],
+});
+
+export const getUpdateSkillTeamGrantsResponseMock = (): SkillTeamGrants => ({
   teams: ["Tm4Qx8LpV2nWc7RbY1sKd0Ze"],
 });
 
@@ -281,6 +286,45 @@ export const getReplaceSkillTeamGrantsMockHandler = (
   );
 };
 
+export const getUpdateSkillTeamGrantsMockHandler = (
+  overrideResponse?:
+    | SkillTeamGrants
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; skillId: string },
+            TeamGrantsChange
+          >
+        >[0],
+      ) => Promise<SkillTeamGrants> | SkillTeamGrants),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; skillId: string },
+    TeamGrantsChange
+  >(
+    "*/api/v2/organizations/:organizationId/skills/:skillId/team-grants",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; skillId: string },
+          TeamGrantsChange
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateSkillTeamGrantsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUploadSkillsMockHandler = (
   overrideResponse?:
     | SkillUpload
@@ -317,5 +361,6 @@ export const getSkillsMock = () => [
   getDeleteSkillMockHandler(),
   getGetSkillTeamGrantsMockHandler(),
   getReplaceSkillTeamGrantsMockHandler(),
+  getUpdateSkillTeamGrantsMockHandler(),
   getUploadSkillsMockHandler(),
 ];

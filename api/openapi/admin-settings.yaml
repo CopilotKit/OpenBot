@@ -325,6 +325,139 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/model-allowlist:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    patch:
+      tags: [Organization settings]
+      operationId: updateModelAllowlist
+      summary: Change the allowed models an entry at a time
+      description: >-
+        Turn the organization's model allowlist (modelAllowlist in
+        OrganizationSettings) on or off, and put models on it or take them
+        off, worked out from the list as it is stored now: every model not
+        named keeps its place, so turning the list on never writes back a
+        list read before another admin's save, and allowing one model never
+        takes off one allowed elsewhere. A model added that is on the list
+        already, or one taken off that isn't, changes nothing. Recorded on
+        the audit trail with what it was before, as updateOrganizationSettings
+        records it. Only an administrator of the organization may change it.
+        getDeployment says listEntryChanges where this is served.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelAllowlistChange'
+            examples:
+              allowOne:
+                summary: One model allowed; every other one stays.
+                value:
+                  addModels: [anthropic/claude-sonnet-5]
+      responses:
+        '200':
+          description: Every setting, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationSettings'
+              examples:
+                settings:
+                  $ref: '#/components/examples/OrganizationSettingsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/mcp-allowlist:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    patch:
+      tags: [Organization settings]
+      operationId: updateMcpAllowlist
+      summary: Change the approved connectors an entry at a time
+      description: >-
+        Turn the organization's list of approved apps (mcpAllowlist in
+        OrganizationSettings) on or off, and approve apps or take them off,
+        worked out from the list as it is stored now: every entry not named
+        keeps its place, so turning the list on never writes back a list read
+        before another admin's save, and approving one app never takes off one
+        approved elsewhere. Turning it on approves every app already added, as
+        updateOrganizationSettings does. An entry taken off that is an address
+        also takes off every entry at the same address. Recorded on the audit
+        trail with what it was before. Only an administrator of the
+        organization may change it. getDeployment says listEntryChanges where
+        this is served.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpAllowlistChange'
+            examples:
+              approveOne:
+                summary: One app approved; every other entry stays.
+                value:
+                  addServers: [linear]
+      responses:
+        '200':
+          description: Every setting, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationSettings'
+              examples:
+                settings:
+                  $ref: '#/components/examples/OrganizationSettingsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/settings/windows-allowlist:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1381,6 +1514,15 @@ components:
             change which Bot carries it on (botId on updateConversation), the
             whole conversation so far going to the new Bot. Absent from a
             server older than it, which refuses botId.
+        listEntryChanges:
+          type: boolean
+          description: >-
+            Whether a list can be changed an entry at a time, every entry not
+            named kept as it is stored: updateTeamModels, updateAppTeamGrants,
+            updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist,
+            and routingChanges on updateNotificationSettings. Absent from a
+            server older than it, where an app sends the whole list as it last
+            read it.
         partialBotChanges:
           type: boolean
           description: >-
@@ -2028,6 +2170,60 @@ components:
           type: string
           enum: [per-person, shared, none]
           description: 'How Bots get computers here. per-person: each person has a computer of their own, and so does each isolated Bot; an OpenBot only one person uses answers this too. shared: every person''s Bots run on one computer, so a command one Bot runs can read another person''s files there. That suits a proof of concept, not people''s real work. none: Bots have no computers. Absent from a server that predates it.'
+    ModelAllowlistChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        What changes about the model allowlist: only the parts sent. Every
+        model not named keeps its place.
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every model is allowed.
+        addModels:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Models to allow, as provider/model, after the ones listed.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+        removeModels:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Models to take off the list, as provider/model.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+    McpAllowlistChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        What changes about the list of approved apps: only the parts sent.
+        Every entry not named keeps its place.
+      properties:
+        enabled:
+          type: boolean
+          description: >-
+            Whether the list limits anything. Off, every app is allowed. On,
+            every app already added is approved too.
+        addServers:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Apps to approve, by id or by address, after the ones listed.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+        removeServers:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: >-
+            Apps to take off the list, by id or by address. An address takes
+            off every entry at the same address.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
     UpdateOrganizationSettingsRequest:
       allOf:
         - $ref: '#/components/schemas/OrganizationSettingValues'
