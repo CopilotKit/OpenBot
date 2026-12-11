@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { settleFromSetup } from "./lib/desktop/from-setup";
 import { installAppErrorReporting } from "./lib/error-reporting";
+import { guardSecondaryClicks } from "./lib/link-clicks";
 import { markStagingIcons } from "./lib/page-icon";
 import { surviveTranslators } from "./lib/page-translators";
 import { queryClient } from "./query-client";
@@ -21,6 +22,10 @@ installAppErrorReporting();
 
 // OpenBot Cloud's staging copy shows its icon in grey, so it is never taken for OpenBot Cloud.
 markStagingIcons();
+
+// On a Mac, Control-click opens the shortcut menu and nothing else: never a link, a row, or the
+// system browser (lib/link-clicks.ts).
+guardSecondaryClicks();
 
 // Opened by OpenBot Desktop's setup: the first paint fades up from the window's ground, and only
 // in the Desktop window (lib/desktop/from-setup.ts).

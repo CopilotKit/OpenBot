@@ -25,7 +25,9 @@ permissions:
 # requests from forks share one group, one run at a time.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'desktop-forks' || format('desktop-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
+  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' }}
 
 # Match the source publisher's exact repository/distribution identity in official and fork builds.
 env:
@@ -50,9 +52,15 @@ jobs:
       # To read which jobs passed on earlier commits, and to cancel this run at its first failure
       # (.github/actions/stop-on-failure).
       actions: write
+      # To read whether the pull request is still a draft now, not when the run's event fired
+      # (scripts/ci-changes.ts, liveDraft).
+      pull-requests: read
     outputs:
       core: ${{ steps.decide.outputs.core }}
       app: ${{ steps.decide.outputs.app }}
+      # Whether the pull request is a draft now, not when the run's event fired (scripts/ci-changes.ts,
+      # liveDraft): the jobs a draft leaves out read it.
+      draft: ${{ steps.decide.outputs.draft }}
     steps:
       # A pull request's history, without file contents; a push's commit and its parent, to tell a
       # release commit (only the release files' versions) from any other.
@@ -153,7 +161,7 @@ jobs:
   live:
     name: live (${{ matrix.suite }})
     needs: changes
-    if: needs.changes.outputs.app == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
     # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
     runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
@@ -266,7 +274,7 @@ jobs:
   app:
     name: app
     needs: changes
-    if: needs.changes.outputs.app == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.draft != 'true'
     uses: $/.github/workflows/desktop-build.yml
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}

@@ -156,6 +156,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # To start the pull request's required checks (scripts/bot-pr-checks.ts).
+      actions: write
     env:
       UPSTREAM_REPOSITORY: ${{ vars.OPENBOT_UPSTREAM_REPOSITORY || 'CopilotKit/openbot' }}
       UPSTREAM_BASELINE: ${{ needs.integrate.outputs.baseline }}
@@ -228,7 +230,7 @@ jobs:
             echo "Candidate remains unaccepted until review and distribution CI pass. Deployment is a separate action."
             echo
             if [ "$TOKEN_KIND" != app ]; then
-              echo "**CI must be started by hand.** This pull request was opened with \`GITHUB_TOKEN\` because no upgrade GitHub App is configured, so its CI runs wait for a maintainer to approve them (\"Approve workflows to run\" on this pull request). \`GITHUB_TOKEN\` also cannot push changes to \`.github/workflows\`, so an upstream release that changes workflows needs the App."
+              echo "Opened with \`GITHUB_TOKEN\` because no upgrade GitHub App is configured. Its pushes start no checks of their own, so this workflow started the required ones itself (scripts/bot-pr-checks.ts). \`GITHUB_TOKEN\` cannot push changes to \`.github/workflows\`, so an upstream release that changes workflows needs the App."
               echo
             fi
             echo "The integration job's regression report and the retained candidate: $RUN_URL"
@@ -241,12 +243,13 @@ jobs:
             echo
             echo "Before publishing a release from this, review migration and configuration changes and write that release's version, starting versions, database transition, downtime and recovery into \`release-policy.json\`."
           } > "$RUNNER_TEMP/upstream-pr.md"
-          bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$UPGRADE_BRANCH" \
-            --title "Integrate upstream $UPSTREAM_TAG" --body-file "$RUNNER_TEMP/upstream-pr.md"
+          url=$(bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$UPGRADE_BRANCH" \
+            --title "Integrate upstream $UPSTREAM_TAG" --body-file "$RUNNER_TEMP/upstream-pr.md")
           if [ "$TOKEN_KIND" != app ]; then
             {
-              echo "### CI must be started by hand"
+              echo "### Required checks started by dispatch"
               echo
-              echo "No upgrade GitHub App is configured (OPENBOT_UPGRADE_APP_CLIENT_ID and OPENBOT_UPGRADE_APP_PRIVATE_KEY), so the pull request was opened with GITHUB_TOKEN. Its CI runs wait for a maintainer to approve them on the pull request, and this token cannot push changes to .github/workflows."
+              echo "No upgrade GitHub App is configured (OPENBOT_UPGRADE_APP_CLIENT_ID and OPENBOT_UPGRADE_APP_PRIVATE_KEY), so the pull request was opened with GITHUB_TOKEN, whose pushes start no checks. Its required checks are dispatched on its branch, and this token cannot push changes to .github/workflows."
             } >> "$GITHUB_STEP_SUMMARY"
+            bun scripts/bot-pr-checks.ts "$url"
           fi

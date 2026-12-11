@@ -14,6 +14,11 @@ on:
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
+  # A pull request a workflow opens with GITHUB_TOKEN (the release, the model lock refresh, the
+  # main-red revert) starts no pull_request run, so that workflow dispatches this one on its branch
+  # instead, and the run's `verify` reports on the pull request's head (scripts/bot-pr-checks.ts).
+  # A dispatched run runs everything, as a push to main does.
+  workflow_dispatch:
 
 # Least privilege by default. Jobs that need more must declare it locally.
 permissions:
@@ -43,7 +48,9 @@ permissions:
 # branch, and is never cancelled by the next one (scripts/workflow-concurrency.test.ts).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker') }}
+  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
+  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker') }}
 
 # Runners. This repository's runs take Depot's runners (https://depot.dev/docs/github-actions/runner-types),
 # which have no concurrency cap: GitHub's 60 standard runners are shared across the organization, and
@@ -58,11 +65,11 @@ jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
   # files alone run just those tests (removing one reruns the suite's count floor), docs alone run
-  # only the tests that name them, and a release PR
-  # of only the release files runs the checks publishing re-runs on it. A push to main, the release's
-  # own call of these checks and a pull request labelled `full-ci` run everything. CHANGELOG.md is
-  # never a reason to run anything: the release writes it, so a pull request leaves its change out of
-  # every decision.
+  # only the tests that name them, and code runs only the tests its own diff reaches by the import
+  # graph. A push to main, the release's own call of these checks, a pull request labelled `full-ci`
+  # or `release`, and one changing a file on .github/ci-run-everything.json run everything; a red
+  # main is reverted (main-red-revert.yml). CHANGELOG.md is never a reason to run anything: the
+  # release writes it, so a pull request leaves its change out of every decision.
   changes:
     name: changes
     # Depot's 4 cores, as GitHub's standard runner had: it reads the API for a few seconds, and every other job waits on it.
@@ -75,6 +82,9 @@ jobs:
       actions: write
       # To read the tests set aside (the open flaky-test issues), once for the whole run.
       issues: read
+      # To read whether the pull request is still a draft now, not when the run's event fired
+      # (scripts/ci-changes.ts, liveDraft).
+      pull-requests: read
     outputs:
       # The tests set aside, as JSON, for every test job's flaky-tests-quarantine step.
       flaky_tests: ${{ steps.flaky.outputs.list }}
@@ -97,6 +107,9 @@ jobs:
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
       # A pull request's narrowed suite: `tests (changed files)` runs `bun test --changed=<it>`.
       changed_base: ${{ steps.decide.outputs.changed_base }}
+      # Whether the pull request is a draft now, not when the run's event fired (scripts/ci-changes.ts,
+      # liveDraft): the jobs a draft leaves out read it.
+      draft: ${{ steps.decide.outputs.draft }}
     steps:
       # A pull request's history, without file contents (a diff of names needs only the trees); any
       # other event needs none.
@@ -537,7 +550,7 @@ jobs:
   app-browser:
     name: app (real browser)
     needs: changes
-    if: needs.changes.outputs.app_browser == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
     # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
     runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
@@ -831,7 +844,7 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit). A merge group and main run it every time.
-    if: needs.changes.outputs.app_browser_webkit == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
     runs-on: *pool-linux
     # Usually about 5 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
@@ -958,6 +971,7 @@ jobs:
             app/tests/conversation-reply-toolbar-layout.test.tsx
             app/tests/conversation-resume.test.tsx
             app/tests/conversation-return-running.test.tsx
+            app/tests/conversation-row-secondary-click-browser.test.ts
             app/tests/conversation-switch.test.tsx
             app/tests/delete-account-layout.test.tsx
             app/tests/desktop-versions.test.tsx
@@ -1157,7 +1171,7 @@ jobs:
   app-browser-desktop:
     name: app (real browser, desktop setup window)
     needs: changes
-    if: needs.changes.outputs.app_browser == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
     runs-on: *pool-linux
     timeout-minutes: 25 # usually about 6 minutes
     permissions:
@@ -1229,7 +1243,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.suite == 'true'
     runs-on: *pool-linux
-    timeout-minutes: 15 # usually about 4 minutes
+    timeout-minutes: 15 # usually about 2 minutes
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1239,8 +1253,12 @@ jobs:
       # shard's. On a pull request the first failure anywhere stops the whole run instead
       # (.github/actions/stop-on-failure).
       fail-fast: false
+      # Three: each shard runs its files a worker per core (scripts/test-ci.ts), so five shards took
+      # 30 to 67 s of testing each (run 48830581591), the longest held up by its slowest file
+      # (extension/tests/recording.test.ts, about 68 s on its own). Three keep each shard at about
+      # that file's length and save two runners a push.
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1335,17 +1353,19 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
-  # The test files `changes` picked when the suite itself was not needed: the ones changed since the
-  # suite last passed and every test that names a changed file, or for a release PR the tests that
-  # read the release files. A browser test runs in a real browser, as `app (real browser)` runs it.
+  # A pull request's tests, as Google's TAP and Meta run them before a change lands: the files its own
+  # diff reaches by the import graph (scripts/ci-changes.ts, narrowPullRequest; scripts/ci-affected.ts),
+  # and every test that names a changed file. main's push runs everything, and a red main is reverted
+  # (main-red-revert.yml). A browser test runs in a real browser, as `app (real browser)` runs it.
   # Not a shard, so passing here never stands in for the suite: the next push is still compared with
   # the commit where every shard last passed.
   changed-tests:
     name: tests (changed files)
     needs: changes
     if: needs.changes.outputs.partial == 'true'
-    # 4 Depot cores: a few files, as a fork's standard runner runs them (scripts/ci-runners.test.ts).
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    # Depot's 16 cores, as a shard: the suite's files run side by side, a worker per core, and a
+    # narrowed pull request can reach up to one shard's share of the suite (scripts/ci-runners.test.ts).
+    runs-on: *pool-linux
     timeout-minutes: 25 # pulls Playwright's image when a browser test changed, then runs a few files
     permissions:
       contents: read
@@ -1392,8 +1412,8 @@ jobs:
   startup:
     name: startup (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.startup == 'true' && !github.event.pull_request.draft
-    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') }}
+    if: needs.changes.outputs.startup == 'true' && needs.changes.outputs.draft != 'true'
+    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || 'macos-latest' }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read
@@ -1402,10 +1422,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The legs keep GitHub's names, which the budgets and the flaky-test watch read. This
-        # repository's runs take Depot's macOS 26 and Windows Server 2025 (the images GitHub's
-        # macos-latest and windows-latest name today), clear of GitHub's five-macOS-job cap; a
-        # fork's run keeps GitHub's own.
+        # The legs keep GitHub's names, which the budgets and the flaky-test watch read. Windows
+        # takes Depot's Windows Server 2025 in this repository's runs. macOS takes GitHub's own
+        # pool: Depot's macOS ran one job at a time on Dec 11 and the Desktop builds and signing
+        # need it, so this one-minute leg held every main run and every verify for up to 45 minutes.
         os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -29,6 +29,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { UpdateRoutineRequest } from "@/lib/api/generated/model";
+import { changedFields } from "@/lib/changed-fields";
 import { failureSaid } from "@/lib/load-failure";
 import {
   browserTimeZone,
@@ -140,10 +141,21 @@ export function EditRoutinePage({
     search: agentId ? { agentId } : {},
   });
   const update = useMutation(updateRoutineMutationOptions(queryClient));
-  // Taken once, when the page opened: a refetch landing while it is open must not reset the answers.
+  /*
+   * Taken once, when the page opened: a refetch landing while it is open must not reset the answers,
+   * and a save compares with these, never with the routine as it was refetched since. Another tab
+   * may have saved a new time meanwhile; a rename here must not send this page's old time back over
+   * it (changed-fields.ts).
+   */
   const [opened] = useState(() => {
     const schedule = scheduleFrom(routine.cron);
     return {
+      saved: {
+        title: routine.title ?? "",
+        instruction: routine.instruction,
+        cron: routine.cron,
+        timezone: routine.timezone,
+      },
       schedule,
       values: {
         ...ROUTINE_FORM_DEFAULTS,
@@ -163,17 +175,12 @@ export function EditRoutinePage({
 
   const form = useRoutineForm(opened.values, async (value) => {
     if (Object.keys(brokenRules(value)).length > 0) return;
-    const changes: UpdateRoutineRequest = {};
-    const title = value.title.trim();
-    if (title !== (routine.title ?? "")) changes.title = title;
-    const instruction = value.instruction.trim();
-    if (!runsGoal && instruction !== routine.instruction)
-      changes.instruction = instruction;
-    if (!keeping) {
-      const cron = cronFrom(value);
-      if (cron !== routine.cron) changes.cron = cron;
-    }
-    if (timeZone !== routine.timezone) changes.timezone = timeZone;
+    const changes: UpdateRoutineRequest = changedFields(opened.saved, {
+      title: value.title.trim(),
+      instruction: runsGoal ? undefined : value.instruction.trim(),
+      cron: keeping ? undefined : cronFrom(value),
+      timezone: timeZone,
+    });
     // Nothing changed is not a save: go back as Cancel would.
     if (Object.keys(changes).length === 0) {
       await done();

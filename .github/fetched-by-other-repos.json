@@ -13,6 +13,7 @@
         "scripts/release-freeze.ts",
         "scripts/gh.ts",
         "scripts/gh.sh",
+        "scripts/release-images.ts",
         "scripts/fetch-retry.ts"
       ]
     },

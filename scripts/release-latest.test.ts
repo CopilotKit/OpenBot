@@ -331,8 +331,11 @@ test("publish-release.yml publishes a stable release not Latest and hands the de
   const steps = workflow.jobs["github-release"]?.steps ?? [];
   const publish =
     steps.find((step) => step.name === "Tag and publish")?.run ?? "";
+  // Signing from the tag, when nothing signed the release at its cut, is started by the job that
+  // attaches what was (scripts/release-signing-approval.test.ts).
+  const signing = workflow.jobs["signed-installers"]?.steps ?? [];
   const sign =
-    steps.find((step) => step.name === "Start signing the Mac build")?.run ??
+    signing.find((step) => step.name === "Start signing the Mac build")?.run ??
     "";
   expect(publish).toContain("create_flags=(--latest=false)");
   expect(publish).not.toMatch(/flags=\(--latest\)/);
@@ -354,7 +357,7 @@ test("publish-release.yml publishes a stable release not Latest and hands the de
   ).toBe(true);
   expect(sign).toContain('-f "inputs[make-latest]=$BECOMES_LATEST"');
   const signWindows =
-    steps.find((step) => step.name === "Start signing the Windows build")
+    signing.find((step) => step.name === "Start signing the Windows build")
       ?.run ?? "";
   expect(signWindows).toContain(
     'bash scripts/gh.sh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-signing.yml/dispatches"',
