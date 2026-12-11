@@ -57,8 +57,12 @@ export const MAX_ANCESTORS = 50;
 /** The number of shards ci.yml's `test` job runs the suite in. */
 export const SHARDS = 5;
 
-/** The number of shards ci.yml's `app-browser-webkit` job runs its list in. */
-export const WEBKIT_SHARDS = 3;
+/**
+ * The number of shards ci.yml's `app-browser-webkit` job runs its list in, per engine. Sized so no
+ * shard runs past the 8-minute job budget by its engine's recorded durations
+ * (scripts/browser-timings.ts, `shardBudgets`): with three, Chromium's shards took 9 to 10 minutes.
+ */
+export const WEBKIT_SHARDS = 6;
 
 const matcher = (...patterns: string[]) => {
   const globs = patterns.map((pattern) => new Bun.Glob(pattern));
@@ -443,6 +447,11 @@ export type Decision = {
    */
   unproven?: Set<string>;
   /**
+   * Per output, what changed since the commit where its job last passed: the files that run has to
+   * answer for, the pull request's own and anything main took on since without that job passing.
+   */
+  untested?: Record<string, Change[]>;
+  /**
    * The commit a narrowed suite is selected against: `tests (changed files)` runs `bun test
    * --changed=<it>` for Bun's import graph before the files only the additions reach.
    */
@@ -635,7 +644,22 @@ export function narrowPullRequest(
   let changed: Change[];
   let graph: ReturnType<NonNullable<Deps["graph"]>>;
   try {
-    changed = changes().filter(
+    // Everything each narrowed job has not passed on yet: the pull request's own changes, and what
+    // main took on since the job last passed there. A change main merged without that job (a CI-only
+    // change merged by an admin) is owed by the next run that narrows it, not dropped.
+    const owed = new Map<string, Change>();
+    for (const change of changes()) owed.set(change.path, change);
+    for (const output of [
+      "suite",
+      "app_browser",
+      "app_browser_webkit",
+      "startup",
+    ]) {
+      for (const change of decision.untested?.[output] ?? []) {
+        if (!owed.has(change.path)) owed.set(change.path, change);
+      }
+    }
+    changed = [...owed.values()].filter(
       (change) => !isIgnored(change.path) && !manualOnly(change.path),
     );
     graph = deps.graph?.();
@@ -860,6 +884,7 @@ function decideFrom(
   const run: Record<string, boolean> = { partial: false };
   const reasons: string[] = [];
   const unproven = new Set<string>();
+  const untested: Record<string, Change[]> = {};
   const decision: Decision = {
     run,
     tests: [],
@@ -868,6 +893,7 @@ function decideFrom(
     desktopBrowserTests: [],
     reasons,
     unproven,
+    untested,
   };
   /**
    * What changed since the rule's job last passed, or undefined to run it regardless. With more than
@@ -896,12 +922,13 @@ function decideFrom(
       changes.filter(
         (change) => !manualOnly(change.path) && rule.reads(change.path),
       ).length;
-    return (
+    const chosen =
       usable.find((changes) => changes.length === 0) ??
       usable.reduce((best, changes) =>
         readBy(changes) < readBy(best) ? changes : best,
-      )
-    );
+      );
+    untested[rule.output] = chosen;
+    return chosen;
   };
 
   for (const rule of rules) {
@@ -1126,7 +1153,7 @@ function fullBrowserFiles(
       const completeShards =
         id === "app-browser-webkit" &&
         job?.name ===
-          `app (real browser, ${engineExpression}) (shard ${shardExpression} of 3)` &&
+          `app (real browser, ${engineExpression}) (shard ${shardExpression} of ${WEBKIT_SHARDS})` &&
         // A draft skips the job and runs it once marked ready (scripts/runner-class.test.ts); a
         // skipped job never passed, so it proves nothing either way.
         [
@@ -1136,8 +1163,11 @@ function fullBrowserFiles(
         JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
           '["engine","shard"]' &&
         JSON.stringify(matrix?.engine) === '["Chromium","WebKit"]' &&
-        JSON.stringify(matrix?.shard) === "[1,2,3]" &&
-        job.env?.TEST_SHARD === `${shardExpression}/3`;
+        JSON.stringify(matrix?.shard) ===
+          JSON.stringify(
+            Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
+          ) &&
+        job.env?.TEST_SHARD === `${shardExpression}/${WEBKIT_SHARDS}`;
       for (const step of job?.steps ?? []) {
         const run = step.run;
         if (

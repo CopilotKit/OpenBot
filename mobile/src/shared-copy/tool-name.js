@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts and shared/time-text.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts and shared/bot-looking.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -6951,6 +6951,31 @@ function withoutOpenBotNotes(text) {
   const inner = withoutNotes(after);
   return inner === after ? outer : JSON.stringify(inner);
 }
+function botLookingState({
+  on,
+  offForAll,
+  paused
+}) {
+  if (!on)
+    return "off";
+  if (offForAll)
+    return "off-for-all";
+  if (paused)
+    return "paused";
+  return "on";
+}
+function botLookingBadge(state) {
+  switch (state) {
+    case "on":
+      return { label: "Proactivity on", tone: "on" };
+    case "paused":
+      return { label: "Proactivity paused", tone: "paused" };
+    case "off":
+      return { label: "Proactivity off", tone: "off" };
+    case "off-for-all":
+      return null;
+  }
+}
 export {
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_DEFAULT_WORDS,
@@ -6958,6 +6983,8 @@ export {
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
   appName,
+  botLookingBadge,
+  botLookingState,
   deviceTimeZone,
   deviceZoneDiffers,
   eventName,

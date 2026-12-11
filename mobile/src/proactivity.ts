@@ -24,6 +24,8 @@ import type {
   ProactivityWake,
 } from "./api/generated/model";
 import {
+  botLookingBadge,
+  botLookingState,
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
@@ -444,14 +446,21 @@ export function usedLine(
 }
 
 /**
- * Whether a covered Bot's row says "Proactivity on": only when the Bot has it on of its own and proactivity isn't off for
- * the person. While their admin or they turned it off, no Bot of theirs looks, so the notice above says why, once.
+ * What a covered Bot's row says of its proactivity beside its name: "Proactivity on", "Proactivity paused" or
+ * "Proactivity off", from the one rule its Proactivity screen and the web app read (shared/bot-looking.ts). Nothing
+ * while their admin or they turned proactivity off for all their Bots: the notice above says why, once.
  */
-export function showsProactivityOn(
-  bot: Pick<ChiefOfStaffCoveredBot, "proactive">,
+export function coveredBotLooking(
+  bot: Pick<ChiefOfStaffCoveredBot, "proactive" | "paused">,
   off: string | null,
-): boolean {
-  return bot.proactive && off === null;
+): { label: string; tone: "on" | "paused" | "off" } | null {
+  return botLookingBadge(
+    botLookingState({
+      on: bot.proactive,
+      offForAll: off !== null,
+      paused: bot.paused === true,
+    }),
+  );
 }
 
 /** The longest learned note the server keeps, in characters. */

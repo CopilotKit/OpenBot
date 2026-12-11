@@ -9,13 +9,18 @@ the charts published from the release after v1.1.2; earlier charts install no ag
 
 The `openbot` chart (and `openbot-bundle`, which installs it) installs the management agent into the
 namespace `openbot-system` (`management.enabled`, on by default). The OpenBot server then asks to
-connect the install by itself, with its CopilotKit licence, when it starts. A licence alone connects
-nothing: an admin of the organization the licence belongs to approves the install once, at
-CopilotKit's approval page. Admin → Managed updates shows the code and a link to the page, and the
-page also lists every install of the organization that is waiting, with its name and address. The
-request waits a day for that approval; OpenBot then asks again with a new code, and keeps asking
-every hour until it is connected. Once approved there is nothing to install: the agent finishes by
-itself.
+connect the install by itself, with its CopilotKit licence, when it starts, and again every hour
+until it is connected. Either way there is nothing to install: the agent finishes by itself.
+
+Whether an admin approves the install first depends on the OpenBot server's version:
+
+- **A server that asks for approval.** A licence alone connects nothing: an admin of the
+  organization the licence belongs to approves the install once, at CopilotKit's approval page.
+  Admin → Managed updates shows the code and a link to the page, and the page also lists every
+  install of the organization that is waiting, with its name and address. The request waits a day
+  for that approval; OpenBot then asks again with a new code.
+- **A server that doesn't (1.2.16 and earlier).** CopilotKit's service accepts a valid team licence
+  at once. There is no code to approve, and Admin → Managed updates goes straight to Connecting.
 
 It never connects:
 
@@ -120,10 +125,10 @@ these states:
 | State | What it means | What you can do |
 | --- | --- | --- |
 | **Not connected** | Nothing is connected yet. With the chart's agent, OpenBot tries again every hour. | Connect, to try now. |
-| **Approve the code** | OpenBot asked to connect. An admin of the organization your licence belongs to approves the code at CopilotKit's page. | Open the approval page. Stop, and OpenBot doesn't ask again by itself. |
-| **Connecting** | The code is approved, and OpenBot is connecting. The page updates itself. | Stop. OpenBot then doesn't try again by itself. |
+| **Approve the code** | Only on a server that asks for approval. OpenBot asked to connect. An admin of the organization your licence belongs to approves the code at CopilotKit's page. | Open the approval page. Stop, and OpenBot doesn't ask again by itself. |
+| **Connecting** | OpenBot is connecting. After a code was approved, it says so. The page updates itself. | Stop. OpenBot then doesn't try again by itself. |
 | **Connected** | Status (Connected, or Not reporting when the agent has gone quiet), last heartbeat, agent version, whether upgrades are on or not set up (with a link to this page), the maintenance window, and the install id. | Disconnect, under Turn off managed updates. |
-| **Turned off** | An admin disconnected or stopped, or declined the code at CopilotKit's page. OpenBot doesn't connect by itself. | Connect, to turn managed updates back on. |
+| **Turned off** | An admin disconnected or stopped, or, on a server that asks for approval, declined the code at CopilotKit's page. OpenBot doesn't connect by itself. | Connect, to turn managed updates back on. |
 | **Not in your licence** | The licence doesn't include managed updates. | Get in touch with CopilotKit. |
 
 With `management.enabled=false`, Connect takes two steps instead: **Step 1 of 2: approve the code**,

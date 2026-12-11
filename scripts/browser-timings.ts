@@ -6,10 +6,13 @@
  * Every shard writes what its own files took over its engine's record (`--update-timings`) and
  * uploads it as `browser-timings-<engine>-<shard>`. To refresh the records from a run:
  *
- *   bun scripts/browser-timings.ts <run id>
+ *   bun scripts/browser-timings.ts <run id> [its shards per engine, if not WEBKIT_SHARDS]
  *
- * A file a record does not name counts as the record's median, so a new file needs no entry first;
- * refresh when a run's shards drift apart.
+ * A file a record does not name counts as the record's median, so a new file needs no entry first.
+ * But a record that misses many files cuts the shards by guesses: on 10 December it named 143 of
+ * the list's 242 files, and Chromium's shards ran 9 to 10 minutes against the 8 a job is held to.
+ * scripts/browser-timings.test.ts fails once a record misses more than a tenth of the list, and
+ * when a shard's share of the record would run past the budget.
  */
 import {
   mkdtempSync,
@@ -32,21 +35,76 @@ export function browserTimingsFile(engine: Engine): string {
   return `scripts/browser-timings/${engine}.json`;
 }
 
+/** The longest a pull request's job may take, start to end, queue excluded. */
+export const JOB_BUDGET_MINUTES = 8;
+
+/**
+ * What a shard spends outside its test step on the 16-core runners: set-up, checkout, installs,
+ * pulling Playwright's image, the artifact upload and clean-up. Measured on CI's merge group runs
+ * 48556891906, 48569718562 and 48589392177 (10 December): a shard's job ran 0.2 to 0.5 minutes
+ * longer than its test step. The top of that and a little more, so a prediction errs long.
+ */
+export const SHARD_OVERHEAD_MINUTES = 0.6;
+
+/**
+ * How many of a shard's recorded file-minutes pass per minute of its test step. Eight workers run
+ * at once, a file's recorded time is its own wall time with seven others beside it, and the
+ * workers' chunks never end together: on the same three runs an engine's shards' test steps added
+ * up to its record's total divided by 6.1 to 7.6. The lower end, so a prediction errs long.
+ */
+export const RECORDED_MINUTES_PER_MINUTE = 6;
+
+/** An engine's record as minutes per file. */
+export function recordMinutes(engine: Engine, root = "."): Map<string, number> {
+  const { files } = JSON.parse(
+    readFileSync(join(root, browserTimingsFile(engine)), "utf8"),
+  ) as { files: Record<string, number> };
+  return new Map(Object.entries(files).map(([file, ms]) => [file, ms / 60000]));
+}
+
+/**
+ * The longest any one of `shards` shards of `files` can take, start to end, by the engine's record.
+ * `bun test --shard --timings` cuts the path-sorted list into runs of equal recorded time
+ * (https://bun.com/docs/test/parallel), so no shard holds more than an equal share plus one file
+ * (the one a cut falls inside), and never less than its longest file. A file the record does not
+ * name counts as the record's median, as Bun counts it.
+ */
+export function longestShardMinutes(
+  files: string[],
+  record: Map<string, number>,
+  shards: number,
+): number {
+  const known = [...record.values()].sort((a, b) => a - b);
+  const median = known[Math.floor(known.length / 2)] ?? 0;
+  const minutes = files.map((file) => record.get(file) ?? median);
+  const total = minutes.reduce((sum, value) => sum + value, 0);
+  const longestFile = Math.max(0, ...minutes);
+  const share = total / shards + longestFile;
+  return (
+    SHARD_OVERHEAD_MINUTES +
+    Math.max(longestFile, share / RECORDED_MINUTES_PER_MINUTE)
+  );
+}
+
 /**
  * An engine's new record, from its shards' artifacts as `gh run download` leaves them: a folder per
  * artifact. Every shard's, or none: one missing would leave its files out of the record.
  */
-export function engineRecord(folder: string, engine: Engine): string {
+export function engineRecord(
+  folder: string,
+  engine: Engine,
+  count = WEBKIT_SHARDS,
+): string {
   const shards = readdirSync(folder)
     .filter((name) => name.startsWith(`browser-timings-${engine}-`))
     .sort();
   const expected = Array.from(
-    { length: WEBKIT_SHARDS },
+    { length: count },
     (_, index) => `browser-timings-${engine}-${index + 1}`,
-  );
+  ).sort();
   if (JSON.stringify(shards) !== JSON.stringify(expected)) {
     throw new Error(
-      `The run has ${shards.join(", ") || "no"} timings for ${engine}, not one from each of its ${WEBKIT_SHARDS} shards.`,
+      `The run has ${shards.join(", ") || "no"} timings for ${engine}, not one from each of its ${count} shards.`,
     );
   }
   return mergeTimings(
@@ -58,8 +116,12 @@ export function engineRecord(folder: string, engine: Engine): string {
 
 if (import.meta.main) {
   const run = process.argv[2] ?? "";
-  if (!/^\d+$/.test(run)) {
-    console.error("Usage: bun scripts/browser-timings.ts <run id>");
+  // A run from before the shard count last changed names its own count.
+  const count = Number(process.argv[3] ?? WEBKIT_SHARDS);
+  if (!/^\d+$/.test(run) || !Number.isInteger(count) || count < 1) {
+    console.error(
+      "Usage: bun scripts/browser-timings.ts <run id> [its shards per engine]",
+    );
     process.exit(2);
   }
   const folder = mkdtempSync(join(tmpdir(), "browser-timings-"));
@@ -81,7 +143,7 @@ if (import.meta.main) {
       throw new Error(`Could not download run ${run}'s timings.`);
     // Both read before either is written, so a run missing a shard changes nothing.
     const records = ENGINES.map(
-      (engine) => [engine, engineRecord(folder, engine)] as const,
+      (engine) => [engine, engineRecord(folder, engine, count)] as const,
     );
     for (const [engine, record] of records) {
       writeFileSync(browserTimingsFile(engine), record);

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   IconCheck,
@@ -27,8 +27,9 @@ import { Separator } from "@/components/ui/separator";
 import { ClientError } from "@/lib/client";
 import {
   computerPanelOnScreen,
-  showComputerView,
+  driveComputer,
 } from "@/lib/computers/panel-view";
+import { takeComputerFor } from "@/lib/computers/use-control";
 import {
   fillFromOnePasswordMutationOptions,
   onePasswordAvailableQueryOptions,
@@ -162,6 +163,10 @@ export function SignInForm({
   const [code, setCode] = useState("");
   const [link, setLink] = useState("");
   const [save, setSave] = useState(false);
+  /** "Open the Bot's browser" on its way: the wheel being taken before the screen opens. */
+  const [opening, setOpening] = useState(false);
+  // Absent where the form is drawn without the app's router (its tests): only the Bot's own page needs it.
+  const router = useRouter({ warn: false });
   const id = useId();
 
   /*
@@ -219,6 +224,37 @@ export function SignInForm({
   };
   const failure = answers.find((answer) => answer.error)?.error ?? null;
 
+  /*
+   * TAKING OVER PUTS THE PERSON AT THE WHEEL OF THE BOT'S BROWSER, IN ONE PRESS. ChatGPT's "Take over browser",
+   * Gemini's "Take control" and Chrome's "Take over task" each open the agent's live browser with the person
+   * driving it, and handing it back is how they say they are done. Here the press used to stop on a step of its
+   * own ("Sign in by hand"), whose "Open the Bot's browser" showed a small picture beside the conversation with
+   * "Take control" still to press, while "I've signed in" stayed in a dialog the person had closed (Sam, 10
+   * December, OpenBot Desktop; the web app did the same). Now the press takes the wheel for the sign-in's own
+   * request, so handing it back finishes the sign-in, and opens the Bot's browser full size where the person is:
+   * beside the conversation, or on the Bot's own page where there is no conversation (a sign-in opened from a
+   * link). The screen there says "I've signed in" in place of "Hand back" (`useSignInAtWheel`).
+   */
+  const handOver = async (taken: SignInRequest) => {
+    await takeComputerFor(taken.botId, taken.controlRequestId);
+    const panel = computerPanelOnScreen(taken.botId);
+    driveComputer(taken.botId);
+    if (panel) onOpenBrowser?.();
+    else
+      void router?.navigate({
+        to: "/bot",
+        search: { agent: taken.botId, watch: true },
+      });
+  };
+  const takeOverNow = () => {
+    pressing(takeOver);
+    takeOver.mutate(requestId, {
+      onSuccess: (taken) => {
+        if (taken.status === "taken_over") void handOver(taken);
+      },
+    });
+  };
+
   if (FINAL_SIGN_IN.includes(data.status))
     return (
       <PageSection
@@ -259,10 +295,7 @@ export function SignInForm({
       type="button"
       variant="outline"
       disabled={busy}
-      onClick={() => {
-        pressing(takeOver);
-        takeOver.mutate(requestId);
-      }}
+      onClick={takeOverNow}
     >
       <IconPointer />
       Take over to finish
@@ -455,12 +488,11 @@ export function SignInForm({
 
   if (data.status === "taken_over") {
     /*
-     * THE BOT'S BROWSER OPENS WHERE THE PERSON IS. In a conversation, the Computer panel beside it
-     * opens on the Bot's screen, where they take control; the conversation stays. It used to be a
-     * link to the Bot's own page, which left the conversation mid-sign-in (and, on 1.2.13, crashed
-     * on the way: #3168). Only a sign-in on its own page, with no panel, goes to the Bot's page.
+     * Seen when the sign-in was handed to the person without their press (the site signs in with Google, or asked
+     * for a step nothing here knows), or when they come back to it. "Open the Bot's browser" does what "Take over
+     * to sign in" does (`handOver`): the wheel in their hands, the Bot's browser full size where they are. The
+     * conversation stays; only a sign-in on its own page, with no panel, goes to the Bot's page (#3168).
      */
-    const panel = computerPanelOnScreen(data.botId);
     /*
      * Why it was handed to the person, when the computer said ("<site> signs you in with Google"),
      * and a refusal of an answer here only when it says something else: the sign-in form's own
@@ -489,30 +521,9 @@ export function SignInForm({
           >
             Cancel
           </Button>
-          {panel ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                showComputerView(data.botId, "screen");
-                onOpenBrowser?.();
-              }}
-            >
-              Open the Bot's browser
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              render={
-                <Link to="/bot" search={{ agent: data.botId, watch: true }} />
-              }
-            >
-              Open the Bot's browser
-            </Button>
-          )}
           <Button
             size="sm"
+            variant="outline"
             disabled={busy}
             onClick={() => {
               pressing(finish);
@@ -520,6 +531,17 @@ export function SignInForm({
             }}
           >
             {finish.isPending ? "Finishing…" : "I've signed in"}
+          </Button>
+          <Button
+            size="sm"
+            disabled={busy || opening}
+            onClick={() => {
+              setOpening(true);
+              void handOver(data).finally(() => setOpening(false));
+            }}
+          >
+            <IconPointer />
+            Open the Bot's browser
           </Button>
         </div>
         {refused ? (
@@ -724,10 +746,7 @@ export function SignInForm({
               type="button"
               variant="outline"
               disabled={busy}
-              onClick={() => {
-                pressing(takeOver);
-                takeOver.mutate(requestId);
-              }}
+              onClick={takeOverNow}
             >
               <IconPointer />
               Take over to sign in

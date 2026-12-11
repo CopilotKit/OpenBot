@@ -737,11 +737,14 @@ jobs:
   # cuts the list by each file's recorded duration in that engine (scripts/browser-timings/), so the
   # shards take about as long as each other, and each worker starts its slowest file first. Each
   # shard writes what its files took over the record, kept as an artifact for refreshing it
-  # (scripts/browser-timings.ts). A shard is still as long as its slowest file, so no file should
+  # (scripts/browser-timings.ts). scripts/browser-timings.test.ts fails when the record misses more
+  # than a tenth of this list, or when a shard's share of it would run past the 8-minute job budget:
+  # on 10 December the record named 143 of 242 files and Chromium's three shards took 9 to 10
+  # minutes. A shard is still as long as its slowest file, so no file should
   # take more than a few minutes in one engine: artifacts-screens took 11 and set every run's length
   # until its layout cases were dealt over four files of their own.
   app-browser-webkit:
-    name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 3)
+    name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 6)
     needs: changes
     strategy:
       # Each engine and shard has its own runner and result, so a failed leg can be re-run on its
@@ -749,12 +752,16 @@ jobs:
       fail-fast: false
       matrix:
         engine: [Chromium, WebKit]
-        shard: [1, 2, 3]
+        # WEBKIT_SHARDS (scripts/ci-changes.ts). Six, because with three Chromium's shards took 9 to
+        # 10 minutes of tests each and the job is held to 8; a shard's own setup is half a minute,
+        # so the three more per engine add about 3 runner-minutes a push. scripts/browser-timings.test.ts
+        # fails when a shard's share of the recorded durations would run past 8 minutes.
+        shard: [1, 2, 3, 4, 5, 6]
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit). A merge group and main run it every time.
     if: needs.changes.outputs.app_browser_webkit == 'true' && !github.event.pull_request.draft
     runs-on: *pool-linux
-    # Usually about 8 minutes on the larger runners, and 35 on a fork's runner.
+    # Usually about 5 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
     permissions:
       contents: read
@@ -764,8 +771,8 @@ jobs:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
       TEST_TIMEOUT_MS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '15000' || '5000' }}
-      # Three shards per engine; strategy.job-total counts all six engine/shard jobs.
-      TEST_SHARD: ${{ matrix.shard }}/3
+      # Six shards per engine; strategy.job-total counts all twelve engine/shard jobs.
+      TEST_SHARD: ${{ matrix.shard }}/6
       BROWSER_ENGINE: ${{ matrix.engine == 'WebKit' && 'webkit' || 'chromium' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -101,17 +101,24 @@ function pullRequest(
     passed?: boolean;
     labels?: string[];
     graph?: ReturnType<typeof buildTestGraph>;
+    /**
+     * What main took on between `m0`, where every job last passed, and `b1`, the pull request's
+     * base, without those jobs passing on it. Unset, the pull request branches from `m0` itself.
+     */
+    mainSince?: string[];
   } = {},
 ) {
   const deps: Deps = {
-    ancestors: () => ["c1", "m0"],
+    ancestors: () => ["c1", "b1", "m0"],
     passed: (sha) =>
       new Set(sha === "m0" && options.passed !== false ? ALL_CHECKS : []),
-    diff: () =>
-      files.map((path) => ({
-        path,
-        deleted: options.deleted?.includes(path) ?? false,
-      })),
+    diff: (from) =>
+      [...files, ...(from === "m0" ? (options.mainSince ?? []) : [])].map(
+        (path) => ({
+          path,
+          deleted: options.deleted?.includes(path) ?? false,
+        }),
+      ),
     mentions,
     read,
     releaseViolations: () => [],
@@ -123,7 +130,7 @@ function pullRequest(
     headRepository: "CopilotKit/OpenBot",
     repository: "CopilotKit/OpenBot",
     head: "c1",
-    base: "m0",
+    base: "b1",
   };
   return decide("ci", pr, deps);
 }
@@ -255,6 +262,25 @@ describe("what runs each job whole", () => {
       app_browser_webkit: true,
       startup: true,
     });
+  });
+
+  test("shared infrastructure main took on since the job last passed, though the pull request's own diff is small", () => {
+    // FOUND ON CI (#3375's first real run, 10 December 2026): a pull request changing one workflow
+    // ran 50 files while main carried a package.json change no suite had passed on yet, merged as a
+    // CI-only change. The fast path read only the pull request's own diff.
+    const decision = pullRequest([".github/workflows/mobile-update.yml"], {
+      mainSince: ["package.json", "scripts/ci-of-ci.ts"],
+    });
+    expect(whole(decision)).toEqual({
+      suite: true,
+      app_browser: true,
+      app_browser_webkit: true,
+      startup: true,
+    });
+    // Without it, the same pull request narrows.
+    expect(pullRequest([".github/workflows/mobile-update.yml"]).run.suite).toBe(
+      false,
+    );
   });
 
   test("a removed test: the suite's count is held to its floor again", () => {

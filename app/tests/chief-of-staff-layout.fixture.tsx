@@ -70,20 +70,55 @@ const view = params.get("view") ?? "column";
 const width = Number(params.get("width") ?? 420);
 const filled = !view.endsWith("-empty");
 
+/*
+ * Each Bot's own proactivity, as the server has it: Sales and Finance on, Support covered with its
+ * own switch off (as Ops Agent was on the test box), Recruiting on but paused after 14 days
+ * unanswered. The checks and pauses below are served to match, as the server's are.
+ */
 const COVERAGE = [
-  ["sales", "Sales", true, "2026-12-07T08:00:00Z", true, "reports", true],
-  ["support", "Support", true, "2026-12-06T16:00:00Z", true, "reports", false],
-  ["recruiting", "Recruiting", false, null, true, "direct", false],
-  ["finance", "Finance", false, "2026-11-20T10:00:00Z", false, "reports", true],
-].map(([botId, name, owned, lastUsedAt, enabled, route, proactive]) => ({
-  botId,
-  name,
-  owned,
-  lastUsedAt,
-  enabled,
-  route,
-  proactive,
-}));
+  [
+    "sales",
+    "Sales",
+    true,
+    "2026-12-07T08:00:00Z",
+    true,
+    "reports",
+    true,
+    false,
+  ],
+  [
+    "support",
+    "Support",
+    true,
+    "2026-12-06T16:00:00Z",
+    true,
+    "reports",
+    false,
+    false,
+  ],
+  ["recruiting", "Recruiting", false, null, true, "direct", true, true],
+  [
+    "finance",
+    "Finance",
+    false,
+    "2026-11-20T10:00:00Z",
+    false,
+    "reports",
+    true,
+    false,
+  ],
+].map(
+  ([botId, name, owned, lastUsedAt, enabled, route, proactive, paused]) => ({
+    botId,
+    name,
+    owned,
+    lastUsedAt,
+    enabled,
+    route,
+    proactive,
+    paused,
+  }),
+);
 
 const SET_UP = {
   botId: "cos",
@@ -708,8 +743,32 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const found = Object.values(ITEMS).find((each) => each.id === one);
     return Response.json({ checkInItem: found });
   }
+  // A Bot's pause, as the server keeps it: Recruiting's only.
+  const paused = path.match(/\/bots\/([^/]+)\/check-in-pause$/)?.[1];
+  if (paused) {
+    const bot = COVERAGE.find((one) => one.botId === paused);
+    return Response.json({
+      pause: bot?.paused
+        ? {
+            botId: paused,
+            pausedAt: new Date(Date.now() - 86_400_000).toISOString(),
+            why: "Nothing this Bot raised got an answer in 14 days, so it stopped looking.",
+          }
+        : null,
+    });
+  }
   const schedules = answerScheduleLists(input, init, {
-    checkIns: view.startsWith("check-in-") ? [CHECK_IN] : [],
+    checkIns: view.startsWith("check-in-")
+      ? [CHECK_IN]
+      : view.startsWith("settings")
+        ? // Each Bot's own check, on where the server says its proactivity is, as its tab reads it.
+          COVERAGE.filter((bot) => bot.proactive).map((bot) => ({
+            ...CHECK_IN,
+            id: `chk_${bot.botId}`,
+            botId: bot.botId,
+            conversationId: `conv_${bot.botId}`,
+          }))
+        : [],
   });
   if (schedules) return schedules;
   return Response.json({});
