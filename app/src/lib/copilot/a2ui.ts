@@ -163,7 +163,7 @@ const radius = (scale: number) => `calc(var(--radius) * ${scale})`;
  */
 export const OPENBOT_UI_THEME: GenerativeUITheme = {
   "--a2ui-font-family":
-    '"Figtree Variable", ui-sans-serif, system-ui, sans-serif',
+    '"Inter Variable", ui-sans-serif, system-ui, sans-serif',
   "--a2ui-color-text-default": "var(--foreground)",
   "--a2ui-color-text-prose": "var(--foreground)",
   "--a2ui-color-text-primary": "var(--foreground)",

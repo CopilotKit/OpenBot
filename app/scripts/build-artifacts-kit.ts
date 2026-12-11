@@ -29,7 +29,7 @@ import { resolveThemeVariables } from "../src/components/artifacts/kinds/theme-c
  * `@openbot/ui`), and never names the set the glyphs come from. This writes that kit, by default to app/dist-artifacts-kit/:
  *
  *   kit.json                      { kit: 1, provided: { <package>: <exact version> } }
- *   theme.css                     Tailwind input: tokens, the app's @theme mapping and base rules, Figtree
+ *   theme.css                     Tailwind input: tokens, the app's @theme mapping and base rules, Inter
  *   tokens.css                    the generated tokens (app/src/lib/artifacts/tokens.css)
  *   tailwindcss/                  index.css, theme.css, preflight.css, utilities.css
  *   runtime.js                    the bridge's in-page runtime, a minified IIFE
@@ -492,25 +492,25 @@ function themeCss() {
   const animateDir = packageDir("tw-animate-css", appDir);
   const animate = readFileSync(join(animateDir, "dist/tw-animate.css"), "utf8");
 
-  // Figtree, as the app loads it from @fontsource-variable/figtree: the latin subset, inlined, since
+  // Inter, as the app loads it from @fontsource-variable/inter: the latin subset, inlined, since
   // a page can fetch nothing.
-  const faceDir = packageDir("@fontsource-variable/figtree", appDir);
+  const faceDir = packageDir("@fontsource-variable/inter", appDir);
   const faceCss = readFileSync(join(faceDir, "index.css"), "utf8");
   const latin = cssBlock(
-    faceCss.slice(faceCss.indexOf("/* figtree-latin-wght-normal */")),
+    faceCss.slice(faceCss.indexOf("/* inter-latin-wght-normal */")),
     "@font-face",
-    "@fontsource-variable/figtree/index.css",
+    "@fontsource-variable/inter/index.css",
   );
   const unicodeRange = /unicode-range:\s*([^;]+);/.exec(latin)?.[1];
-  if (!unicodeRange) fail("Figtree's latin @font-face has no unicode-range");
+  if (!unicodeRange) fail("Inter's latin @font-face has no unicode-range");
   const woff2 = readFileSync(
-    join(faceDir, "files/figtree-latin-wght-normal.woff2"),
+    join(faceDir, "files/inter-latin-wght-normal.woff2"),
   );
-  // Registered under the name the app's stylesheet uses ("Figtree Variable") and under the font's
-  // own name ("Figtree"), which is what a Bot writes when it names the font. CSS has no aliases, so
+  // Registered under the name the app's stylesheet uses ("Inter Variable") and under the font's
+  // own name ("Inter"), which is what a Bot writes when it names the font. CSS has no aliases, so
   // the face is declared once per name, from the same bytes.
   const src = `url("data:font/woff2;base64,${woff2.toString("base64")}") format("woff2-variations")`;
-  const fontFace = ["Figtree Variable", "Figtree"]
+  const fontFace = ["Inter Variable", "Inter"]
     .map((family) =>
       [
         "@font-face {",
@@ -543,7 +543,7 @@ function themeCss() {
     `/* tw-animate-css ${packageVersion(animateDir)} */`,
     animate.trim(),
     "",
-    `/* Figtree Variable, latin, @fontsource-variable/figtree ${packageVersion(faceDir)} */`,
+    `/* Inter Variable, latin, @fontsource-variable/inter ${packageVersion(faceDir)} */`,
     fontFace,
     "",
     "/* From app/src/theme.css */",
