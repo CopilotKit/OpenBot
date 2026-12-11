@@ -222,7 +222,13 @@ const up = async (stack: Stack) => (await status(stack)).every(Boolean);
 
 /** What listens on a port: the process, its parent, its age and its directory. */
 function listener(at: number): string {
-  const pids = Bun.spawnSync(["lsof", "-t", "-nP", `-iTCP:${at}`, "-sTCP:LISTEN"])
+  const pids = Bun.spawnSync([
+    "lsof",
+    "-t",
+    "-nP",
+    `-iTCP:${at}`,
+    "-sTCP:LISTEN",
+  ])
     .stdout.toString()
     .trim()
     .split("\n")
@@ -230,7 +236,13 @@ function listener(at: number): string {
   if (!pids.length) return `nothing listens on ${at}`;
   return pids
     .map((pid) => {
-      const ps = Bun.spawnSync(["ps", "-o", "pid=,ppid=,stat=,etime=,args=", "-p", pid])
+      const ps = Bun.spawnSync([
+        "ps",
+        "-o",
+        "pid=,ppid=,stat=,etime=,args=",
+        "-p",
+        pid,
+      ])
         .stdout.toString()
         .trim();
       const cwd = Bun.spawnSync(["lsof", "-a", "-p", pid, "-d", "cwd", "-Fn"])
@@ -296,54 +308,58 @@ afterAll(async () => {
 });
 
 describe("two worktrees' stacks on one machine", () => {
-  test.skipIf(!!process.env.CI && !process.env.STACK_PROBE)("each survives the other's start and the other's stop", async () => {
-    const one = await start(first);
-    expect(await up(one)).toBe(true);
+  test.skipIf(!!process.env.CI && !process.env.STACK_PROBE)(
+    "each survives the other's start and the other's stop",
+    async () => {
+      const one = await start(first);
+      expect(await up(one)).toBe(true);
 
-    const two = await start(second);
-    expect(await up(two)).toBe(true);
-    // Their own ports, though both .env files name 3001.
-    expect(
-      new Set([
-        one.app,
-        one.server,
-        one.database,
-        two.app,
-        two.server,
-        two.database,
-      ]).size,
-    ).toBe(6);
-    // Starting the second left the first whole.
-    expect(await up(one)).toBe(true);
+      const two = await start(second);
+      expect(await up(two)).toBe(true);
+      // Their own ports, though both .env files name 3001.
+      expect(
+        new Set([
+          one.app,
+          one.server,
+          one.database,
+          two.app,
+          two.server,
+          two.database,
+        ]).size,
+      ).toBe(6);
+      // Starting the second left the first whole.
+      expect(await up(one)).toBe(true);
 
-    // Each server was started with its own app's origin: the copied .env's 3010, which is the main
-    // checkout's, moved to its own slot.
-    for (const stack of [one, two]) {
-      const settings = (await (
-        await fetch(`http://127.0.0.1:${stack.server}/test/settings`)
-      ).json()) as { origins: string };
-      expect(settings.origins).toBe(`http://localhost:${stack.app}`);
-    }
+      // Each server was started with its own app's origin: the copied .env's 3010, which is the main
+      // checkout's, moved to its own slot.
+      for (const stack of [one, two]) {
+        const settings = (await (
+          await fetch(`http://127.0.0.1:${stack.server}/test/settings`)
+        ).json()) as { origins: string };
+        expect(settings.origins).toBe(`http://localhost:${stack.app}`);
+      }
 
-    // Starting the first again reuses its own stack and touches nothing of the second's.
-    expect(await start(first)).toEqual(one);
-    expect(await up(two)).toBe(true);
+      // Starting the first again reuses its own stack and touches nothing of the second's.
+      expect(await start(first)).toEqual(one);
+      expect(await up(two)).toBe(true);
 
-    // Stopping the second leaves the first whole.
-    await stop(two);
-    await expectDown(two);
-    expect(await up(one)).toBe(true);
+      // Stopping the second leaves the first whole.
+      await stop(two);
+      await expectDown(two);
+      expect(await up(one)).toBe(true);
 
-    // The second, started again, gets its own ports back while the first runs.
-    expect(await start(second)).toEqual(two);
-    expect(await up(one)).toBe(true);
+      // The second, started again, gets its own ports back while the first runs.
+      expect(await start(second)).toEqual(two);
+      expect(await up(one)).toBe(true);
 
-    // Stopping the first leaves the second whole.
-    await stop(one);
-    await expectDown(one);
-    expect(await up(two)).toBe(true);
+      // Stopping the first leaves the second whole.
+      await stop(one);
+      await expectDown(one);
+      expect(await up(two)).toBe(true);
 
-    await stop(two);
-    await expectDown(two);
-  }, 240_000);
+      await stop(two);
+      await expectDown(two);
+    },
+    240_000,
+  );
 });
