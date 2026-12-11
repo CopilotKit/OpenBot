@@ -1,6 +1,6 @@
 /**
- * Contributor CI goes second (.github/workflows/contributor-ci.yml, run when CI or Desktop starts or
- * finishes a run, and every 15 minutes in case an event was missed).
+ * Contributor CI goes second (a step of .github/workflows/ci-sweep.yml, every 10 minutes, with
+ * --watch).
  *
  * CI from a pull request opened from a fork runs on the shared standard runners, one run at a time
  * (CI's and Desktop's `concurrency` put every fork run in one group). When CopilotKit's own runs (a
@@ -10,7 +10,7 @@
  * pull request's current commit and has not run since, one per workflow at a time, so they drain one
  * after another. That also picks up a fork run GitHub dropped from the shared group's pending slot.
  *
- * With --watch (when a run of CI or Desktop has just been requested), it does not stop at a team job
+ * With --watch, it does not stop at a team job
  * that has queued but not yet waited WAIT_MINUTES while a contributor run is active: it looks again
  * every POLL_SECONDS until the job starts or has waited long enough to pause the contributor runs.
  *
@@ -38,7 +38,7 @@ export const PAUSED_MARKER = "<!-- contributor-ci: paused";
 export const POLL_SECONDS = 30;
 
 /** This workflow. Its own runs, queued behind one another, are never the team waiting. */
-export const OWN_WORKFLOW = ".github/workflows/contributor-ci.yml";
+export const OWN_WORKFLOW = ".github/workflows/ci-sweep.yml";
 
 /** The workflows whose fork runs this pauses and re-runs. */
 export const WORKFLOWS = [

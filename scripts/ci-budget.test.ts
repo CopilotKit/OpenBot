@@ -32,8 +32,9 @@ import {
 /**
  * CI's written budget (.github/ci-budgets.json) holds. On every pull request, from the workflow
  * files: the jobs a push can start and each one's time limit. On real runs (scripts/ci-watch.ts):
- * each job's median over its recent runs in the merge queue, held to its budget, so CI that creeps
+ * each job's median over its recent runs on main, held to its budget, so CI that creeps
  * fails while one slow run does not. The runs here are real: eight of the merge queue's runs of CI
+ * (held as main's: with the queue gone, main runs the same full suite)
  * on 5 December 2026, and three of pull requests' runs, as the Actions API gave them.
  */
 
@@ -42,7 +43,10 @@ const REPOSITORY = "CopilotKit/OpenBot";
 const FIXTURES = join(import.meta.dir, "ci-budget.fixtures");
 const runs = (file: string) =>
   JSON.parse(readFileSync(join(FIXTURES, file), "utf8")) as Recorded[];
-const mergeQueue = runs("merge-queue-runs.json");
+const mergeQueue = runs("merge-queue-runs.json").map(({ run, jobs }) => ({
+  run: { ...run, event: "push", head_branch: "main" },
+  jobs,
+}));
 const pullRequests = runs("pull-request-runs.json");
 
 describe("the budget, before a pull request merges", () => {
@@ -294,7 +298,7 @@ describe("the budget, on real runs", () => {
     ]);
     expect(webkit?.median).toBeCloseTo(12.5, 1);
     expect(over.map((m) => m.job).sort()).toEqual([
-      "(whole run in the merge queue)",
+      "(whole run on main)",
       "app (real browser, WebKit) (shard N of N)",
       "app (real browser, desktop setup window)",
     ]);

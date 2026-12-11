@@ -22,6 +22,7 @@ import {
   renderBody,
   watchRun,
 } from "./flaky-tests-watch";
+import { FLAKY_JOBS, flakyWatched, type SweptRun } from "./ci-sweep";
 
 /**
  * Flaky tests set aside (scripts/flaky-tests.ts, scripts/flaky-tests-watch.ts), through real
@@ -414,40 +415,15 @@ describe("the token stays out of the test steps", () => {
   });
 });
 
-test("the watch reads the notes of every job that runs tests, and of no other, after a queue or main run, one at a time", () => {
-  // Reading every job's annotations took the backend's first sweep past its time; the watch reads
-  // only the jobs JOBS names, so it must name each one a note can come from.
-  const watch = Bun.YAML.parse(
-    readFileSync(join(ROOT, ".github/workflows/flaky-tests.yml"), "utf8"),
-  ) as {
-    on: Record<string, unknown>;
-    jobs: {
-      watch: {
-        if: string;
-        concurrency: { group: string; "cancel-in-progress": boolean };
-        steps: { uses?: string; with?: Record<string, string> }[];
-      };
-    };
-  };
-  // Woken by one finished run, which is all it reads; never a scan of past runs on a timer.
-  expect(Object.keys(watch.on).sort()).toEqual([
-    "workflow_dispatch",
-    "workflow_run",
-  ]);
-  expect(watch.jobs.watch.if).not.toContain("pull_request");
-  expect(watch.jobs.watch.if).toContain(
-    "github.event.workflow_run.event == 'merge_group'",
-  );
-  expect(watch.jobs.watch.concurrency).toEqual({
-    group: "flaky-tests",
-    "cancel-in-progress": false,
-  });
-  // The watch is the shared action (.github/actions/flaky-tests-watch), given the jobs to read.
-  const pattern = watch.jobs.watch.steps.find(
-    (step) => step.uses === "$/.github/actions/flaky-tests-watch",
-  )?.with?.jobs;
-  expect(pattern).toBeDefined();
-  const jobs = new RegExp(pattern ?? "");
+test("the sweep reads the notes of every job that runs tests, and of no other, after a push's run only", () => {
+  // Reading every job's annotations took the backend's first sweep past its time; the sweep reads
+  // only the jobs FLAKY_JOBS names, so it must name each one a note can come from. A pull request's
+  // run is never read: its own change may be what fails.
+  const jobs = FLAKY_JOBS;
+  const push = { event: "push" } as SweptRun;
+  expect(flakyWatched(push)).toBe(true);
+  for (const event of ["pull_request", "merge_group", "schedule"])
+    expect(flakyWatched({ ...push, event })).toBe(false);
   const ci = Bun.YAML.parse(
     readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
   ) as { jobs: Record<string, { name?: string; steps?: { run?: string }[] }> };
