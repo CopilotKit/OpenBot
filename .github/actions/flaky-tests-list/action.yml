@@ -27,7 +27,7 @@ runs:
   steps:
     - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       with:
-        bun-version: 1.4.3
+        bun-version: 1.4.5
         no-cache: true
     # The last good read, for a run whose own read fails: a spent API quota must not make every known
     # flaky test fail the run. A new key each run, so each good read is saved; the newest restores
