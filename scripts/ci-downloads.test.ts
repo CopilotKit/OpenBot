@@ -817,13 +817,24 @@ ${env}        run: bash scripts/gh.sh api repos/x/y
       readFileSync(join(ROOT, "scripts/gh.sh"), "utf8"),
     )?.[1];
     expect(words).toBeDefined();
-    const copies = files.filter((path) =>
-      /^(\.github\/.+\.ya?ml|.+\.(sh|ts))$/.test(path) &&
-      path !== "scripts/gh.sh" &&
-      !path.endsWith(".test.ts")
-        ? readFileSync(join(ROOT, path), "utf8").includes("abuse detection")
-        : false,
+    // A copy says so ("holds this copy to its words"). Another list of a rate limit's words (as
+    // scripts/guards-on-tip.ts keeps one) is not a copy, but a file holding the script's own run of
+    // words for a dropped connection is one, and must say so.
+    const MARK = "scripts/ci-downloads.test.ts holds this copy to its words";
+    const sources = files.filter(
+      (path) =>
+        /^(\.github\/.+\.ya?ml|.+\.(sh|ts))$/.test(path) &&
+        path !== "scripts/gh.sh" &&
+        !path.endsWith(".test.ts"),
     );
+    const text = (path: string) => readFileSync(join(ROOT, path), "utf8");
+    const copies = sources.filter((path) => text(path).includes(MARK));
+    const unmarked = sources.filter(
+      (path) =>
+        /TLS handshake timeout\|no such host/.test(text(path)) &&
+        !text(path).includes(MARK),
+    );
+    expect(unmarked).toEqual([]);
     expect(copies.sort()).toEqual([
       // verify, which runs before its job's checkout.
       ".github/workflows/ci.yml",
@@ -834,12 +845,11 @@ ${env}        run: bash scripts/gh.sh api repos/x/y
       "scripts/gh.ts",
     ]);
     for (const path of copies) {
-      const text = readFileSync(join(ROOT, path), "utf8");
       const copy = path.endsWith(".ts")
         ? /const GH_TRANSIENT =\s*\/(.+)\/i;/
-            .exec(text)?.[1]
+            .exec(text(path))?.[1]
             ?.replace(/\\\//g, "/")
-        : /grep -qiE '([^']+)' "\$err"/.exec(text)?.[1];
+        : /grep -qiE '([^']+)' "\$err"/.exec(text(path))?.[1];
       expect({ path, copy }).toEqual({ path, copy: words });
     }
   });
