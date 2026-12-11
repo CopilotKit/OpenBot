@@ -276,7 +276,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
           required: true,
           status: "ready",
           ready: true,
-          detail: "Bots answer with OpenAI · gpt-5.",
+          detail: "Bots answer with OpenAI · gpt-5.5.",
           fix: null,
         },
         {
@@ -402,7 +402,7 @@ const CONNECTIONS = {
     {
       id: "conn_openai",
       provider: "openai",
-      model: "gpt-5",
+      model: "gpt-5.5",
       isDefault: true,
       ready: true,
     },
