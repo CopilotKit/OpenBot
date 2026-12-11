@@ -13,19 +13,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { cn } from "@/lib/utils";
 
 /**
- * The full screen every onboarding step sits on: one column in the middle, `max-w-lg` for the
- * words and wider for the apps grid. A step taller than the screen scrolls from the top.
+ * The full screen every onboarding step sits on: one column in the middle, `max-w-lg` (32rem) on
+ * every step, as in the prototype. A step taller than the screen scrolls from the top.
  */
-export function Stage({
-  children,
-  wide = false,
-}: {
-  children: ReactNode;
-  wide?: boolean;
-}) {
+export function Stage({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-h-dvh w-full overflow-y-auto px-4 py-10 sm:px-6">
       {/*
@@ -38,14 +31,7 @@ export function Stage({
         className="fixed inset-x-0 top-0 z-10 hidden h-10 in-data-[desktop-titlebar=overlay]:block"
         data-desktop-drag=""
       />
-      <div
-        className={cn(
-          "mx-auto my-auto w-full",
-          wide ? "max-w-3xl" : "max-w-lg",
-        )}
-      >
-        {children}
-      </div>
+      <div className="mx-auto my-auto w-full max-w-lg">{children}</div>
     </div>
   );
 }

@@ -3,10 +3,10 @@ import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 import {
   type Icon,
-  IconBrain,
+  IconBolt,
   IconCheck,
-  IconClock,
-  IconSparkles,
+  IconHistory,
+  IconRepeat,
 } from "@/components/icons";
 import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
@@ -55,9 +55,9 @@ function WordIcon({ icon: Glyph, tone }: { icon: Icon; tone: string }) {
 }
 
 const ICONS = {
-  routines: <WordIcon icon={IconClock} tone="bg-chart-1" />,
-  memory: <WordIcon icon={IconBrain} tone="bg-chart-5" />,
-  proactive: <WordIcon icon={IconSparkles} tone="bg-chart-2" />,
+  routines: <WordIcon icon={IconRepeat} tone="bg-chart-1" />,
+  memory: <WordIcon icon={IconHistory} tone="bg-chart-5" />,
+  proactive: <WordIcon icon={IconBolt} tone="bg-chart-2" />,
 };
 
 /**
@@ -86,7 +86,7 @@ export function AppsStep({ next }: StepProps) {
   });
 
   return (
-    <Stage wide>
+    <Stage>
       <div className="flex flex-col gap-6">
         <TextEffect
           as="h1"
@@ -99,7 +99,7 @@ export function AppsStep({ next }: StepProps) {
         <Part shown={shown(1)}>
           <TextEffect
             as="h2"
-            className="text-xl text-muted-foreground"
+            className="text-xl"
             onStarted={then}
             text="Bots work better with your apps"
           />
@@ -145,7 +145,7 @@ function AppGrid({
     return () => clearTimeout(timer);
   }, [reduce, onShown, playing]);
   return (
-    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-apps>
+    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-apps>
       {apps.map((app, index) => (
         <motion.li
           animate={playing ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
@@ -224,6 +224,7 @@ function AppCard({ app }: { app: OnboardingApp }) {
     <div className="flex flex-col gap-1.5">
       <Item
         className={cn("bg-card text-left", connected && "border-primary")}
+        size="sm"
         render={
           <button
             disabled={connect.pending || add.isPending}
@@ -233,7 +234,7 @@ function AppCard({ app }: { app: OnboardingApp }) {
         }
         variant="outline"
       >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
           <PluginLogo logo={app.logo} name={app.title} />
         </span>
         <span className="min-w-0 flex-1">
@@ -248,7 +249,11 @@ function AppCard({ app }: { app: OnboardingApp }) {
         </span>
         {connected ? (
           <IconCheck aria-hidden className="size-4 text-primary" />
-        ) : null}
+        ) : status ? null : (
+          <span className="shrink-0 text-muted-foreground text-xs">
+            Connect
+          </span>
+        )}
       </Item>
       {connect.blockedUrl && !connected ? (
         <a

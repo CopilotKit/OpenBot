@@ -85,6 +85,28 @@ test("the lines say what Bots do here, then the apps in two columns", async () =
   ).toEqual(["Gmail", "Slack"]);
 });
 
+test("as in the prototype: as wide as every other step, its icons, and Connect at each card's end", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=apps");
+  const apps = await grid(view);
+  // The stage's column: the same 32rem as every other step, not a wider one.
+  const column = apps.closest(".mx-auto");
+  expect(column?.className).toContain("max-w-lg");
+  expect(column?.className).not.toContain("max-w-3xl");
+  // Routines repeat, learning looks back, proactive work is a bolt.
+  const line = await view.findByLabelText(
+    "OpenBot's Bots can create routines, learn from past interactions and do proactive work on your behalf.",
+  );
+  expect(
+    [...line.querySelectorAll("svg")].map((icon) =>
+      (icon.getAttribute("class") ?? "")
+        .split(/\s+/)
+        .find((name) => name.startsWith("icon-")),
+    ),
+  ).toEqual(["icon-repeat", "icon-history", "icon-bolt"]);
+  expect((await card(view, "Gmail")).textContent).toMatch(/Connect$/);
+});
+
 test("without memory the line leaves out learning", async () => {
   serveOnboarding("desktop");
   const view = openOnboarding("/onboarding?step=apps");
