@@ -12,7 +12,7 @@ test("two-stack test under load", async () => {
     );
   let failed = 0;
   try {
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 30 && failed === 0; i++) {
       const run = Bun.spawn(
         ["bun", "test", "./scripts/stack-worktrees.test.ts"],
         {
@@ -43,6 +43,6 @@ test("two-stack test under load", async () => {
   } finally {
     for (const hog of hogs) hog.kill("SIGKILL");
   }
-  console.log(`LOADPROBE failed ${failed}/8`);
+  console.log(`LOADPROBE failed ${failed}`);
   expect(failed).toBeGreaterThanOrEqual(0);
 }, 600_000);
