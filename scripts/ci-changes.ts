@@ -68,7 +68,7 @@ export const SHARDS = 3;
  * shard runs past the 8-minute job budget by its engine's recorded durations
  * (scripts/browser-timings.ts, `shardBudgets`): with three, Chromium's shards took 9 to 10 minutes.
  */
-export const WEBKIT_SHARDS = 6;
+export const WEBKIT_SHARDS = 8;
 
 const matcher = (...patterns: string[]) => {
   const globs = patterns.map((pattern) => new Bun.Glob(pattern));
@@ -1147,7 +1147,7 @@ function decideSuite(
   // A changed file in the cross-browser list runs there, in each engine it asks for, when that job
   // runs; running it again in `tests (changed files)` repeats work.
   const coveredByCrossBrowser = run.app_browser_webkit
-    ? fullBrowserFiles(deps, ["app-browser-webkit"])
+    ? fullBrowserFiles(deps, ["app-browser-webkit", "app-browser-soak"])
     : new Set<string>();
   Object.assign(
     decision,
@@ -1181,13 +1181,18 @@ function decideSuite(
 /** The real-browser jobs each browser rule's output runs, by job id in ci.yml. */
 const BROWSER_JOBS: Record<string, string[]> = {
   app_browser: ["app-browser", "app-browser-desktop"],
-  app_browser_webkit: ["app-browser-webkit"],
+  app_browser_webkit: ["app-browser-webkit", "app-browser-soak"],
 };
 
 /** Only literal full arrays in the current browser jobs prove file coverage. Unknown is no proof. */
 function fullBrowserFiles(
   deps: Pick<Deps, "read">,
-  jobs = ["app-browser", "app-browser-webkit", "app-browser-desktop"],
+  jobs = [
+    "app-browser",
+    "app-browser-webkit",
+    "app-browser-soak",
+    "app-browser-desktop",
+  ],
 ): Set<string> {
   const files = new Set<string>();
   try {
