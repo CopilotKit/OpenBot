@@ -17,7 +17,7 @@
  *   bun scripts/public-text.ts             each file over its baseline, and the line; exits 1 on any
  *   bun scripts/public-text.ts baseline    writes the baseline from the tree as it is (only to shrink it)
  *   bun scripts/public-text.ts text        the pull request's title and description (CI's `release note`
- *                                          job), or a merge group's commit message: exits 1 on any
+ *                                          job): exits 1 on any
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -111,17 +111,13 @@ export function over(
 
 /**
  * A pull request's own text, which a squash merge makes the commit message on main: its title and
- * description, read fresh (an edit after CI started counts), or a merge group's commit message from
- * the event. `gh` reads the pull request; nothing of the pull request's code runs for it.
+ * description, read fresh (an edit after CI started counts). `gh` reads the pull request; nothing of
+ * the pull request's code runs for it.
  */
 export function pullRequestText(
-  event: {
-    pull_request?: { number: number };
-    merge_group?: { head_commit?: { message?: string } };
-  },
+  event: { pull_request?: { number: number } },
   repository: string,
 ): string {
-  if (event.merge_group) return event.merge_group.head_commit?.message ?? "";
   const number = event.pull_request?.number;
   if (!number) return "";
   const read = Bun.spawnSync([
@@ -140,7 +136,7 @@ export function pullRequestText(
 
 if (import.meta.main) {
   if (process.argv[2] === "text") {
-    // The pull request's title and description, or the merge group's commit message.
+    // The pull request's title and description.
     const event = JSON.parse(
       readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"),
     );

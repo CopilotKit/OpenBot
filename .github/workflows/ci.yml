@@ -1774,16 +1774,15 @@ jobs:
   # description then, so a description edited while the tests run is the one checked; one edited
   # after the run re-runs it (release-note-edited.yml). Running last, its stop step
   # (.github/actions/stop-on-failure) has no other job to cancel, but it cancels this one, so a
-  # failed check most often reports cancelled. The note: a pull request only; a merge group's pull
-  # requests each passed it, and nothing else has a description.
+  # failed check most often reports cancelled. A pull request only: a merge group's pull requests
+  # each passed it, and nothing else has a description.
   #
   # And the pull request's own text names nothing that is not public (scripts/public-text.ts text):
   # a squash merge makes its title and description the commit message on main, which a check of the
-  # files never sees. Read fresh, like the note, so an edit counts; and in the merge queue, the
-  # merge group's own commit message, from the event.
+  # files never sees. Read fresh, like the note, so an edit counts.
   release-note:
     name: release note
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles]
     runs-on: ubuntu-latest
     timeout-minutes: 5 # usually seconds
@@ -1813,7 +1812,6 @@ jobs:
           bun-version: 1.4.3
           no-cache: true
       - name: CHANGELOG.md is the release's, and the description has the note
-        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/release-note-check.ts

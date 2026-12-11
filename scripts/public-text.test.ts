@@ -161,13 +161,4 @@ describe("a pull request's own text", () => {
     );
     expect(edited.exit).toBe(0);
   });
-
-  test("a merge group's commit message is checked from the event", () => {
-    const merge = (message: string) =>
-      check({ merge_group: { head_commit: { message } } });
-    expect(merge(`Fix the thing (#7)\n\n${borrowedLine()}`).exit).toBe(1);
-    expect(
-      merge("Fix the thing (#7)\n\nThe server answers 404 now.").exit,
-    ).toBe(0);
-  });
 });
