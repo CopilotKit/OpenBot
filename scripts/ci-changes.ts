@@ -1251,6 +1251,11 @@ function fullBrowserFiles(
                     flag,
                   ) ||
                   /^--timeout=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(flag) ||
+                  // A file's tests side by side change how long it takes, never which files run.
+                  flag === "--concurrent" ||
+                  /^--max-concurrency=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(
+                    flag,
+                  ) ||
                   // A failed test run once more still runs every file (scripts/flaky-tests.ts).
                   /^--retry=[1-9]\d*$/.test(flag) ||
                   (completeShards && flag === '--shard="$TEST_SHARD"') ||

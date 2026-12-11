@@ -2714,7 +2714,9 @@ describe("the rules name the jobs the workflows run", () => {
     // scripts/runner-class.test.ts's).
     expect(job?.["runs-on"]).toStartWith(`\${{ ${fork} && 'ubuntu-latest' || `);
     expect(job?.["runs-on"]).toBe(parsed.jobs["app-browser"]?.["runs-on"]);
-    expect(job?.env?.TEST_WORKERS).toBe(`\${{ ${fork} && '2' || '8' }}`);
+    expect(job?.env?.TEST_WORKERS).toBe(
+      `\${{ ${fork} && '2' || matrix.engine == 'Chromium' && '12' || '8' }}`,
+    );
     // A fork's 15 s on every runner now: a loaded larger runner failed tests at 5
     // (scripts/browser-test-timeout.ts).
     expect(job?.env?.TEST_TIMEOUT_MS).toBe("15000");

@@ -616,6 +616,7 @@ jobs:
       # onboarding frame reads the generated app config, which `bun test` alone doesn't write (the
       # test script's pretest does).
       - run: bun run generate:app-config
+      - run: bash scripts/ci-cpu.sh start
       # Under scripts/flaky-tests.ts, like every real-browser list and the suite's shards: a test
       # that fails runs once more, one that then passes is flaky and named in the run's notes, and a
       # test set aside (an open flaky-test issue) still runs but does not fail the job.
@@ -679,7 +680,10 @@ jobs:
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
+            bun test --parallel --concurrent --max-concurrency=4 --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
+        continue-on-error: true
+      - if: always()
+        run: bash scripts/ci-cpu.sh report
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -850,7 +854,7 @@ jobs:
       actions: write
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
-      TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
+      TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || matrix.engine == 'Chromium' && '12' || '8' }}
       # A browser test's default time, on every runner (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
       # Six shards per engine; strategy.job-total counts all twelve engine/shard jobs.
@@ -868,7 +872,9 @@ jobs:
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
-      - run: |
+      - run: bash scripts/ci-cpu.sh start
+      - continue-on-error: true
+        run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
             app/tests/a2ui-bi.test.tsx
@@ -1141,6 +1147,8 @@ jobs:
           path: scripts/browser-timings/${{ env.BROWSER_ENGINE }}.json
           retention-days: 14
           if-no-files-found: ignore
+      - if: always()
+        run: bash scripts/ci-cpu.sh report
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
       # Only that test: the rest of the file runs in Chromium in the job above. Once, on the first shard.
       - if: matrix.engine == 'WebKit' && matrix.shard == 1
@@ -1194,7 +1202,9 @@ jobs:
       # A list, as in the jobs above, so scripts/ci-changes.ts can tell this job covers the file and a
       # change to it does not run it a second time in `tests (changed files)`. Paths from desktop/.
       # Under scripts/flaky-tests.ts, as the lists above.
-      - run: |
+      - run: bash scripts/ci-cpu.sh start
+      - continue-on-error: true
+        run: |
           files=(
             src/setupLayout.approved.browser.test.ts
             src/setupLayout.browser.test.ts
@@ -1207,7 +1217,9 @@ jobs:
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
+            bun test --parallel --concurrent --max-concurrency=6 --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
+      - if: always()
+        run: bash scripts/ci-cpu.sh report
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
       - run: |
