@@ -7,7 +7,7 @@
  * Env: FAKE_GH_WORLD (a JSON file: { runs: Recorded[], issues: Issue-with-labels[], fail?: true })
  * and FAKE_GH_LOG (the file each request is appended to, one JSON array of arguments per line).
  */
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
 type World = {
   runs: { run: { id: number }; jobs: unknown[] }[];
@@ -78,6 +78,21 @@ if (method === "GET") {
     // --paginate --slurp: one array per page.
     answer(args.includes("--slurp") ? [issues] : issues);
   }
+} else if (method === "PATCH" && /\/issues\/\d+$/.test(url.pathname)) {
+  // As GitHub does: the issue keeps what it was given (its body, its state), for the next request.
+  const number = Number(/(\d+)$/.exec(url.pathname)?.[1]);
+  const issue = world.issues.find((i) => i.number === number) as
+    | Record<string, unknown>
+    | undefined;
+  if (issue) {
+    for (let i = 0; i < args.length; i++)
+      if (args[i] === "-f" || args[i] === "--raw-field") {
+        const [key, ...value] = (args[i + 1] ?? "").split("=");
+        if (key) issue[key] = value.join("=");
+      }
+    writeFileSync(process.env.FAKE_GH_WORLD ?? "", JSON.stringify(world));
+  }
+  answer({});
 } else if (method === "POST" && url.pathname.endsWith("/issues")) {
   answer({ number: 90_000, title: "", state: "open" });
 } else {

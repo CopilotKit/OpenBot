@@ -241,7 +241,7 @@ describe("the ci budget check, after a run on main", () => {
     const { exit, outputs, out, requests } = watch(newest, {
       issues: [recordOf(older, before), ...overIssues],
     });
-    expect(outputs).toBe("");
+    expect(outputs).toBe("over_budget=\n");
     expect(exit).toBe(0);
     expect(out).not.toContain("still over, #3002");
     // The older runs leave the record: they will never count against this budget again.
@@ -294,7 +294,8 @@ describe("the ci budget check, after a run on main", () => {
     const { exit, outputs, out } = watch(latest, {
       issues: [recordOf(before)],
     });
-    expect(outputs).toBe("");
+    // Measured and within budget: an empty verdict, which a sweep takes over an earlier run's.
+    expect(outputs).toBe("over_budget=\n");
     expect(out).not.toContain("whole run on main)");
     expect(exit).toBe(0);
   });

@@ -607,6 +607,8 @@ async function main() {
   let failed = false;
   /** The whole run over its minutes or its runner minutes, by its median: fails `ci budget`. */
   const overRun: Measured[] = [];
+  /** Whether this run's workflow was measured against its budgets, so its verdict is current. */
+  let measuredBudgets = false;
 
   if (run.head_repository && run.head_repository.full_name !== repository) {
     say("A run from a fork: left alone.");
@@ -707,6 +709,7 @@ async function main() {
         current,
       );
       const measured = measureLedger(run.name, ledger, budgets, current);
+      measuredBudgets = true;
       const body = recordBody(ledger, measured, budgets[run.name]);
       if (dryRun) say(`would update the record: ${recordTitle}`);
       else if (record)
@@ -855,14 +858,13 @@ async function main() {
       }
     }
   }
-  if (overRun.length) {
-    const verdict = overRunText(run.name, overRun);
-    say(verdict);
-    // Read by the CI sweep, which fails with it (scripts/ci-sweep.ts), and by another repository's
-    // `ci budget` job (.github/actions/ci-watch).
-    if (process.env.GITHUB_OUTPUT)
-      appendFileSync(process.env.GITHUB_OUTPUT, `over_budget=${verdict}\n`);
-  }
+  // Read by the CI sweep, which fails with it (scripts/ci-sweep.ts), and by another repository's
+  // `ci budget` job (.github/actions/ci-watch). Empty once measured and within budget, so a sweep
+  // that read an earlier run over budget and then this one takes this one's word: the newest.
+  const verdict = overRun.length ? overRunText(run.name, overRun) : "";
+  if (verdict) say(verdict);
+  if ((verdict || measuredBudgets) && process.env.GITHUB_OUTPUT)
+    appendFileSync(process.env.GITHUB_OUTPUT, `over_budget=${verdict}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary.join("\n")}\n`);
   }

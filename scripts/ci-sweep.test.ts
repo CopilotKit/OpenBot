@@ -658,54 +658,12 @@ describe("each tick", () => {
   });
 
   test("fails, after reading every run, when a run's workflow is over its run-level budget", async () => {
-    // Main's last five green runs of CI took a median of 14.9 minutes from first job to last,
-    // over CI's run budget of 12 (the merge queue's runs of 5 December, as main runs them now).
-    const recorded = JSON.parse(
-      readFileSync(
-        join(import.meta.dir, "ci-budget.fixtures", "merge-queue-runs.json"),
-        "utf8",
-      ),
-    ) as Recorded[];
-    // Each run of main's commit, whose .github the sweep reads to say what it was held to.
-    const main = recorded.map(({ run, jobs }) => ({
-      run: {
-        ...run,
-        event: "push",
-        head_branch: "main",
-        head_sha: mainSha,
-        head_repository: { full_name: REPOSITORY },
-      },
-      jobs,
-    }));
-    const [newest, ...older] = main as [Recorded, ...Recorded[]];
-    const tree = readTree(ciRoot);
-    const ledger = [...older]
-      .reverse()
-      .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs, tree, tree), {
-        jobs: {},
-      });
-    // Listed as it completed, inside the window.
-    const listed = {
-      ...newest.run,
-      status: "completed",
-      updated_at: "2026-12-10T23:50:00Z",
-      check_suite_id: 1,
-    } as unknown as SweptRun;
+    const { newest, record } = overOnMain();
+    const listed = listedAt(newest, "2026-12-10T23:50:00Z");
     const result = await tick(
       t4,
       world({ ci: [listed, ...ciRuns], notices: { [t3.id]: started(t3) } }),
-      {
-        runs: [newest],
-        issues: [
-          {
-            number: 3001,
-            title: "CI budget record: CI",
-            state: "open",
-            body: `The record.\n\n${writeLedger(ledger)}`,
-            labels: ["ci-budget"],
-          },
-        ],
-      },
+      { runs: [newest], issues: [record] },
     );
     expect(result.exit).toBe(1);
     expect(result.out).toContain(
@@ -722,4 +680,100 @@ describe("each tick", () => {
       `::notice title=CI sweep window::Swept to ${started(t4)}.`,
     );
   });
+
+  test("takes the newest run's word: runs read later that bring the median back under pass the tick", async () => {
+    // As the tick of 11 December 2026 at 20:00 read them: a run over budget first, then runs that
+    // brought the median back under and closed the issue. The tick failed on the first run's word.
+    const { newest, record } = overOnMain();
+    const fast = [1, 2, 3].map((n) => faster(newest, n));
+    const listed = [
+      listedAt(newest, "2026-12-10T23:50:00Z"),
+      ...fast.map((r, i) => listedAt(r, `2026-12-10T23:5${i + 1}:00Z`)),
+    ];
+    const result = await tick(
+      t4,
+      world({ ci: listed, notices: { [t3.id]: started(t3) } }),
+      { runs: [newest, ...fast], issues: [record] },
+    );
+    // The first run was over, as before; the last one within budget is what the tick ends on.
+    expect(result.out).toContain(
+      "CI over budget: whole run on main median 14.9 over 5 runs, budget 12",
+    );
+    expect(result.out).not.toContain("::error title=CI over budget::");
+    expect(result.exit).toBe(0);
+  });
 });
+
+/**
+ * Main's last five green runs of CI took a median of 14.9 minutes from first job to last, over CI's
+ * run budget of 12 (the merge queue's runs of 5 December, as main runs them now): the newest, and
+ * the record of the four before it.
+ */
+function overOnMain() {
+  const recorded = JSON.parse(
+    readFileSync(
+      join(import.meta.dir, "ci-budget.fixtures", "merge-queue-runs.json"),
+      "utf8",
+    ),
+  ) as Recorded[];
+  // Each run of main's commit, whose .github the sweep reads to say what it was held to.
+  const main = recorded.map(({ run, jobs }) => ({
+    run: {
+      ...run,
+      event: "push",
+      head_branch: "main",
+      head_sha: mainSha,
+      head_repository: { full_name: REPOSITORY },
+    },
+    jobs,
+  }));
+  const [newest, ...older] = main as [Recorded, ...Recorded[]];
+  const tree = readTree(ciRoot);
+  const ledger = [...older]
+    .reverse()
+    .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs, tree, tree), {
+      jobs: {},
+    });
+  const record = {
+    number: 3001,
+    title: "CI budget record: CI",
+    state: "open",
+    body: `The record.\n\n${writeLedger(ledger)}`,
+    labels: ["ci-budget"],
+  };
+  return { newest, record };
+}
+
+/** A run as the Actions API lists it once completed, inside the window. */
+function listedAt(recorded: Recorded, updatedAt: string): SweptRun {
+  return {
+    ...recorded.run,
+    status: "completed",
+    updated_at: updatedAt,
+    check_suite_id: recorded.run.id,
+  } as unknown as SweptRun;
+}
+
+/** The same run of main, `n` hours later and every job a third as long: well within budget. */
+function faster(recorded: Recorded, n: number): Recorded {
+  const base = Date.parse(recorded.run.created_at);
+  const at = (t: string | null | undefined) =>
+    t
+      ? new Date(
+          base + n * 3_600_000 + (Date.parse(t) - base) / 3,
+        ).toISOString()
+      : t;
+  return {
+    run: {
+      ...recorded.run,
+      id: recorded.run.id + n,
+      created_at: at(recorded.run.created_at) as string,
+    },
+    jobs: recorded.jobs.map((job) => ({
+      ...job,
+      created_at: at(job.created_at),
+      started_at: at(job.started_at),
+      completed_at: at(job.completed_at),
+    })),
+  } as Recorded;
+}

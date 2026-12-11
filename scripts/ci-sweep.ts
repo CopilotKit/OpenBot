@@ -257,11 +257,16 @@ export function flakyWatched(run: SweptRun): boolean {
   return run.event === "push";
 }
 
-/** One line per workflow over its run-level budget: the newest run's verdict for each. */
+/**
+ * One line per workflow over its run-level budget: the newest run's verdict for each, read oldest
+ * first. A later run within budget (an empty verdict) clears an earlier one's: on 11 December 2026
+ * one tick read a run over (median 133.7, budget 125), then runs that brought the median back under
+ * and closed the issue, and still failed on the first run's word.
+ */
 export function verdicts(found: { workflow: string; verdict: string }[]) {
   const by = new Map<string, string>();
   for (const { workflow, verdict } of found) by.set(workflow, verdict);
-  return [...by.values()];
+  return [...by.values()].filter(Boolean);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -534,7 +539,9 @@ async function main() {
       const verdict = /^over_budget=(.*)$/m.exec(
         readFileSync(output, "utf8"),
       )?.[1];
-      if (verdict) overRun.push({ workflow: run.name, verdict });
+      // Empty: measured and within budget. Kept, so a later run's word replaces an earlier one's.
+      if (verdict !== undefined)
+        overRun.push({ workflow: run.name, verdict });
     }
 
     // Flaky tests, on a push's run: its own GitHub client, so its own cap of requests.
