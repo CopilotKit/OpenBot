@@ -200,7 +200,7 @@ export function Composer({
             </MenuView>
           ) : null}
         </View>
-        <View className="flex-row items-center gap-1">
+        <View className="min-w-0 shrink flex-row items-center gap-1">
           {models ? (
             <MenuView
               title="Model"
@@ -217,9 +217,13 @@ export function Composer({
                 accessible
                 accessibilityRole="button"
                 accessibilityLabel={`Model: ${models.label}. Change it`}
-                className="h-8 flex-row items-center gap-1 rounded-full px-2.5"
+                className="h-8 min-w-0 shrink flex-row items-center gap-1 rounded-full px-2.5"
               >
-                <Text tone="muted" className="font-medium text-sm">
+                <Text
+                  tone="muted"
+                  numberOfLines={1}
+                  className="max-w-40 shrink font-medium text-sm"
+                >
                   {models.label}
                 </Text>
                 <Icon icon={IconChevronDown} size={14} color="accent-muted" />
