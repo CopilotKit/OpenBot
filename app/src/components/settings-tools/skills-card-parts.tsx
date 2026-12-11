@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { Badge, type Tone } from "@/components/gallery/frame";
@@ -426,7 +427,7 @@ export function counted(count: number, one: string, many: string): string {
 export function dayOf(iso: string, now: Date = new Date()): string | null {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return null;
-  return when.toLocaleDateString(undefined, {
+  return formatDate(when, {
     month: "short",
     day: "numeric",
     ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),

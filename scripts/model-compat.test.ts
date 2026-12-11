@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENDPOINT_PRESETS } from "../shared/ai-providers";
@@ -16,6 +16,9 @@ import {
   renderTable,
   usableModels,
 } from "./model-compat";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const NOW = Date.parse("2026-11-17T12:00:00Z");
@@ -365,6 +368,7 @@ test("the table escapes what would break a Markdown row", () => {
       harness: "agent-agno",
       tag: "latest",
       provider: "openai",
+      providerId: "openai",
       model: "gpt-6.1-terra",
       status: "fail",
       detail: "a | b\nc",

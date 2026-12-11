@@ -7,7 +7,7 @@ import { MorningBriefCard } from "@/components/tasks-list/morning-brief-card";
  *
  * RENDER ONLY, AND SAID BY OPENBOT. No Bot calls it: when the brief's look ends, the server reads the
  * Tasks list and records this one call in the conversation, naming the brief
- * (server/src/proactive/morning-brief.ts). Recorded, it is drawn again on every reload and on every
+ * (the server). Recorded, it is drawn again on every reload and on every
  * device; the card reads the brief by that id, as it stands now.
  */
 export const MORNING_BRIEF_TOOL = "openbot_morning_brief";

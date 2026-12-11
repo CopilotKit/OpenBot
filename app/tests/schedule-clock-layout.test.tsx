@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { formatTime } from "@openbot/shared/time-text";
 import type { Browser, Page } from "playwright-core";
 import {
   bundle,
@@ -12,6 +13,7 @@ import {
   THEMES,
   type Theme,
 } from "./artifacts-screens.harness";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -47,6 +49,31 @@ const DEVICE = "UTC";
 const PERSON = "America/Los_Angeles";
 const WIDTHS = [390, 1440] as const;
 
+/**
+ * The moments the page is drawn at, on its own clock, never the real one. The fixture's times are
+ * made off the page's clock (a look 2 hours ago, the next in about 3), so which day each falls on,
+ * and so what the screen writes, turns on the hour: at midday every time is today's ("10:30 AM"); late
+ * in the evening the next look is tomorrow's ("Fri 12:45 AM"); just after midnight the last look was
+ * yesterday's ("Thu 10:30 PM"). Drawn on the real clock, the test met the evening's words only when CI
+ * ran between about 9 PM and 2 AM in California, and went red on 11 Dec 2026 with nothing changed.
+ */
+const MOMENTS = {
+  midday: "2026-12-10T20:30:00Z", // 12:30 PM Pacific Time
+  "late evening": "2026-12-11T05:30:00Z", // 9:30 PM Pacific Time, the next look tomorrow
+  "just after midnight": "2026-12-11T08:30:00Z", // 12:30 AM Pacific Time, the last look yesterday
+} as const;
+type Moment = keyof typeof MOMENTS;
+
+type View = "settings" | "bot" | "tasks" | "activity";
+
+/** What each view shows once it has drawn: its times are all on the page by then. */
+const DRAWN: Record<View, RegExp> = {
+  settings: /^At 8:00\sAM Pacific Time/,
+  bot: /On your Chief of Staff's schedule/,
+  tasks: /Reply to the Acme renewal/,
+  activity: /Held back/,
+};
+
 let browser: Browser | undefined;
 let script: string;
 
@@ -61,12 +88,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
-  view: "settings" | "bot",
+  view: View,
   theme: Theme,
   width: number,
+  moment: Moment = "midday",
 ): Promise<Page> {
   if (!browser) throw new Error("no browser");
   const page = await browser.newPage({
@@ -76,6 +104,8 @@ async function open(
     timezoneId: DEVICE,
     locale: "en-US",
   });
+  // The page's Date says this moment, before anything on it reads the clock; its timers run as usual.
+  await page.clock.setFixedTime(MOMENTS[moment]);
   page.on("pageerror", (error) => console.error(error));
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -124,12 +154,52 @@ async function clocks(page: Page): Promise<string[]> {
   });
 }
 
-/** The time of day `iso` falls at on the person's clock: "2:30 PM". */
+/** The time of day `iso` falls at on the person's clock: "2:30 PM", as the app writes it. */
 function personTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("en-US", {
-    timeZone: PERSON,
-    hour: "numeric",
-    minute: "2-digit",
+  return formatTime(
+    iso,
+    { timeZone: PERSON, hour: "numeric", minute: "2-digit" },
+    "en-US",
+  );
+}
+
+/**
+ * Every time and date the page says that a line breaks inside, at any width from a small phone's to a
+ * large one's: "10:23" at the end of one line and "AM" at the start of the next, "Dec" over "10", "2
+ * hours" over "ago". The page is drawn at each width in turn, 2px apart, and each time is measured
+ * where the browser laid it out: one that sits on more than one line is listed with the width.
+ */
+async function brokenTimes(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const TIME =
+      /\b\d{1,2}:\d{2}\s?[AP]M\b|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s\d{1,2}\b|\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\s\d{1,2}:\d{2}\b|\b\d+\s(?:second|minute|hour|day|week)s?\sago\b|\bin\s\d+\s(?:second|minute|hour|day|week)s?\b/g;
+    const root = document.documentElement;
+    const before = root.style.width;
+    const broken = new Set<string>();
+    for (let width = 300; width <= 440; width += 2) {
+      root.style.width = `${width}px`;
+      const walker = document.createTreeWalker(
+        document.body,
+        NodeFilter.SHOW_TEXT,
+      );
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent ?? "";
+        for (const match of text.matchAll(TIME)) {
+          const range = document.createRange();
+          range.setStart(node, match.index ?? 0);
+          range.setEnd(node, (match.index ?? 0) + match[0].length);
+          const lines = new Set(
+            [...range.getClientRects()]
+              .filter((rect) => rect.width > 0)
+              .map((rect) => Math.round(rect.bottom)),
+          );
+          if (lines.size > 1)
+            broken.add(`${match[0].replace(/\s/g, " ")} at ${width}px`);
+        }
+      }
+    }
+    root.style.width = before;
+    return [...broken];
   });
 }
 
@@ -148,10 +218,7 @@ describe.skipIf(!asked)("one clock on every proactive screen", () => {
         const page = await open("settings", theme, width);
         try {
           const schedule = page.locator("[data-settings-row=schedule]");
-          await page
-            .getByText(/^At 8:00 AM Pacific Time/)
-            .first()
-            .waitFor();
+          await page.getByText(DRAWN.settings).first().waitFor();
           await schedule.getByText(/Next: /).waitFor();
           await page
             .locator("[data-screen=status-card]")
@@ -215,4 +282,55 @@ describe.skipIf(!asked)("one clock on every proactive screen", () => {
         }
       }
     }, 60_000);
+
+  /*
+   * A TIME NEVER BREAKS ACROSS LINES. On a phone the Chief of Staff's screens wrapped "10:23 AM" into
+   * "10:23" over "AM": every browser writes the space before AM as an ordinary one, though Unicode's
+   * locale data means it to hold. Every time and date the app writes comes from
+   * @openbot/shared/time-text, which keeps them whole, and each screen is measured at every width a
+   * phone has, at each moment: a short day with its time ("Fri 12:45 AM") is one piece too, and it
+   * shows only when a look falls on another day.
+   */
+  for (const view of ["settings", "bot", "tasks", "activity"] as const)
+    test(`no time or date on the ${view} screen breaks across lines, at any phone width`, async () => {
+      for (const moment of Object.keys(MOMENTS) as Moment[]) {
+        const page = await open(view, "light", 390, moment);
+        try {
+          await page.getByText(DRAWN[view]).first().waitFor();
+          await restyle(page);
+          await still(page);
+          expect({ moment, broken: await brokenTimes(page) }).toEqual({
+            moment,
+            broken: [],
+          });
+        } finally {
+          await page.close();
+        }
+      }
+    }, 120_000);
+
+  test.skipIf(!shots)(
+    "the Tasks tab and Activity, light and dark, on a phone and a desktop, late in the evening",
+    async () => {
+      // Late in the evening the next look is tomorrow's, so its short day is drawn too; and on a
+      // small phone's 320px, where a short day and its time once broke apart.
+      for (const view of ["tasks", "activity"] as const)
+        for (const theme of THEMES)
+          for (const width of [320, ...WIDTHS]) {
+            const page = await open(view, theme, width, "late evening");
+            try {
+              await page.getByText(DRAWN[view]).first().waitFor();
+              await restyle(page);
+              await still(page);
+              await shootWhole(
+                page,
+                `schedule-clock-${view}-${engine}-${theme}-${width}`,
+              );
+            } finally {
+              await page.close();
+            }
+          }
+    },
+    120_000,
+  );
 });

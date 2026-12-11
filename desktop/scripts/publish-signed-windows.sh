@@ -46,7 +46,7 @@ if [ -n "$pinned" ] && [ "$pinned" != "$RELEASE_TAG" ]; then
   echo "::error::The signed installer is pinned to $pinned, not to $RELEASE_TAG."
   exit 1
 fi
-gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" > /dev/null
+bash "$root/scripts/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" > /dev/null
 
 installers=()
 while IFS= read -r installer; do
@@ -77,7 +77,7 @@ if [ -z "$pinned" ]; then
   uploads+=("$installer.sig")
 fi
 
-gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${uploads[@]}" --clobber
+bash "$root/scripts/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${uploads[@]}" --clobber
 echo "Attached the signed $(basename "$installer") to $RELEASE_TAG, also as $fixed."
 if [ -n "$pinned" ]; then
   echo "It is pinned to the images of $RELEASE_TAG."

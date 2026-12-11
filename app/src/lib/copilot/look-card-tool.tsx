@@ -7,7 +7,7 @@ import { LookCard, type LookCardArgs } from "@/components/tasks-list/look-card";
  *
  * RENDER ONLY, AND SAID BY OPENBOT. No Bot calls it: when any look of the Chief of Staff's raised
  * something, whatever woke it and whichever Bot holds the role, the server records this one call in
- * the conversation with what was raised (server/src/chief-of-staff/chat.ts). Recorded, it is drawn
+ * the conversation with what was raised (the server). Recorded, it is drawn
  * again on every reload and on every device; each entry is read on the Tasks list as it stands now.
  */
 export const LOOK_CARD_TOOL = "openbot_look_raised";

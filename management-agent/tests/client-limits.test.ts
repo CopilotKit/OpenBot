@@ -3,11 +3,21 @@
  * bodies far larger than any real heartbeat reply or error message, and check that the agent stops
  * reading instead of buffering them into the pod's memory.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { rmSync } from "node:fs";
 import { HEARTBEAT_PATH } from "../../shared/management-contract";
 import { ManagementClient } from "../src/client";
 import { makePki, type TestPki } from "./fake-management-service";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (5 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const installId = "6f1c1a52-2f0e-4c3b-9b1e-6a3f0f6b2d11";
 let pki: TestPki;

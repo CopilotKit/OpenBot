@@ -5554,7 +5554,7 @@ paths:
                   login: endpoint
                   apiKey: example-gemini-key
                   baseUrl: https://generativelanguage.googleapis.com/v1beta/openai
-                  model: gemini-3-pro
+                  model: gemini-3.1-pro-preview
               signIn:
                 value:
                   provider: xai
@@ -23099,6 +23099,55 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/back-to-form:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/SignInRequestId'
+    post:
+      tags:
+        - Sign-in requests
+      operationId: backToSignInForm
+      summary: Go back to the private sign-in
+      description: 'Leave a take-over and answer the request in the private sign-in form again. The request goes back to the step it was taken over from (pending, code_required or approval_required), with its full time again, and the Bot''s browser is taken back from the person: released if they took control, withdrawn if they never did. The Bot keeps waiting on the same request. Refused unless the request is taken_over.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - sign-in-requests:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The request as this left it.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInRequestEnvelope'
+              examples:
+                example:
+                  $ref: '#/components/examples/SignInRequestExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SignInForbidden'
+        '404':
+          $ref: '#/components/responses/SignInRequestNotFound'
+        '409':
+          $ref: '#/components/responses/SignInRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/cancel:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -26810,7 +26859,7 @@ paths:
         - CopilotKit management
       operationId: getManagementEnrollment
       summary: Read whether this OpenBot is connected to CopilotKit management
-      description: 'Return where connecting this OpenBot to CopilotKit''s management service stands: not connected; connecting by itself, by its licence, with the management agent OpenBot''s own chart installed; waiting for somebody at CopilotKit''s page to approve the code; waiting for the management agent to be installed in the cluster with the Helm command given; connected, with the agent''s last heartbeat and version; or opted out, after an administrator disconnected it. A team OpenBot whose chart installs the management agent connects by itself when it starts, and tries again every hour until it is connected, unless an administrator disconnected it or the chart turned management off (`management.enabled: false`). Management is for the whole OpenBot, so it is answered only in the organization `default`, and only to its administrators. It applies only to the team edition that a company runs itself: on the personal edition, on OpenBot Cloud, and in any other organization it answers 404 with the code MANAGEMENT_UNAVAILABLE, which a client reads as nothing to show.'
+      description: 'Return where connecting this OpenBot to CopilotKit''s management service stands: not connected; waiting for somebody at CopilotKit''s page to approve the code; connecting by itself, once approved, with the management agent OpenBot''s own chart installed; waiting for the management agent to be installed in the cluster with the Helm command given; connected, with the agent''s last heartbeat and version; or opted out, after an administrator disconnected it or declined its code. A team OpenBot whose chart installs the management agent asks to connect by itself when it starts, with a code an administrator of the licence''s organization approves at CopilotKit''s page, and asks again every hour until it is connected, unless an administrator disconnected it or the chart turned management off (`management.enabled: false`). Management is for the whole OpenBot, so it is answered only in the organization `default`, and only to its administrators. It applies only to the team edition that a company runs itself: on the personal edition, on OpenBot Cloud, and in any other organization it answers 404 with the code MANAGEMENT_UNAVAILABLE, which a client reads as nothing to show.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -26862,7 +26911,7 @@ paths:
         - CopilotKit management
       operationId: startManagementEnrollment
       summary: Start connecting this OpenBot to CopilotKit management
-      description: 'Ask CopilotKit''s management service to connect this OpenBot. OpenBot sends its CopilotKit licence and its name. Where OpenBot''s own chart installs the management agent (agentInstalledByChart true), it connects by licence: a team licence is accepted at once, with no code to approve, OpenBot collects the install''s one-time token on its own, the agent picks it up, and the answer is connecting. This also ends an opt-out: after an administrator disconnected OpenBot, this is how managed updates are turned back on, and OpenBot connects by itself again from then on. Where the chart turned the agent off, it is the approval flow: OpenBot gets back a short code and the page where somebody signed in to CopilotKit, as an admin of the organization the licence names, approves it (the OAuth device authorization grant, RFC 8628); OpenBot then waits for the approval on its own, and once approved the answer carries the Helm command that installs the agent, with nothing secret in it. Read getManagementEnrollment to follow either. A licence the service refuses answers 409 with the service''s sentence, and the state keeps lastErrorCode. Started again while it is already under way, it changes nothing and answers where it stands. Already connected answers 409. Only an administrator of the organization `default` may start it, and only where getManagementEnrollment applies.'
+      description: 'Ask CopilotKit''s management service to connect this OpenBot. OpenBot sends its CopilotKit licence and its name. Where OpenBot''s own chart installs the management agent (agentInstalledByChart true), it connects by licence: the answer is waiting for approval with a short code, as below, and once the code is approved OpenBot collects the install''s one-time token on its own, the agent picks it up, and the state is connecting, with no Helm command. A licence alone never approves anything. This also ends an opt-out: after an administrator disconnected OpenBot, this is how managed updates are turned back on, and OpenBot asks by itself again from then on. Where the chart turned the agent off, it is the approval flow: OpenBot gets back a short code and the page where somebody signed in to CopilotKit, as an admin of the organization the licence names, approves it (the OAuth device authorization grant, RFC 8628); OpenBot then waits for the approval on its own, and once approved the answer carries the Helm command that installs the agent, with nothing secret in it. Read getManagementEnrollment to follow either. A licence the service refuses answers 409 with the service''s sentence, and the state keeps lastErrorCode. Started again while it is already under way, it changes nothing and answers where it stands. Already connected answers 409. Only an administrator of the organization `default` may start it, and only where getManagementEnrollment applies.'
       security:
         - webSession: []
         - appOAuth:
@@ -36999,6 +37048,9 @@ components:
         botBrowserSignIns:
           type: boolean
           description: Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.
+        signInBackToForm:
+          type: boolean
+          description: Whether a person who took over a Bot's browser to sign in can go back to the private sign-in form (backToSignInForm). Absent from a server older than it, where the take-over is answered only by signing in by hand or cancelling.
         goalEventSources:
           type: array
           description: 'The event sources whose events this OpenBot matches to a goal''s subscriptions: what a screen may offer under "When something happens". Events from any other source reach a goal only through a trigger registered on it (createGoalTrigger), or not at all, so a subscription to one never wakes the goal. Absent from a server older than it, where only github is matched.'
@@ -55198,7 +55250,7 @@ components:
           description: A sentence a person reads beside helmCommand, present only when this OpenBot isn't a published release (a build of main or a development build). No published agent chart matches such a build, so helmCommand names no chart version and Helm installs the newest published one. Absent on a release.
         agentInstalledByChart:
           type: boolean
-          description: 'True when OpenBot''s own chart installs the management agent beside it (`management.enabled`, on by default), so connecting needs no Helm command and OpenBot connects by itself. False when the chart turned it off: connecting then gives helmCommand to install the agent by hand. Present in every state.'
+          description: 'True when OpenBot''s own chart installs the management agent beside it (`management.enabled`, on by default), so connecting needs no Helm command and OpenBot asks to connect by itself, with a code an administrator approves. False when the chart turned it off: connecting then gives helmCommand to install the agent by hand. Present in every state.'
         agentRemovedWithChart:
           type: boolean
           description: 'True when OpenBot is connected through the agent its own chart installed, and the chart has since turned management off (`management.enabled=false`, so agentInstalledByChart is false). That Helm upgrade removed the agent along with OpenBot''s own release, so there is no Helm release to uninstall: Disconnect retires the install at the service at once. Absent when the connected agent is a release of its own (installed with helmCommand, or the openbot-agent release that runs upgrades), which is uninstalled with Helm before Disconnect, and in every other state.'
@@ -58331,6 +58383,9 @@ components:
         proactive:
           type: boolean
           description: Whether the Bot already has Proactivity on for the person.
+        paused:
+          type: boolean
+          description: 'Whether the Bot''s Proactivity paused for the person because nothing it raised got an answer for 14 days: it has Proactivity on, but doesn''t look until they turn it back on. Missing from a server from before it, which reads as not paused.'
     ChiefOfStaffCoveragePage:
       type: object
       required:
@@ -62471,7 +62526,7 @@ components:
                 type: https://open.bot/errors/ai-connection-refused
                 title: OpenBot couldn't use that connection.
                 status: 422
-                detail: That key can't use gemini-3-pro. Pick another model.
+                detail: That key can't use gemini-3.1-pro-preview. Pick another model.
                 code: AI_CONNECTION_MODEL_UNAVAILABLE
                 category: validation
                 retryable: false
@@ -71253,7 +71308,7 @@ components:
       value:
         provider: google
         login: endpoint
-        model: gemini-3-pro
+        model: gemini-3.1-pro-preview
         endpointHost: generativelanguage.googleapis.com
         keySet: true
         ready: true

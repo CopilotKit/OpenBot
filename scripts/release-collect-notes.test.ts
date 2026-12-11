@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -11,6 +11,9 @@ import {
   previousStableTag,
 } from "./release-collect-notes";
 import { combineNotes, parseGroups, renderGroups } from "./release-notes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (4 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const REPOSITORY = "CopilotKit/OpenBot";
 

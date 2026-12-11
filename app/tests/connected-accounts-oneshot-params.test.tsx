@@ -88,6 +88,52 @@ test("?connected=failed is said once and then dropped from the URL", async () =>
   expect(router.state.location.href).toBe(PATH);
 });
 
+/*
+ * THE APP SAID NO, AND THE SCREEN SAYS SO. WorkOS AuthKit refused OpenBot's sign-in to its Agent Night
+ * server with `access_denied`, and this screen told the person "Couldn't connect that account.
+ * Nothing was saved. Try again.", which can never work. The server now sends which step failed and
+ * the app's standard code beside `connected=failed`, and the screen says the step and the next move.
+ */
+test("a sign-in the app refused says the app said no and how to get in, with its reference, and drops it all from the URL", async () => {
+  const { view, router } = renderScreen(
+    "?connected=failed&reason=refused&code=access_denied&app=workos&ref=cf_0123456789ab",
+  );
+  const said = await view.findByText(/said no/);
+  const alert = said.closest('[role="alert"]');
+  expect(alert?.textContent).toContain("allow OpenBot");
+  expect(alert?.textContent).not.toContain("Try again");
+  expect(alert?.textContent).toContain("cf_0123456789ab (access_denied)");
+  await waitFor(() => expect(searchOf(router)).toEqual({}));
+  expect(view.queryByText(/said no/)).not.toBeNull();
+});
+
+test("every step the server can name draws its own sentence, and an unknown one the old sentence", async () => {
+  const { connectFailureNotice, CONNECT_FAILED_FALLBACK } = await import(
+    "@/lib/connections/connect-failure"
+  );
+  const steps = [
+    "refused",
+    "expired",
+    "wrong-issuer",
+    "not-set-up",
+    "not-redeemed",
+    "not-recorded",
+    "failed",
+  ];
+  const said = steps.map(
+    (reason) => connectFailureNotice({ reason }, "Workos").text,
+  );
+  expect(new Set(said).size).toBe(steps.length);
+  for (const sentence of said)
+    expect(sentence).not.toBe(CONNECT_FAILED_FALLBACK);
+  // Never a name or a reference the address made up.
+  const forged = connectFailureNotice(
+    { reason: "<script>", code: "Call 555", ref: "anything" },
+    null,
+  );
+  expect(forged).toEqual({ text: CONNECT_FAILED_FALLBACK, reference: null });
+});
+
 test("?authorized= is said once and then dropped from the URL", async () => {
   const { view, router } = renderScreen("?authorized=no-attempt");
   await view.findByText(/There's no authorization in progress/);

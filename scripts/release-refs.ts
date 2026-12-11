@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * The refs a release publishes, created the moment its release PR merges, and the merge queue's
+ * The refs a release publishes, created the moment its release PR merges, and a pull request's
  * wait for them.
  *
  * A workflow's GITHUB_TOKEN cannot create a ref whose commit's `.github/workflows` differ from the
@@ -12,8 +12,8 @@
  * was tagged while its workflows still matched main's, which is the only reason they worked.
  *
  * So the refs are made first, by `release refs` in publish-release.yml, while the release commit
- * is still main's tip, and the merge queue (CI's `verify` on a merge group) holds a pull request
- * that changes a workflow until they exist.
+ * is still main's tip, and CI's `verify` on a pull request holds one that changes a workflow until
+ * they exist.
  *
  *   bun scripts/release-refs.ts create <sha> <ref>...
  *     Each ref, at <sha>, through the API. One that already names <sha> is left as it is, so a
@@ -21,19 +21,22 @@
  *     workflow trees, and how a person creates the ref instead.
  *
  *   bun scripts/release-refs.ts freeze <base-sha> <head-sha>
- *     For a merge group: when <base-sha> is a release PR's merge and <head-sha> changes
- *     `.github/workflows`, wait until that release's tag exists. Anything else passes at once.
+ *     For a pull request's run: <base-sha> is main's current tip and <head-sha> the run's merge
+ *     commit. When <base-sha> is a release PR's merge and <head-sha> changes `.github/workflows`,
+ *     wait until that release's tag exists. Anything else passes at once.
  *
  * GITHUB_REPOSITORY names the repository. Everything goes through `gh api`.
  */
 import { spawnSync } from "node:child_process";
+import { GH } from "./gh";
 
 type Answer =
   | { ok: true; body: string }
   | { ok: false; status: number | null; message: string };
 
 function api(args: string[]): Answer {
-  const run = spawnSync("gh", ["api", ...args], { encoding: "utf8" });
+  const [bash, ...gh] = GH as [string, ...string[]];
+  const run = spawnSync(bash, [...gh, "api", ...args], { encoding: "utf8" });
   if (run.status === 0) return { ok: true, body: run.stdout };
   const status = /\(HTTP (\d{3})\)/.exec(run.stderr ?? "");
   return {
@@ -173,7 +176,7 @@ async function freeze(base: string, head: string) {
       fail(
         `${version} merged at ${base} and is not tagged yet. This merge changes .github/workflows, ` +
           `and once it lands GitHub refuses the release's refs to the workflow's token, so it waits ` +
-          `for Publish release's \`release refs\` job. Re-queue it once ${version} is tagged.`,
+          `for Publish release's \`release refs\` job. Re-run this check once ${version} is tagged.`,
       );
     console.log(
       `Waiting for ${version}'s tag before a workflow change merges past it.`,

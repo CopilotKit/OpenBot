@@ -2,13 +2,17 @@
  * The notes OpenBot writes onto a tool's result for the model, and every app's way of reading a
  * result without them.
  *
- * Two notes reach a result today:
+ * Three notes reach a result today:
  * - above a read the server answered again from earlier in the same run: "Already fetched earlier
  *   in this run with these same arguments, …" (`ALREADY_FETCHED`, the backend's
- *   `server/src/plugins/run-calls.ts`);
+ *   the server);
  * - after a step's last result, when the run guard tells a Bot it is repeating itself:
  *   "[OpenBot: you are repeating yourself] …" (`STEER_MARK` and `steerNote`, the backend's
- *   `toolkit/src/run-guard.ts`).
+ *   the server);
+ * - after a result that speaks of a card the app the Bot ran for doesn't draw (Slack, Teams, any
+ *   AG-UI app that declared none): "No card is shown to the person for this. …"
+ *   (`UNSEEN_CARD_OPENING`, the server). The conversation is still drawn here with its cards, and a
+ *   card reads its result without it.
  *
  * They are the harness talking to the model, as a system reminder is in Claude Code; they are not the
  * tool's answer. FOUND IN THE PRODUCT (2026-12-09): a Bot asked `how_do_i` the same question again,
@@ -28,12 +32,23 @@ export const ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
 /** What the run guard's note to a Bot repeating itself starts with. */
 export const STEER_MARK = "[OpenBot: you are repeating yourself]";
 
+/** What the note after a result whose card wasn't drawn where the Bot ran starts with. */
+export const UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
+
 const ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
 /** One line, last. */
 const STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
+/** One line, last, after a blank line. */
+const UNSEEN_CARD_NOTE =
+  /\s*No card is shown to the person for this\.[^\n]*\s*$/;
 
-function withoutNotes(text: string): string {
-  return text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+/**
+ * The text without its notes. The card's note is the tool's own text, so it is only ever inside an
+ * encoding, never after one: read on encoded text, its pattern would run on through the closing quote.
+ */
+function withoutNotes(text: string, card = true): string {
+  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+  return card ? outer.replace(UNSEEN_CARD_NOTE, "") : outer;
 }
 
 /** The string a JSON-encoded string holds, or undefined when the text is not one. */
@@ -59,7 +74,11 @@ function encodedString(text: string): string | undefined {
  */
 export function withoutOpenBotNotes(text: string): string {
   // Every result is read on every chunk of a streaming turn: one with no note costs a search, no more.
-  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK))
+  if (
+    !text.includes(ALREADY_FETCHED_OPENING) &&
+    !text.includes(STEER_MARK) &&
+    !text.includes(UNSEEN_CARD_OPENING)
+  )
     return text;
   // Inside the encoding first: read on the encoded text, a note's line runs on to the closing quote.
   const whole = encodedString(text);
@@ -67,9 +86,9 @@ export function withoutOpenBotNotes(text: string): string {
     const inner = withoutNotes(whole);
     return inner === whole ? text : JSON.stringify(inner);
   }
-  const outer = withoutNotes(text);
+  const outer = withoutNotes(text, false);
   const after = encodedString(outer);
-  if (after === undefined) return outer;
+  if (after === undefined) return withoutNotes(outer);
   const inner = withoutNotes(after);
   return inner === after ? outer : JSON.stringify(inner);
 }

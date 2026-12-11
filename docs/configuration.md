@@ -329,7 +329,7 @@ provider and model each Bot runs:
   },
   "bots": {
     "agent-agno": { "provider": "openai", "model": "gpt-5.5" },
-    "agent-adk": { "provider": "openai", "model": "gpt-4o-mini" }
+    "agent-adk": { "provider": "openai", "model": "gpt-6-luna" }
   }
 }
 ```
@@ -341,7 +341,7 @@ of it:
 2. the Bot's row in this file — what the repository decided;
 3. the provider's `default_model` — what is left when neither says.
 
-Each Bot retains its existing default: for example, `agent-mastra` uses `gpt-4o-mini`, while
+Each Bot retains its existing default: for example, `agent-mastra` uses `gpt-6-luna`, while
 `agent-agno` uses `gpt-5.5`. Editing a Bot's row changes that Bot's default without changing
 another Bot's choice. The Python LangGraph harness also accepts `BOT_PROVIDER=google_genai` as an
 alias for the spec's `google` provider.
@@ -1385,7 +1385,7 @@ The chart sets the server's environment from them. You don't set these by hand:
 
 | Variable | Meaning |
 | --- | --- |
-| `OPENBOT_MANAGEMENT_ENABLED` | `true` when the chart installs the agent beside this server (`management.enabled`), so the server connects by itself, by its licence, on start and every hour until connected, unless an admin disconnected it. `false` or unset: nothing connects until an admin presses Connect and installs the agent with the Helm command shown. Any other value refuses to start. |
+| `OPENBOT_MANAGEMENT_ENABLED` | `true` when the chart installs the agent beside this server (`management.enabled`), so the server asks to connect by itself, by its licence, on start and every hour until connected, unless an admin disconnected it. On a server that asks for approval, an admin of the licence's organization approves the code it shows at CopilotKit's page; 1.2.16 and earlier connect with the licence alone. `false` or unset: nothing connects until an admin presses Connect and installs the agent with the Helm command shown. Any other value refuses to start. |
 | `OPENBOT_MANAGEMENT_AGENT_SERVER_URL` | The server's internal port as the agent dials it, `http://<release>-server-internal.<namespace>.svc:9464`. Unset, management doesn't apply and Admin doesn't show Managed updates. Needs `RELEASE_STATUS_PORT`, or the server refuses to start. |
 | `OPENBOT_MANAGEMENT_ENROLL_URL` | CopilotKit's enrollment service. Defaults to `https://enroll.bot.copilotkit.ai`. |
 | `COPILOTKIT_LICENSE_TOKEN` | The licence the server connects with. Without one, nothing connects. |

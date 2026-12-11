@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 /**
- * Keeps CI fast and honest after each run of a watched workflow (.github/workflows/ci-watch.yml).
+ * Keeps CI fast and honest after each run of a watched workflow (scripts/ci-sweep.ts hands it each
+ * completed run of CI and Desktop, as a `workflow_run` event did; another repository runs it from
+ * its own `workflow_run` workflow through .github/actions/ci-watch).
  *
  * FLAKES. A job that failed and then passed on the same commit, with no change to the code, is a
  * flaky job: re-run in the same run (Re-run failed jobs), or failed in an earlier run of the same
@@ -12,17 +14,18 @@
  *
  * BUDGETS (scripts/ci-budget.ts). Every job of a watched workflow has a budget in
  * .github/ci-budgets.json, well under its `timeout-minutes` (which fails the job), and every
- * workflow has one for the whole run. After a run on main or in the merge queue, where timings are
- * steady, each job's median over its last five such runs is held to its budget: one slow run moves
+ * workflow has one for the whole run. After a run on main, where timings are steady, each job's
+ * median over its last five such runs is held to its budget: one slow run moves
  * that median by nothing, a job that has crept moves it over. The last runs' times live in the
  * workflow's `CI budget record` issue, which each run adds its own to, so a run reads only its own
  * jobs (the Actions token has 1,000 API requests an hour for the whole repository). A job or a run
  * over budget opens a `ci-budget` issue, until it is back under, when its issue is closed. The whole
  * run's minutes (each job's wait for a runner taken out, scripts/ci-budget.ts runMinutes) and its runner
- * minutes, each by its median, over their budget FAIL the `ci budget` check (ci-watch.yml), on
- * every run until they are back under; a job over its own budget is the reason, and is a warning.
- * That check is CI watch's, started by `workflow_run`: Staging's pick of green main counts only the
- * checks a push, a pull request or the merge queue started,
+ * minutes, each by its median, over their budget FAIL the CI sweep (the `over_budget` output, which
+ * the sweep fails with; another repository's `ci budget` job), on every run until they are back
+ * under; a job over its own budget is the reason, and is a warning. That check is the sweep's,
+ * started by a schedule: Staging's pick of green main counts only the checks a push or a pull
+ * request started,
  * the release reads CI's own runs, and no pull request requires it, so a red budget on main holds
  * nobody's merge; the pull request's own check of its cost does (scripts/ci-budget.ts, `project`).
  * Should GitHub's API fail or refuse (a rate limit), this warns and stops, green.
@@ -76,6 +79,8 @@ import {
   watchedBudgets,
   writeLedger,
 } from "./ci-budget";
+import { fetchWithRetry } from "./fetch-retry";
+import { GH } from "./gh";
 
 export {
   type Budgets,
@@ -214,7 +219,7 @@ export function quiet(text: string, max = 200): string {
 export class ApiError extends Error {}
 
 function gh(args: string[], input?: string): string {
-  const result = Bun.spawnSync(["gh", "api", ...args], {
+  const result = Bun.spawnSync([...GH, "api", ...args], {
     stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
     stdout: "pipe",
     stderr: "pipe",
@@ -239,7 +244,7 @@ async function jobLog(repository: string, jobId: number): Promise<string> {
     Bun.spawnSync(["gh", "auth", "token"]).stdout.toString().trim();
   // GITHUB_API_URL is the Actions runner's own name for GitHub's API.
   const api = process.env.GITHUB_API_URL ?? "https://api.github.com";
-  const response = await fetch(
+  const response = await fetchWithRetry(
     `${api}/repos/${repository}/actions/jobs/${jobId}/logs`,
     {
       headers: {
@@ -375,7 +380,7 @@ const FLAKY_BODY =
 const FLAKY_JOB_BODY =
   "A job that failed and then passed on the same commit, with no change to the code, and whose log names no failing test: a runner, a download or a service the job waits on. Each comment below is one time it happened, with the errors from its log.";
 const BUDGET_BODY =
-  "A CI job, or a whole run, is over its budget in .github/ci-budgets.json: its median over its last runs on main and in the merge queue, where timings are steady, is longer than the budget. One slow run does not do that; a job that has grown slower does. A whole run over its minutes or its runner minutes (time waiting for a runner left out; a pull request's pushes held to their own median) fails the `ci budget` check of every CI watch run until it is back under; a job over its own budget is a warning. CI watch closes this once it is back under. Make it fast again, or raise the budget in a pull request that says why.";
+  "A CI job, or a whole run, is over its budget in .github/ci-budgets.json: its median over its last runs on main, where timings are steady, is longer than the budget. One slow run does not do that; a job that has grown slower does. A whole run over its minutes or its runner minutes (time waiting for a runner left out; a pull request's pushes held to their own median) fails the CI sweep (`ci budget` where CI watch runs on its own) until it is back under; a job over its own budget is a warning. CI watch closes this once it is back under. Make it fast again, or raise the budget in a pull request that says why.";
 const COUNT_BODY =
   "A push to a pull request started more jobs than its workflow files allow (.github/ci-budgets.json, `pull request jobs`, `matrix legs` and `release legs`): a matrix known only once the run starts gave it more legs than its cap, or a release matrix more legs than the releases in the run's window. Each comment below is one run that did. Start fewer, or raise the cap in a pull request that says why.";
 
@@ -498,7 +503,7 @@ export function measuredText(m: Measured, repository: string): string {
 }
 
 const RECORD_BODY =
-  "Every job's recent times on main and in the merge queue, and each whole run's minutes and runner minutes there and on pull requests, kept by CI watch (scripts/ci-watch.ts) after each run, newest first: the median of each one's last runs is what .github/ci-budgets.json holds it to. A job over its budget has an issue of its own. Leave this open: CI watch reads its times from here rather than reading every run again.";
+  "Every job's recent times on main, and each whole run's minutes and runner minutes there and on pull requests, kept by CI watch (scripts/ci-watch.ts) after each run, newest first: the median of each one's last runs is what .github/ci-budgets.json holds it to. A job over its budget has an issue of its own. Leave this open: CI watch reads its times from here rather than reading every run again.";
 
 /** The record issue's body: a table a person reads, and the ledger CI watch reads back. */
 export function recordBody(
@@ -646,7 +651,7 @@ async function main() {
     const budgets = watchedBudgets(file);
 
     // Times, on a timed run: each job's median over its recent steady runs, and the whole run's
-    // minutes and runner minutes over its recent runs of the same kind (main, merge queue, pull
+    // minutes and runner minutes over its recent runs of the same kind (main, pull
     // requests), from the workflow's record issue with this run added. Requests: the open ci-budget
     // issues, the record's update, and only when something changes, an issue opened or a few closed.
     // A pull request's run only where its workflow holds pull requests to a budget: each costs two
@@ -708,7 +713,7 @@ async function main() {
           `${filed} (median ${m.median.toFixed(1)} minutes over ${m.samples.length} runs, budget ${m.budget})`,
         );
         // A whole run over its minutes or its runner minutes fails the `ci budget` check
-        // (ci-watch.yml), by its median, so one slow run or a queue for runners never does. A job
+        // (scripts/ci-sweep.ts), by its median, so one slow run or a queue for runners never does. A job
         // over its own budget is the reason a run is, and is reported: its issue says which.
         if (runLevel(m.job)) overRun.push(m);
         else
@@ -740,14 +745,14 @@ async function main() {
             issue,
             under
               ? `Back under budget: median ${under.median.toFixed(1)} minutes over its last ${under.samples.length} runs, against ${under.budget}. Latest: ${where}.`
-              : `Not over budget on main or in the merge queue: this job does not run there, and budgets are held to the median of a job's last ${WINDOW} runs there, not to one run. Latest: ${where}.`,
+              : `Not over budget on main: this job does not run there, and budgets are held to the median of a job's last ${WINDOW} runs there, not to one run. Latest: ${where}.`,
             dryRun,
           ),
         );
       }
       if (!over.length)
         say(
-          `Every job and the whole run within budget, over their last ${WINDOW} runs on main and in the merge queue.`,
+          `Every job and the whole run within budget, over their last ${WINDOW} runs on main.`,
         );
     }
 
@@ -817,7 +822,8 @@ async function main() {
   if (overRun.length) {
     const verdict = overRunText(run.name, overRun);
     say(verdict);
-    // Read by the `ci budget` job, which fails with it (.github/workflows/ci-watch.yml).
+    // Read by the CI sweep, which fails with it (scripts/ci-sweep.ts), and by another repository's
+    // `ci budget` job (.github/actions/ci-watch).
     if (process.env.GITHUB_OUTPUT)
       appendFileSync(process.env.GITHUB_OUTPUT, `over_budget=${verdict}\n`);
   }

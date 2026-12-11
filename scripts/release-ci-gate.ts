@@ -25,8 +25,7 @@
  * carries main's tree at a commit is that commit's tree.
  *
  * A commit's CI passed when one run that tested it finished with every job succeeded or skipped:
- * ci.yml for a push to this repository's main or main's merge queue at exactly that commit, or a
- * Publish release run at that commit whose own `checks` ran and passed. A pull request's run tests a
+ * ci.yml for a push to this repository's main at exactly that commit, or a Publish release run at that commit whose own `checks` ran and passed. A pull request's run tests a
  * merge of the PR rather than the commit, so it never counts, and neither does the current run. A run
  * still in progress on an older commit is waited for, up to MAX_WAIT_SECONDS; the release commit's
  * own push run is not, since waiting for it only starts the same suite later.
@@ -52,6 +51,7 @@ import {
   type TestsByEngine,
   unusualPath,
 } from "./ci-changes";
+import { GH } from "./gh";
 import { VERSION_ONLY_RULES } from "./release-candidate-check";
 
 /** The workflow whose runs stand in for the release commit's own checks. */
@@ -211,16 +211,13 @@ export type CiState =
   | { state: "running"; run: CiRun }
   | { state: "none"; reason: string };
 
-/** The branch main's merge queue builds each group on, one per group. */
-export const MAIN_QUEUE_BRANCH = "gh-readonly-queue/main/";
-
 const sameRepository = (run: CiRun, repository: string) =>
   run.head_repository?.full_name?.toLowerCase() === repository.toLowerCase();
 
 /**
  * Whether a run of ci.yml in this repository tested exactly `sha` as main has it: main's own run for
- * the push, or the merge queue's run of the group that became that commit. The queue merges the very
- * commit it tested (the run's head_sha is the commit main moves to), so its run is main's tree.
+ * the push, which runs every check (scripts/ci-changes.ts). A pull request's run tests a merge of the
+ * PR onto an older main, never main's tree, so it never counts.
  */
 export function testedMainAt(
   run: CiRun,
@@ -231,9 +228,8 @@ export function testedMainAt(
     run.path === CI_WORKFLOW &&
     run.head_sha === sha &&
     sameRepository(run, repository) &&
-    ((run.event === "push" && run.head_branch === "main") ||
-      (run.event === "merge_group" &&
-        (run.head_branch ?? "").startsWith(MAIN_QUEUE_BRANCH)))
+    run.event === "push" &&
+    run.head_branch === "main"
   );
 }
 
@@ -534,10 +530,10 @@ export function decide(
         };
       }
       // The release commit's own push run is the full suite on this tree, just started: waiting for
-      // it would only start the same suite later. Its merge-queue run is finishing, so that one is.
+      // it would only start the same suite later.
       if (ci.state === "none") {
         settled.set(candidate.sha, ci.reason);
-      } else if (candidate.sha !== sha || ci.run.event === "merge_group") {
+      } else if (candidate.sha !== sha) {
         running ??= ci.run;
       } else {
         settled.set(
@@ -692,7 +688,7 @@ function pages<T>(path: string, key: string): T[] {
   const all: T[] = [];
   for (let page = 1; ; page++) {
     const body = JSON.parse(
-      run(["gh", "api", `${path}&per_page=100&page=${page}`]),
+      run([...GH, "api", `${path}&per_page=100&page=${page}`]),
     ) as Record<string, unknown> & { total_count: number };
     const items = body[key];
     if (!Array.isArray(items) || typeof body.total_count !== "number") {

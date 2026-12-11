@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts and shared/openbot-notes.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts and shared/bot-looking.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -5067,10 +5067,10 @@ var artifactShareParameters = object({
   id: artifactId,
   visibility: _enum(ARTIFACT_VISIBILITIES).optional().describe("Who can open it besides the people it is shared with: private (only them), organization (everybody in the organization), or public (anybody with its link). Unchanged when absent."),
   add: array(object({
-    who: string2().min(1).max(320).describe("A person's email address, or the name of a team in the organization. Someone outside the organization is sent an invitation by email."),
+    who: string2().min(1).max(320).describe("A person's email address, or the name of a team or of a person in the organization. Someone outside the organization is sent an invitation by email."),
     role: shareRole.describe("viewer can open it; editor can also change it.")
   })).max(50).optional().describe("People and teams to share it with."),
-  remove: array(string2().min(1).max(320)).max(50).optional().describe("Email addresses or team names to take off it. Their access ends at once.")
+  remove: array(string2().min(1).max(320)).max(50).optional().describe("Email addresses, team names or people's names to take off it. Their access ends at once.")
 });
 var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it when the person asks for a document or a website, mentions sharing, or asks to keep or save something, and for larger or more complex work, such as an answer with several views or an analysis across many figures. Not for a quick answer they take in at a glance: give that in the conversation, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
@@ -6726,6 +6726,89 @@ function deviceTimeZone() {
     return;
   }
 }
+var NO_BREAK = " ";
+var DATE_FIELDS = [
+  "dateStyle",
+  "weekday",
+  "era",
+  "year",
+  "month",
+  "day"
+];
+var TIME_FIELDS = [
+  "timeStyle",
+  "dayPeriod",
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecondDigits"
+];
+var TIME_PARTS = new Set([
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecond",
+  "dayPeriod",
+  "timeZoneName"
+]);
+function unbreakable(text) {
+  return text.replace(/\s+/gu, NO_BREAK);
+}
+function glueParts(parts) {
+  const side = (part) => part ? TIME_PARTS.has(part.type) ? "time" : "date" : undefined;
+  let text = "";
+  parts.forEach((part, index) => {
+    if (part.type !== "literal") {
+      text += unbreakable(part.value);
+      return;
+    }
+    const before = side(parts.slice(0, index).reverse().find((p) => p.type !== "literal"));
+    const after = side(parts.slice(index + 1).find((p) => p.type !== "literal"));
+    const between = before && after && before !== after;
+    text += between ? part.value : unbreakable(part.value);
+  });
+  return text;
+}
+var formatters = new Map;
+function formatterFor(locale, options) {
+  const key = JSON.stringify([locale ?? null, options]);
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+function has(options, fields) {
+  return fields.some((field) => (field in options));
+}
+function write(at, options, locale) {
+  const date = at instanceof Date ? at : new Date(at);
+  if (!Number.isFinite(date.getTime()))
+    return "";
+  return glueParts(formatterFor(locale, options).formatToParts(date));
+}
+var NUMERIC_DATE = {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric"
+};
+var NUMERIC_TIME = {
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit"
+};
+function formatDateTime(at, options = {}, locale) {
+  const named = has(options, DATE_FIELDS) || has(options, TIME_FIELDS);
+  return write(at, named ? options : { ...NUMERIC_DATE, ...NUMERIC_TIME, ...options }, locale);
+}
+function formatDate(at, options = {}, locale) {
+  return write(at, has(options, DATE_FIELDS) ? options : { ...NUMERIC_DATE, ...options }, locale);
+}
+function formatTime(at, options = {}, locale) {
+  return write(at, has(options, TIME_FIELDS) ? options : { ...NUMERIC_TIME, ...options }, locale);
+}
+
 function resolve(clock = {}) {
   const now = clock.now ?? new Date;
   const device = clock.device === undefined ? deviceTimeZone() : clock.device ?? undefined;
@@ -6757,17 +6840,10 @@ function daysAhead(at, { zone, now }) {
   return dayNumber(at, zone) - dayNumber(now, zone);
 }
 function timeOf(at, { zone, locale }) {
-  return at.toLocaleTimeString(locale, {
-    ...zone ? { timeZone: zone } : {},
-    hour: "numeric",
-    minute: "2-digit"
-  });
+  return formatTime(at, { ...zone ? { timeZone: zone } : {}, hour: "numeric", minute: "2-digit" }, locale);
 }
 function weekdayOf(at, { zone, locale }, weekday) {
-  return at.toLocaleDateString(locale, {
-    ...zone ? { timeZone: zone } : {},
-    weekday
-  });
+  return formatDate(at, { ...zone ? { timeZone: zone } : {}, weekday }, locale);
 }
 function dateOf(at, resolved) {
   const { zone, locale, now } = resolved;
@@ -6775,12 +6851,12 @@ function dateOf(at, resolved) {
     ...zone ? { timeZone: zone } : {},
     year: "numeric"
   }).format(d);
-  return at.toLocaleDateString(locale, {
+  return formatDate(at, {
     ...zone ? { timeZone: zone } : {},
     month: "short",
     day: "numeric",
     ...year(at) === year(now) ? {} : { year: "numeric" }
-  });
+  }, locale);
 }
 function clockOf(at, resolved) {
   const time = timeOf(at, resolved);
@@ -6809,7 +6885,7 @@ function sayClock(iso, clock = {}) {
     return iso;
   const resolved = resolve(clock);
   const time = clockOf(at, resolved);
-  return daysAhead(at, resolved) === 0 ? time : `${weekdayOf(at, resolved, "short")} ${time}`;
+  return daysAhead(at, resolved) === 0 ? time : `${weekdayOf(at, resolved, "short")}${NO_BREAK}${time}`;
 }
 function sayTimeOfDay(iso, clock = {}) {
   const at = parse5(iso);
@@ -6844,10 +6920,13 @@ function sayScheduleIn(schedule, clock = {}) {
 }
 var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
 var STEER_MARK = "[OpenBot: you are repeating yourself]";
+var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
 var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
 var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
-function withoutNotes(text) {
-  return text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+function withoutNotes(text, card = true) {
+  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+  return card ? outer.replace(UNSEEN_CARD_NOTE, "") : outer;
 }
 function encodedString(text) {
   const trimmed = text.trim();
@@ -6861,19 +6940,44 @@ function encodedString(text) {
   }
 }
 function withoutOpenBotNotes(text) {
-  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK))
+  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING))
     return text;
   const whole = encodedString(text);
   if (whole !== undefined) {
     const inner = withoutNotes(whole);
     return inner === whole ? text : JSON.stringify(inner);
   }
-  const outer = withoutNotes(text);
+  const outer = withoutNotes(text, false);
   const after = encodedString(outer);
   if (after === undefined)
-    return outer;
+    return withoutNotes(outer);
   const inner = withoutNotes(after);
   return inner === after ? outer : JSON.stringify(inner);
+}
+function botLookingState({
+  on,
+  offForAll,
+  paused
+}) {
+  if (!on)
+    return "off";
+  if (offForAll)
+    return "off-for-all";
+  if (paused)
+    return "paused";
+  return "on";
+}
+function botLookingBadge(state) {
+  switch (state) {
+    case "on":
+      return { label: "Proactivity on", tone: "on" };
+    case "paused":
+      return { label: "Proactivity paused", tone: "paused" };
+    case "off":
+      return { label: "Proactivity off", tone: "off" };
+    case "off-for-all":
+      return null;
+  }
 }
 export {
   CHIEF_OF_STAFF_DEFAULT,
@@ -6882,10 +6986,15 @@ export {
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
   appName,
+  botLookingBadge,
+  botLookingState,
   deviceTimeZone,
   deviceZoneDiffers,
   eventName,
   eventWords,
+  formatDate,
+  formatDateTime,
+  formatTime,
   lookSentences,
   lookWakeSentence,
   readAnotherAccountPrompt,
@@ -6901,6 +7010,7 @@ export {
   sayTimeOfDay,
   scheduleChoiceLabel,
   scheduleZoneNamed,
+  unbreakable,
   withoutOpenBotNotes,
   zoneName
 };

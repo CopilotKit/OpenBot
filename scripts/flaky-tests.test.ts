@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +29,10 @@ import {
   renderBody,
   watchRun,
 } from "./flaky-tests-watch";
+import { FLAKY_JOBS, flakyWatched, type SweptRun } from "./ci-sweep";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (10,506 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(55_000);
 
 /**
  * Flaky tests set aside (scripts/flaky-tests.ts, scripts/flaky-tests-watch.ts), through real
@@ -304,6 +315,31 @@ describe("a CI test step wrapped by scripts/flaky-tests.ts", () => {
     expect(run.stdout).toContain("error(s) outside a test");
   }, 60_000);
 
+  test("a teardown that runs out of time after every test in its file passed is named, and does not fail the run", async () => {
+    // CI run 48636293759: move-to-cloud-settings.test.tsx's afterAll closing WebKit ran past its
+    // 5 s on a loaded runner, every test in it having passed, and failed the job.
+    const run = await wrapped(["teardown-slow.fixture.ts"], false);
+    expect(run.exitCode).toBe(0);
+    expect(notesIn(run.stdout)).toEqual([
+      {
+        outcome: "teardown",
+        name: `teardown of ${FIXTURES}/teardown-slow.fixture.ts`,
+        file: `${FIXTURES}/teardown-slow.fixture.ts`,
+      },
+    ]);
+  }, 60_000);
+
+  test("a setup that runs out of time, or a teardown beside a failing test, still fails the run", async () => {
+    const setup = await wrapped(["setup-slow.fixture.ts"], false);
+    expect(setup.exitCode).toBe(1);
+    const failing = await wrapped(
+      ["teardown-slow.fixture.ts", "broken.fixture.ts"],
+      false,
+    );
+    expect(failing.exitCode).toBe(1);
+    expect(failing.stdout).toContain("1 failing test(s) are not set aside");
+  }, 60_000);
+
   test("an issue from before the watch, without its mark, sets nothing aside; one the watch marked does", async () => {
     // The open "Flaky test:" issues ci-watch.ts filed before this keep blocking.
     openIssues = [older(101, "a broken test > fails every time")];
@@ -414,40 +450,15 @@ describe("the token stays out of the test steps", () => {
   });
 });
 
-test("the watch reads the notes of every job that runs tests, and of no other, after a queue or main run, one at a time", () => {
-  // Reading every job's annotations took the backend's first sweep past its time; the watch reads
-  // only the jobs JOBS names, so it must name each one a note can come from.
-  const watch = Bun.YAML.parse(
-    readFileSync(join(ROOT, ".github/workflows/flaky-tests.yml"), "utf8"),
-  ) as {
-    on: Record<string, unknown>;
-    jobs: {
-      watch: {
-        if: string;
-        concurrency: { group: string; "cancel-in-progress": boolean };
-        steps: { uses?: string; with?: Record<string, string> }[];
-      };
-    };
-  };
-  // Woken by one finished run, which is all it reads; never a scan of past runs on a timer.
-  expect(Object.keys(watch.on).sort()).toEqual([
-    "workflow_dispatch",
-    "workflow_run",
-  ]);
-  expect(watch.jobs.watch.if).not.toContain("pull_request");
-  expect(watch.jobs.watch.if).toContain(
-    "github.event.workflow_run.event == 'merge_group'",
-  );
-  expect(watch.jobs.watch.concurrency).toEqual({
-    group: "flaky-tests",
-    "cancel-in-progress": false,
-  });
-  // The watch is the shared action (.github/actions/flaky-tests-watch), given the jobs to read.
-  const pattern = watch.jobs.watch.steps.find(
-    (step) => step.uses === "$/.github/actions/flaky-tests-watch",
-  )?.with?.jobs;
-  expect(pattern).toBeDefined();
-  const jobs = new RegExp(pattern ?? "");
+test("the sweep reads the notes of every job that runs tests, and of no other, after a push's run only", () => {
+  // Reading every job's annotations took the backend's first sweep past its time; the sweep reads
+  // only the jobs FLAKY_JOBS names, so it must name each one a note can come from. A pull request's
+  // run is never read: its own change may be what fails.
+  const jobs = FLAKY_JOBS;
+  const push = { event: "push" } as SweptRun;
+  expect(flakyWatched(push)).toBe(true);
+  for (const event of ["pull_request", "merge_group", "schedule"])
+    expect(flakyWatched({ ...push, event })).toBe(false);
   const ci = Bun.YAML.parse(
     readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
   ) as { jobs: Record<string, { name?: string; steps?: { run?: string }[] }> };

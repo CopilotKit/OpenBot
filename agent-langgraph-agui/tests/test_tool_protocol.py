@@ -338,7 +338,7 @@ async def test_a_provider_refusal_is_marked_as_one_for_the_server_to_say_in_word
     events = await run_protocol(run_input([]), allow_error=True)
     assert events[-1]["type"] == "RUN_ERROR", "every run ends with a terminal event"
     # The provider's words, which the server keeps for its log and reads to notice a retired model,
-    # marked as a refusal so it tells the person in words (server/src/agents/provider-refusal.ts).
+    # marked as a refusal so it tells the person in words (the server).
     assert events[-1]["code"] == "OPENBOT_MODEL_REFUSED"
     assert events[-1]["message"] == (
         "Error code: 400 - Invalid 'tools': array too long. Expected an array with maximum "

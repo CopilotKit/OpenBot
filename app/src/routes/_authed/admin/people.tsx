@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import {
   useInfiniteQuery,
   useMutation,
@@ -78,7 +79,7 @@ function describe(person: Person, organization: string | undefined): string {
     .map((provider) => PROVIDER_NAMES[provider] ?? provider)
     .join(", ");
   const when = person.lastSignedInAt
-    ? `last signed in ${new Date(person.lastSignedInAt).toLocaleDateString()}`
+    ? `last signed in ${formatDate(person.lastSignedInAt)}`
     : "never signed in";
 
   if (person.revoked)

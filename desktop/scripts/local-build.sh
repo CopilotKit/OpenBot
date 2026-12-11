@@ -152,6 +152,7 @@ esac
 for attempt in $(seq 1 20); do
   # A probe of the registry on this Mac, whose answer is a few bytes, so a cap on the whole request
   # is right here.
+  # not a download: a probe of the registry on this Mac, polled or read back on purpose
   curl -fsS --connect-timeout 5 --max-time 10 "http://$REGISTRY/v2/" > /dev/null 2>&1 && break
   [ "$attempt" = 20 ] && die "the registry at $REGISTRY does not answer"
   sleep 1
@@ -197,6 +198,7 @@ for image in ${IMAGES[@]+"${IMAGES[@]}"}; do
   digest="$(jq -r '."containerimage.digest" // empty' "$meta")"
   [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || die "the build of $image reported no digest"
   # Read back from the registry, as images.yml does, so a digest that was not pushed fails here.
+  # not a download: a probe of the registry on this Mac, polled or read back on purpose
   code="$(curl -s --connect-timeout 5 --max-time 30 -o /dev/null -w '%{http_code}' \
     -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
     "http://$REGISTRY/v2/openbot-$image/manifests/$digest")"
@@ -212,7 +214,7 @@ stage "manifest $VERSION"
 BASE="${OPENBOT_LOCAL_BASE_RELEASE:-$(gh release view -R "$REPOSITORY" --json tagName -q .tagName)}"
 base="$STATE/manifests/base-$BASE.json"
 if [ ! -s "$base" ]; then
-  gh release download "$BASE" -R "$REPOSITORY" -p container-images.json -O "$base.tmp"
+  bash "$(dirname "${BASH_SOURCE[0]}")/../../scripts/retry.sh" gh release download "$BASE" --clobber -R "$REPOSITORY" -p container-images.json -O "$base.tmp"
   mv "$base.tmp" "$base"
 fi
 # The OpenBot image (the server and every Bot's computer run from it) and the supervisor's, by the

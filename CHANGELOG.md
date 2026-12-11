@@ -8,6 +8,133 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.17
+
+**Before upgrading.**
+
+- **One migration and no downtime.** The database goes from `0262_chief_of_staff_why`, where 1.2.16 left it, to `0263_proactive_item_news`: two new nullable columns on proactive items. 1.2.16's server keeps working against it, so servers roll one by one. As for every upgrade that changes the database, take a backup first.
+
+**Models.**
+
+- Bots built on another framework (CrewAI, LangGraph, Mastra, ADK and the rest) no longer offer models their provider has retired or closed to new users. A conversation set to one of these runs on the default and says so:
+  - Google: `gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-2.5-flash-lite`, `gemini-3.1-flash-lite-preview`, `gemini-4-argon`.
+  - OpenAI, shut down on 2026-12-11: `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3`, `o3-pro`.
+  - Anthropic: `claude-opus-4-5-20251101`, `claude-sonnet-4-5-20250929`.
+- The ADK, AG2, LangGraph (Python), Langroid, Mastra, Microsoft, Pydantic AI and Strands Bots fall back to `gpt-6-luna` when nothing picks a model, instead of `gpt-4o-mini`, which OpenAI shuts down on 2027-01-14.
+
+**Apps.**
+
+When an app's sign-in comes back without a connection, the Apps page, OpenBot Desktop and OpenBot Mobile now say which step failed and what to do (for example that the app refused OpenBot and its owner has to allow it), with a reference and the app's own error code, instead of "Couldn't connect that account. Nothing was saved. Try again." An app's page also says when its sign-in didn't finish, which it used to leave unsaid.
+- **Fixed: an app an admin added for everybody was missing from a member's Your apps until they connected it.** Every app added here, from the catalogue, the directory or by its address, is now under Your apps straight away, Not connected with Connect, and one press starts the sign-in. Browse apps keeps only the apps nobody has added.
+- **New: ask your Bot which apps you still need to connect.** Its list of your connections names the apps added for you that you haven't connected, each with Connect.
+
+**Settings.**
+
+- When ChatGPT asks you to turn on device code sign-in, OpenBot now tells you what to do and gets you a new code with one press. You no longer start over.
+
+**OpenBot Desktop.**
+
+- Grok and Cloudflare sign-ins in OpenBot Desktop say what went wrong in plain words.
+
+**Skills.**
+
+- **Fixed: Teach a Bot had no way back but the left rail.** It now has a Back link to Skills, like every other screen opened from a section.
+
+**Bots.**
+
+- **Fixed: a Bot on Gemma 4 showed its thinking as its reply.** On Google's Gemma 4 models, a Bot's reply is now the answer alone, and the model's thinking is never saved as the reply. Models that write their thinking into their answer the same way behind an OpenAI-compatible server (DeepSeek R1, QwQ, Qwen3, GLM 4.5, MiniMax M2) get the same.
+- **Fixed: the Pydantic AI Bot works with Gemini.** With a Gemini key, it answered nothing on any Gemini model; it now answers, and finishes tool calls across runs. Other OpenAI-compatible endpoints without the Responses API work too.
+- The Microsoft Agent Framework Bot answers on Gemini models, and on any other OpenAI-compatible endpoint that serves only Chat Completions, where every run used to end in "An internal error has occurred while streaming events." Its tool calls on Gemini 3 finish too.
+
+**Everyday use.**
+
+- **Changed: the web app runs on CopilotKit 1.92.0.** Long conversations keep their place when you send a message, and a reconnect keeps every message in order.
+
+**Chief of Staff.**
+
+- **A day and its time stay on one line.** On a narrow phone, the Chief of Staff's status line no longer splits a day from its time ("Fri" on one line, "12:30 AM" on the next).
+
+**Artifacts.**
+
+- **Added: a default look for decks, dashboards, documents and pages.** An artifact a Bot makes with no theme is now drawn in Ink and blue (ink title slides, blue sections and highlights, charts in blue and amber) instead of black and white, in light and dark, on every surface and in PowerPoint, Word, PDF and picture downloads. Any Bot gets it, connected ones included. A theme the Bot or a person sets replaces it.
+- **Fixed: sharing an artifact finds people in your organization on the artifacts address.** The Share dialog on an artifact's own link found nobody and said "Not found."; it now finds every member by name or email, and a search that fails says so.
+- **Fixed: Present on a deck now takes the whole screen.** A deck a Bot made as a page, and a deck artifact, hide the browser's tabs and address bar when presented, and Escape gives the screen back. The cursor and the presenter's bar step aside while the pointer rests.
+
+**Computers.**
+
+- After you take over a Bot's browser to sign in, **Back to private sign-in** takes you back to the private sign-in at the step you left, and gives the browser back to the Bot.
+
+**API.**
+
+- New `backToSignInForm` on a sign-in request, offered where `getDeployment` says `signInBackToForm`. Additive.
+
+**Conversations.**
+
+- Scrolling back through a long group conversation keeps you on the line you were reading as earlier messages load, instead of jumping down a page.
+- A Bot no longer sends you to a card you can't see. In Slack, Teams or any app that doesn't show OpenBot's cards, it tells you the step in words, with a link to where you take it in OpenBot.
+- **A Bot whose server went away mid-answer carries on.** The conversation keeps reading as working while OpenBot still holds the turn, and shows the Bot's answer when another server finishes it, instead of saying the Bot was interrupted and asking you to carry on.
+- **An answer finished after a server went away shows at once.** When another server had already finished a turn whose server went away, the conversation could sit for up to 45 seconds before showing the answer. It now shows within a few seconds.
+
+**Approvals.**
+
+- The approval card's "Always allow here" is now **Always allow for this Bot**, and says that other Bots still ask. An answered card names the Bot it was allowed for. The same words are on the Needs you board, in Activity, in OpenBot Mobile and in the docs.
+
+**Routines.**
+
+- A goal's page now says correctly which connected-app events start it, and what to do when one never will.
+
+## 1.2.16
+
+**Before upgrading.**
+
+- **Upgrade from 1.2.14 straight to 1.2.16; skip 1.2.15.** 1.2.15 stopped starting on a database that holds
+  an imported memory twice, which a move between OpenBot installations could leave behind. 1.2.16 runs the
+  same twenty-one migrations as 1.2.15 (see its notes below, `0242` to `0262`), and first keeps one memory
+  of each such pair, forgetting the copies the way a person forgets a memory, so the person's memory shows
+  each one once. An installation where 1.2.15 stopped carries on from where it stopped. No downtime: servers
+  roll one by one. As for every upgrade that changes the database, take a backup first.
+
+**Telemetry.**
+
+- **Added: `provider_error` in `refusal_kind`.** A run that ended on a provider's 404 with no model named, 405 or 410 now reports `provider_error` instead of `other`.
+
+**Web app.**
+
+- **Fixed: no `403` errors in the console on a single-user OpenBot.** A browser that came in through the install's entry address now asks for the deployment's facts with its cookies from the start, so it is no longer refused on every page load. This needs a server that sets the entry address's new cookie.
+
+**Telemetry docs.** `docs/TELEMETRY.md` now lists `provider_error` among `refusal_kind`'s closed names. The server sends it for a provider's 404 with no model named, 405 or 410.
+
+**Conversations.**
+
+- **Fixed: a new conversation with a Bot showed the wrong model.** Starting a conversation with a Bot from the Bots panel, or by naming it with `@`, showed OpenBot's default model in the model picker instead of the Bot's own, while the first message ran on the Bot's. The picker now shows the Bot's default model and effort, and the first message runs on exactly what it shows, including a model you pick there.
+- **Fixed: a conversation the server carried on no longer says the Bot is working after it has answered.** If the page missed the server's word that the turn ended, it stayed working for good, with the answer folded into its steps and any message typed meanwhile unsent. It now checks with the server and settles within seconds, and the queued message goes next.
+
+**Web app and OpenBot Desktop.**
+
+- Full screen on a table now opens in every conversation and closes with Escape, and a page artifact's own Full screen button works.
+- **Fixed: a private page artifact said "Not found" when opened a few minutes after the Bot made it.** Its preview now shows in the side panel, full screen and its chat card, however long after it was made you open it.
+
+**Morning brief**
+
+- When more things need you than the brief names, it says how many more.
+
+**Times and dates no longer split across lines**
+
+- On a phone, a time like "10:23 AM" or a date like "Dec 10" stays on one line everywhere in OpenBot, including the Chief of Staff and Proactivity screens and OpenBot Mobile.
+
+**Managed upgrades.**
+
+- **Fixed: Managed updates no longer says a code was approved when none was asked for.** While OpenBot connects by itself without a code, the screen says only that it is connecting.
+- **Fixed: the managed upgrades docs no longer say every install needs an admin to approve a code.** OpenBot 1.2.16 and earlier connect with the licence alone.
+
+**Private sign-in.**
+
+- **Fixed: Take over to sign in stopped on an extra step, with "I've signed in" left behind.** One press now opens the Bot's browser full size with you in control, and "I've signed in" is right there on that screen.
+
+**Fixes**
+
+- A Bot's row in the Chief of Staff's settings now says whether the Bot itself is proactive (on, paused or off), as its own Proactivity tab does. The row's switch only says whether your Chief of Staff covers it.
+
 ## 1.2.15
 
 **Before upgrading.**

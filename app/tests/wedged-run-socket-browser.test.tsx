@@ -6,6 +6,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -23,10 +24,11 @@ import { test } from "./renderer-crash";
  * Two ways:
  *
  * - `run socket wedged`: the run starts and the page hears RUN_STARTED. Then the socket the run's
- *   events come down is held open and passes nothing either way (heartbeats too) for 66 seconds, as
- *   the wedged forward did, while new connections and the page's requests still reach OpenBot. The
- *   run fails on the server meanwhile, its RUN_ERROR kept with the thread's events. The turn must end
- *   within {@link RECOVERS_WITHIN_MS} of the wedge, in the provider's words, and the next message go.
+ *   events come down is held open and passes nothing either way (heartbeats too), as the wedged
+ *   forward did, while new connections and the page's requests still reach OpenBot. The run fails on
+ *   the server meanwhile, its RUN_ERROR kept with the thread's events. The turn must end in the
+ *   provider's words, found out by the page's probe while the wedged socket is still open (the quiet
+ *   watch is set out of reach, {@link QUIET_OUT_OF_REACH_MS}), and the next message go.
  * - `slow but healthy`: the Bot writes, then thinks for {@link THINKS_MS} with nothing sent (longer
  *   than the page's socket probe, shorter than the quiet watch), then finishes. Its socket answers
  *   as a healthy one does. Nothing may interrupt it: no notice, no join again, Stop up throughout.
@@ -59,15 +61,17 @@ const NEXT = "are you there";
 /** What the model provider said, as the run's RUN_ERROR keeps it. */
 const REFUSAL =
   "Your model provider turned down the request. Try again, or ask an admin if it keeps happening.";
-/** How long the wedged forward holds the run's socket before it is killed (66 s on the cluster). */
-const WEDGED_MS = 66_000;
+/** The wedged test's own timeout. */
+const WEDGED_TEST_MS = 180_000;
 /**
- * How soon after the run's socket wedges the turn must have ended. The page probes a socket that
- * has been quiet for 5 s and gives it 5 s to answer (`realtime-trouble.ts`), then asks the server
- * 1 s later: about 11 s, and 15 s leaves room for a busy machine. Before, nothing ended it sooner
- * than Phoenix's heartbeat or the 45-second quiet watch.
+ * The quiet watch's period here: past the test's own timeout, so it can never be what ended a turn.
+ * The page probes a socket that has been quiet for 5 s, gives it 5 s to answer
+ * (`realtime-trouble.ts`), then asks the server: so a turn that ends at all, with the wedged socket
+ * still open and the quiet watch out of reach, was ended by the probe. That is proved by its cause
+ * rather than by timing it against the real clock (tests/real-clock-bounds.test.ts). Before the
+ * fix, nothing ended it short of Phoenix's heartbeat or the 45-second quiet watch.
  */
-const RECOVERS_WITHIN_MS = 15_000;
+const QUIET_OUT_OF_REACH_MS = 10 * WEDGED_TEST_MS;
 /** How long the slow Bot thinks with nothing sent: past the probe, short of the quiet watch. */
 const THINKS_MS = 25_000;
 const BEFORE_THOUGHT = "Let me think about that.";
@@ -108,12 +112,23 @@ type Scene = {
   listeners: Set<Listener>;
   sockets: Set<ServerSocket>;
   tokens: Set<string>;
-  /** Join tokens asked for after the run started (`/connect`, `join-tokens`): rejoins and asks. */
-  asks: { at: number; path: string }[];
+  /**
+   * Join tokens asked for after the run started (`/connect`, `join-tokens`): rejoins and asks, each
+   * with how many wedged sockets the page still held open when it asked.
+   */
+  asks: { at: number; path: string; wedgedOpen: number }[];
   /** The second run: answered at once and finished. */
   second: boolean;
 };
 let scene: Scene;
+/** A join token asked for, noted with the wedged sockets the page still holds open. */
+function noteAsk(path: string) {
+  if (!scene.runId) return;
+  const wedgedOpen = [...scene.sockets].filter(
+    (socket) => socket.data.wedged,
+  ).length;
+  scene.asks.push({ at: Date.now(), path, wedgedOpen });
+}
 const freshScene = (way: Way): Scene => ({
   way,
   runId: null,
@@ -250,7 +265,7 @@ async function answer(request: Request): Promise<Response | undefined> {
       telemetryDisabled: true,
     });
   if (path.endsWith("/connect")) {
-    if (scene.runId) scene.asks.push({ at: Date.now(), path: "connect" });
+    noteAsk("connect");
     if (!scene.runId) return new Response(null, { status: 204 });
     return json(credentials());
   }
@@ -304,7 +319,7 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
   if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`) {
-    if (scene.runId) scene.asks.push({ at: Date.now(), path: "join-tokens" });
+    noteAsk("join-tokens");
     return json(
       {
         ...credentials(),
@@ -484,7 +499,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 const stopButton = (page: Page) =>
   page.getByRole("button", { name: "Stop the Bot" });
@@ -495,15 +510,17 @@ const reads = async (page: Page) =>
 
 /** Open the conversation and send the first message, and wait until the run is heard starting. */
 async function start(page: Page) {
-  // The app's real quiet period and ask times: no `quietMs`.
-  await page.goto(`${origin}/channel/${CONVERSATION}`);
+  // The socket probe's real times, and the quiet watch past the test's own timeout, so a turn that
+  // ends at all was ended by the probe finding the socket wedged, not by the 45-second watch.
+  await page.goto(
+    `${origin}/channel/${CONVERSATION}?quietMs=${QUIET_OUT_OF_REACH_MS}`,
+  );
   const box = page.getByRole("textbox", { name: "Message" });
   await box.waitFor({ timeout: 15_000 });
   await box.click();
   await page.keyboard.type(FIRST);
   await page.getByRole("button", { name: "Send message" }).click();
-  const until = Date.now() + 15_000;
-  while (scene.listeners.size === 0 && Date.now() < until) await sleep(20);
+  while (scene.listeners.size === 0) await sleep(20);
   expect(scene.listeners.size).toBe(1);
   await stopButton(page).waitFor({ timeout: 10_000 });
   return box;
@@ -511,79 +528,69 @@ async function start(page: Page) {
 
 describe.skipIf(!asked)("a run whose socket goes silent", () => {
   for (const engine of engines) {
-    test(`ends within seconds in the server's words when its socket wedges, in ${engine}`, async () => {
-      scene = freshScene("run socket wedged");
-      const browser = browsers.get(engine);
-      if (!browser) throw new Error(`no ${engine}`);
-      const page = await browser.newPage({
-        viewport: { width: 1280, height: 900 },
-        reducedMotion: "reduce",
-      });
-      page.on("pageerror", (error) => console.error(error));
-      let killed: ReturnType<typeof setTimeout> | undefined;
-      try {
-        const box = await start(page);
-
-        // The run's socket wedges: held open, nothing passes either way, heartbeats included.
-        const wedged = [...scene.sockets];
-        for (const socket of wedged) socket.data.wedged = true;
-        const wedgedAt = Date.now();
-        // The forward is killed 66 s on, as the cluster's watchdog killed it.
-        killed = setTimeout(() => {
-          for (const socket of wedged) socket.terminate();
-        }, WEDGED_MS);
-        // The run fails on the server while this page can't hear it; the thread keeps its RUN_ERROR.
-        await sleep(200);
-        emit({ type: "RUN_ERROR", message: REFUSAL });
-        scene.over = true;
-        scene.outcome = "failed";
-        for (const listener of scene.listeners)
-          listener.send("stream_idle", {
-            latestEventId: `event-${scene.events.length - 1}`,
-          });
-
-        // The turn ends: Stop goes, and "Thinking" with it.
-        let endedMs: number | null = null;
+    test(
+      `ends within seconds in the server's words when its socket wedges, in ${engine}`,
+      async () => {
+        scene = freshScene("run socket wedged");
+        const browser = browsers.get(engine);
+        if (!browser) throw new Error(`no ${engine}`);
+        const page = await browser.newPage({
+          viewport: { width: 1280, height: 900 },
+          reducedMotion: "reduce",
+        });
+        page.on("pageerror", (error) => console.error(error));
+        let wedged: ServerSocket[] = [];
         try {
-          await stopButton(page).waitFor({
-            state: "detached",
-            timeout: WEDGED_MS + 10_000,
-          });
-          endedMs = Date.now() - wedgedAt;
-        } catch {
-          endedMs = null;
+          const box = await start(page);
+
+          // The run's socket wedges: held open, nothing passes either way, heartbeats included. It is
+          // never let go here (the cluster's watchdog killed it 66 s on), so its end can't end the turn.
+          wedged = [...scene.sockets];
+          for (const socket of wedged) socket.data.wedged = true;
+          const asksBefore = scene.asks.length;
+          // The run fails on the server while this page can't hear it; the thread keeps its RUN_ERROR.
+          emit({ type: "RUN_ERROR", message: REFUSAL });
+          scene.over = true;
+          scene.outcome = "failed";
+          for (const listener of scene.listeners)
+            listener.send("stream_idle", {
+              latestEventId: `event-${scene.events.length - 1}`,
+            });
+
+          // The turn ends, in the server's words: Stop goes, and "Thinking" with it. No limit of our
+          // own: with the quiet watch out of reach, a turn the probe doesn't end meets the test's.
+          await stopButton(page).waitFor({ state: "detached", timeout: 0 });
+          await page.getByText(REFUSAL).first().waitFor({ timeout: 0 });
+          const shown = await reads(page);
+          const asked = scene.asks.slice(asksBefore);
+          console.info(
+            `[${engine}] wedged: asks after the wedge: ${JSON.stringify(asked)}; page reads: …${shown.slice(-300)}`,
+          );
+
+          // The next message is sent, not queued.
+          await box.click();
+          await page.keyboard.type(NEXT);
+          await page.getByRole("button", { name: "Send message" }).click();
+          while (scene.runs.length < 2) await sleep(50);
+          const queued = await page
+            .getByRole("button", { name: `Remove queued message: ${NEXT}` })
+            .count();
+
+          // Found out by the page's probe, while the wedged socket was still open: the page asked the
+          // server with it held, rather than after Phoenix's heartbeat had given up and closed it.
+          expect(asked.length).toBeGreaterThan(0);
+          expect(asked[0]?.wedgedOpen).toBe(wedged.length);
+          // The server's own words, not the notice for a run whose end nobody kept.
+          expect(shown).not.toContain(RUN_ENDED_UNHEARD);
+          expect(scene.runs.length).toBe(2);
+          expect(queued).toBe(0);
+        } finally {
+          for (const socket of wedged) socket.terminate();
+          await page.close();
         }
-        // Whatever ended it has had its moment to say how.
-        await sleep(1_000);
-        const shown = await reads(page);
-        console.info(
-          `[${engine}] wedged: turn ended ${endedMs === null ? "NEVER" : `${endedMs}ms`} after the socket wedged; page reads: …${shown.slice(-300)}`,
-        );
-
-        // The next message is sent, not queued.
-        await box.click();
-        await page.keyboard.type(NEXT);
-        await page.getByRole("button", { name: "Send message" }).click();
-        const sentBy = Date.now() + 10_000;
-        while (scene.runs.length < 2 && Date.now() < sentBy) await sleep(50);
-        const queued = await page
-          .getByRole("button", { name: `Remove queued message: ${NEXT}` })
-          .count();
-
-        expect(endedMs).not.toBeNull();
-        expect(endedMs ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
-          RECOVERS_WITHIN_MS,
-        );
-        // The server's own words, not the notice for a run whose end nobody kept.
-        expect(shown).toContain(REFUSAL);
-        expect(shown).not.toContain(RUN_ENDED_UNHEARD);
-        expect(scene.runs.length).toBe(2);
-        expect(queued).toBe(0);
-      } finally {
-        clearTimeout(killed);
-        await page.close();
-      }
-    }, 180_000);
+      },
+      WEDGED_TEST_MS,
+    );
 
     test(`leaves a slow run on a healthy socket alone, in ${engine}`, async () => {
       scene = freshScene("slow but healthy");

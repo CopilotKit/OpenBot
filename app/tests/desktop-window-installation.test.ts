@@ -17,6 +17,7 @@ import {
   renewalDeps,
   SIGN_IN_HEADER,
 } from "@/lib/auth/renewal";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import fixture from "./fixtures/desktop-window-signed-in-address.json";
 
 /**
@@ -108,7 +109,7 @@ afterEach(() => {
 afterAll(async () => {
   server.close();
   await GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 let fresh = 0;
 /** The page's module as a new page loads it: `finishWindowSignIn` runs once per page. */

@@ -309,6 +309,37 @@ test("the morning brief's card says the day, what needs you with the step drafte
   ).toBe("/chief-of-staff/tasks");
 });
 
+/*
+ * Found on the test box (10 Dec 2026): 16 things needed Marcus and his brief named 8, with nothing to
+ * say the other 8 were there. A brief names the top of the Tasks list and says how many more need the
+ * person, from its counts of the whole list when it was posted.
+ */
+test("the morning brief's card says how many more need you than it names, and nothing when it names them all", async () => {
+  serving({
+    brief: {
+      ...BRIEF,
+      id: "brief_more",
+      counts: { ...BRIEF.counts, needsYou: 9 },
+    },
+  });
+  const view = await draw(<MorningBriefCard briefId="brief_more" />);
+  const card = (await view.findByText(BRIEF.summary)).closest(
+    "[data-slot=morning-brief-card]",
+  ) as HTMLElement;
+  // It named 2 of the 9.
+  expect(
+    card.querySelector("[data-slot=morning-brief-more]")?.textContent,
+  ).toBe("7 more need you");
+  view.unmount();
+
+  serving({ brief: BRIEF });
+  const all = await draw(<MorningBriefCard briefId="brief_1" />);
+  const named = (await all.findByText(BRIEF.summary)).closest(
+    "[data-slot=morning-brief-card]",
+  ) as HTMLElement;
+  expect(named.querySelector("[data-slot=morning-brief-more]")).toBeNull();
+});
+
 test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks list count the same things as needing you, never a done one", async () => {
   // One list: three that need the person (one can't wait, one with a title too long for a line),
   // one a Bot is on, and one the person finished, which waits on nobody. More than the strip names.

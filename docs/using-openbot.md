@@ -139,6 +139,17 @@ reflow as you drag. The conversation keeps at least 400 pixels and the panel 320
 On a window too narrow for both, the panel opens over the conversation instead, and has no line to
 drag.
 
+## Change how a deck, dashboard or document looks
+
+A deck, dashboard, document or page a Bot makes starts in OpenBot's default look, **Ink and blue**:
+title slides in ink, section slides, buttons and highlights in blue, and charts in blue first, then
+amber. It reads in light and in dark, and downloads as PowerPoint, Word or PDF look the same. Every
+Bot's artifacts get it, the ones you connect included.
+
+To change it, ask the Bot in the conversation, in your own words: "use our brand colours, navy
+#1e3a5f", "make the title slides white", "use Georgia for the headings". The Bot saves the new look
+as a new version of the artifact, and from then on that look replaces the default for it, in full.
+
 ## Sign a Bot in to a site
 
 When a Bot needs to sign in to a site, it asks you in the conversation. Type your login under
@@ -150,10 +161,14 @@ worked. Tick **Save to Vault** to keep it, and next time choose it under **Use a
 Some sites sign you in with Google or your company's single sign-on. The Bot hands those to you by
 itself, and you can take any sign-in over:
 
-1. Press **Take over to sign in**.
-2. Press **Open the Bot's browser**. In a conversation it opens beside it, so you don't leave.
-3. Press **Take control**, and sign in there yourself.
-4. Press **I've signed in**, or **Hand back** in the Bot's browser. The Bot carries on.
+1. Press **Take over to sign in**, or **Open the Bot's browser** if the Bot handed it to you. The
+   Bot's browser opens, with you in control.
+2. Sign in there yourself.
+3. Press **I've signed in**. The Bot carries on.
+
+Changed your mind? Press **Back to private sign-in**. The Bot's browser goes back to the Bot, and
+you're back on the private sign-in at the step you left: your login, the verification code, or the
+approval. The Bot keeps waiting, so nothing is lost.
 
 ### The sites a Bot stays signed in to
 

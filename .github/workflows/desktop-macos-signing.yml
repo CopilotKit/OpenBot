@@ -101,7 +101,8 @@ jobs:
   # apart.
   checks:
     name: Updater regressions (no Apple access)
-    runs-on: macos-15
+    # Depot's macOS 15, clear of GitHub's five-macOS-job cap; a fork's run keeps GitHub's own.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-15' || 'depot-macos-15' }}
     permissions:
       contents: read
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
@@ -134,7 +135,7 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew install minisign
+        run: bash scripts/retry.sh brew install minisign
       # What a release signs and attaches: a candidate pinned to its own images with no updater,
       # a stable release made Latest only once its signed Mac and Windows installers are both on
       # it and both listed in one latest.json, the Windows installer signed for the updater with
@@ -219,8 +220,11 @@ jobs:
       # On a failure, stops the pull request's checks at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
-  # Both architectures on the Apple silicon runner, the Intel one built for `x86_64-apple-darwin` as
+  # Both architectures on Depot's Apple silicon macOS 15 runner (clear of GitHub's five-macOS-job
+  # cap), the Intel one built for `x86_64-apple-darwin` as
   # Tauri documents (signed-build.ts names the target, and assembles the CLI and its Node runtime for
   # it). The Intel runner took twice as long for the same build. Each produces its own signed,
   # notarized, stapled .app and .dmg, and, for a build that is not pinned, the updater archive, and
@@ -239,12 +243,12 @@ jobs:
       fail-fast: false
       matrix:
         platform:
-          - runner: macos-15
+          - runner: depot-macos-15
             target: darwin-aarch64
             arch: arm64
             rust-target: aarch64-apple-darwin
             lipo-arch: arm64
-          - runner: macos-15
+          - runner: depot-macos-15
             target: darwin-x86_64
             arch: x64
             rust-target: x86_64-apple-darwin
@@ -535,7 +539,7 @@ jobs:
     if: >-
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
       (github.event_name == 'workflow_dispatch' && inputs.release-tag != '')
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     # `actions: write` to start Downloads sync when this run makes the release Latest
     # (scripts/release-make-latest.sh).
@@ -550,6 +554,8 @@ jobs:
       # Tags kept from Latest for a staged rollout (scripts/release-make-latest.sh).
       HOLD_LATEST: ${{ vars.RELEASE_HOLD_LATEST }}
     steps:
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      - uses: $/.github/actions/main-green
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

@@ -218,7 +218,13 @@ function LiveComputerPanel({
           ) : null}
         </div>
         <TabsContent keepMounted value="screen">
-          <ComputerView active computerId={agentId} name={name} minWidth={0} />
+          <ComputerView
+            active
+            computerId={agentId}
+            name={name}
+            minWidth={0}
+            opensToDrive
+          />
         </TabsContent>
         <TabsContent value="terminal">
           <ComputerTerminal computerId={agentId} />

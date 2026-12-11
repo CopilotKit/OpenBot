@@ -1,3 +1,4 @@
+import { formatTime } from "../src/shared-copy/tool-name";
 /**
  * Proactivity 2 on the phone: the Tasks tab lists what the web app's Tasks tab lists, in the same three parts with Now
  * first; a swiped-away item can be brought back until Undo goes and comes back if the hide fails; a Now push opens its
@@ -354,7 +355,7 @@ describe("swiping an item away", () => {
 
 describe("a push opens the one thing it is about", () => {
   test("a Now push opens its item, as the server builds it, and an older app still opens its list", () => {
-    // What server/src/delivery/push.ts sends for an attention ping about one item.
+    // What the server sends for an attention ping about one item.
     const data = {
       kind: "attention",
       url: "openbotmobile://needs-you",
@@ -546,7 +547,7 @@ describe("the Chief of Staff on the phone", () => {
       ),
     ).components.examples.MorningBriefSettingsExample
       .value as MorningBriefSettings;
-    const eight = new Date(2026, 0, 5, 8, 0).toLocaleTimeString(undefined, {
+    const eight = formatTime(new Date(2026, 0, 5, 8, 0), {
       hour: "numeric",
       minute: "2-digit",
     });

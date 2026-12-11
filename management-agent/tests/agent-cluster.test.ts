@@ -19,6 +19,7 @@ import {
   type Mock,
   spyOn,
   test,
+  setDefaultTimeout,
 } from "bun:test";
 import { rmSync } from "node:fs";
 import published from "../../shared/fixtures/releases/published-v1.1.0.json";
@@ -37,6 +38,9 @@ import {
 import { DEPLOYMENT, Kube } from "../src/kube";
 import { FakeKubeApi, type KubeObject } from "./fake-kube-api";
 import { makePki, type TestPki } from "./fake-management-service";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (203 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const NAMESPACE = "openbot";
 const SERVER_LABELS = {

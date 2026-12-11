@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -15,8 +21,14 @@ import { build } from "esbuild";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { scheme, TOKENS } from "../../tokens/src/scheme";
+import { DEFAULT_THEME } from "../src/components/artifacts/kinds/designs";
+import { resolveThemeVariables } from "../src/components/artifacts/kinds/theme-colors";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * The artifacts kit: what a Bot's page is compiled against (app/scripts/build-artifacts-kit.ts).
@@ -570,6 +582,15 @@ describe.if(browserAsked)("a page built from the kit, in a browser", () => {
     return compiler.build(classes);
   }
 
+  /** The default artifact design's custom properties, light on `:root` and dark on `.dark`. */
+  function defaultDesignOverTokens() {
+    const block = (selector: string, mode: "light" | "dark") =>
+      `${selector}{${Object.entries(resolveThemeVariables(DEFAULT_THEME, mode))
+        .map(([name, value]) => `${name}:${value};`)
+        .join("")}}`;
+    return block(":root", "light") + block(".dark", "dark");
+  }
+
   async function draw(css: string, theme: "light" | "dark"): Promise<Page> {
     const page = await browser.newPage({
       viewport: { width: 420, height: 320 },
@@ -620,7 +641,7 @@ describe.if(browserAsked)("a page built from the kit, in a browser", () => {
 
   afterAll(async () => {
     await browser?.close();
-  });
+  }, BROWSER_TEARDOWN_MS);
 
   test.each(["light", "dark"] as const)(
     "%s: the Button and Card look as they do in the app",
@@ -637,7 +658,12 @@ describe.if(browserAsked)("a page built from the kit, in a browser", () => {
       await bare.close();
 
       const fromKit = await draw(await kitStylesheet(classes), theme);
-      const fromApp = await draw(await appStylesheet(classes), theme);
+      // A page is drawn in the default artifact design ("Ink and blue"), as an unthemed deck or
+      // document is in the app: the app's primitives, with the default's colours over the tokens.
+      const fromApp = await draw(
+        (await appStylesheet(classes)) + defaultDesignOverTokens(),
+        theme,
+      );
       try {
         const { faceLoaded, ...kitLooks } = await looks(fromKit);
         // The app's page here loads Figtree from files a bare page can't reach, so only the kit's

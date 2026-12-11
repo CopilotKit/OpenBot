@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
@@ -66,6 +67,12 @@ export function MorningBriefCard({ briefId }: { briefId: string }) {
   // Grouped as the Tasks list groups them now, by the one rule every surface counts with: what the
   // person finished since the brief is Done, not still counted under Needs you.
   const { needsYou, beingHandled, done } = groupBrief(brief.data);
+  // The brief names the top of the Tasks list; how many more needed them then are there (its counts
+  // are the whole list's when it was posted).
+  const more = Math.max(
+    0,
+    brief.data.counts.needsYou - brief.data.needsYou.length,
+  );
   return (
     <Frame briefId={briefId} state="posted">
       <Header day={dayOf(localDate)} />
@@ -101,7 +108,15 @@ export function MorningBriefCard({ briefId }: { briefId: string }) {
           ))}
         </Part>
       ) : null}
-      <div className="flex justify-end border-border border-t px-4 py-2.5">
+      <div className="flex items-center justify-end gap-3 border-border border-t px-4 py-2.5">
+        {more > 0 ? (
+          <p
+            className="mr-auto text-muted-foreground text-sm"
+            data-slot="morning-brief-more"
+          >
+            {more === 1 ? "1 more needs you" : `${more} more need you`}
+          </p>
+        ) : null}
         <OpenTasksButton variant="ghost" />
       </div>
     </Frame>
@@ -147,7 +162,7 @@ function Header({ day }: { day?: string }) {
 function dayOf(localDate: string): string {
   const [year, month, day] = localDate.split("-").map(Number);
   if (!year || !month || !day) return localDate;
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+  return formatDate(new Date(year, month - 1, day), {
     weekday: "long",
     day: "numeric",
     month: "long",

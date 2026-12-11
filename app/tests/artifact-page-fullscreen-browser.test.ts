@@ -4,6 +4,7 @@ import {
   PAGE_FRAME_ALLOW,
   PAGE_FRAME_SANDBOX,
 } from "../src/components/artifacts/viewer/page-frame-policy";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -93,7 +94,7 @@ if (asked) {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function said(frame: Frame, words: string | RegExp) {
   await frame.getByText(words).waitFor({ timeout: 5_000 });

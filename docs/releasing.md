@@ -1032,8 +1032,8 @@ Then, in order:
   `main-images/vX.Y.Z` branch is made at it, before anything else (`release refs`). The workflow's
   token cannot create a ref whose commit's `.github/workflows` differ from `main`'s, and they match
   only until the next workflow change merges, so the refs are made the moment the release PR
-  merges, and the merge queue holds a pull request that changes a workflow until the release is
-  tagged (`scripts/release-refs.ts`). A publish that fails after this leaves the tag without a
+  merges, and a pull request's `verify` holds a change to a workflow until the release is tagged
+  (`scripts/release-refs.ts`). A publish that fails after this leaves the tag without a
   release: re-run its failed jobs, or delete the tag to cut that version again from a new commit
 - the version in the tree is checked against the branch that is publishing it, and the changelog is
   checked for a section with that number
@@ -1141,9 +1141,9 @@ A job added to `ci.yml` is covered by it without anybody updating a list.
 | `format, lint, types` | the ordinary things, across every workspace, and a desktop version that has left the release version |
 | `API spec` | a bundled spec that is not what its sources bundle to, a broken API convention, a generated client that is not the committed one, or, on a pull request, a breaking change to the API or the live channels |
 | `native types` | a type error in the `mobile` app, which installs from its own npm lockfile |
-| `app (real browser)`, `app (real browser, Chromium) (shard N of 3)`, `app (real browser, WebKit) (shard N of 3)`, `app (real browser, desktop setup window)` | the app and desktop setup window behavior only a real browser shows, such as layout, and following the system's light or dark, in Chromium and in WebKit, the engine the Mac window draws with: the cross-browser list runs in three shards for each engine, and all six must pass |
+| `app (real browser)`, `app (real browser, Chromium) (shard N of 6)`, `app (real browser, WebKit) (shard N of 6)`, `app (real browser, desktop setup window)` | the app and desktop setup window behavior only a real browser shows, such as layout, and following the system's light or dark, in Chromium and in WebKit, the engine the Mac window draws with: the cross-browser list runs in six shards for each engine, and all twelve must pass |
 | `tests`, `tests (shard N of 5)` | a decision made wrongly, in isolation: the suite runs in five shards, and `tests` passes only when every shard did and their counts reach the floor |
-| `tests (changed files)` | the same, for a pull request that changes only tests: the changed test files and every test that names one, run on their own |
+| `tests (changed files)` | the same, for a pull request that changes only tests: the changed test files and every test that names one, run on their own; and for a pull request whose changes reach few tests by the module graph (scripts/ci-affected.ts), those tests in place of the suite's shards, the real-browser jobs and `startup` |
 | `typescript langgraph engine` | a type error or a failing test in the TypeScript LangGraph engine, the default Bot engine |
 | `python harness (agent-crewai)` and one per harness | a provider-boundary regression in that Python Bot harness |
 | `compose config` | a Compose file an older Compose cannot read |
@@ -1170,7 +1170,7 @@ at a commit is that commit's tree. Of the commits that qualify, it uses the one 
 to run, then the nearest:
 
 - **Same tree.** CI already passed on exactly this tree, on the release commit itself (a second
-  attempt at the publish, once main's run of it passed, or the merge queue's run) or on any commit
+  attempt at the publish, once main's run of it passed) or on any commit
   with the same tree, such as the commit before a change that was then reverted. Nothing runs again
   but the 12-month support window, which counts from the day of the release.
 - **Release files only.** The trees differ only in the release files: `CHANGELOG.md` and
@@ -1191,7 +1191,7 @@ to run, then the nearest:
   its version, a diff or a list of engines that could not be read, or no such commit whose CI passed.
 
 A commit's CI passed when one run that tested it finished with every job succeeded or skipped: a run
-of `ci.yml` for a push to this repository's `main` or main's merge queue at exactly that commit, or a
+of `ci.yml` for a push to this repository's `main` at exactly that commit, or a
 Publish release run at that commit whose own `checks` ran and passed (`checks / verify`). A pull
 request's run tests a merge of the PR, not the commit, so it never counts, and neither does the
 publish deciding. A run still in progress on an older commit is waited for, up to 10 minutes, unless
@@ -1254,6 +1254,15 @@ own words, to the run's summary. On any failure the run fails and opens or updat
 **Model compatibility check failing**, and the first passing run closes it. It runs only on a
 schedule or by hand on `main`, never on a pull request.
 
+Some failures are expected every day (models that aren't chat models, a provider's retirements),
+so the run is red most days. It posts one line with the run's link to #staging-alerts
+(`STAGING_ALERTS_SLACK_WEBHOOK`) only for what needs a person: a model the lock verifies that stopped
+answering through `main`'s client but still answers through the published one (the same guard a
+client change is held to), or a lock that would change, which means merging **Refresh the model
+lock**. That pull request is opened with `GITHUB_TOKEN`, so its checks wait for a maintainer to
+press **Approve and run** on it (GitHub holds every bot-opened pull request's runs; a GitHub App
+token, `OPENBOT_UPGRADE_APP_CLIENT_ID` and `OPENBOT_UPGRADE_APP_PRIVATE_KEY`, would lift that).
+
 Each provider needs its key as a repository secret: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
 `GEMINI_API_KEY` (Google, also used for Antigravity) and `XAI_API_KEY`. A provider without one is
 reported as skipped, not failed, and the summary names the missing secrets. OpenRouter and
@@ -1310,18 +1319,50 @@ the harness is hidden, and a conversation already set to one runs on the default
   Every failure is asked once more before it counts. A failure that says nothing about the client
   keeps what the lock said before: the harness never started, a timeout, a rate limit, or a bare
   404 for a model the check's key can't see. A model the provider retires ("no longer available to
-  new users") is refused, so a person set to it is told, and it never fails a pull request.
+  new users", or "no longer available") is refused, so a person set to it is told, and it never
+  fails a pull request. It stays refused even when the check's key, from an older Google project,
+  still gets an answer. So is a model the provider's own catalogue says is retired or closed to new
+  users (Model lifecycle, below): CI's keys are older accounts, which a provider may keep answering
+  after it has closed a model to everyone new.
 - **A client bump** is held to the lock: a pull request from this repository that changes a
   harness's `requirements.in` or `requirements.txt`, `package.json`, `bun.lock`, `Dockerfile` or
   the Codex client version runs the **Model lock** workflow, which builds that harness, sends every listed model a request
   through it and through the published image, and fails when a model the lock verifies no longer
   answers through the change's image but still does through the published one. Models the bump
-  newly fixes are added by the next daily refresh.
+  newly fixes are added by the next daily refresh. A fork's pull request gets no keys, so the
+  check is skipped there; the same check runs again on `main` for the harnesses each push
+  changed, and a failure posts one line to #staging-alerts.
 - **The lock matches the pins.** The lock records the clients it was proven on, and
   `scripts/model-lock.test.ts` fails when a harness pins a different version (an exact
   `requirements.in` pin, `agent-mastra/bun.lock`, or the Codex client version): a lock proven on
   other clients may hide models that now work. Write it again from the change's own **Model lock**
   run, whose results each harness uploads as `model-lock-<harness>`: download them and run `lock`.
+
+### Model lifecycle
+
+A provider retires models on its own schedule, and an older key may keep getting answers after a
+new person's can't. **Model lifecycle** (`.github/workflows/model-lifecycle-live.yml`) runs
+[`scripts/model-lifecycle.ts`](../scripts/model-lifecycle.ts) daily, and on a pull request that
+changes the lock or a default. It asks each provider's own catalogue about every model ID OpenBot
+ships (every model the lock verifies, and every default: `shared/model-providers.json`, the named
+address rows in `shared/ai-providers.ts`, the Desktop's learning model, the sign-in model and the
+example Bots):
+
+- Anthropic, `GET /v1/models`: `lifecycle`, `deprecated_at`, `retires_at`. `deprecated` means
+  closed to new adopters.
+- OpenAI, `GET /v1/models`: `shutdown_date`.
+- Google: its model list, which still shows models it has closed, so also its published
+  deprecations schedule (`https://aistudio.google.com/docs/deprecations.md`) and a free
+  `countTokens` per Gemini ID, which answers 404 "no longer available (to new users)".
+- xAI, `GET /v1/language-models`, when `XAI_API_KEY` is set.
+
+It fails when a shipped ID is retired, closed to new users or missing from its provider's
+catalogue, when a default has a shutdown date, or when a catalogue with a key couldn't be read. A
+model only the lock offers with a future shutdown date is listed as a warning: people may pick it
+until then, and the lock refresh refuses it the day it's retired. A failing daily run posts one
+line naming the IDs, with the run's link, to #staging-alerts. To fix one, move the default to the
+provider's replacement and merge **Refresh the model lock**. Run it locally with
+`bun scripts/model-lifecycle.ts --env-file .env`.
 
 ### Python lockfiles
 

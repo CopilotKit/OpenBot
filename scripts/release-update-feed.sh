@@ -72,10 +72,10 @@ done
 
 # What the other signing run wrote, when it has run. Assigned first: a failure inside a command's
 # argument would not stop the script.
-assets="$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+assets="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
 theirs='{}'
 if grep -qxF latest.json <<<"$assets"; then
-  gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$work" --clobber
+  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$work" --clobber
   if ! jq -e '(.platforms // {}) | type == "object"' "$work/latest.json" > /dev/null 2>&1; then
     echo "::error::The latest.json on $RELEASE_TAG is not an update feed. Remove it from the release and sign again."
     exit 1
@@ -98,7 +98,7 @@ jq -n \
   > latest.json
 cat latest.json
 
-gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" latest.json --clobber
+bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" latest.json --clobber
 missing=()
 while IFS= read -r platform; do
   if ! jq -e --arg platform "$platform" '.platforms | has($platform)' latest.json > /dev/null; then

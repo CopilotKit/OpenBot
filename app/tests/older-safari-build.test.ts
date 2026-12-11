@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/generated/artifacts/artifacts.msw";
 import { pickAggregators } from "../workbench/api/handlers";
 import { DEFAULT_SESSION, sessionApi } from "../workbench/session";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -479,7 +480,7 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   server?.stop(true);
   if (made) rmSync(made, { recursive: true, force: true });
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Opened = { page: Page; errors: string[] };
 

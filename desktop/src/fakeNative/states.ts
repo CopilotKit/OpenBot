@@ -475,7 +475,9 @@ function createStates(where: Where): States {
       case "already_configured":
         return relaunch
           ? {
-              values: googleSignInEnded ? { BOT_MODEL: "gemini-3-pro" } : {},
+              values: googleSignInEnded
+                ? { BOT_MODEL: "gemini-3.1-pro-preview" }
+                : {},
               saved: googleSignInEnded
                 ? {
                     modelApiKeys: none,

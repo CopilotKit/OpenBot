@@ -73,6 +73,8 @@ afterEach(() => {
   served.clear();
   buildMs = 0;
   threadReads = 0;
+  // A test that pinned the clock hands the real one back, even when it failed part way.
+  setSystemTime();
 });
 
 afterAll(async () => {
@@ -556,6 +558,13 @@ test("subtasks started together are one list of rows while their turn runs, each
  * closed, says what it was asked, the step it is on and how many it has taken, and keeps up.
  */
 test("while it works, its row shows what it was asked, the step it is on and how many it has taken", async () => {
+  /*
+   * The clock pinned before the row's first read, so the read below comes exactly a poll's interval
+   * after it, on one clock (tests/real-clock-bounds.test.ts): pinned from a real reading taken here,
+   * the read it is compared with could have been taken a moment later.
+   */
+  const started = Date.parse("2026-12-10T09:00:00.000Z");
+  setSystemTime(new Date(started));
   const threadId = await subagentThreadId(
     answered.parentThreadId,
     answered.call.id,
@@ -595,7 +604,7 @@ test("while it works, its row shows what it was asked, the step it is on and how
    * DOM the query library loaded before the window existed and keeps no timers, so the read is asked
    * for here, as its timer would, once a poll's interval has gone by.
    */
-  setSystemTime(new Date(Date.now() + SUBAGENT_POLL_MS));
+  setSystemTime(new Date(started + SUBAGENT_POLL_MS));
   await queryClient.refetchQueries({ queryKey: ["subagents"] });
   setSystemTime();
   expect(

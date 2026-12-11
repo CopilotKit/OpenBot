@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import type { Browser } from "playwright-core";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -36,7 +37,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 test("crashes once", async () => {
   if (go("crashes once") === 1) await crashRenderer();

@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
@@ -943,7 +944,7 @@ export function ModelUsageSection({ team }: { team: boolean }) {
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-sm">
-                    {new Date(row.lastUsedAt).toLocaleDateString()}
+                    {formatDate(row.lastUsedAt)}
                   </span>
                 </ItemActions>
               </Item>

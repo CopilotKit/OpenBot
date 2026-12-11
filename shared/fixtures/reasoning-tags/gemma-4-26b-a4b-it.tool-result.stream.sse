@@ -1,0 +1,14 @@
+data: {"choices":[{"delta":{"content":"<thought>The tool returned that the weather in Paris is \"sunny, 2","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920440,"id":"d9Qaa57FJOvPm9cPrqWwiAE","model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"1C\".\nThe user wants the answer in one sentence.\n\nSentence construction: \"The weather in Paris is sunny","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920440,"id":"d9Qaa57FJOvPm9cPrqWwiAE","model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" with a temperature of 21°C.\"\nFinal check: Is it one sentence? Yes. Does it answer","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920441,"id":"d9Qaa57FJOvPm9cPrqWwiAE","model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" the question? Yes. Does it use the tool result? Yes.\n</thought>The weather in Paris is currently","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920441,"id":"d9Qaa57FJOvPm9cPrqWwiAE","model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" sunny with a temperature of 21°C.","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920441,"id":"d9Qaa57FJOvPm9cPrqWwiAE","model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"</thought>","role":"assistant"},"finish_reason":"malformed_response","index":0}],"created":1796920441,"id":"d9Qaa57FJOvPm9cPrqWwiAE","model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}
+
+data: [DONE]
+

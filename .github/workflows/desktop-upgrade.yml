@@ -44,7 +44,7 @@ jobs:
   legs:
     name: releases to upgrade from
     if: github.event_name != 'pull_request'
-    runs-on: "${{ (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'openbot-ubuntu-16core' }}"
+    runs-on: depot-ubuntu-24.04-16
     timeout-minutes: 5
     outputs:
       releases: ${{ steps.legs.outputs.releases }}
@@ -60,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+          bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
           releases="$(bun desktop/scripts/upgrade-legs.ts window --releases "$RUNNER_TEMP/releases.json")"
           echo "Upgrading from (window): $releases"
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
@@ -74,11 +74,9 @@ jobs:
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
       actions: write
     if: ${{ !cancelled() && !github.event.pull_request.draft && (github.event_name == 'pull_request' || (needs.legs.result == 'success' && needs.legs.outputs.releases != '[]')) }}
-    # The runner class (scripts/runner-class.test.ts): a fork's pull request a standard runner; a
-    # release, main, the merge queue and a pull request labelled `release` or `release-blocker` the
-    # reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER, which no other pull
-    # request can take; every other run the shared 16-core pool. Unset, everything stays on the pool.
-    runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'openbot-ubuntu-16core' }}"
+    # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
+    # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
+    runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
     timeout-minutes: 30 # usually about 3 minutes (.github/ci-budgets.json holds every job to 30)
     strategy:
       # A pull request holds at most 16 of the 16-core pool at once (scripts/runner-class.test.ts).
@@ -113,7 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RELEASE" = previous ]; then
-            gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+            bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
             RELEASE="$(bun desktop/scripts/upgrade-legs.ts previous --releases "$RUNNER_TEMP/releases.json" | jq -r '.[0] // empty')"
           fi
           echo "Upgrading from: ${RELEASE:-no earlier release, nothing to upgrade}"
@@ -170,3 +168,5 @@ jobs:
       # request), and failure() counts that: no failure of this head's.
       - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4

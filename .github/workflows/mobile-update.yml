@@ -43,12 +43,17 @@ jobs:
   update:
     name: Publish the update on Expo
     if: github.repository == 'CopilotKit/OpenBot'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     environment: ${{ inputs.channel == 'production' && 'mobile-release' || 'mobile-preview' }}
     permissions:
       contents: read
+      # To read CI's runs at this commit (.github/actions/main-green).
+      actions: read
     steps:
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      - uses: $/.github/actions/main-green
+        if: inputs.channel == 'production'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

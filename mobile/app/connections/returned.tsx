@@ -10,7 +10,12 @@ import { fromParams, reportConnectionReturned } from "../../src/connect-app";
  * to it; with none open, it opens the app's screen, which asks once. It shows nothing of its own.
  */
 export default function ConnectionReturned() {
-  const params = useLocalSearchParams<{ appId?: string; error?: string }>();
+  const params = useLocalSearchParams<{
+    appId?: string;
+    error?: string;
+    reason?: string;
+    code?: string;
+  }>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: read once, for the address the app was opened at
   useEffect(() => {
     const returned = fromParams(params);
@@ -22,6 +27,8 @@ export default function ConnectionReturned() {
           appId: returned.appId,
           returned: "1",
           ...(returned.error ? { error: returned.error } : {}),
+          ...(returned.reason ? { reason: returned.reason } : {}),
+          ...(returned.code ? { code: returned.code } : {}),
         },
       });
     else if (router.canGoBack()) router.back();
