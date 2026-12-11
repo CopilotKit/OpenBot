@@ -4,7 +4,7 @@
  * THE WORKER loads the built page from disk under a fake origin in a headless browser, refuses every
  * request that is not one of the page's own files, and before the page's scripts run sets
  * `window.__OPENBOT_ARTIFACT_PRINT__` to one `PrintJob`. The page draws that one thing, in light mode
- * with OpenBot's tokens and Inter (the content's theme laid over them), and then marks the document:
+ * with OpenBot's tokens and Figtree (the content's theme laid over them), and then marks the document:
  *
  * - `<html data-print-ready="true">` once everything has drawn: fonts loaded, images decoded, charts
  *   and Mermaid finished. The worker takes its PDF, PNG or SVG only after this.

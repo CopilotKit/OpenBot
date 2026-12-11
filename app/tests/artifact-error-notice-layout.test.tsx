@@ -106,7 +106,7 @@ async function open(width: number, theme: "light" | "dark"): Promise<Page> {
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const face = join(packageDir("@fontsource-variable/inter"), "files");
+  const face = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")

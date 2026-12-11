@@ -6,7 +6,6 @@ import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { BotListScopeProvider } from "@/lib/agents/list-scope";
 import { adminGate } from "@/lib/auth/admin-gate";
-import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authed/admin")({
   // Admin is for an admin of the organization the person works in (lib/auth/admin-gate.ts).
@@ -19,13 +18,7 @@ function RouteComponent() {
     // The same inset panel as the app's shell; see `_app.tsx`.
     <SidebarShell className="h-svh overflow-hidden">
       <AdminSidebar />
-      <SidebarInset
-        className={cn(
-          "min-h-0 min-w-0 overflow-hidden",
-          // Beside the list, the page drops its left corners: the two are one card.
-          "md:peer-data-[variant=inset]:peer-data-[state=expanded]:rounded-l-none",
-        )}
-      >
+      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
         <ConnectionBanner />
         <PlanBanner />
         {/* Admin's screens list every Bot in the organization (lib/agents/list-scope.tsx). */}

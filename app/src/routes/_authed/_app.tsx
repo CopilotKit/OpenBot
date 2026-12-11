@@ -4,7 +4,6 @@ import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
-import { INSET_BESIDE_PANEL } from "@/components/layout/section-panel";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { UpdateBanner } from "@/components/layout/update-banner";
@@ -19,7 +18,6 @@ import {
   sectionHasPanel,
   useOpenSection,
 } from "@/lib/sections";
-import { cn } from "@/lib/utils";
 import { useActiveSkin } from "@/skins/registry";
 
 export const Route = createFileRoute("/_authed/_app")({
@@ -70,9 +68,7 @@ function AppFrame() {
       }}
     >
       <AppSidebar />
-      <SidebarInset
-        className={cn("min-h-0 overflow-hidden", INSET_BESIDE_PANEL)}
-      >
+      <SidebarInset className="min-h-0 overflow-hidden">
         <ConnectionBanner />
         <LeftOrganizationBanner />
         <PlanBanner />

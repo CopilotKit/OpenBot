@@ -173,7 +173,7 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -183,7 +183,7 @@ async function open(
       });
     if (path === "/page.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });
@@ -283,22 +283,17 @@ async function rows(page: Page) {
  * (a raised item's app) starts its words after it, so only rows without one are measured.
  */
 async function wordStarts(page: Page) {
-  return page.evaluate(() =>
-    [...document.querySelectorAll("[data-slot=page-rows] [data-slot=item]")]
-      .map((row) => row.firstElementChild)
-      .filter(
-        (first): first is Element =>
-          first?.getAttribute("data-slot") === "item-content",
-      )
-      .map((content) => ({
-        edge: Math.round(
-          (
-            content.closest("[data-slot=page-rows]") as Element
-          ).getBoundingClientRect().left,
-        ),
-        left: Math.round(content.getBoundingClientRect().left),
-      })),
-  );
+  return page.evaluate(() => [
+    ...new Set(
+      [...document.querySelectorAll("[data-slot=page-rows] [data-slot=item]")]
+        .map((row) => row.firstElementChild)
+        .filter(
+          (first): first is Element =>
+            first?.getAttribute("data-slot") === "item-content",
+        )
+        .map((content) => Math.round(content.getBoundingClientRect().left)),
+    ),
+  ]);
 }
 
 /** Where a section's title starts, or on a form, its first field's label. */
@@ -369,21 +364,14 @@ describe.skipIf(!asked)("a Bot's Proactivity tab", () => {
                 await results.locator("[data-would-wake=false]").count(),
               ).toBe(1);
             }
-            // Every list's card starts where its section's title does, and each row's words 16px
-            // inside its border, as every list's rows do.
-            const listed = await wordStarts(page);
-            const start = (await sectionStart(page)) ?? listed[0]?.edge ?? 0;
-            // Within a pixel: a title's box and a card's edge round apart by one; the border is 1px,
-            // or half a pixel on a 2x screen.
+            // Every row's words start where its section's title does, as every list's rows do.
+            const lefts = await wordStarts(page);
+            const start = (await sectionStart(page)) ?? lefts[0] ?? 0;
+            // Within a pixel: a title's box and a row's words round apart by one.
             expect({
               browser: name,
               view,
-              off: listed.filter(
-                ({ edge, left }) =>
-                  Math.abs(edge - start) > 1 ||
-                  left - edge < 16 ||
-                  left - edge > 18,
-              ),
+              off: lefts.filter((left) => Math.abs(left - start) > 1),
             }).toEqual({ browser: name, view, off: [] });
             // On the proactivity screens every row says all of itself: nothing clamped or cut with "…".
             if (view !== "settings")

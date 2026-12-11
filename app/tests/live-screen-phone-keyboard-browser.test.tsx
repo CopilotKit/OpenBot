@@ -298,7 +298,7 @@ async function phone(engine: string, fields: boolean) {
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   await page.routeWebSocket(/\/screen$/, (socket) => bot.serve(socket));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -308,7 +308,7 @@ async function phone(engine: string, fields: boolean) {
       });
     if (path === "/view.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     const computerPath = `/api/v2/organizations/default/computers/${BOT}`;

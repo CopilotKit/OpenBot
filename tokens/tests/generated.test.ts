@@ -61,7 +61,7 @@ describe("OpenBot Mobile's copy", () => {
       const drawn: string = phone[mode].warning;
       expect(drawn).toBe(oklchToHex(token as string));
     }
-    expect(phone.light.warning).toBe("#9b3900");
+    expect(phone.light.warning).toBe("#a03e00");
     expect(phone.dark.warning).toBe("#ff9e40");
   });
 });
@@ -93,10 +93,9 @@ describe("oklch to hex", () => {
 describe("an RGB copy of a translucent color", () => {
   /*
    * An RGB copy (the desktop window's first paint) has no opacity. A translucent color, such as the
-   * sidebar's highlighted row (`sidebar-accent`, indigo at 30% in light and 14% in dark), is
+   * sidebar's highlighted row (`sidebar-accent`, lavender at 30% in light and 12% in dark), is
    * written as it shows on a card: blended over `card`. Dropping the opacity would draw it at full
-   * strength. The lines (`border`) are translucent too, the text color seen through, so they are
-   * blended over the card the same way.
+   * strength. The lines are opaque (`border`), so they are written as they are.
    */
   test.each(["light", "dark"] as const)(
     "%s: a translucent color is written blended over the card",
@@ -118,21 +117,18 @@ describe("an RGB copy of a translucent color", () => {
   );
 
   test.each(["light", "dark"] as const)(
-    "%s: the translucent border is written blended over the card",
+    "%s: the opaque border is written as it is",
     (mode) => {
       const region = [
         `    // tokens/src/scheme.ts, ${mode}: edge=border (bun run tokens:generate)`,
         "    // end of tokens/src/scheme.ts",
       ].join("\n");
       const line = oklchToRgb(scheme[mode].border);
-      const card = oklchToRgb(scheme[mode].card);
-      expect(line.alpha).toBeLessThan(1);
-      const blend = (top: number, under: number) =>
-        Math.round(top * line.alpha + under * (1 - line.alpha));
+      expect(line.alpha).toBe(1);
       const hex = (n: number) =>
         `0x${Math.round(n).toString(16).padStart(2, "0")}`;
       expect(fillRegions(region, "example.rs")).toContain(
-        `edge: (${hex(blend(line.r, card.r))}, ${hex(blend(line.g, card.g))}, ${hex(blend(line.b, card.b))}),`,
+        `edge: (${hex(line.r)}, ${hex(line.g)}, ${hex(line.b)}),`,
       );
     },
   );

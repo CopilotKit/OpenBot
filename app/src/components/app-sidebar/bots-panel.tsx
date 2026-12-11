@@ -500,6 +500,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
           <IconPlus />
         </Button>
       }
+      className="group-data-[collapsible=icon]:hidden"
       hidden={hidden}
       title="Bots"
     >

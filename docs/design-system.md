@@ -47,32 +47,19 @@ A screen is a few surfaces, one on another. Each level has its token, and the to
 | --- | --- | --- | --- |
 | Frame | `sidebar` | The sidebar and the window's edge. The darkest. | None |
 | Panel | `background` | What the page sits in. | None |
-| Card | `card` | A group on the panel: a form, a table, one thing such as a Bot's tile. The lightest. | A hairline border with a lit top edge (`border-lit`), no shadow |
-| Beside | `popover` | What opens beside what opened it: menus, selects, popovers. | A border with a lit top edge and `shadow-lg` |
-| Over | `popover` | What sits over the app: dialogs, sheets, the command menu. | A border with a lit top edge and `shadow-2xl` |
+| Card | `card` | A group on the panel: a form, a table, one thing such as a Bot's tile. The lightest. | A hairline border, no shadow |
+| Beside | `popover` | What opens beside what opened it: menus, selects, popovers. | A border and `shadow-lg` |
+| Over | `popover` | What sits over the app: dialogs, sheets, the command menu. | A border and `shadow-2xl` |
 
 On a surface, a fill marks a part of it: `secondary` and `muted` for a button, a badge, a tile or a
 table's header, `accent` for the highlighted row of a menu. Each surface and fill has a
-`-foreground` for the text on it. Every line is `border`: the text color seen through, 10% in light
-and 12% in dark, as Linear draws its lines. A line between things, a field's edge and the sidebar's
-lines are the same value. Because it is see-through, a line is the same small step from whatever it
-is drawn on: about 1.23:1 on any surface in light and 1.30:1 to 1.42:1 in dark. That is still too
-faint to carry a control on its own.
+`-foreground` for the text on it. Every line is `border`, one opaque gray, the design's
+`Lines/border` (#E7E7E8 in light, #2B323A in dark): a line between things, a field's edge and the
+sidebar's lines are the same value. It is about 1.24:1 on a card and fainter on a gray fill, so a
+line never carries a control on its own.
 
-A raised surface (a card, a menu, a dialog, the message box) has a lit top edge: its top border is
-`border-lit`, as if light fell from above. In dark it is brighter than the sides (the text at 20%), in
-light fainter (6%). It is a border color, not a shadow, so nothing in the page gains a shadow. Write
-`border border-border border-t-border-lit`; the primitives already do.
-
-A line is one pixel of the screen: `--hairline`, 1px, and half a CSS pixel on a sharp (2x) screen.
-Tailwind's `border`, `border-t` and `divide-y` take it as their width, and a drawn line (a
-`Separator`, a menu's separator) is `h-(--hairline)`. A checkbox's and a radio's edge is the
-control itself, so they ask for `border-1` and keep the full pixel. Safari, OpenBot Desktop on a Mac
-and Firefox draw a half-pixel border; Chrome rounds a border up to 1px, so there only the drawn lines
-are halved.
-
-- **Choose the level by what the thing is,** never by the shade you want. A form is a card, and
-  so is a list of rows (`PageRows`), split by lines inside it. If a card looks wrong where you
+- **Choose the level by what the thing is,** never by the shade you want. A form is a card. A
+  list of rows sits on the panel, split by lines, with no card. If a card looks wrong where you
   put it, the layout is wrong, not the token.
 - **In the page, the level is the color. Above it, the level is the shadow.** Nothing in the page
   has a shadow, and a shadow never decorates: it says how far something floats.
@@ -105,7 +92,7 @@ The colors and the rules for using them are in
 changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`. On top of that:
 
 - **The token set is shadcn's.** The color pairs, the chart and sidebar sets and `--radius`, plus
-  our `success`, `warning`, `in-progress`, the lit top edge (`border-lit`), the line width (`--hairline`) and the empty-state pattern's color. A new token needs agreeing first, a light and a dark
+  our `success`, `warning`, `in-progress` and the empty-state pattern's color. A new token needs agreeing first, a light and a dark
   value, and one meaning.
 - **No token for a component or for a state.** Not `--color-primary-hover`, not
   `--spacing-menu-item-x`, not `--radius-card`. A stock shadcn theme doesn't set them, so they stay
@@ -119,9 +106,8 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
 - **The shared scales keep their meaning.** `rounded-lg`, `text-sm`, `p-4` and `shadow-lg` mean
   what they mean in Tailwind and shadcn. Corners all come from the one `--radius`: to make the app
   rounder or sharper, change that one value, as the look did. Don't set `--radius-lg` and its
-  neighbors to pixel values of your own. The spacing grid is Tailwind's own. The type scale is
-  Tailwind's times 15/16, set once in `theme.css` (`text-sm` is 13.125px), because Inter at
-  Tailwind's own sizes read a size too big. Neither is redefined to match a design.
+  neighbors to pixel values of your own. The type scale and the spacing grid are Tailwind's own,
+  and are not redefined to match a design.
 - **Names are a contract.** A customer's theme sets tokens by name. A token is never renamed or
   removed; change its value.
 
@@ -168,7 +154,7 @@ dark** (25% under the pointer in dark, where light goes to 20%). It is the one c
 sets under `dark:`, and only its strength: `dark:bg-destructive/20`, `dark:bg-warning/20`. Agreed
 with David on 2026-12-10.
 
-- **Why.** At 10% over the old dark blue-gray surfaces, the surface's blue wins: a red came out a violet
+- **Why.** At 10% over the dark blue-gray surfaces, the surface's blue wins: a red came out a violet
   gray and a warning a flat gray-brown, so every delete confirmation and destructive card lost its
   red in dark. No red whose words still read at 4.5:1 is saturated enough to show through 10%.
   shadcn draws its dark fills at 20% for the same reason (`dark:bg-destructive/20` on its badge and
@@ -201,11 +187,10 @@ icons a screen draws with. What it leaves to this page:
 - **No pixel value copied from a design** (`w-[91px]`, `h-[43px]`). Use the nearest step of the
   scale, never a smaller one. A look changes how things are drawn. A change of size is a change to
   a scale, for every screen at once, agreed first.
-- **One typeface and one icon set, in every app.** Inter and Hugeicons' free set today, in the
+- **One typeface and one icon set, in every app.** Figtree and Hugeicons' free set today, in the
   web app, OpenBot Desktop and the extension. Changing either is a change for all three at once,
-  agreed first. It never lands in one app. Inter covers Latin, Cyrillic, Greek and
-  Vietnamese, each subset fetched only when a page uses it; other scripts are drawn in the
-  system's face.
+  agreed first. It never lands in one app. Figtree covers Latin only: Cyrillic, Greek and other
+  scripts are drawn in the system's face, and nothing loads a second face for them.
 - **Draw with tokens, not with pictures.** A picture has one set of colors: it can't follow dark
   mode, a skin or a customer's theme. Draw interface parts in CSS or as an SVG that takes
   `currentColor`. A picture that is content, such as a screenshot or a photo, is a dependency like
@@ -218,7 +203,7 @@ icons a screen draws with. What it leaves to this page:
   animation.
 - **Check contrast before you choose a color,** in light and in dark: 4.5:1 for text, 3:1 for the
   edge of a control that has no other cue, such as a checkbox or a radio, and for the focus ring. A
-  line (`border`, `input`) is about 1.23:1 in light and 1.30:1 to 1.42:1 in dark, so such an
+  line (`border`, `input`) is about 1.24:1 against a card in light and 1.38:1 in dark, so such an
   edge, and a mark like the scrollbar's thumb, is `muted-foreground`, never a line. A status color
   is used for words only where it holds 4.5:1 on its own 10% tint over every surface, as a badge's
   words do (`tokens/tests/contrast.test.ts`). A color that fails as text is not rescued with a
@@ -268,9 +253,9 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`app/tests/color-scheme.test.ts`](../app/tests/color-scheme.test.ts) | No class from Tailwind's palette in a screen. |
 | [`app/tests/ui-look-guard.test.ts`](../app/tests/ui-look-guard.test.ts) | No corner, shadow, text size, `dark:` color or hand-drawn card of a screen's own. |
 | [`app/tests/ui-primitives-look.test.ts`](../app/tests/ui-primitives-look.test.ts) | Every primitive keeps the look's corner and shadow steps, a copied shadcn one included. |
-| [`app/tests/ui-look-theme.test.ts`](../app/tests/ui-look-theme.test.ts) | The one radius, the icons' line, and every line in one see-through color. |
+| [`app/tests/ui-look-theme.test.ts`](../app/tests/ui-look-theme.test.ts) | The one radius, the icons' line, and every line in one opaque gray. |
 | [`app/tests/icon-set.test.ts`](../app/tests/icon-set.test.ts) | One icon set in the web app, the extension and OpenBot Desktop, taken from its module. |
-| [`tokens/tests/grays.test.ts`](../tokens/tests/grays.test.ts) | Each mode's grays stop being one family on the sidebar's hue. |
+| [`tokens/tests/slate.test.ts`](../tokens/tests/slate.test.ts) | The grays are one family, in light and in dark. |
 | [`tokens/tests/contrast.test.ts`](../tokens/tests/contrast.test.ts) | Text reads on the surfaces it is set on (4.5:1) and the focus ring shows (3:1), in light and in dark. |
 | [`app/tests/skins.test.ts`](../app/tests/skins.test.ts) | A skin sets every light token for dark too, sets none of the scheme's colors and no radius of its own, and draws each state apart from, and stronger than, the one before. |
 | [`app/tests/checkbox-contrast.test.tsx`](../app/tests/checkbox-contrast.test.tsx) | A checkbox's edge can be seen. |
