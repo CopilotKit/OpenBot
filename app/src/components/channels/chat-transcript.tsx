@@ -177,6 +177,7 @@ import {
   SentFilesContext,
 } from "@/lib/markdown";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
+import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -3022,8 +3023,9 @@ export function ServerToolLine({
                 name === SEARCH_TOOLS
                 ? foundToolsInWords(answer)
                 : undefined
-              : // A folder step's answer for the model (JSON, grant ids) is said in words or left out.
-                folderStepBody(name, body);
+              : // A folder step's answer for the model (JSON, grant ids) is said in words or left out,
+                // and so is any of OpenBot's own steps' (`ownStepBody`): never a JSON block.
+                ownStepBody(name, folderStepBody(name, body));
   /*
    * A web search or a page read opens to the pages it found, not to the provider's JSON. The list
    * bounds itself (a few results, each cut to a few lines), so the line does not scroll around it.

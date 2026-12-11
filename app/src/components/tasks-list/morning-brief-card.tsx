@@ -25,11 +25,27 @@ import { EntryBots, OpenTasksButton } from "./parts";
  * list groups it (`groupBrief`): an entry finished since moves under Done and out of the Needs you
  * count, one a Bot took on moves under Being handled, and one no longer listed is Done too.
  */
-export function MorningBriefCard({ briefId }: { briefId: string }) {
-  const brief = useQuery(morningBriefQueryOptions(briefId));
+export function MorningBriefCard({
+  briefId,
+  recorded,
+}: {
+  briefId?: string;
+  /** What was said with the brief when it was posted: drawn where the brief can't be read now. */
+  recorded?: RecordedBrief;
+}) {
+  const brief = useQuery({
+    ...morningBriefQueryOptions(briefId ?? ""),
+    enabled: Boolean(briefId),
+  });
 
-  // Not on this OpenBot (a conversation moved from another): nothing to draw.
-  if (brief.data === null) return null;
+  /*
+   * Not on this OpenBot (a conversation moved from another), or named only by what was said with it:
+   * the brief as it was posted. Never nothing and never a step, while there is a brief to show.
+   */
+  if (!briefId || brief.data === null)
+    return recorded ? (
+      <RecordedBriefCard briefId={briefId} recorded={recorded} />
+    ) : null;
 
   if (brief.isPending)
     return (
@@ -123,21 +139,76 @@ export function MorningBriefCard({ briefId }: { briefId: string }) {
   );
 }
 
+/** The brief as it was said in the conversation: its summary and how many were in each part then. */
+export type RecordedBrief = {
+  briefId?: string;
+  summary: string;
+  counts: { needsYou: number; beingHandled: number; done: number };
+};
+
+/**
+ * The brief from what was said with it, for a brief this OpenBot can't read now: its read of the day
+ * and how many needed the person, were being handled and were done when it was posted. Open Tasks
+ * goes to where each is now.
+ */
+function RecordedBriefCard({
+  briefId,
+  recorded,
+}: {
+  briefId: string | undefined;
+  recorded: RecordedBrief;
+}) {
+  const { summary, counts } = recorded;
+  const parts = [
+    { title: "Needs you", count: counts.needsYou },
+    { title: "Being handled", count: counts.beingHandled },
+    { title: "Done", count: counts.done },
+  ];
+  return (
+    <Frame briefId={briefId} state="recorded">
+      <Header />
+      {summary.trim() ? (
+        <p className="whitespace-pre-wrap px-4 pb-3.5 text-sm [overflow-wrap:anywhere]">
+          {summary.trim()}
+        </p>
+      ) : null}
+      <dl className="flex flex-col border-border border-t">
+        {parts.map((part, index) => (
+          <Fragment key={part.title}>
+            {index > 0 ? <Separator className="mx-4 w-auto" /> : null}
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+              <dt className="font-medium">{part.title}</dt>
+              <dd className="text-muted-foreground tabular-nums">
+                {part.count}
+              </dd>
+            </div>
+          </Fragment>
+        ))}
+      </dl>
+      <div className="flex items-center justify-end gap-3 border-border border-t px-4 py-2.5">
+        <OpenTasksButton variant="ghost" />
+      </div>
+    </Frame>
+  );
+}
+
 function Frame({
   briefId,
   state,
   children,
 }: {
-  briefId: string;
-  state: "loading" | "failed" | "posted";
+  briefId: string | undefined;
+  state: "loading" | "failed" | "posted" | "recorded";
   children: ReactNode;
 }) {
   return (
     <Card
+      aria-label="Morning brief"
       className="my-2 w-full max-w-2xl overflow-hidden"
       data-morning-brief={briefId}
       data-slot="morning-brief-card"
       data-state={state}
+      role="region"
     >
       {children}
     </Card>
