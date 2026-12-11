@@ -12817,8 +12817,17 @@ fn local_eval_update_step(
 #[tauri::command]
 async fn local_eval_terms(
     app: tauri::AppHandle,
+    window: tauri::Window,
     attempt: String,
 ) -> Result<local_eval::Terms, local_eval::Failure> {
+    // Asked from a window that is not on screen, it is the Account step's wait asking again, never
+    // a person: nothing is checked, and the window asks again once it shows. Closing the window
+    // only hides it, and on Windows its page is not told (see the Status window's reads).
+    if !window_shows(&window) {
+        return Ok(local_eval::Terms::EngineNotReady {
+            cause: "window_hidden",
+        });
+    }
     let root = selected_root_or_default(&app);
     let measuring = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
