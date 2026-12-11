@@ -9,6 +9,7 @@ import { useContext } from "react";
 import { z } from "zod";
 import { SentFileCard } from "@/components/channels/sent-file-card";
 import { ToolLine } from "@/components/channels/tool-line";
+import { BrowserLogStep } from "@/components/computer/browser-log-step";
 import { ComputerView } from "@/components/computer/computer-view";
 import { HelpRequestCard } from "@/components/computer/help-request-card";
 import {
@@ -20,6 +21,19 @@ import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { reportBotDecline } from "@/lib/api/generated/bots/bots";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { noteBrowsed, readOutcome } from "@/lib/computers/activity";
+import {
+  BROWSER_LOG_DESCRIPTIONS,
+  BROWSER_LOG_LIMIT,
+  BROWSER_LOG_PARAMETERS,
+  BROWSER_LOG_TOOL,
+  CONSOLE_LEVELS,
+  type ConsoleInput,
+  type NetworkInput,
+  type RequestInput,
+  readConsole,
+  readNetwork,
+  readRequest,
+} from "@/lib/computers/browser-log";
 import { callComputer, stepOf } from "@/lib/computers/call";
 import { type ControlState, readControl } from "@/lib/computers/control";
 import {
@@ -368,6 +382,10 @@ const OFFERED: Readonly<Record<string, OfferRule>> = {
   computer_write_file: offeredComputer,
   [SEND_FILE_TOOL]: offeredComputer,
   computer_scroll: offeredBrowser,
+  // The browser's own log, read: offered with the browser, as reading its page is.
+  [BROWSER_LOG_TOOL.console]: offeredBrowser,
+  [BROWSER_LOG_TOOL.network]: offeredBrowser,
+  [BROWSER_LOG_TOOL.request]: offeredBrowser,
 };
 
 export function ComputerTools() {
@@ -1085,6 +1103,103 @@ export function ComputerTools() {
         failed={didNotWork(outcomeOf(result))}
         notYet={stillStarting(outcomeOf(result))}
         byYou={byPerson(outcomeOf(result))}
+      />
+    ),
+  });
+
+  /*
+   * THE BROWSER'S LOG, READ: its console, its requests, one request in detail. Reads, as `computer_read` is: no
+   * approval and no wheel. In a person's run the server holds these and answers them for every Bot; the page answers
+   * them only where it holds none, from the log the person's Developer tools panel reads (lib/computers/browser-log.ts).
+   */
+  const since = z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(BROWSER_LOG_PARAMETERS.since);
+  const limit = z
+    .number()
+    .int()
+    .min(1)
+    .max(BROWSER_LOG_LIMIT.max)
+    .optional()
+    .describe(BROWSER_LOG_PARAMETERS.limit);
+
+  useFrontendTool({
+    // Literal, as every registration's name is: the backend's label guard reads it from here.
+    name: "openbot_browser_console_messages",
+    description: BROWSER_LOG_DESCRIPTIONS[BROWSER_LOG_TOOL.console],
+    parameters: z.object({
+      level: z
+        .enum(CONSOLE_LEVELS)
+        .optional()
+        .describe(BROWSER_LOG_PARAMETERS.level),
+      since,
+      limit,
+    }),
+    handler: async (
+      input: ConsoleInput,
+      { signal, agent }: ToolCallContext = {},
+    ) => readConsole(botOf(agent), input ?? {}, signal),
+    render: ({ result, status }) => (
+      <BrowserLogStep
+        result={result}
+        status={status}
+        tool={BROWSER_LOG_TOOL.console}
+      />
+    ),
+  });
+
+  useFrontendTool({
+    name: "openbot_browser_network_requests",
+    description: BROWSER_LOG_DESCRIPTIONS[BROWSER_LOG_TOOL.network],
+    parameters: z.object({
+      failedOnly: z
+        .boolean()
+        .optional()
+        .describe(BROWSER_LOG_PARAMETERS.failedOnly),
+      resourceType: z
+        .string()
+        .min(1)
+        .max(40)
+        .optional()
+        .describe(BROWSER_LOG_PARAMETERS.resourceType),
+      since,
+      limit,
+    }),
+    handler: async (
+      input: NetworkInput,
+      { signal, agent }: ToolCallContext = {},
+    ) => readNetwork(botOf(agent), input ?? {}, signal),
+    render: ({ result, status }) => (
+      <BrowserLogStep
+        result={result}
+        status={status}
+        tool={BROWSER_LOG_TOOL.network}
+      />
+    ),
+  });
+
+  useFrontendTool({
+    name: "openbot_browser_network_request",
+    description: BROWSER_LOG_DESCRIPTIONS[BROWSER_LOG_TOOL.request],
+    parameters: z.object({
+      id: z.string().min(1).max(200).describe(BROWSER_LOG_PARAMETERS.id),
+      includeBody: z
+        .boolean()
+        .optional()
+        .describe(BROWSER_LOG_PARAMETERS.includeBody),
+    }),
+    handler: async (
+      input: RequestInput,
+      { signal, agent }: ToolCallContext = {},
+    ) => readRequest(botOf(agent), input, signal),
+    render: ({ result, status }) => (
+      <BrowserLogStep
+        result={result}
+        status={status}
+        tool={BROWSER_LOG_TOOL.request}
       />
     ),
   });
