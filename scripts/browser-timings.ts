@@ -64,9 +64,19 @@ export const RECORDED_MINUTES_PER_MINUTE = 6;
  * Playwright's `describe.configure({ mode: 'parallel' })`), which brought those under this.
  * Playwright's guidance for files run whole is the same: keep them small and even
  * (https://playwright.dev/docs/test-sharding#balancing-shards). A file over it gives each test its
- * own state and marks its groups `describe.concurrent`, or is split.
+ * own state and marks its groups `describe.concurrent`, or is split. On 11 December (run
+ * 48866454335) the longest of many tests took 2.3 minutes, inside the shards' 2.5-minute bulk.
  */
-export const MAX_FILE_MINUTES = 6;
+export const MAX_FILE_MINUTES = 2.5;
+
+/**
+ * Files longer than MAX_FILE_MINUTES by design, each with why: one test that can't be cut, and how
+ * long it took. Each sets its shard's length on its own.
+ */
+export const LONG_BY_DESIGN: Record<string, string> = {
+  "app/tests/live-turn-memory.test.tsx":
+    "one soak test: a 31-run turn followed live, 3.9 minutes (run 48866454335); smaller with OPENBOT_LIVE_TURN_MEETINGS",
+};
 
 /** An engine's record as minutes per file. */
 export function recordMinutes(engine: Engine, root = "."): Map<string, number> {
