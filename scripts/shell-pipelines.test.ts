@@ -60,9 +60,17 @@ test("the rule catches the pipelines it is for, and leaves the safe forms alone"
   }
 });
 
-test("no script under pipefail pipes into grep -q", async () => {
+test("no script or workflow under pipefail pipes into grep -q", async () => {
   const listed = Bun.spawnSync(
-    ["git", "ls-files", "--", "*.sh", "scripts/fixtures/**"],
+    [
+      "git",
+      "ls-files",
+      "--",
+      "*.sh",
+      "scripts/fixtures/**",
+      ".github/**/*.yml",
+      ".github/**/*.yaml",
+    ],
     { cwd: root },
   );
   const files = listed.stdout.toString().split("\n").filter(Boolean);
@@ -70,7 +78,9 @@ test("no script under pipefail pipes into grep -q", async () => {
   const found: string[] = [];
   for (const file of files) {
     const text = await Bun.file(join(root, file)).text();
-    if (!/\bpipefail\b/.test(text)) continue;
+    // GitHub Actions runs every bash step as `bash -eo pipefail`, so a workflow always counts.
+    const workflow = file.startsWith(".github/");
+    if (!workflow && !/\bpipefail\b/.test(text)) continue;
     for (const { line, code } of logicalLines(text)) {
       if (pipedQuietGrep.test(code))
         found.push(`${file}:${line}: ${code.trim()}`);
