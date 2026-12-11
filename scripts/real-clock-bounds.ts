@@ -106,10 +106,26 @@
  * does instead: start at a named time of day (`Math.floor(Date.now() / DAY) * DAY + DAY / 2`), and
  * give the minute before midnight a case of its own.
  *
+ * A RECORDED ANSWER'S END DATES, ON THE REAL CLOCK. A provider's answer recorded for the tests (a
+ * model listing whose models each carry a `shutdown_date`) holds dates that were ahead on the day it
+ * was recorded. Code that judges them against the real clock (a model past its shutdown date is not
+ * offered) is right, and a test that feeds it the recording raw passes until the first of those
+ * dates comes, then fails with no change to any code: on 11 Dec 2026 at 00:00 UTC a recorded
+ * listing's `"shutdown_date": "2026-12-11"` came due, three tests that picked those models went
+ * red, and the same recording held five more such dates. It is flagged as FIXTURE-DATE: a test that
+ * reads a recorded file (under a `fixtures`, `testdata` or `recordings` folder) holding an end date
+ * (a field naming a retirement, expiry, deprecation, deadline, shutdown, sunset or end of life,
+ * given as a date) raw, and hands what it read to code whole or reads that field itself, in a file
+ * that pins no clock and gives that code no fixed date to judge by. A test that only picks other
+ * fields out of it (`listing.data.map((m) => m.id)`) is not flagged. What a test does instead: pin
+ * the clock (`setSystemTime(RECORDED_ON)`), hand the code a fixed "as of" (`classify(listing, id,
+ * NOW)` with `NOW` a date written out), or read the recording through a loader that moves its end
+ * dates with the clock (`asOfRecording(listing)`: a name that says "as of").
+ *
  * THE ALLOW-LIST is checked both ways: a new offence fails, and so does a listed one that has since
  * been fixed, so the list only shrinks.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type Role =
@@ -121,7 +137,8 @@ export type Role =
   | "cross-clock"
   | "dated"
   | "around-now"
-  | "same-day";
+  | "same-day"
+  | "fixture-date";
 export type Offence = {
   file: string;
   line: number;
@@ -902,6 +919,423 @@ export function sameDayIn(file: string, source: string): Offence[] {
   return found.sort((a, b) => a.line - b.line);
 }
 
+/** Folders that hold answers recorded for the tests to read. */
+const RECORDED_DIRS = new Set([
+  "fixtures",
+  "__fixtures__",
+  "testdata",
+  "recordings",
+  "__recordings__",
+  "cassettes",
+]);
+/** A recorded answer's file: JSON, YAML, or one JSON value a line. */
+const DATA_FILE = /^[\w.-]+\.(?:json|jsonc|ya?ml|jsonl|ndjson)$/;
+/**
+ * A field that says when something ends (it retires, expires, is deprecated, shuts down, sunsets,
+ * reaches end of life, falls due), given an absolute date: `"shutdown_date": "2026-12-11"`,
+ * `"retires_at": "2027-01-22T00:00:00Z"`, `expires_at: 2027-03-01`, `"expires": 1796083200`.
+ */
+const ENDS_ON =
+  /(?:retir|expir|deprecat|deadline|shutdown|sunset|end[_-]?of[_-]?life)[\w$-]*["']?\s*[:=]\s*["']?(?:\d{4}-[01]\d-[0-3]\d|\d{10}(?:\d{3})?(?!\d))/gi;
+
+/** The fields in a recorded file's text that give an end date, by name. */
+export function endFields(text: string): string[] {
+  const names = new Set<string>();
+  for (const m of text.matchAll(ENDS_ON)) {
+    // The key's start, before the word that matched: `shutdown_date`, `model_retires_at`.
+    let start = m.index as number;
+    while (start > 0 && /[\w$-]/.test(text[start - 1] as string)) start--;
+    names.add(
+      text.slice(
+        start,
+        (m.index as number) + (/^[\w$-]*/.exec(m[0])?.[0].length ?? 0),
+      ),
+    );
+  }
+  return [...names];
+}
+
+/** A recorded file, and the fields in it that give an end date (read when first asked). */
+export type Recorded = { path: string; readonly ends: string[] };
+const recordedUnder = new Map<string, Map<string, Recorded[]>>();
+
+/** Every recorded answer under `root`, by its file name, found once per root. */
+export function recordedData(root: string): Map<string, Recorded[]> {
+  const known = recordedUnder.get(root);
+  if (known) return known;
+  const byName = new Map<string, Recorded[]>();
+  const walk = (dir: string, inside: boolean) => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) continue;
+      if (SKIP.has(entry.name) && !RECORDED_DIRS.has(entry.name)) continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory())
+        walk(full, inside || RECORDED_DIRS.has(entry.name));
+      else if (inside && DATA_FILE.test(entry.name)) {
+        let ends: string[] | undefined;
+        byName.set(entry.name, [
+          ...(byName.get(entry.name) ?? []),
+          {
+            path: full,
+            get ends() {
+              ends ??= endFields(readFileSync(full, "utf8"));
+              return ends;
+            },
+          },
+        ]);
+      }
+    }
+  };
+  walk(root, false);
+  recordedUnder.set(root, byName);
+  return byName;
+}
+
+/** The text inside each string and template literal (a template's holes cut out). */
+function literalsIn(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(
+    /"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g,
+  ))
+    if (m[3] !== undefined) out.push(...m[3].split(/\$\{[^}]*\}/));
+    else out.push(m[1] ?? m[2] ?? "");
+  return out;
+}
+
+/** A name that says "as of": `asOfRecording`, `LISTINGS_AS_OF`, `readAsOf`, an option `asOf`. */
+const AS_OF_NAME = (name: string) =>
+  /(?:^|_)as_?of(?:_|$)/i.test(name) ||
+  /^asOf(?:[A-Z0-9]|$)/.test(name) ||
+  /[a-z0-9]AsOf(?:[A-Z0-9]|$)/.test(name);
+
+/** A read of a file the code names: Bun's, Node's, a `require` or an `import()`. */
+const FILE_READ =
+  /\bBun\s*\.\s*file\s*\(|(?<![\w$.])(?:readFileSync|readFile|require)\s*\(|(?<![\w$.])import\s*\(/g;
+/** A static import of a data file: `import listing from "./fixtures/models.json"`. */
+const DATA_IMPORT =
+  /\bimport\s+(?:\*\s*as\s+)?([A-Za-z_$][\w$]*)\s+from\s*(["'])([^"']+)\2/g;
+
+/**
+ * The calls around a position, innermost first: each one's name and argument span. Object and array
+ * literals are looked through (`make({ listing, now: NOW })`); a function's body is not.
+ */
+function callsAround(code: string, at: number, levels = 3) {
+  const out: { name: string; open: number; close: number }[] = [];
+  let from = at;
+  while (out.length < levels) {
+    let parens = 0;
+    let braces = 0;
+    let open = -1;
+    for (let j = from - 1; j >= 0; j--) {
+      const c = code[j];
+      if (c === ")") parens++;
+      else if (c === "(") {
+        if (parens === 0) {
+          open = j;
+          break;
+        }
+        parens--;
+      } else if (c === "}") braces++;
+      else if (c === "{") {
+        if (braces > 0) braces--;
+        // A function's body: what is inside it is not an argument of the call around it.
+        else if (/(?:=>|\))\s*$/.test(code.slice(Math.max(0, j - 40), j)))
+          break;
+      } else if (c === ";" && parens === 0 && braces === 0) break;
+    }
+    if (open < 0) break;
+    const close = closerOf(code, open);
+    if (close < 0) break;
+    const name =
+      /([A-Za-z_$][\w$]*)\s*(?:<[^()]*>)?\s*$/.exec(
+        code.slice(Math.max(0, open - 80), open),
+      )?.[1] ?? "";
+    out.push({ name, open, close });
+    from = open;
+  }
+  return out;
+}
+
+/**
+ * FIXTURE-DATE: a recorded answer's end dates, read raw and judged on the real clock. A provider's
+ * answer recorded for the tests carries the dates that were ahead the day it was recorded (a model
+ * listing's `shutdown_date`); the code rightly treats a date the clock has passed as past, so a
+ * test that feeds it the recording raw goes red on the first of those dates with no change to any
+ * code (a recorded listing's `"shutdown_date": "2026-12-11"`, red at 00:00 UTC that day).
+ *
+ * Flagged: a read of a recorded file (`Bun.file(…)`, `readFileSync(…)`, `require(…)`, `import(…)`,
+ * or a static `import … from "….json"`), named in the call, through names bound in the file, or by
+ * the callers of a helper the read is in, whose file holds an end date, where what was read is handed
+ * on whole (inline, from a helper, or a name used as a value) or its end-date field is read by name,
+ * in a file that pins no clock, and with no fixed date or "as of" handed to the calls it goes into.
+ * A name used only for other fields (`listing.data.map((m) => m.id)`) is not flagged.
+ *
+ * `recorded` gives the recorded files under the repository, by file name: read lazily, as most test
+ * files read none.
+ */
+export function fixtureDatesIn(
+  file: string,
+  source: string,
+  recorded: () => Map<string, Recorded[]>,
+): Offence[] {
+  // Most test files name no recorded file that holds an end date: nothing to read here.
+  const mentioned = source.match(
+    /[\w.-]+\.(?:json|jsonc|ya?ml|jsonl|ndjson)\b/g,
+  );
+  if (
+    !mentioned?.some((name) =>
+      recorded()
+        .get(name)
+        ?.some((r) => r.ends.length > 0),
+    )
+  )
+    return [];
+  const stripped = stripComments(source);
+  if (FAKE_CLOCK.test(stripped)) return [];
+  const code = blankLiterals(stripped);
+  if (
+    !new RegExp(FILE_READ.source).test(code) &&
+    !/\bimport\s[^;]*\.(?:json|jsonc|ya?ml|jsonl|ndjson)["']/.test(stripped)
+  )
+    return [];
+
+  const bindings: { name: string; at: number; from: number; end: number }[] =
+    [];
+  for (const m of code.matchAll(ASSIGNMENT)) {
+    const from = (m.index as number) + m[0].length;
+    bindings.push({
+      name: m[1],
+      at: m.index as number,
+      from,
+      end: expressionEnd(code, from),
+    });
+  }
+  for (const m of code.matchAll(
+    /\bfor\s*\(\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s+of\b/g,
+  )) {
+    const open = code.indexOf("(", m.index as number);
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    const from = (m.index as number) + m[0].length;
+    bindings.push({ name: m[1], at: m.index as number, from, end: close });
+  }
+  for (const m of code.matchAll(
+    /\bfunction\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{]*)?\{/g,
+  )) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close >= 0)
+      bindings.push({
+        name: m[1],
+        at: m.index as number,
+        from: open,
+        end: close,
+      });
+  }
+
+  /*
+   * Values only: a function's or a callback's body is not what a name it is bound to holds. Each
+   * value's text, with what the names in it hold, is worked out once.
+   */
+  const values = new Map<string, (typeof bindings)[number][]>();
+  for (const b of bindings)
+    if (
+      !code.startsWith("function", b.at) &&
+      !/=>/.test(code.slice(b.from, b.end))
+    )
+      values.set(b.name, [...(values.get(b.name) ?? []), b]);
+  const held = new Map<(typeof bindings)[number], string>();
+  /** A span's text, with what each name it uses is bound to, a few names deep. */
+  const expand = (from: number, to: number, depth = 0): string => {
+    let out = stripped.slice(from, to);
+    if (depth > 3) return out;
+    const names = new Set(
+      code.slice(from, to).match(/(?<![\w$.])[A-Za-z_$][\w$]*/g) ?? [],
+    );
+    for (const name of names)
+      for (const b of values.get(name) ?? []) {
+        if (b.from < to && b.end > from) continue;
+        let text = held.get(b);
+        if (text === undefined) {
+          text = expand(b.from, b.end, depth + 1);
+          held.set(b, text);
+        }
+        out += `\n${text}`;
+      }
+    return out;
+  };
+  /** The recorded files a text names that hold an end date, and those fields. */
+  const endsNamedIn = (text: string) => {
+    const literals = literalsIn(text);
+    const segments = new Set(
+      literals.flatMap((l) => l.split(/[\\/]/)).filter(Boolean),
+    );
+    const out = new Map<string, string[]>();
+    for (const literal of literals) {
+      const name = literal.split(/[\\/]/).pop() ?? "";
+      if (!DATA_FILE.test(name) || out.has(name)) continue;
+      const all = recorded().get(name) ?? [];
+      const near = all.filter((r) =>
+        r.path
+          .split(/[\\/]/)
+          .some((s) => segments.has(s) && !RECORDED_DIRS.has(s) && s !== name),
+      );
+      const ends = (near.length > 0 ? near : all).flatMap((r) => r.ends);
+      if (ends.length > 0) out.set(name, [...new Set(ends)]);
+    }
+    return out;
+  };
+
+  const fixedNames = new Set(
+    bindings
+      .filter((b) => {
+        const text = stripped.slice(b.from, b.end);
+        return (
+          FIXED_DATE.test(text) && !NOW_READ.test(code.slice(b.from, b.end))
+        );
+      })
+      .map((b) => b.name),
+  );
+  /** Handed a fixed date or an "as of" by a call it goes into, a few calls out. */
+  const judgedAsOf = (at: number) =>
+    callsAround(code, at).some(({ name, open, close }) => {
+      if (AS_OF_NAME(name)) return true;
+      const args = stripped.slice(open + 1, close);
+      const blank = code.slice(open + 1, close);
+      return (
+        FIXED_DATE.test(args) ||
+        [...fixedNames].some((n) => word(n).test(blank)) ||
+        [...blank.matchAll(/[A-Za-z_$][\w$]*/g)].some((m) => AS_OF_NAME(m[0]))
+      );
+    });
+
+  /**
+   * Where what a read gave is handed on, or its end-date field read: the positions it is judged
+   * at. Empty when it is only picked apart for other fields.
+   */
+  const usesOf = (name: string, after: number, ends: string[]) => {
+    const at: number[] = [];
+    for (const m of code.slice(after).matchAll(new RegExp(word(name), "g"))) {
+      const p = after + (m.index as number);
+      if (!/^\s*(?:\?\.|\.|\[)/.test(code.slice(p + m[0].length))) at.push(p);
+    }
+    for (const field of ends)
+      for (const m of code.matchAll(
+        new RegExp(`\\.\\s*${field.replace(/[$-]/g, "\\$&")}(?![\\w$])`, "g"),
+      ))
+        at.push(m.index as number);
+    for (const field of ends)
+      for (const m of stripped.matchAll(
+        new RegExp(
+          `\\[\\s*["'\`]${field.replace(/[$-]/g, "\\$&")}["'\`]\\s*\\]`,
+          "g",
+        ),
+      ))
+        at.push(m.index as number);
+    return at;
+  };
+
+  const contexts = contextsOf(code, stripped);
+  const found: Offence[] = [];
+  const flag = (at: number, end: number, dated: Map<string, string[]>) => {
+    for (const name of dated.keys())
+      found.push({
+        file,
+        line: lineOf(code, at),
+        role: "fixture-date",
+        matcher: name,
+        expression: squash(stripped.slice(at, end)),
+        context: contextAt(contexts, at),
+      });
+  };
+
+  /** The innermost binding around a position, and whether the position is its value or a body in it. */
+  const homeOf = (at: number) => {
+    const home = bindings
+      .filter((b) => b.from <= at && at < b.end)
+      .sort((a, b) => b.from - a.from)[0];
+    if (home === undefined) return { kind: "inline" as const };
+    if (code.startsWith("function", home.at))
+      // Read in the function's own body, or in a callback or a method inside it.
+      return /=>|\)\s*(?::[^{;]*)?\{/.test(code.slice(home.from + 1, at))
+        ? { kind: "inline" as const }
+        : { kind: "helper" as const, home };
+    const before = code.slice(home.from, at);
+    if (
+      /^\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]*)?=>/.test(
+        before,
+      )
+    )
+      return { kind: "helper" as const, home };
+    // Inside a callback or a method in the value: neither the value itself nor a helper of ours.
+    if (/=>|\)\s*(?::[^{;]*)?\{/.test(before))
+      return { kind: "inline" as const };
+    return { kind: "value" as const, home };
+  };
+  /** Whether what was read reaches code unjudged: from the value's uses, or at the spot. */
+  const unjudgedAt = (at: number, ends: string[]) => {
+    // Moved with the clock as it is read: `asOfRecording(await Bun.file(…).json())`.
+    if (judgedAsOf(at)) return false;
+    const where = homeOf(at);
+    if (where.kind !== "value") return true;
+    const uses = usesOf(where.home.name, where.home.end, ends);
+    return uses.length > 0 && !uses.every(judgedAsOf);
+  };
+
+  for (const m of code.matchAll(FILE_READ)) {
+    const at = m.index as number;
+    const open = at + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    const where = homeOf(at);
+    const named = endsNamedIn(expand(open + 1, close));
+    const dated = new Map<string, string[]>();
+    if (where.kind === "helper") {
+      // A helper (`const fixture = (name) => Bun.file(FIXTURES + name).json()`): judged where each
+      // caller that names a recorded file puts what it got.
+      for (const call of code.matchAll(
+        new RegExp(`(?<![\\w$.])${where.home.name}\\s*\\(`, "g"),
+      )) {
+        const callAt = call.index as number;
+        if (callAt >= where.home.from && callAt < where.home.end) continue;
+        if (/\bfunction\s*$/.test(code.slice(Math.max(0, callAt - 12), callAt)))
+          continue;
+        const callOpen = callAt + call[0].length - 1;
+        const callClose = closerOf(code, callOpen);
+        if (callClose < 0) continue;
+        const names = new Map([
+          ...named,
+          ...endsNamedIn(expand(callOpen + 1, callClose)),
+        ]);
+        for (const [name, ends] of names)
+          if (unjudgedAt(callAt, ends)) dated.set(name, ends);
+      }
+    } else if (named.size > 0 && unjudgedAt(at, [...named.values()].flat()))
+      for (const [name, ends] of named) dated.set(name, ends);
+    if (dated.size === 0) continue;
+    flag(at, close + 1, dated);
+  }
+
+  for (const m of stripped.matchAll(DATA_IMPORT)) {
+    const at = m.index as number;
+    // An import in the code, not one written inside a string.
+    if (!code.startsWith("import", at)) continue;
+    const dated = endsNamedIn(`"${m[3]}"`);
+    if (dated.size === 0) continue;
+    const end = at + m[0].length;
+    const uses = usesOf(m[1], end, [...dated.values()].flat());
+    if (uses.length === 0 || uses.every(judgedAsOf)) continue;
+    flag(at, end, dated);
+  }
+  return found.sort((a, b) => a.line - b.line);
+}
+
 /** The sources of the modules `file` imports from beside it, as far as they can be read. */
 function importedBeside(file: string, source: string): string[] {
   const out: string[] = [];
@@ -974,6 +1408,7 @@ export function scanTree(root: string, from = root): Offence[] {
       ...datedIn(rel, source, importedBeside(file, source)),
       ...aroundNowIn(rel, source),
       ...sameDayIn(rel, source),
+      ...fixtureDatesIn(rel, source, () => recordedData(from)),
     ];
   });
 }
