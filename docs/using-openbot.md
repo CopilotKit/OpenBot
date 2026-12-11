@@ -63,8 +63,41 @@ built in or connected.
   steps, and OpenBot adds a note under it saying why it stopped.
 
 To carry on, reply in the conversation: say what to try differently, or ask the Bot to carry on. Your
-reply starts a new turn. A routine or a task that nobody is watching also stops after 100 steps; see
-[Routines, "A run that stops by itself"](routines.md#a-run-that-stops-by-itself).
+reply starts a new turn. A routine or a task that nobody is watching pauses at its limit and asks you
+instead; see [When a run nobody is watching pauses](#when-a-run-nobody-is-watching-pauses).
+
+## When a run nobody is watching pauses
+
+A routine, a task, a check-in or a Bot asked by another Bot runs with nobody watching. When such a
+run reaches its step limit, or its spending limit, OpenBot pauses it rather than ending it. Nothing is
+lost: the conversation keeps every step, and the run can carry on from where it stopped.
+
+Before it asks you, OpenBot checks whether the run was getting somewhere, and the card it puts in the
+conversation says what it found:
+
+- **Keep going?** The run was making progress. The card says in one line what it has done so far.
+- **Here's what I found.** The run has results you can use now. The card shows them.
+- **Something's wrong.** The run was going round in circles. The card says what it kept doing.
+
+Under the heading the card says how far the run got, in steps, and whether it paused at its spending
+limit. Each card has two answers:
+
+- **Keep going** carries the run on from where it stopped, with a fresh allowance of steps.
+- **Stop here** ends it. The Bot writes its answer from what it has, with no more steps.
+
+The answer the check points to is picked to start with. Choose one and press the button, which is
+named for it. Once you answer, the card folds into one line that says what you chose, and it stays that
+way when you open the conversation again.
+
+The same question reaches you wherever you would see it: the card in the conversation in the web app,
+OpenBot Desktop and OpenBot Mobile, your Chief of Staff's **Tasks**, and Slack or Teams when the run
+came from there. Answer it in any of them and it shows as answered in the others. Outside the
+conversation, **Look at it** opens the conversation so you can see the steps first. OpenBot Mobile
+shows the card and what was answered; answer it in OpenBot on your computer, or in Slack or Teams.
+
+Until you answer, the run waits. It never carries on by itself. A run that goes far past its spending
+limit within one turn ends without asking, with a note saying why. Every Bot gets this, built in or
+connected over AG-UI.
 
 ## When the model declines to answer
 
