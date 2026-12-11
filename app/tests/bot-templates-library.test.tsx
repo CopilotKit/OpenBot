@@ -8,6 +8,7 @@ import { matchingTemplates } from "@/lib/bot-templates/library";
 import { selectedEngines } from "./browser-engines";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * The template library, in a real browser, on the whole app (bot-templates-library.fixture.tsx: the
@@ -164,7 +165,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await still(page);
 }

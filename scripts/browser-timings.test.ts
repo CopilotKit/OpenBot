@@ -234,3 +234,17 @@ describe("ci.yml's cross-browser shards", () => {
       ).toBe(true);
     });
 });
+
+test("a browser file whose tests run side by side adds its stylesheet without a handle", () => {
+  // page.addStyleTag hands back a handle that Playwright updates on its own a moment later, and with
+  // a file's tests side by side its client threw on such an update outside any test, failing the run
+  // (app/tests/page-style.ts). addStyle there adds the same stylesheet with nothing coming back.
+  const glob = new Bun.Glob("{app/tests,desktop/src}/**/*.{ts,tsx}");
+  const offenders = [...glob.scanSync({ cwd: ROOT })].filter((file) => {
+    const text = readFileSync(join(ROOT, file), "utf8");
+    return (
+      text.includes("describe.concurrent") && text.includes(".addStyleTag(")
+    );
+  });
+  expect(offenders).toEqual([]);
+});

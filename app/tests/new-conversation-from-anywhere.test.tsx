@@ -7,6 +7,7 @@ import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * New conversation opens a new conversation from every page on the strip.
@@ -146,7 +147,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
 }
 
 async function open(path: string): Promise<Page> {

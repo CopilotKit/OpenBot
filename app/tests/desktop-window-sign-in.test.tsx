@@ -12,6 +12,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import handOff from "./fixtures/desktop-window-signed-in-address.json";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * OPENBOT DESKTOP'S WINDOW SIGNS IN AS A BROWSER DOES, on the OpenBot's own address with its own
@@ -507,9 +508,7 @@ async function shoot(page: Page, name: string) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   mkdirSync(shots, { recursive: true });

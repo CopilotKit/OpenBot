@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * A private sign-in handed to the person, in a real browser, in the app's stylesheet: the card in
@@ -133,7 +134,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => {
     // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that

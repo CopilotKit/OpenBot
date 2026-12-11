@@ -9,6 +9,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
+import { addStyle } from "./page-style";
 
 /**
  * The organization tools' cards hold their layout in a conversation, and read as the screens they
@@ -253,7 +254,7 @@ async function open(
     sheet = await stylesheet([...new Set(classes)]);
     css.set(key, sheet);
   }
-  await page.addStyleTag({ content: sheet });
+  await addStyle(page, sheet);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   return page;

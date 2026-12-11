@@ -18,6 +18,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillBody } from "./skills-api";
+import { addStyle } from "./page-style";
 
 /**
  * The team screens hold their layout at every width, in light and dark.
@@ -733,7 +734,7 @@ async function open(
       sheet = await stylesheet([...new Set(classes)]);
       css.set(key, sheet);
     }
-    await page.addStyleTag({ content: sheet });
+    await addStyle(page, sheet);
   };
   await style(`${screen.name}-${window.width}`);
   await page.evaluate(() => document.fonts.ready);
@@ -926,7 +927,7 @@ async function restyle(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await still(page);
 }
 

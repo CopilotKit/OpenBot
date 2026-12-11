@@ -9,6 +9,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * An unsent reply, and the files attached to it, stay with their conversation, in a real browser.
@@ -444,7 +445,7 @@ async function shoot(page: Page, step: string, name: string) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   // The stylesheet lands after the page drew: the strip opens and the fonts load, then it is still.
   await still(page);
   await page.screenshot({

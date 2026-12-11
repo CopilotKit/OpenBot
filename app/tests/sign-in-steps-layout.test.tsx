@@ -10,6 +10,7 @@ import {
 } from "./artifacts-screens.harness";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * The step a site asks for after the password, in a real browser and the app's stylesheet: in the
@@ -77,7 +78,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => {
     // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that

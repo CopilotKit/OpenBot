@@ -12,6 +12,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
+import { addStyle } from "./page-style";
 
 /**
  * The Chief of Staff's screens and the card `suggest_next_step` draws, laid out in a real browser:
@@ -489,9 +490,10 @@ async function open(
       /[\s"'`]+/,
     ),
   );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set([...classes, ...primitives])]),
-  });
+  await addStyle(
+    page,
+    await stylesheet([...new Set([...classes, ...primitives])]),
+  );
   await page.evaluate(() => document.fonts.ready);
   /*
    * The stylesheet lands after the page drew, so every control with a transition (a switch's
