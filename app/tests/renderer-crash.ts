@@ -63,6 +63,71 @@ if (process.env.OPENBOT_APP_BROWSER === "1") {
     type.launch = async (...args: Parameters<typeof type.launch>) =>
       watchBrowser(await launch(...args));
   }
+  traceLostObjects(playwright.chromium);
+}
+
+type Wire = {
+  guid?: string;
+  method?: string;
+  id?: number;
+  params?: { guid?: string; reason?: string };
+};
+type Owner = { _guid: string; _parent?: Owner; _type: string };
+
+/** Diagnostic: on Playwright's "Cannot find object", prints what this process saw of that object. */
+function traceLostObjects(owner: object) {
+  const connection = (owner as { _connection?: { dispatch(m: Wire): void } })
+    ._connection;
+  if (!connection) return;
+  const proto = Object.getPrototypeOf(connection) as {
+    dispatch(m: Wire): void;
+    traced?: true;
+  };
+  if (proto.traced) return;
+  proto.traced = true;
+  let seq = 0;
+  const seen = new Map<string, string[]>();
+  const note = (guid: string, what: string) => {
+    const list = seen.get(guid) ?? [];
+    list.push(`${seq}:${what}`);
+    if (list.length > 12) list.shift();
+    seen.set(guid, list);
+  };
+  const ownerProto = Object.getPrototypeOf(
+    Object.getPrototypeOf(owner) as object,
+  ) as { _dispose(reason?: string): void };
+  const dispose = ownerProto._dispose;
+  ownerProto._dispose = function (this: Owner, reason?: string) {
+    note(this._guid, `disposed(${reason ?? ""}) parent=${this._parent?._guid}`);
+    return dispose.call(this, reason);
+  };
+  const dispatch = proto.dispatch;
+  proto.dispatch = function (this: unknown, message: Wire) {
+    seq += 1;
+    if (!message.id && message.guid) {
+      if (message.method === "__create__" && message.params?.guid)
+        note(message.params.guid, `created under ${message.guid}`);
+      else if (message.method !== "previewUpdated")
+        note(message.guid, String(message.method));
+    }
+    try {
+      return dispatch.call(this, message);
+    } catch (error) {
+      const chain: string[] = [];
+      let guid = message.guid;
+      for (let up = 0; guid && up < 4; up += 1) {
+        const list = seen.get(guid);
+        chain.push(`${guid}: ${list?.join(" | ") ?? "never seen"}`);
+        guid = list
+          ?.find((entry) => entry.includes("created under"))
+          ?.match(/created under (\S+)/)?.[1];
+      }
+      console.error(
+        `PLAYWRIGHT LOST OBJECT at message ${seq} (${message.method} ${message.guid}): ${String(error)}\n  ${chain.join("\n  ") || "never seen by this process"}`,
+      );
+      throw error;
+    }
+  };
 }
 
 /** How many renderer crashes Playwright has reported in this process: for this module's own test. */
