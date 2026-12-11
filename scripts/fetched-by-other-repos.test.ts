@@ -52,7 +52,9 @@ function stepsOf(file: string): { runs: string[]; actions: string[] } {
     ...(doc.runs?.steps ?? []),
   ];
   return {
-    runs: steps.flatMap((step) => (typeof step.run === "string" ? [step.run] : [])),
+    runs: steps.flatMap((step) =>
+      typeof step.run === "string" ? [step.run] : [],
+    ),
     actions: steps.flatMap((step) =>
       /^\.\/\.github\/actions\//.test(step.uses ?? "")
         ? [(step.uses as string).slice(2).replace(/\/$/, "")]
@@ -119,7 +121,9 @@ function unresolved(fetch: Fetch): string[] {
           stderr: "pipe",
         });
         if (syntax.exitCode !== 0)
-          problems.push(`${fetch.name}: ${file}: ${syntax.stderr.toString().trim()}`);
+          problems.push(
+            `${fetch.name}: ${file}: ${syntax.stderr.toString().trim()}`,
+          );
       }
     }
     for (const entry of entries(fetch)) {
@@ -129,7 +133,9 @@ function unresolved(fetch: Fetch): string[] {
       }
       for (const file of needs(entry, dir))
         if (!existsSync(join(dir, file)))
-          problems.push(`${fetch.name}: ${entry} needs ${file}, which is not there`);
+          problems.push(
+            `${fetch.name}: ${entry} needs ${file}, which is not there`,
+          );
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -144,7 +150,9 @@ describe("the files repositories that fetch these files take run on their own", 
     expect(new Set(names).size).toBe(names.length);
     for (const fetch of fetches) {
       expect(fetch.files.length).toBeGreaterThan(0);
-      expect(fetch.files.filter((file) => !existsSync(join(ROOT, file)))).toEqual([]);
+      expect(
+        fetch.files.filter((file) => !existsSync(join(ROOT, file))),
+      ).toEqual([]);
     }
   });
 
@@ -157,7 +165,9 @@ describe("the files repositories that fetch these files take run on their own", 
   });
 
   test("the release freeze fetched as release-freeze.ts alone, as it was before scripts/gh.ts, fails both", () => {
-    const freeze = fetches.find((fetch) => fetch.name === "release-freeze") as Fetch;
+    const freeze = fetches.find(
+      (fetch) => fetch.name === "release-freeze",
+    ) as Fetch;
     const alone = { ...freeze, files: ["scripts/release-freeze.ts"] };
     expect(unresolved(alone).join("\n")).toContain("does not build alone");
     expect(unlisted(alone)).toEqual(
