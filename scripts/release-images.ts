@@ -32,6 +32,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fetchWithRetry } from "./fetch-retry";
 
 export const NAMESPACE = "ghcr.io/copilotkit";
 
@@ -62,27 +63,14 @@ const registry = () =>
 
 const tokens = new Map<string, string>();
 
-/** A transient answer: the registry, or the way to it, failing for a moment. */
-const transient = (status: number) =>
-  status === 408 || status === 429 || status >= 500;
-
 /**
- * One GET, tried again on a 5xx, a 408, a 429 or a dropped connection: 4 tries, 1, 2 and 4 seconds
- * apart (RELEASE_IMAGES_RETRY_DELAY scales them, for a test).
+ * One GET through CI's one bounded retry (scripts/fetch-retry.ts): tried again on a 5xx, a 408, a
+ * 429 or a dropped connection, the first wait RELEASE_IMAGES_RETRY_DELAY seconds (1; a test sets
+ * less).
  */
-async function withRetry(url: string, headers: Record<string, string>) {
+function withRetry(url: string, headers: Record<string, string>) {
   const delay = Number(process.env.RELEASE_IMAGES_RETRY_DELAY ?? 1);
-  for (let attempt = 0; ; attempt++) {
-    try {
-      // retried: this loop, 4 tries on a 5xx, 408, 429 or dropped connection
-      const response = await fetch(url, { headers });
-      if (!transient(response.status) || attempt === 3) return response;
-      await response.body?.cancel();
-    } catch (error) {
-      if (attempt === 3) throw error;
-    }
-    await Bun.sleep(delay * 1000 * 2 ** attempt);
-  }
+  return fetchWithRetry(url, { headers }, { firstDelayMs: delay * 1000 });
 }
 
 /** The bearer token a 401's `WWW-Authenticate: Bearer realm=…,service=…,scope=…` points to. */

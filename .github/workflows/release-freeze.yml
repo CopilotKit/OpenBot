@@ -52,6 +52,7 @@ jobs:
           sparse-checkout: |
             scripts/release-freeze.ts
             scripts/release-images.ts
+            scripts/fetch-retry.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
