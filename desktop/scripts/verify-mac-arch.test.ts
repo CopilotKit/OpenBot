@@ -5,7 +5,7 @@
  *
  * Needs a Mac (`cc -arch`, `lipo`); elsewhere it skips. Desktop macOS signing runs it on macos-15.
  */
-import { afterAll, afterEach, expect, test, setDefaultTimeout } from "bun:test";
+import { afterAll, afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import {
   copyFileSync,
   mkdirSync,
