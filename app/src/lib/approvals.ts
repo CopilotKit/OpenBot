@@ -681,6 +681,35 @@ export const dismissPersonQuestion = (id: string) =>
   dismissQuestion(organizationId(), ME, id, once(), {
     fallback: "Couldn't dismiss that question.",
   });
+
+/**
+ * Put down every question still waiting in one conversation, for when that conversation is
+ * deleted: the work that asked has ended, and a question left waiting keeps listing under Needs
+ * you with an Answer button into a conversation that no longer exists. Best effort: the delete
+ * has already landed, so a question that could not be read or put down stays in the inbox, where
+ * it can still be dismissed, rather than reporting the delete itself as failed.
+ */
+export async function dismissQuestionsWaitingIn(
+  channelId: string,
+): Promise<void> {
+  let questions: ApprovalQueueData["questions"];
+  try {
+    questions = await everyPage(async (cursor) => {
+      const answer = await listQuestions(organizationId(), ME, page(cursor), {
+        fallback: "Your questions could not be loaded.",
+      });
+      return { items: answer.questions, nextCursor: answer.nextCursor };
+    });
+  } catch {
+    return;
+  }
+  await Promise.allSettled(
+    questions
+      .filter((question) => question.channelId === channelId)
+      .map((question) => dismissPersonQuestion(question.id)),
+  );
+}
+
 export const updateApprovalRule = (
   id: string,
   input: Partial<ApprovalRuleInput>,

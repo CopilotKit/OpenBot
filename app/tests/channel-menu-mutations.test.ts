@@ -10,8 +10,14 @@ import {
   CONVERSATIONS_PATH,
   conversationPage,
   conversationPath,
+  ORGANIZATION_PATH,
   problemBody,
 } from "./conversations-api";
+
+/** Where the person's waiting questions are listed, and one of them is put down. */
+const QUESTIONS_PATH = `${ORGANIZATION_PATH}/people/me/questions`;
+const dismissPath = (questionId: string) =>
+  `${QUESTIONS_PATH}/${questionId}/dismiss`;
 
 const realFetch = globalThis.fetch;
 
@@ -29,10 +35,17 @@ function capturingFetch(
   status: number,
   body: unknown,
   roster: Record<string, unknown>[] = [],
+  questions: { id: string; channelId: string }[] = [],
 ) {
   const seen: SeenRequest[] = [];
   globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
     seen.push({ url: String(url), init });
+    if (
+      new URL(String(url), "http://openbot.invalid").pathname ===
+        QUESTIONS_PATH &&
+      (init?.method ?? "GET").toUpperCase() === "GET"
+    )
+      return Response.json({ questions, nextCursor: null });
     if (
       new URL(String(url), "http://openbot.invalid").pathname ===
         CONVERSATIONS_PATH &&
@@ -193,17 +206,68 @@ test("deleting sends DELETE to the conversation, takes its row off at once and r
   expect(seen[0]?.init?.method).toBe("DELETE");
   expect(idempotencyKeyOf(seen[0])).toBeTruthy();
   expect(rosterRows(queryClient)).toEqual([]);
+  // The waiting questions are read, so the ones this conversation asked can go down with it.
+  expect(seen[1]?.url).toBe(`${QUESTIONS_PATH}?limit=100`);
   // The roster's first page is read again, on its own.
-  await waitForRequests(seen, 2);
-  expect(seen[1]?.url).toBe(CONVERSATIONS_PATH);
+  await waitForRequests(seen, 3);
+  expect(seen[2]?.url).toBe(CONVERSATIONS_PATH);
   expect(rosterRows(queryClient)).toEqual([]);
   // A search that found it must not offer it again either, nor the Bots panel under its Bot; and
-  // the Bots list, whose lastConversationAt orders that panel, is read again.
+  // the Bots list, whose lastConversationAt orders that panel, is read again. What counted the
+  // questions put down with it is read again too: the inbox, the badge and the tasks.
   expect(invalidated).toEqual([
     { queryKey: ["channels", "search"] },
     { queryKey: ["channels", "bot"] },
     { queryKey: ["agents", "list"] },
+    { queryKey: ["approvals"] },
+    { queryKey: ["bot-lifecycle", "attention"] },
+    { queryKey: ["tasks"] },
   ]);
+});
+
+test("deleting a conversation puts down the questions still waiting in it, and only those", async () => {
+  const seen = capturingFetch(204, undefined, [], [
+    { id: "question-1", channelId: "channel-1" },
+    { id: "question-2", channelId: "channel-1" },
+    { id: "question-3", channelId: "channel-2" },
+  ]);
+  const { queryClient } = invalidationRecorder();
+  const options = deleteChannelMutationOptions(queryClient);
+
+  await options.mutationFn?.("channel-1", mutationContext(queryClient));
+
+  // Each question the deleted conversation asked is dismissed, so none is left listing under
+  // Needs you with an Answer button into a conversation that no longer exists. The other
+  // conversation's question is still waiting, untouched.
+  const dismissed = seen.filter((request) => request.init?.method === "POST");
+  expect(dismissed.map((request) => request.url)).toEqual([
+    dismissPath("question-1"),
+    dismissPath("question-2"),
+  ]);
+  for (const request of dismissed)
+    expect(idempotencyKeyOf(request)).toBeTruthy();
+});
+
+test("a questions read that fails does not report the delete as failed", async () => {
+  globalThis.fetch = (async (url: unknown) => {
+    if (
+      new URL(String(url), "http://openbot.invalid").pathname ===
+      QUESTIONS_PATH
+    )
+      return new Response(JSON.stringify(problemBody(500, "It broke.")), {
+        status: 500,
+        headers: { "content-type": "application/problem+json" },
+      });
+    return new Response(null, { status: 204 });
+  }) as unknown as typeof fetch;
+  const { queryClient } = invalidationRecorder();
+  const options = deleteChannelMutationOptions(queryClient);
+
+  // The conversation is deleted; a question that could not be put down stays in the inbox,
+  // where it can still be dismissed, rather than the delete reading as refused.
+  await expect(
+    options.mutationFn?.("channel-1", mutationContext(queryClient)),
+  ).resolves.toBeUndefined();
 });
 
 test("a refused delete surfaces the server's sentence", async () => {

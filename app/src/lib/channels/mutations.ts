@@ -14,10 +14,12 @@ import {
   updateConversation,
 } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { approvalKeys, dismissQuestionsWaitingIn } from "@/lib/approvals";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
 import { settingsKeys } from "@/lib/settings/queries";
+import { taskKeys } from "@/lib/tasks/queries";
 import { noteBusyHere } from "./held-busy";
 import {
   type AgentChannel,
@@ -377,11 +379,15 @@ export function deleteChannelMutationOptions(
         discardFailedStart ? { discardFailedStart: true } : undefined,
         { fallback: "Couldn't delete this conversation." },
       );
+      // The questions still waiting in it go down with it: left waiting, each keeps listing
+      // under Needs you with an Answer button into a conversation that no longer exists.
+      await dismissQuestionsWaitingIn(channelId);
     },
-    // The roster, its searches and the Bots panel's lists only. The open channel's detail query would refetch into the
+    // The roster, its searches and the Bots panel's lists. The open channel's detail query would refetch into the
     // fresh 404 and flash an error before the navigate-home lands; left alone, it keeps its cache
     // and the navigation happens with nothing to complain about. The Bots list too: its
-    // `lastConversationAt` orders the Bots panel and may have been this conversation's.
+    // `lastConversationAt` orders the Bots panel and may have been this conversation's. And what
+    // counted the questions put down with it: the inbox, the badge and the tasks.
     onSuccess: (_done, channelId) => {
       patchRows(queryClient, channelId, null);
       inBackground(
@@ -389,6 +395,9 @@ export function deleteChannelMutationOptions(
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
         queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
         queryClient.invalidateQueries({ queryKey: agentKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: approvalKeys.all }),
+        queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
+        queryClient.invalidateQueries({ queryKey: taskKeys.all }),
       );
     },
   });
