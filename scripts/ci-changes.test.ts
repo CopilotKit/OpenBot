@@ -2009,8 +2009,8 @@ describe("main's run of a push", () => {
 /*
  * REGRESSION (1.2.16, 2026-12-11). The release policy was checked only when publishing, so the
  * starting database #3463 wrote (0242) first failed at 1.2.16's publish. A pull request that changes
- * the policy, or anything its check reads, now runs the check, in `format, lint, types`, which
- * `verify` requires.
+ * the policy, or anything its check reads, now runs the check, in `API spec`, which `verify`
+ * requires.
  */
 describe("the release policy check", () => {
   const ci = Bun.YAML.parse(
@@ -2039,7 +2039,7 @@ describe("the release policy check", () => {
         "ci",
         PR,
         deps({
-          passed: { m0: ["format, lint, types"] },
+          passed: { m0: ["API spec"] },
           changes: { m0: [path] },
         }),
       );
@@ -2055,7 +2055,7 @@ describe("the release policy check", () => {
       "ci",
       PR,
       deps({
-        passed: { m0: ["format, lint, types"] },
+        passed: { m0: ["API spec"] },
         changes: { m0: ["app/src/lib/marks.ts"] },
       }),
     );
@@ -2068,41 +2068,22 @@ describe("the release policy check", () => {
     ).toMatchObject({ release_policy: true });
   });
 
-  test("ci.yml: the check runs in a job verify requires, follows the decision, and checks before publishing", () => {
-    const job = ci.jobs.static;
-    expect(job?.name).toBe("format, lint, types");
-    expect(ci.jobs.verify?.needs).toContain("static");
+  test("ci.yml: the check runs in a job verify requires, whenever the plan decides it, and checks before publishing", () => {
+    const job = ci.jobs.api;
+    expect(job?.name).toBe("API spec");
+    expect(ci.jobs.verify?.needs).toContain("api");
     expect(ci.jobs.changes?.outputs?.release_policy).toContain(
       "steps.decide.outputs.release_policy",
     );
+    const gate = "needs.changes.outputs.release_policy == 'true'";
+    // The job runs whenever the plan decides to check the policy, even when the spec is unchanged.
+    expect(job?.if?.split(" || ")).toContain(gate);
     const check = job?.steps?.find((step) =>
       step.run?.includes(
         "bun scripts/release-manifest.ts --validate-policy --before-publish",
       ),
     );
-    expect(check?.if).toBe("needs.changes.outputs.release_policy == 'true'");
-  });
-
-  test("the plan never decides to check the policy where its job does not run", () => {
-    for (const [changes, pr] of [
-      [["release-policy.json"], PR],
-      [["backend-images.env"], PR],
-      [[], undefined],
-    ] as const) {
-      const decision = decide(
-        "ci",
-        pr,
-        deps({
-          passed: { m0: ["format, lint, types"] },
-          changes: { m0: [...changes] },
-        }),
-      );
-      if (decision.run.release_policy)
-        expect({ changes, static: decision.run.static }).toEqual({
-          changes,
-          static: true,
-        });
-    }
+    expect(check?.if).toBe(gate);
   });
 });
 

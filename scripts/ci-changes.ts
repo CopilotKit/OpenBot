@@ -337,9 +337,9 @@ export const CI_RULES: Rule[] = [
     // the publish. Everything that check reads: the policy and its schema, the script, the backend
     // tag whose release files it reads, and how those are fetched and verified.
     output: "release_policy",
-    // Steps of `format, lint, types` (ci.yml), which runs whenever any of these change: no job of
-    // their own, with a pull request's job count at its budget.
-    checks: ["format, lint, types"],
+    // Steps of `API spec` (ci.yml), which runs whenever this does: no job of their own, with a pull
+    // request's job count at its budget.
+    checks: ["API spec"],
     reads: (path) => RELEASE_POLICY_INPUTS(path) || ciInputs(path),
   },
 ];

@@ -196,66 +196,6 @@ jobs:
       # everything the app of the published launcherApi gives it. See scripts/check-launcher-inputs.ts.
       - name: Every recorded Desktop launch still starts this release's server
         run: bun scripts/check-launcher-inputs.ts
-      # release-policy.json, held to the databases the releases it upgrades from really left, on the
-      # pull request that writes it rather than only at publish: 1.2.16's publish refused a starting
-      # database (0242) its policy PR (#3463) had named and nothing had checked. The plan runs these
-      # steps (`release_policy`, scripts/ci-changes.ts) when the policy, the script that checks it or
-      # the backend tag changes, on a release PR, and on every push to main. When the backend tag is
-      # this release's own and its OpenBot images have published their release files, the database
-      # it migrates to and its downtime are checked too; until then publishing checks those
-      # (scripts/release-manifest.ts --before-publish). Steps here rather than a job of their own:
-      # a pull request's job count is at its budget (.github/ci-budgets.json).
-      #
-      # Each starting release's tag, without file contents: its tree says whether it carries
-      # migrations, and the release manifest it attached says which database it left.
-      - name: Fetch the release tags
-        if: needs.changes.outputs.release_policy == 'true'
-        run: bash scripts/retry.sh git fetch --no-tags --depth=1 --filter=blob:none origin '+refs/tags/v*:refs/tags/v*'
-      # As publishing does: every download the cosign installer makes is retried on any error.
-      - name: Retry the cosign installer's downloads on any error
-        if: needs.changes.outputs.release_policy == 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/cosign-curl"
-          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
-      - if: needs.changes.outputs.release_policy == 'true'
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        env:
-          CURL_HOME: ${{ runner.temp }}/cosign-curl
-        with:
-          cosign-release: v2.6.5
-      # Only once backend-images.env pins the release the policy describes (the release PR) are its
-      # images' release files this release's. Not there yet is said, and publishing checks them.
-      - name: Fetch this release's published release files, once its images are out
-        if: needs.changes.outputs.release_policy == 'true'
-        run: |
-          set -euo pipefail
-          tag="$(sed -n 's/^OPENBOT_BACKEND_TAG=//p' backend-images.env | tail -1)"
-          version="$(jq -r .version release-policy.json)"
-          if [ "$tag" != "$version" ]; then
-            echo "backend-images.env runs '$tag', not $version: its database is checked when $version is published."
-          elif ! scripts/release-files.sh "$tag" "$RUNNER_TEMP/release-files"; then
-            rm -rf "$RUNNER_TEMP/release-files"
-            echo "::warning title=Release policy::The OpenBot images of $version have published no release files yet, so its database and downtime are checked when it is published."
-          fi
-      - name: Fetch the release manifests of the releases this one upgrades from
-        if: needs.changes.outputs.release_policy == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/release-manifests"
-          while IFS= read -r version; do
-            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
-              --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
-              || echo "$version attached no release manifest."
-          done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
-      - name: The release policy matches the databases its releases left
-        if: needs.changes.outputs.release_policy == 'true'
-        env:
-          OPENBOT_RELEASE_FILES: ${{ runner.temp }}/release-files
-          OPENBOT_RELEASE_MANIFESTS: ${{ runner.temp }}/release-manifests
-        run: VERSION="$(jq -r .version release-policy.json)" bun scripts/release-manifest.ts --validate-policy --before-publish
-      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
@@ -291,7 +231,7 @@ jobs:
   api:
     name: API spec
     needs: changes
-    if: needs.changes.outputs.api == 'true'
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.release_policy == 'true'
     # 4 Depot cores: about 1.7 minutes on 4 or 16, so 16 cores buy nothing (scripts/ci-runners.test.ts).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 10 # usually about a minute
@@ -455,6 +395,67 @@ jobs:
           fi
           git show FETCH_HEAD:api/asyncapi.yaml > "$RUNNER_TEMP/base-asyncapi.yaml"
           bun run api:live:diff "$RUNNER_TEMP/base-asyncapi.yaml" api/asyncapi.yaml
+      # release-policy.json, held to the databases the releases it upgrades from really left, on the
+      # pull request that writes it rather than only at publish: 1.2.16's publish refused a starting
+      # database (0242) its policy PR (#3463) had named and nothing had checked. The plan runs these
+      # steps (`release_policy`, scripts/ci-changes.ts) when the policy, the script that checks it or
+      # the backend tag changes, on a release PR, and on every push to main. When the backend tag is
+      # this release's own and its OpenBot images have published their release files, the database
+      # it migrates to and its downtime are checked too; until then publishing checks those
+      # (scripts/release-manifest.ts --before-publish). Steps of this job rather than a job of their
+      # own, since a pull request's job count is at its budget (.github/ci-budgets.json), and not of
+      # `format, lint, types`, whose steps scripts/integrate-upstream.ts runs as they are, unconditioned.
+      #
+      # Each starting release's tag, without file contents: its tree says whether it carries
+      # migrations, and the release manifest it attached says which database it left.
+      - name: Fetch the release tags
+        if: needs.changes.outputs.release_policy == 'true'
+        run: bash scripts/retry.sh git fetch --no-tags --depth=1 --filter=blob:none origin '+refs/tags/v*:refs/tags/v*'
+      # As publishing does: every download the cosign installer makes is retried on any error.
+      - name: Retry the cosign installer's downloads on any error
+        if: needs.changes.outputs.release_policy == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
+      - if: needs.changes.outputs.release_policy == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
+        with:
+          cosign-release: v2.6.5
+      # Only once backend-images.env pins the release the policy describes (the release PR) are its
+      # images' release files this release's. Not there yet is said, and publishing checks them.
+      - name: Fetch this release's published release files, once its images are out
+        if: needs.changes.outputs.release_policy == 'true'
+        run: |
+          set -euo pipefail
+          tag="$(sed -n 's/^OPENBOT_BACKEND_TAG=//p' backend-images.env | tail -1)"
+          version="$(jq -r .version release-policy.json)"
+          if [ "$tag" != "$version" ]; then
+            echo "backend-images.env runs '$tag', not $version: its database is checked when $version is published."
+          elif ! scripts/release-files.sh "$tag" "$RUNNER_TEMP/release-files"; then
+            rm -rf "$RUNNER_TEMP/release-files"
+            echo "::warning title=Release policy::The OpenBot images of $version have published no release files yet, so its database and downtime are checked when it is published."
+          fi
+      - name: Fetch the release manifests of the releases this one upgrades from
+        if: needs.changes.outputs.release_policy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-manifests"
+          while IFS= read -r version; do
+            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
+              --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
+              || echo "$version attached no release manifest."
+          done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
+      - name: The release policy matches the databases its releases left
+        if: needs.changes.outputs.release_policy == 'true'
+        env:
+          OPENBOT_RELEASE_FILES: ${{ runner.temp }}/release-files
+          OPENBOT_RELEASE_MANIFESTS: ${{ runner.temp }}/release-manifests
+        run: VERSION="$(jq -r .version release-policy.json)" bun scripts/release-manifest.ts --validate-policy --before-publish
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
