@@ -81,7 +81,10 @@ function StripRow() {
   return (
     <div className="flex w-full shrink-0 flex-col items-center gap-1 px-0.5 py-1">
       <Skeleton className={cn("size-9 rounded-lg", BAR)} />
-      <Skeleton className={cn("h-3 w-8", BAR)} />
+      {/* One line of the name's own type, `text-xs leading-tight`, with the bar in it. */}
+      <div className="flex h-[1.25em] items-center text-xs">
+        <Skeleton className={cn("h-3 w-8", BAR)} />
+      </div>
     </div>
   );
 }

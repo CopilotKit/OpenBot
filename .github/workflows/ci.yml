@@ -1082,6 +1082,7 @@ jobs:
             app/tests/stopped-command-layout.test.tsx
             app/tests/stopped-turn-dismiss-browser.test.tsx
             app/tests/stopped-turn-return-browser.test.tsx
+            app/tests/strip-labels-browser.test.tsx
             app/tests/strip-version-layout.test.tsx
             app/tests/subtask-endings-layout.test.tsx
             app/tests/tab-back.test.tsx
