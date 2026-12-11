@@ -55,7 +55,7 @@ test("the publish workflow hands the Latest decision to both signing runs", () =
     "Start signing the Windows build",
   ]) {
     const step = steps?.find((candidate) => candidate.name === name);
-    expect(step?.run).toContain('-f make-latest="$BECOMES_LATEST"');
+    expect(step?.run).toContain('-f "inputs[make-latest]=$BECOMES_LATEST"');
     expect(step?.env?.BECOMES_LATEST).toBe(
       expression("needs.verify.outputs.becomes_latest"),
     );
