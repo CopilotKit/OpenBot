@@ -19,9 +19,7 @@ import { join } from "node:path";
  * (schedule-clock-layout.test.tsx's midday, late evening and just after midnight).
  *
  * THE ALLOW-LIST is what was on main when this landed, checked both ways: a new test on the real
- * clock fails, and so does a listed one that has since been pinned, so the list only shrinks. The
- * nightly Date bomb (.github/workflows/date-bomb.yml) moves the clock to another hour each night,
- * which finds the listed ones that break at some hour before CI meets that hour.
+ * clock fails, and so does a listed one that has since been pinned, so the list only shrinks.
  */
 const TESTS = import.meta.dir;
 
