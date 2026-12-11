@@ -67,15 +67,54 @@ jobs:
           echo "Upgrading from (window): $releases"
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
 
-  upgrade:
-    name: upgrade from ${{ matrix.release }}
-    needs: legs
-    # `legs` is skipped on a pull request, so this runs unless the run was cancelled.
+  # Whether the pull request is a draft now, not when the run's event fired (scripts/ci-changes.ts,
+  # liveDraft): marking it ready while this run is on keeps the run, which then upgrades
+  # (scripts/workflow-live-draft.test.ts). A standard runner, a few seconds, pull requests only.
+  draft:
+    name: still a draft
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 5 # usually under half a minute
     permissions:
       contents: read
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
       actions: write
-    if: ${{ !cancelled() && !github.event.pull_request.draft && (github.event_name == 'pull_request' || (needs.legs.result == 'success' && needs.legs.outputs.releases != '[]')) }}
+      # To read whether the pull request is still a draft (scripts/ci-changes.ts, liveDraft).
+      pull-requests: read
+    outputs:
+      draft: ${{ steps.draft.outputs.draft }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A run that starts after the pull request's head already failed elsewhere stops here
+      # (.github/actions/stop-on-failure).
+      - uses: $/.github/actions/stop-on-failure
+        with:
+          at: start
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/ci-changes.ts draft
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
+
+  upgrade:
+    name: upgrade from ${{ matrix.release }}
+    needs: [legs, draft]
+    # `legs` is skipped on a pull request and `draft` on any other run, so this runs unless the run
+    # was cancelled.
+    permissions:
+      contents: read
+      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
+      actions: write
+    if: ${{ !cancelled() && needs.draft.outputs.draft != 'true' && (github.event_name == 'pull_request' || (needs.legs.result == 'success' && needs.legs.outputs.releases != '[]')) }}
     # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
     # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
     runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
