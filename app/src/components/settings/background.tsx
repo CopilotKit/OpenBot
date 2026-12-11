@@ -33,6 +33,7 @@ export function SettingsItemBackground({
       {...props}
     >
       <svg
+        aria-hidden="true"
         className="absolute inset-0 size-full"
         viewBox="0 0 309 160"
         preserveAspectRatio="none"
