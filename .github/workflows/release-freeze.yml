@@ -1,0 +1,71 @@
+name: Release freeze
+
+# Switches the release freeze (scripts/release-freeze.ts): from a stable release's cut until it is
+# Latest, main here and in the repositories released with this one takes only that release's own
+# pull requests. The marker is the branch release-freeze/<version> in this repository.
+#
+# - Create release PR dispatches `on` with the version, once it has opened a stable release's PR.
+# - Making the release Latest dispatches `sync` (scripts/release-make-latest.sh), which lifts the
+#   freeze once that version, or a newer one, is Latest. The schedule does the same for a release a
+#   person marks Latest by hand, and runs each pull request's check again where the freeze changed
+#   its answer.
+# - Run it by hand to force the freeze `on` or `off`: the break-glass.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: on (with version), off, sync, sweep or status
+        required: true
+        type: choice
+        options: [on, off, sync, sweep, status]
+      version:
+        description: For `on`, the stable release being cut, such as v1.2.17
+        required: false
+        type: string
+        default: ""
+  schedule:
+    - cron: "*/15 * * * *"
+
+permissions: {}
+
+# Switched one run at a time, and never cancelled halfway.
+concurrency:
+  group: release-freeze
+  cancel-in-progress: false
+
+jobs:
+  freeze:
+    name: release freeze
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # a few API calls, and one per check to run again
+    permissions:
+      # To make and delete the marker branch, at main's tip.
+      contents: write
+      # To run a pull request's check again.
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release-freeze.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      - name: Hold main for the release, or let it go
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ inputs.action }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = schedule ]; then
+            bun scripts/release-freeze.ts sync
+          elif [ "$ACTION" = on ]; then
+            bun scripts/release-freeze.ts on "$VERSION"
+          else
+            bun scripts/release-freeze.ts "$ACTION"
+          fi

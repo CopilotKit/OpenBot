@@ -1826,7 +1826,7 @@ jobs:
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
       # as cancelled (.github/actions/stop-on-failure), so the results above do not say which.
       actions: read
-      # To read the release PR a pull request sits behind (the release freeze below).
+      # To read the release PR a pull request sits behind (the wait for its tag, below).
       pull-requests: read
     steps:
       - name: Require every check
@@ -1898,11 +1898,13 @@ jobs:
                 echo "::error::A required check reported $result"; exit 1 ;;
             esac
           done
-      # The release freeze. A release's refs are created when its PR merges, by Publish release's
-      # `release refs`, and GitHub refuses them to the workflow's token once main's
-      # .github/workflows differ from the release commit's. So a pull request that changes a
-      # workflow, while main's tip is a release not yet tagged, waits here until it is; any other
-      # passes at once (scripts/release-refs.ts freeze). Read against main's tip now, not the pull
+      # The wait for a release's tag. Not the release freeze, which holds main from a release's cut
+      # until it is Latest (.github/workflows/release-freeze.yml); this covers what may still merge
+      # then, a release's own pull requests, and a run without the freeze set up. A release's refs
+      # are created when its PR merges, by Publish release's `release refs`, and GitHub refuses
+      # them to the workflow's token once main's .github/workflows differ from the release
+      # commit's. So a pull request that changes a workflow, while main's tip is a release not yet
+      # tagged, waits here until it is; any other passes at once (scripts/release-refs.ts freeze). Read against main's tip now, not the pull
       # request's base commit, so a release that merged after the push still counts.
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
