@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getReplaceBotGrantResponseMock } from "@/lib/api/generated/bot-grants/bot-grants.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
@@ -62,6 +68,9 @@ import {
 import { test } from "./renderer-crash";
 import { ROUTINES_PATH, routineRunsPath } from "./schedules-api";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * A press answers in the frame it was made in, and the work goes on behind it: a Bot's key for
