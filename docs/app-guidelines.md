@@ -411,9 +411,9 @@ changes, for every screen at once, in a change agreed first.
    rows apart: an app's mark, a file's kind, an avatar. The same tile stands beside the title of
    a page about one thing (`ItemMedia variant="tile"`, a template's page). A list that only tells,
    where no row opens or changes anything (the skills a template brings), is lines to read, with
-   no cards. A list with nothing in it is the same card with no fill (`PageEmpty`): the hairline
-   where the rows will be, the kind's icon on the tile, what is missing as its name, how the first
-   one arrives as its line, and the button that adds it at the end. A section's title heads its cards
+   no cards. A list with nothing in it is the row without its card (`PageEmpty`): no fill and no
+   hairline, the kind's icon on the tile at the column's edge, what is missing as its name, how the
+   first one arrives as its line, and the button that adds it at the end. A section's title heads its cards
    (`PageSection`: `text-base`, semibold, `foreground`), 12px above them, with a count after it
    when it has one (`count`); sections are 36px apart. A page or a section says what it is for in
    one short sentence, 4px under its title. A longer explanation goes behind "Learn more"

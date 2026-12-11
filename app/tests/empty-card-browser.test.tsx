@@ -26,8 +26,8 @@ import { test } from "./renderer-crash";
  * for an admin with no phones, no deliveries and no way out of OpenBot set up yet (so the empty
  * list offers how to set them up), in a real browser, light and dark.
  *
- * - It is the row's card with no fill: the hairline and the card's corner, 20px in, the page
- *   showing through, and no pattern behind it.
+ * - It is the row without its card: no fill, no hairline, its tile at the column's edge, the
+ *   page showing through, and no pattern behind it.
  * - Its icon is on the row's 44px tile, its title is a row's 16px semibold name, its line 12px.
  * - Its button sits at the row's end, in the row's middle, as a row keeps its control.
  *
@@ -142,15 +142,14 @@ const emptyCard = (page: Page, title: string) =>
     })
     .first();
 
-describe.skipIf(!asked)("an empty list is a row-shaped card", () => {
+describe.skipIf(!asked)("an empty list is a row with no card", () => {
   for (const engine of engines)
     for (const theme of THEMES)
-      test(`Settings → Notifications: no phones is an outlined card with the row's tile and words, in ${engine}, ${theme}`, async () => {
+      test(`Settings → Notifications: no phones is the row's tile and words with no card around them, in ${engine}, ${theme}`, async () => {
         const page = await open(engine, theme);
         try {
           const devices = emptyCard(page, "No devices yet");
           expect(await devices.getAttribute("data-variant")).toBe("card");
-          const border = await token(page, "border");
           const secondary = await token(page, "secondary");
 
           const look = await devices.evaluate((element) => {
@@ -167,9 +166,7 @@ describe.skipIf(!asked)("an empty list is a row-shaped card", () => {
             const name = title.getBoundingClientRect();
             return {
               fill: style.backgroundColor,
-              edge: style.borderTopColor,
               edgeWidth: style.borderTopWidth,
-              corner: style.borderTopLeftRadius,
               inset: [style.paddingTop, style.paddingLeft],
               pattern: element.querySelector(".empty-pattern") !== null,
               tile: [
@@ -177,7 +174,7 @@ describe.skipIf(!asked)("an empty list is a row-shaped card", () => {
                 Math.round(mark.height),
                 getComputedStyle(tile).backgroundColor,
               ],
-              // The words start 12px after the tile, at the card's left, not centered in it.
+              // The words start 12px after the tile, at the column's left, not centered in it.
               wordsAfterTile: Math.round(name.left - mark.right),
               tileFromEdge: Math.round(mark.left - box.left),
               title: [
@@ -189,14 +186,12 @@ describe.skipIf(!asked)("an empty list is a row-shaped card", () => {
           });
           expect(look).toEqual({
             fill: "rgba(0, 0, 0, 0)",
-            edge: border,
-            edgeWidth: "1px",
-            corner: "12px",
-            inset: ["20px", "20px"],
+            edgeWidth: "0px",
+            inset: ["0px", "0px"],
             pattern: false,
             tile: [44, 44, secondary],
             wordsAfterTile: 12,
-            tileFromEdge: 21,
+            tileFromEdge: 0,
             title: ["16px", "600"],
             line: "12px",
           });
@@ -215,7 +210,7 @@ describe.skipIf(!asked)("an empty list is a row-shaped card", () => {
               ),
             };
           });
-          expect(placed.fromEnd).toBe(21);
+          expect(placed.fromEnd).toBe(0);
           expect(placed.offMiddle).toBeLessThan(1);
         } finally {
           await page.close();
