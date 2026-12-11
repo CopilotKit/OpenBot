@@ -175,10 +175,13 @@ function RecordedBriefCard({
   return (
     <Frame briefId={briefId} state="recorded">
       <Header />
+      {/* The read of the day folds to fit the chat, as the posted brief's does (`ChatFold`). */}
       {summary.trim() ? (
-        <p className="whitespace-pre-wrap px-4 pb-3.5 text-sm [overflow-wrap:anywhere]">
-          {summary.trim()}
-        </p>
+        <ChatFold controlsClassName="px-4 pb-2">
+          <p className="whitespace-pre-wrap px-4 pb-3.5 text-sm [overflow-wrap:anywhere]">
+            {summary.trim()}
+          </p>
+        </ChatFold>
       ) : null}
       <dl className="flex flex-col border-border border-t">
         {parts.map((part, index) => (
