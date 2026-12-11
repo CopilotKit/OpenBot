@@ -349,7 +349,7 @@ async function botChoicesOpen(page: Page): Promise<boolean> {
 
 const CALM = { red: false, boxedInRed: false, redIcon: false };
 
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the chat and the audit log's filters while the organization is moved or out of reach",
   () => {
     for (const engine of engines)
@@ -633,7 +633,7 @@ describe.skipIf(!asked)(
  * stayed too. It goes once the organization answers again (lib/held-ends.ts), and the words sent stay
  * in the box to send again. The Bots panel said it under every Bot; it says it once.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "once the organization answers again after a move",
   () => {
     /** Northwind held until `release()`, telling a client to ask again in 2 seconds. */

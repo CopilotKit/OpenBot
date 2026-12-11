@@ -101,7 +101,7 @@ test("every layout case is in one of the layout files, once", () => {
 
 /* ------------------------------------------------------------------------------------- The flows */
 
-describe.skipIf(!asked)("artifacts in a conversation", () => {
+describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
   test("a card opens its version in the panel; step, compare and restore", async () => {
     const { page } = await open({
       entry: "conversation",
@@ -508,7 +508,7 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
   }, 60_000);
 });
 
-describe.skipIf(!asked)("the Artifacts page and full screen", () => {
+describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
   test("lists, narrows, opens full page, pins", async () => {
     const { page } = await open({
       entry: "app",
@@ -1061,7 +1061,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
   }, 90_000);
 });
 
-describe.skipIf(!asked)("the artifacts host", () => {
+describe.concurrent.skipIf(!asked)("the artifacts host", () => {
   test("a public link shows the artifact, labelled as made by a Bot, and nothing else", async () => {
     const { page } = await open({
       entry: "app",
@@ -1255,7 +1255,7 @@ describe.skipIf(!asked)("the artifacts host", () => {
   }, 60_000);
 });
 
-describe.skipIf(!asked)("glimpses show every kind as itself", () => {
+describe.concurrent.skipIf(!asked)("glimpses show every kind as itself", () => {
   test("a page's card shows its picture; one still being made runs the page in its sandbox until the picture comes; no card is a placeholder", async () => {
     const { page } = await open({
       entry: "conversation",

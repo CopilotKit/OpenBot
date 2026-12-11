@@ -2,6 +2,10 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { CAPABILITIES_HEADER } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER } from "@openbot/shared/client-version";
+import {
+  deviceTimeZone,
+  TIME_ZONE_HEADER,
+} from "@openbot/shared/person-time-zone";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -498,10 +502,11 @@ test("in OpenBot Desktop, coming back finishes a held consent in the background,
         credentials: "same-origin",
         // Followed, to read where the verifier sends the window, and whether it held anything.
         redirect: "follow",
-        // Naming this app, and what it understands, as every request to OpenBot does.
+        // Naming this app, what it understands and the device's zone, as every request to OpenBot does.
         headers: {
           [CLIENT_HEADER]: CLIENT_NAME,
           [CAPABILITIES_HEADER]: CAPABILITIES,
+          [TIME_ZONE_HEADER]: deviceTimeZone() as string,
         },
       },
     ]);

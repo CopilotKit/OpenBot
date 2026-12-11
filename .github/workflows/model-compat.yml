@@ -86,6 +86,18 @@ jobs:
       matrix:
         harness: ${{ fromJSON(needs.harnesses.outputs.images) }}
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY
+          optional: |
+            XAI_API_KEY: not set yet, so xAI is reported as skipped
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -120,6 +132,18 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY
+          optional: |
+            XAI_API_KEY: not set yet, so xAI is reported as skipped
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -245,10 +269,11 @@ jobs:
     if: always() && needs.harnesses.result == 'success'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key, which pushes and opens the refresh. Only the jobs
+    # that open a bot's pull request name this environment (scripts/bot-prs.test.ts).
+    environment: ci-app
     permissions:
-      contents: write # push the one refresh branch
-      pull-requests: write # open or update its pull request
-      actions: write # start its required checks (scripts/bot-pr-checks.ts)
+      contents: read
     outputs:
       changed: ${{ steps.lock.outputs.changed }}
       pr: ${{ steps.pr.outputs.url }}
@@ -256,6 +281,13 @@ jobs:
       BRANCH: model-lock/refresh
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: CI_APP_PRIVATE_KEY
+        env:
+          CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -299,22 +331,22 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
             { echo "## Model lock changes"; echo; cat "$RUNNER_TEMP/lock-changes.md"; } >> "$GITHUB_STEP_SUMMARY"
           fi
-      # GITHUB_TOKEN's pull requests get CI runs that wait for a maintainer to approve them. A
-      # GitHub App installation token, when one is configured, has no such limit.
-      - id: app-token
-        if: steps.lock.outputs.changed == 'true' && vars.OPENBOT_UPGRADE_APP_CLIENT_ID != ''
+      # Pushed and opened with the CI App's token: a push or pull request GITHUB_TOKEN makes starts
+      # no workflow (its runs wait for approval instead), and a dispatched run never counts for
+      # main's rules, so the refresh sat with no checks. An App token's push starts them.
+      - id: ci-app
+        if: steps.lock.outputs.changed == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ vars.OPENBOT_UPGRADE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.OPENBOT_UPGRADE_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
       - name: Open or update the refresh pull request
         id: pr
         if: steps.lock.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
-          TOKEN_KIND: ${{ steps.app-token.outputs.token && 'app' || 'github-token' }}
+          GH_TOKEN: ${{ steps.ci-app.outputs.token }}
           # Credentials for this one push, through gh, and no hook can run.
           GIT_CONFIG_COUNT: "3"
           GIT_CONFIG_KEY_0: credential.helper
@@ -337,10 +369,6 @@ jobs:
             cat "$RUNNER_TEMP/lock-changes.md"
             echo
             echo "From $RUN_URL. Every run that finds a change updates this pull request. See docs/releasing.md, \"Model lock\"."
-            if [ "$TOKEN_KIND" != app ]; then
-              echo
-              echo "Opened with \`GITHUB_TOKEN\`, whose pushes start no checks of their own: the refresh starts this pull request's required checks itself (scripts/bot-pr-checks.ts)."
-            fi
           } > "$body"
           number=$(bash scripts/gh.sh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq ".[0].number // empty")
           if [ -n "$number" ]; then
@@ -351,14 +379,6 @@ jobs:
           fi
           url=$(bash scripts/gh.sh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json url --jq ".[0].url // empty")
           echo "url=$url" >> "$GITHUB_OUTPUT"
-      # A push with GITHUB_TOKEN starts no pull_request run (its runs wait for approval instead), so
-      # the refresh sat with no checks: the required ones are dispatched on its branch, every push.
-      - name: Start the pull request's required checks
-        if: steps.pr.outputs.url != '' && steps.app-token.outputs.token == ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ steps.pr.outputs.url }}
-        run: bun scripts/bot-pr-checks.ts "$PR_URL"
 
   # One line to #staging-alerts, only for what needs a person (see the top of this file).
   alert:
@@ -374,6 +394,13 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: STAGING_ALERTS_SLACK_WEBHOOK
+        env:
+          STAGING_ALERTS_SLACK_WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK != '' }}
       - name: "Post to #staging-alerts"
         env:
           WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK }}

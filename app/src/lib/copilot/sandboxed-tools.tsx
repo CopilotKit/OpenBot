@@ -171,6 +171,7 @@ export function makeSandboxedRender(
   component: PublishedPlayground,
   store: GrantStore,
 ) {
+  // biome-ignore lint/correctness/noComponentHookFactories: made once per published component and handed to the SDK as the card's type.
   return function SandboxedRender(props: {
     args?: Record<string, unknown>;
     result?: string;

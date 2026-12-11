@@ -91,7 +91,7 @@ async function bundle(): Promise<Build> {
       minify: false,
       target: "esnext",
       modulePreload: { polyfill: false },
-      rollupOptions: {
+      rolldownOptions: {
         input: join(import.meta.dir, "chunk-recovery.fixture.tsx"),
         output: {
           entryFileNames: "[name]-[hash].js",
