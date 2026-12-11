@@ -187,10 +187,20 @@ describe("ci.yml's cross-browser shards", () => {
       expect(long).toEqual([]);
     });
 
-  test("every file long by design is in the list and still long", () => {
-    // A file that is no longer long leaves the list, so the list never hides a new long one.
+  test("every file long by design runs in a job of its own, not a shard, and is still long", () => {
+    // In a shard, the memory soak set that shard's length on its own, a minute and more past the
+    // rest. A file that is no longer long leaves LONG_BY_DESIGN, so it never hides a new long one.
+    const soak =
+      (
+        Bun.YAML.parse(
+          readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+        ) as { jobs: Record<string, { steps?: Step[] }> }
+      ).jobs["app-browser-soak"]?.steps?.find((step) =>
+        step.run?.includes("files=("),
+      )?.run ?? "";
     for (const file of Object.keys(LONG_BY_DESIGN)) {
-      expect(list).toContain(file);
+      expect(list).not.toContain(file);
+      expect(soak).toContain(`\n  ${file}\n`);
       const longest = Math.max(
         ...ENGINES.map((engine) => recordMinutes(engine, ROOT).get(file) ?? 0),
       );
@@ -213,7 +223,7 @@ describe("ci.yml's cross-browser shards", () => {
     // longest job took 2.8 minutes, start to end. A prediction under what CI took would let a
     // shard cut pass here and run over its budget there.
     expect(
-      longestShardMinutes(list, recordMinutes("webkit", ROOT), WEBKIT_SHARDS),
+      longestShardMinutes(list, recordMinutes("webkit", ROOT), 6),
     ).toBeGreaterThanOrEqual(2.8);
   });
 
