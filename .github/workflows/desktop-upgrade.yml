@@ -36,7 +36,9 @@ permissions:
 
 concurrency:
   group: desktop-upgrade-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
+  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event.action != 'ready_for_review' }}
 
 jobs:
   # The window of releases, for the nightly and on-demand runs. A pull request has a single leg, the

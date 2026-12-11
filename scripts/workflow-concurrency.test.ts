@@ -317,6 +317,39 @@ describe("only full-ci starts a CI replacement; any other label preserves the ac
   });
 });
 
+/**
+ * FOUND ON CI (11 Dec 2026): marking a draft ready started a run that joined the same group and
+ * cancelled the run in progress on the same head, so its checks went red as cancelled and every one
+ * started over (15 such cancels in CI over a day, about 310 runner-minutes). Marking ready changes no
+ * code: the new run waits for the one in progress (one pending run per group, GitHub's default
+ * without cancel-in-progress), then `changes` skips what that run passed on this commit, and the
+ * jobs a draft leaves out read the pull request's draft state as it is now (scripts/ci-changes.ts,
+ * liveDraft). A newer push still cancels it (above).
+ */
+describe("marking a draft ready keeps the run in progress on the same head", () => {
+  const readied = pullRequestWorkflows.filter((file) =>
+    triggers(file).pull_request?.types?.includes("ready_for_review"),
+  );
+  test("CI is among them", () => expect(readied).toContain("ci.yml"));
+  test.each(readied)("%s", (file) => {
+    const opened = concurrency(
+      file,
+      pullRequest(file, 101, "same-head", { action: "opened" }),
+    );
+    const ready = concurrency(
+      file,
+      pullRequest(file, 101, "same-head", { action: "ready_for_review" }),
+    );
+    expect({
+      same: ready?.group === opened?.group,
+      cancel: ready?.cancel,
+    }).toEqual({
+      same: true,
+      cancel: false,
+    });
+  });
+});
+
 describe("a called workflow never cancels its caller's run, nor waits on its caller's group", () => {
   const calls = files.flatMap((caller) =>
     Object.values(workflow(caller).jobs ?? {}).flatMap((job) => {
