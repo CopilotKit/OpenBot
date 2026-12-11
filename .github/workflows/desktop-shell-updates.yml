@@ -80,7 +80,7 @@ jobs:
         run: bash scripts/check-runner-tools.sh bash git rustup rustc cargo 7z cygpath curl sha256sum cut mktemp uname
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
       - name: Rust stable
