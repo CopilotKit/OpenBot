@@ -492,7 +492,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: '22'
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       # OpenBot Mobile is an isolated npm package; adding it to Bun workspaces would change the
@@ -558,7 +558,7 @@ jobs:
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       # A browser test's default time (scripts/browser-test-timeout.ts).
-      TEST_TIMEOUT_MS: "15000"
+      TEST_TIMEOUT_MS: '15000'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -854,7 +854,7 @@ jobs:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
       # A browser test's default time, on every runner (scripts/browser-test-timeout.ts).
-      TEST_TIMEOUT_MS: "15000"
+      TEST_TIMEOUT_MS: '15000'
       # Six shards per engine; strategy.job-total counts all twelve engine/shard jobs.
       TEST_SHARD: ${{ matrix.shard }}/6
       BROWSER_ENGINE: ${{ matrix.engine == 'WebKit' && 'webkit' || 'chromium' }}
@@ -1179,7 +1179,7 @@ jobs:
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       # A browser test's default time (scripts/browser-test-timeout.ts).
-      TEST_TIMEOUT_MS: "15000"
+      TEST_TIMEOUT_MS: '15000'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1478,7 +1478,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: '22'
       - run: npm ci
         working-directory: agent-langgraph-ts
       - run: npm run typecheck
@@ -1919,28 +1919,7 @@ jobs:
     # minutes for the release's tag (below).
     timeout-minutes: 15
     if: always()
-    needs:
-      [
-        changes,
-        static,
-        api,
-        mobile,
-        app-browser,
-        app-browser-webkit,
-        app-browser-desktop,
-        test,
-        test-total,
-        changed-tests,
-        startup,
-        langgraph-ts,
-        python-harness,
-        python-harness-compose,
-        build,
-        component-list,
-        component-dockerfiles,
-        server,
-        budget,
-      ]
+    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
