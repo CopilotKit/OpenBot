@@ -294,6 +294,47 @@ test("an OpenBot that keeps no log offers no Developer tools, and is never asked
   expect(reads).toEqual([]);
 });
 
+test("the panel's top edge is a separator the keyboard moves, between a shortest and a tallest, and its height is kept for the person", async () => {
+  window.localStorage.clear();
+  const { dialog, user } = await openScreen();
+  await openDevTools(dialog, user);
+  const edge = () =>
+    dialog.getByRole("separator", { name: "Resize developer tools" });
+  const value = () => Number(edge().getAttribute("aria-valuenow"));
+  const shortest = Number(edge().getAttribute("aria-valuemin"));
+  const tallest = Number(edge().getAttribute("aria-valuemax"));
+  expect(shortest).toBeLessThan(value());
+  expect(value()).toBeLessThan(tallest);
+  const start = value();
+
+  edge().focus();
+  await user.keyboard("{ArrowUp}{ArrowUp}");
+  expect(value()).toBeGreaterThan(start);
+  const raised = value();
+  await user.keyboard("{End}");
+  expect(value()).toBe(tallest);
+  await user.keyboard("{ArrowUp}");
+  expect(value()).toBe(tallest);
+  await user.keyboard("{Home}");
+  expect(value()).toBe(shortest);
+  await user.keyboard("{ArrowDown}");
+  expect(value()).toBe(shortest);
+  for (let step = 0; step < 40 && value() < raised; step += 1)
+    await user.keyboard("{ArrowUp}");
+  expect(value()).toBe(raised);
+
+  // Closed and opened again, the panel comes back at the height the person left it.
+  const button = dialog.getByRole("button", { name: "Developer tools" });
+  await user.click(button);
+  expect(dialog.queryByRole("separator")).toBeNull();
+  await user.click(button);
+  await waitFor(() => expect(value()).toBe(raised));
+  // Kept under the person, so somebody else on this computer keeps their own.
+  expect(
+    Object.keys(window.localStorage).some((key) => key.endsWith(`:${ME}`)),
+  ).toBe(true);
+});
+
 test("the console reads the tab shown while the Bot drives, follows it from the last id, filters by level and clears the view only", async () => {
   const { dialog, user } = await openScreen();
   const panel = await openDevTools(dialog, user);

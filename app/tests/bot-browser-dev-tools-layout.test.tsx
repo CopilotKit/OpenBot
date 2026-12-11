@@ -493,6 +493,49 @@ describe.skipIf(!asked)("Developer tools in a Bot's browser", () => {
             expect(consoleAt.screen.height).toBeGreaterThanOrEqual(150);
             expect(consoleAt.overflowing).toBe(0);
 
+            // Its top edge dragged up: the panel grows, no taller than the window allows, and the window fits the Bot's
+            // page above it again.
+            const edge = panel.getByRole("separator", {
+              name: "Resize developer tools",
+            });
+            const grip = await edge.boundingBox();
+            if (!grip) throw new Error("the panel's edge isn't drawn");
+            const tallest = Number(await edge.getAttribute("aria-valuemax"));
+            await page.mouse.move(grip.x + grip.width / 2, grip.y + 1);
+            await page.mouse.down();
+            await page.mouse.move(grip.x + grip.width / 2, grip.y - 120, {
+              steps: 6,
+            });
+            await page.mouse.up();
+            await still(page);
+            await shot(page, "console-taller", engine, theme, window);
+            const tallerAt = await measured(page);
+            expect(tallerAt.panel.height).toBeGreaterThan(
+              consoleAt.panel.height + 60,
+            );
+            expect(tallerAt.panel.height).toBeLessThanOrEqual(tallest + 1);
+            expect(tallerAt.panel.bottom).toBeLessThanOrEqual(
+              tallerAt.window.height,
+            );
+            expect(tallerAt.screen.bottom).toBeLessThanOrEqual(
+              tallerAt.panel.top,
+            );
+            expect(Number(await edge.getAttribute("aria-valuenow"))).toBe(
+              tallerAt.panel.height,
+            );
+            // Back to where it was, for the pictures after this one.
+            await edge.focus();
+            await page.keyboard.press("Home");
+            for (
+              let step = 0;
+              step < 40 &&
+              Number(await edge.getAttribute("aria-valuenow")) <
+                consoleAt.panel.height;
+              step += 1
+            )
+              await page.keyboard.press("ArrowUp");
+            await still(page);
+
             await panel.getByRole("tab", { name: "Network" }).click();
             await panel
               .getByRole("table", { name: "Network requests" })
@@ -501,13 +544,56 @@ describe.skipIf(!asked)("Developer tools in a Bot's browser", () => {
             await shot(page, "network", engine, theme, window);
             expect((await measured(page)).overflowing).toBe(0);
 
-            await panel.getByRole("checkbox", { name: "Failed only" }).click();
+            // The failed request, fourth in the list: opened, its row goes to the top of the list, in sight above
+            // its detail, which runs longer than the panel.
             await panel
               .getByRole("button", { name: "/v1/reports/summary" })
               .click();
             await panel
               .getByRole("region", { name: "Response headers" })
               .waitFor();
+            await styled(page);
+            await shot(page, "failed-detail", engine, theme, window);
+            expect((await measured(page)).overflowing).toBe(0);
+            const opened = await page.evaluate(() => {
+              const row = document
+                .querySelector('button[aria-expanded="true"]')
+                ?.closest("tr");
+              const scroller = row?.closest('[data-slot="table-container"]');
+              const head = scroller?.querySelector("thead");
+              if (!row || !scroller || !head) return null;
+              const list = scroller.getBoundingClientRect();
+              const at = row.getBoundingClientRect();
+              const headings = [...head.querySelectorAll("th")].filter(
+                (cell) => cell.getBoundingClientRect().width > 0,
+              );
+              return {
+                // The headings reach the table's far side with the detail open: no columns made up by its span.
+                headingsEnd:
+                  headings.at(-1)?.getBoundingClientRect().right ?? 0,
+                tableEnd:
+                  scroller.querySelector("table")?.getBoundingClientRect()
+                    .right ?? 0,
+                top: at.top,
+                bottom: at.bottom,
+                listTop: list.top + head.getBoundingClientRect().height,
+                listBottom: list.bottom,
+                scrolled: scroller.scrollTop,
+              };
+            });
+            expect(opened).not.toBeNull();
+            if (opened) {
+              expect(opened.scrolled).toBeGreaterThan(0);
+              expect(
+                Math.abs(opened.headingsEnd - opened.tableEnd),
+              ).toBeLessThanOrEqual(1);
+              // At the top of the list, right under its headings.
+              expect(Math.abs(opened.top - opened.listTop)).toBeLessThanOrEqual(
+                2,
+              );
+              expect(opened.bottom).toBeLessThanOrEqual(opened.listBottom);
+            }
+            // Its body, asked for further down the detail.
             await panel
               .getByRole("button", { name: "Show response body" })
               .click();
@@ -515,18 +601,11 @@ describe.skipIf(!asked)("Developer tools in a Bot's browser", () => {
               .getByRole("region", { name: "Response body" })
               .waitFor();
             await styled(page);
-            // The detail opened under its row: scrolled into view as a person would.
-            await page.evaluate(() => {
-              const row = document
-                .querySelector('button[aria-expanded="true"]')
-                ?.closest("tr");
-              const scroller = row?.closest('[data-slot="table-container"]');
-              const head = scroller?.querySelector("thead");
-              if (row && scroller && head)
-                scroller.scrollTop = row.offsetTop - head.offsetHeight;
-            });
+            await shot(page, "failed-body", engine, theme, window);
+            expect((await measured(page)).overflowing).toBe(0);
+            await panel.getByRole("checkbox", { name: "Failed only" }).click();
             await still(page);
-            await shot(page, "failed-detail", engine, theme, window);
+            await shot(page, "failed-only", engine, theme, window);
             expect((await measured(page)).overflowing).toBe(0);
           } finally {
             await page.close();

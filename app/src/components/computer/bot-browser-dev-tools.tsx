@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   IconAlertOctagon,
@@ -44,6 +45,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import {
+  clampDevToolsHeight,
+  DEV_TOOLS_MIN_HEIGHT,
+  DEV_TOOLS_STEP,
+  devToolsMaxHeight,
+  keepDevToolsHeight,
+  storedDevToolsHeight,
+} from "@/lib/bot-browser/dev-tools-height";
 import {
   type BotBrowserConsoleMessage,
   type BotBrowserNetworkRequest,
@@ -92,8 +102,8 @@ export function DevToolsButton({
 
 /**
  * The panel under the Bot's screen: Console and Network for the tab shown (`tabId`), or a line saying nothing is open.
- * A fixed height: the window fits itself around it (`useFittedWidth` counts it with the bars), so the page shrinks to
- * make room rather than the panel covering it.
+ * As tall as the person drags its top edge (`HeightEdge`), kept for them; the window fits itself around it
+ * (`useFittedWidth` counts it with the bars), so the page shrinks to make room rather than the panel covering it.
  */
 export function DevToolsPanel({
   botId,
@@ -104,11 +114,27 @@ export function DevToolsPanel({
   tabId: string | undefined;
   onClose: () => void;
 }) {
+  const person = useQuery(currentUserQueryOptions()).data?.id;
+  const windowHeight = useWindowHeight();
+  const [dragged, setDragged] = useState<number | null>(null);
+  const height = clampDevToolsHeight(
+    dragged ?? storedDevToolsHeight(person),
+    windowHeight,
+  );
   return (
     <section
       aria-label="Developer tools"
-      className="relative z-20 flex h-64 shrink-0 flex-col border-border border-t bg-background"
+      className="relative z-20 flex shrink-0 flex-col bg-background"
+      style={{ height }}
     >
+      <HeightEdge
+        height={height}
+        max={devToolsMaxHeight(windowHeight)}
+        onChange={(next) => setDragged(clampDevToolsHeight(next, windowHeight))}
+        onDone={(next) =>
+          keepDevToolsHeight(person, clampDevToolsHeight(next, windowHeight))
+        }
+      />
       <Tabs className="min-h-0 flex-1 gap-0" defaultValue="console">
         <div className="flex items-center gap-2 border-border border-b px-2 py-1">
           <TabsList variant="line">
@@ -148,6 +174,105 @@ export function DevToolsPanel({
         </TabsContent>
       </Tabs>
     </section>
+  );
+}
+
+/** Tailwind's `max-sm`, the window under which the network list drops its Type and Size columns. */
+const SMALL_WINDOW = "(width < 40rem)";
+
+/** Whether the window is under `sm`, read again as it changes. */
+function useSmallWindow(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const query = window.matchMedia(SMALL_WINDOW);
+      query.addEventListener("change", changed);
+      return () => query.removeEventListener("change", changed);
+    },
+    () => window.matchMedia(SMALL_WINDOW).matches,
+    () => false,
+  );
+}
+
+/** The window's height, read again as it changes, which is what the panel's tallest is a share of. */
+function useWindowHeight(): number {
+  const [height, setHeight] = useState(() =>
+    typeof window === "undefined" ? 800 : window.innerHeight,
+  );
+  useEffect(() => {
+    const resized = () => setHeight(window.innerHeight);
+    window.addEventListener("resize", resized);
+    return () => window.removeEventListener("resize", resized);
+  }, []);
+  return height;
+}
+
+/**
+ * The panel's top edge, dragged to make it taller or shorter, as Chrome's docked DevTools and Cursor's panel are. A
+ * window splitter as WAI-ARIA has it (https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/): a separator the
+ * keyboard reaches, whose value is the panel's height, Up and Down to move it a step, Home and End for the shortest
+ * and the tallest. Drawn as the app's resizable handle is (`components/ui/resizable.tsx`): a hairline, a wider band to
+ * grab, the solid focus ring.
+ *
+ * Not that primitive itself: react-resizable-panels shares out a space of a fixed size between panels, and here the
+ * window has none. Its page keeps the Bot's screen's shape, and the window grows and shrinks around the page and the
+ * panel (`useFittedWidth`), so the panel's height is a length of its own.
+ */
+function HeightEdge({
+  height,
+  max,
+  onChange,
+  onDone,
+}: {
+  height: number;
+  max: number;
+  onChange: (height: number) => void;
+  onDone: (height: number) => void;
+}) {
+  const drag = useRef<{ y: number; height: number; last: number } | null>(null);
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a focusable separator is the window splitter pattern; <hr> takes no focus or value.
+    <div
+      aria-label="Resize developer tools"
+      aria-orientation="horizontal"
+      aria-valuemax={max}
+      aria-valuemin={DEV_TOOLS_MIN_HEIGHT}
+      aria-valuenow={height}
+      className="relative z-10 h-(--hairline) w-full shrink-0 cursor-row-resize touch-none bg-border outline-hidden after:absolute after:inset-x-0 after:top-1/2 after:h-2 after:-translate-y-1/2 focus-visible:ring-3 focus-visible:ring-ring"
+      data-slot="resizable-handle"
+      onKeyDown={(event) => {
+        const next = {
+          ArrowUp: height + DEV_TOOLS_STEP,
+          ArrowDown: height - DEV_TOOLS_STEP,
+          Home: DEV_TOOLS_MIN_HEIGHT,
+          End: max,
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        onChange(next);
+        onDone(next);
+      }}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { y: event.clientY, height, last: height };
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current;
+        if (!start) return;
+        // Up makes it taller: the edge is the panel's top.
+        start.last = start.height + (start.y - event.clientY);
+        onChange(start.last);
+      }}
+      onPointerUp={(event) => {
+        const start = drag.current;
+        drag.current = null;
+        if (event.currentTarget.hasPointerCapture(event.pointerId))
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        if (start) onDone(start.last);
+      }}
+      role="separator"
+      tabIndex={0}
+    />
   );
 }
 
@@ -539,8 +664,30 @@ function NetworkRow({
   onToggle: () => void;
 }) {
   const detailId = useId();
+  const row = useRef<HTMLTableRowElement>(null);
+  const detail = useRef<HTMLTableCellElement>(null);
+  const small = useSmallWindow();
   const bad = failed(request);
   const path = pathOf(request.url);
+  /*
+   * Opened, the row goes to the top of the list, just under its headings, with its detail under it: a request's
+   * headers run longer than the panel, and the row they belong to scrolled out of sight under them. The detail is at
+   * least as tall as the list below the row from the start, so the row can reach the top before the headers have
+   * arrived to make the list that long.
+   */
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!open || !element) return;
+    const scroller = element.closest<HTMLElement>(
+      '[data-slot="table-container"]',
+    );
+    if (!scroller) return;
+    const headings = scroller.querySelector("thead")?.offsetHeight ?? 0;
+    if (detail.current)
+      // A table cell's height is the least it is drawn at (CSS 2, 17.5.3); min-height means nothing to one.
+      detail.current.style.height = `${Math.max(0, scroller.clientHeight - headings - element.offsetHeight)}px`;
+    scroller.scrollTop = element.offsetTop - headings;
+  }, [open]);
   return (
     <>
       <TableRow
@@ -551,6 +698,7 @@ function NetworkRow({
         )}
         data-failed={bad || undefined}
         onClick={onToggle}
+        ref={row}
       >
         <TableCell className="py-1.5">{request.method}</TableCell>
         <TableCell className="py-1.5">
@@ -596,7 +744,14 @@ function NetworkRow({
       </TableRow>
       {open ? (
         <TableRow className="hover:bg-transparent">
-          <TableCell className="p-0" colSpan={6} id={detailId}>
+          <TableCell
+            className="p-0"
+            // Every column drawn: Type and Size are not under `sm`, and a span past the columns there are makes up
+            // columns of its own, which squeezed the headings to the left on a phone.
+            colSpan={small ? 4 : 6}
+            id={detailId}
+            ref={detail}
+          >
             <RequestDetail botId={botId} request={request} />
           </TableCell>
         </TableRow>
