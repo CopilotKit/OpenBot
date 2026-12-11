@@ -48,6 +48,8 @@ jobs:
             scripts/release-images.ts
             scripts/fetch-retry.ts
             scripts/release-files.sh
+            scripts/pull-image.sh
+            scripts/retry.sh
             scripts/gh.ts
             scripts/gh.sh
             backend-images.env
