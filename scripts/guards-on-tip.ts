@@ -208,6 +208,8 @@ export interface OpenPull {
   truncated: boolean;
   /** Test files the pull request adds that are guards themselves (read at its head). */
   addsGuards: string[];
+  /** The head commit, where the sweep reads whether the branch's guards.yml can be dispatched. */
+  headRefOid?: string;
 }
 
 export interface Target {
@@ -411,8 +413,56 @@ export function openPulls(
     files: pull.files.nodes.map((file) => file.path),
     truncated: pull.files.totalCount > pull.files.nodes.length,
     addsGuards: adds.get(pull.number) ?? [],
+    headRefOid: pull.headRefOid,
   }));
 }
+
+/**
+ * The workflow a dispatch runs is the branch's own copy, so a branch from before guards.yml, or
+ * before its `workflow_dispatch`, answers 422 ("Workflow does not have 'workflow_dispatch'
+ * trigger": #870, Guards sweep run 48739024266, 11 December 2026). Read each target's copy at its head, in
+ * one GraphQL query, and skip those that can't be dispatched: they get the check when they next
+ * merge main, which a merge needs anyway. True for a pull request whose head was not read.
+ */
+export function dispatchable(
+  gh: Gh,
+  owner: string,
+  name: string,
+  pulls: OpenPull[],
+): Map<number, boolean> {
+  const read = pulls.filter((pull) => pull.headRefOid);
+  const answer = new Map<number, boolean>(pulls.map((p) => [p.number, true]));
+  if (!read.length) return answer;
+  const fields = read
+    .map(
+      (pull, i) =>
+        `w${i}: object(expression: ${JSON.stringify(`${pull.headRefOid}:.github/workflows/guards.yml`)}) { ... on Blob { text } }`,
+    )
+    .join("\n");
+  const repository = JSON.parse(
+    gh([
+      "api",
+      "graphql",
+      "-f",
+      `query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`,
+      "-f",
+      `owner=${owner}`,
+      "-f",
+      `name=${name}`,
+    ]),
+  ).data.repository as Record<string, { text?: string } | null>;
+  read.forEach((pull, i) => {
+    answer.set(
+      pull.number,
+      /^\s*workflow_dispatch:/m.test(repository[`w${i}`]?.text ?? ""),
+    );
+  });
+  return answer;
+}
+
+/** A dispatch the branch itself refuses: no guards.yml there, or one without the trigger. */
+export const NOT_DISPATCHABLE =
+  /HTTP 422|does not have 'workflow_dispatch' trigger|HTTP 404|could not find any workflows|not found on the default branch/i;
 
 /**
  * The files a push to main changed, from git (the sweep's checkout has main's history): no API.
@@ -454,6 +504,10 @@ export interface SweepResult {
   dispatched: number[];
   /** Pull requests left undispatched because the quota stayed out of reach. */
   left: number[];
+  /** Branches whose guards.yml can't be dispatched (none there, or no trigger): they wait for main. */
+  skipped: number[];
+  /** Dispatches that failed for another reason, with GitHub's answer; the sweep carried on. */
+  failed: { pull: number; said: string }[];
   /** The sweep's own requests: GraphQL queries, REST requests, and quota reads (free). */
   calls: { graphql: number; rest: number; rateLimit: number };
 }
@@ -510,21 +564,43 @@ export function sweep(options: SweepOptions): SweepResult {
       }
     }
   })();
-  if (pulls === undefined) return { dispatched: [], left: [], calls };
-  const targets = sweepTargets(
+  const result: SweepResult = {
+    dispatched: [],
+    left: [],
+    skipped: [],
+    failed: [],
+    calls,
+  };
+  if (pulls === undefined) return result;
+  const wanted = sweepTargets(
     options.changed ?? [...paths],
     pulls,
     testsOf,
     options.all,
   );
   log(
-    `${tests.length} guards; ${options.changed === null ? "no usable before" : `${options.changed.length} files changed on main`}; ${pulls.length} open pull requests; ${targets.length} to check again.`,
+    `${tests.length} guards; ${options.changed === null ? "no usable before" : `${options.changed.length} files changed on main`}; ${pulls.length} open pull requests; ${wanted.length} to check again.`,
   );
-  const result: SweepResult = { dispatched: [], left: [], calls };
-  if (!targets.length || options.dryRun) {
+  if (!wanted.length) return result;
+  const canDispatch = dispatchable(
+    gh,
+    owner,
+    name,
+    wanted.map((t) => t.pull),
+  );
+  const targets = wanted.filter((t) => canDispatch.get(t.pull.number));
+  result.skipped = wanted
+    .filter((t) => !canDispatch.get(t.pull.number))
+    .map((t) => t.pull.number);
+  if (result.skipped.length)
+    log(
+      `${result.skipped.length} branches predate guards.yml's dispatch and get the check when they next merge main: ${result.skipped.map((n) => `#${n}`).join(", ")}.`,
+    );
+  if (options.dryRun) {
     for (const { pull, why } of targets) log(`#${pull.number}: ${why}.`);
     return result;
   }
+  if (!targets.length) return result;
   // The REST quota, read once (free), then counted down here; re-read only after a wait.
   let remaining = 0;
   let reset = 0;
@@ -564,19 +640,36 @@ export function sweep(options: SweepOptions): SweepResult {
     log(
       `#${pull.number} (${pull.headRefName}): ${why}${only ? `; runs ${only.join(" ")}` : ""}.`,
     );
-    const done = patiently([
-      "workflow",
-      "run",
-      "guards.yml",
-      "--repo",
-      repository,
-      "--ref",
-      pull.headRefName,
-      "-f",
-      `pull=${pull.number}`,
-      "-f",
-      `only=${(only ?? []).join(" ")}`,
-    ]);
+    // One pull request's refusal never ends the sweep: note it and go on to the next.
+    let done: string | undefined;
+    try {
+      done = patiently([
+        "workflow",
+        "run",
+        "guards.yml",
+        "--repo",
+        repository,
+        "--ref",
+        pull.headRefName,
+        "-f",
+        `pull=${pull.number}`,
+        "-f",
+        `only=${(only ?? []).join(" ")}`,
+      ]);
+    } catch (error) {
+      remaining--;
+      const said = error instanceof Error ? error.message : String(error);
+      if (NOT_DISPATCHABLE.test(said)) {
+        result.skipped.push(pull.number);
+        log(
+          `#${pull.number}: its branch can't be dispatched on (${said}); it gets the check when it next merges main.`,
+        );
+      } else {
+        result.failed.push({ pull: pull.number, said });
+        log(`#${pull.number}: the dispatch failed (${said}); going on.`);
+      }
+      continue;
+    }
     remaining--;
     if (done === undefined) {
       result.left = targets.slice(i).map((t) => t.pull.number);
@@ -584,8 +677,12 @@ export function sweep(options: SweepOptions): SweepResult {
     }
     result.dispatched.push(pull.number);
   }
+  if (result.failed.length)
+    log(
+      `::warning title=Guards sweep::${result.failed.length} dispatches failed and keep their pull request's last run: ${result.failed.map((f) => `#${f.pull} (${f.said})`).join("; ")}`,
+    );
   log(
-    `Requests: ${calls.graphql} GraphQL, ${calls.rest} REST, ${calls.rateLimit} quota reads (free).`,
+    `Dispatched ${result.dispatched.length}, skipped ${result.skipped.length}, left ${result.left.length}, failed ${result.failed.length}. Requests: ${calls.graphql} GraphQL, ${calls.rest} REST, ${calls.rateLimit} quota reads (free).`,
   );
   return result;
 }
