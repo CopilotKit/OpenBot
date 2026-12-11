@@ -403,16 +403,8 @@ export default defineConfig({
      */
     dedupe: ["@ag-ui/client", "@ag-ui/core"],
   },
-  /*
-   * The release this build is made for, which an error report from the app carries
-   * (lib/error-reporting.tsx). An image built for a release sets OPENBOT_BUILD_VERSION; any other
-   * build leaves it empty, and the report then says no version.
-   */
-  define: {
-    __OPENBOT_APP_VERSION__: JSON.stringify(
-      process.env.OPENBOT_BUILD_VERSION ?? "",
-    ),
-  },
+  // No release version is built in: one build serves as any release, and the page reads the
+  // release from the server that serves it (appVersion in lib/error-details.ts).
   server: serving,
   preview: serving,
   build: {

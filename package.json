@@ -1,6 +1,6 @@
 {
   "name": "openbot",
-  "version": "1.2.17",
+  "version": "1.2.18",
   "license": "MIT",
   "private": true,
   "packageManager": "bun@1.4.3",
@@ -42,6 +42,7 @@
     "@copilotkit/aimock": "1.50.0",
     "@copilotkit/runtime": "1.92.0",
     "@noble/curves": "2.4.0",
+    "@octokit/plugin-rest-endpoint-methods": "18.0.0",
     "@redocly/cli": "2.72.1",
     "@types/bun": "^1.3.3",
     "esbuild": "0.28.2",

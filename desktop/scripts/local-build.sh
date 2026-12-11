@@ -185,7 +185,6 @@ for image in ${IMAGES[@]+"${IMAGES[@]}"}; do
   logged "$LOGS/$image.log" docker buildx build \
     --platform linux/arm64 \
     --file "$SRC/$image/Dockerfile" \
-    --build-arg "OPENBOT_BUILD_VERSION=$VERSION" \
     --build-arg "OPENBOT_BUILD_COMMIT=$COMMIT" \
     --build-arg "OPENBOT_BUILD_DISTRIBUTION_ID=$REPOSITORY" \
     --build-arg "OPENBOT_BUILD_REPOSITORY=$REPOSITORY" \

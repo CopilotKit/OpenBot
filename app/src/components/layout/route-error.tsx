@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ErrorComponentProps, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,9 +33,24 @@ import { queryClient } from "@/query-client";
  * was the whole window. The frame is the sign-in screen's, as the other whole-page answers are
  * (`NoOrganizationPage`, `UpdateScreen`).
  */
-export function RouteError({ error }: ErrorComponentProps) {
+export function RouteError({
+  error,
+  onShown,
+}: ErrorComponentProps & {
+  /**
+   * The screen is up: the person sees it. Not for a part that loads again by itself, which the
+   * person never sees fail, so a report of an error screen is one somebody saw.
+   */
+  onShown?: () => void;
+}) {
   const chunk = isChunkLoadError(error);
   const [stuck, setStuck] = useState(() => !chunk);
+  const shown = useRef(onShown);
+  shown.current = onShown;
+
+  useEffect(() => {
+    if (stuck) shown.current?.();
+  }, [stuck]);
 
   useEffect(() => {
     if (stuck) return;

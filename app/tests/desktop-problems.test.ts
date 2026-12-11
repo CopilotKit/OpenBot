@@ -104,7 +104,6 @@ const problemBody = (status: number, detail: string, requestId: string) => ({
 });
 
 beforeAll(() => {
-  (globalThis as Record<string, unknown>).__OPENBOT_APP_VERSION__ = VERSION;
   openbot = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -151,6 +150,11 @@ beforeAll(() => {
     },
   });
   GlobalRegistrator.register({ url: `http://127.0.0.1:${openbot.port}/` });
+  // The page as the server serves it, naming the release it runs as.
+  document.head.insertAdjacentHTML(
+    "beforeend",
+    `<meta name="openbot:release" content="${VERSION}" />`,
+  );
   globalThis.fetch = pageFetch();
 });
 beforeEach(() => {
@@ -169,7 +173,6 @@ afterEach(() => {
   globalThis.fetch = pageFetch();
 });
 afterAll(async () => {
-  delete (globalThis as Record<string, unknown>).__OPENBOT_APP_VERSION__;
   globalThis.fetch = nativeFetch;
   await settleReactWork();
   await GlobalRegistrator.unregister();
