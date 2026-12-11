@@ -1250,13 +1250,23 @@ from the Actions tab. One job per harness in `.github/published-images.json` run
   plan runs through the same Claude Code CLI as an Anthropic key, so the key's rows cover it.
 
 It writes a pass, fail or skipped row per harness, image, provider and model, with the provider's
-own words, to the run's summary. On any failure the run fails and opens or updates one issue,
-**Model compatibility check failing**, and the first passing run closes it. It runs only on a
-schedule or by hand on `main`, never on a pull request.
+own words, to the run's summary. It runs only on a schedule or by hand on `main`, never on a pull
+request.
 
-Some failures are expected every day (models that aren't chat models, a provider's retirements),
-so the run is red most days. It posts one line with the run's link to #staging-alerts
-(`STAGING_ALERTS_SLACK_WEBHOOK`) only for what needs a person: a model the lock verifies that stopped
+The run is red only on what needs a fix in `main`: a model the provider serves that a harness built
+from `main` can't run, or a harness that didn't run. Then it opens or updates one issue, **Model
+compatibility check failing**, and the first green run closes it. These are listed but don't turn it
+red:
+
+- a model the provider doesn't serve on the endpoint the harnesses call: retired, Interactions API
+  only, or not a chat model (`gemini-decision-1`, `genie-4`, the omni previews). One harness's
+  provider-worded refusal and no answer anywhere is enough; the lock refuses it;
+- a refusal about the check's own key, a rate limit or a model this account can't see (not checked);
+- a failure only the published image has: fixed on `main`, released next.
+
+It was red every night from 19 November to 11 December 2026 on those alone, so a real break, the
+CrewAI Bot on Gemini, went unread. It posts one line with the run's link to #staging-alerts
+(`STAGING_ALERTS_SLACK_WEBHOOK`) for what needs a person: a red run, a model the lock verifies that stopped
 answering through `main`'s client but still answers through the published one (the same guard a
 client change is held to), or a lock that would change, which means merging **Refresh the model
 lock**. That pull request is opened with `GITHUB_TOKEN`, so its checks wait for a maintainer to

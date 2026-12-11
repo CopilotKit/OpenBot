@@ -1758,6 +1758,75 @@ function guardCommand(argv: string[]): number {
   return broken.length ? 1 : 0;
 }
 
+/**
+ * A provider saying it doesn't serve the model on the endpoint the harnesses call: retired (or
+ * closed to new users), only on Google's Interactions API, or not a generateContent model. Google's
+ * OpenAI-compatible model list names such models (gemini-decision-1, genie-4, the omni previews), so
+ * the check tries them every day.
+ */
+const NOT_SERVED =
+  /only (?:supports|available through) (?:the )?Interactions API|not supported for generateContent|is not found for API version/i;
+
+/**
+ * The models no harness can run because the provider doesn't serve them on the endpoint the
+ * harnesses call, as `provider/model`: at least one harness got the provider's own words for it
+ * (retired, Interactions API only, not a chat model) and none got an answer. A harness that shows
+ * only a bare status for the same model (AG2's "Error code: 404") is the same model, not news.
+ */
+export function notServedModels(results: readonly Result[]): Set<string> {
+  const key = (row: Result) => `${providerIdOf(row)}/${row.model}`;
+  const answered = new Set(
+    results.filter((row) => row.status === "pass").map(key),
+  );
+  return new Set(
+    results
+      .filter(
+        (row) =>
+          row.status === "fail" &&
+          (retiredByProvider(row.detail) || NOT_SERVED.test(row.detail)),
+      )
+      .map(key)
+      .filter((model) => !answered.has(model)),
+  );
+}
+
+/**
+ * The failures that need a person: a model the provider serves that a harness can't run, or a
+ * harness that didn't run at all. Not: a model the provider doesn't serve on this endpoint (the lock
+ * refuses it, and a person set to it is moved to the default and told), or a refusal about the
+ * check's own key (a rate limit, a model this account can't see), which says nothing about the
+ * harness and is listed as not checked.
+ */
+export function actionableFailures(results: readonly Result[]): {
+  actionable: Result[];
+  notServed: Result[];
+  notChecked: Result[];
+  fixedOnMain: Result[];
+} {
+  const gone = notServedModels(results);
+  const failed = results.filter((row) => row.status === "fail");
+  const notServed = failed.filter((row) =>
+    gone.has(`${providerIdOf(row)}/${row.model}`),
+  );
+  const rest = failed.filter((row) => !notServed.includes(row));
+  const notChecked = rest.filter(
+    (row) => row.model !== "(all)" && aboutTheKey(row.detail),
+  );
+  const real = rest.filter((row) => !notChecked.includes(row));
+  /*
+   * With this commit's images in the run, what needs a person is what this commit ships: a failure
+   * only the published image has is already fixed here, and reaches people with the next release.
+   */
+  const onSource = (row: Result) => row.tag.split(/,\s*/).includes(SOURCE);
+  const sourceRan = results.some(onSource);
+  return {
+    actionable: sourceRan ? real.filter(onSource) : real,
+    notServed,
+    notChecked,
+    fixedOnMain: sourceRan ? real.filter((row) => !onSource(row)) : [],
+  };
+}
+
 function report(argv: string[]): number {
   let summary: string | undefined;
   let issue: string | undefined;
@@ -1772,13 +1841,42 @@ function report(argv: string[]): number {
     (file) =>
       (JSON.parse(readFileSync(file, "utf8")) as { results: Result[] }).results,
   );
-  const markdown = renderSummary(results);
+  const { actionable, notServed, notChecked, fixedOnMain } =
+    actionableFailures(results);
+  const lead = [
+    "## Needs a fix",
+    "",
+    actionable.length
+      ? `${actionable.length} model${actionable.length === 1 ? "" : "s"} the provider serves did not answer through a harness, or a harness did not run. Each is a harness that can't run that model: fix the harness, or its client.`
+      : "Every model the providers serve answered through every harness that ran it.",
+    "",
+    ...(actionable.length ? [renderTable(actionable), ""] : []),
+    ...(fixedOnMain.length
+      ? [
+          `Fixed on main, not yet released: ${fixedOnMain.length} failures of the published images that this commit's images don't have (${[...new Set(fixedOnMain.map((row) => `${row.harness}/${row.model}`))].slice(0, 20).join(", ")}${fixedOnMain.length > 20 ? ", …" : ""}). They reach people with the next release.`,
+          "",
+        ]
+      : []),
+    ...(notServed.length
+      ? [
+          `Not failures: ${new Set(notServed.map((row) => row.model)).size} models the provider doesn't serve on the endpoint the harnesses call (retired, Interactions API only, or not chat models): ${[...new Set(notServed.map((row) => row.model))].sort().join(", ")}. The lock refuses them.`,
+          "",
+        ]
+      : []),
+    ...(notChecked.length
+      ? [
+          `Not checked: ${notChecked.length} requests the provider refused for the check's own key (a rate limit, or a model this account can't see): ${[...new Set(notChecked.map((row) => `${row.harness}/${row.model}`))].slice(0, 20).join(", ")}${notChecked.length > 20 ? ", …" : ""}.`,
+          "",
+        ]
+      : []),
+  ].join("\n");
+  const markdown = `${lead}\n${renderSummary(results)}`;
   if (summary) writeFileSync(summary, `${markdown}\n`);
   else console.log(markdown);
   if (issue)
     writeFileSync(
       issue,
-      `${renderSummary(results, { passed: false, maxFailed: 150 })}\n`,
+      `${lead}\n${renderSummary(results, { passed: false, maxFailed: 150 })}\n`,
     );
   if (!results.length) {
     console.error(
@@ -1786,7 +1884,7 @@ function report(argv: string[]): number {
     );
     return 1;
   }
-  return results.some((row) => row.status === "fail") ? 1 : 0;
+  return actionable.length ? 1 : 0;
 }
 
 if (import.meta.main) {
