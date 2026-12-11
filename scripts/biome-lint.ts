@@ -17,7 +17,8 @@
  *
  *   bun scripts/biome-lint.ts [path ...]   (default: .)
  *
- * ci-reads: ** (Biome lints every file biome.json includes)
+ * ci-reads: biome.json package.json (Biome's settings and version; the tests lint only files they
+ * write, and linting the whole tree is CI's lint step, not a test's)
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
