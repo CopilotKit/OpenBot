@@ -23,7 +23,7 @@ const FETCHED =
 const STEER =
   "[OpenBot: you are repeating yourself] You have called mcp__openbot-settings__how_do_i with the same arguments 3 times in this task and got the same answer each time. Calling it again will not change the answer. Use what you already have: if it answers the task, finish now; if something is missing, try a different route, or say what is missing and why. Do not repeat a call whose answer you already have.";
 
-/** `unseenCardNote` in the backend's server/src/agents/drawn-cards.ts, after a result whose card nothing drew. */
+/** `unseenCardNote` in the server, after a result whose card nothing drew. */
 const CARD =
   "No card is shown to the person for this. Where it says a card offers a step or a button, don't point the person to a card or a button: tell them the step in words, with this link to where they take it in OpenBot: https://openbot.example.com/connections/workos.";
 

@@ -28,8 +28,8 @@ import { SUGGEST_NEXT_STEP_TOOL } from "./next-step-tool";
  * card the person can't see leaves them asking "Where's the card?" (found in dogfooding, OpenBot
  * Cloud 1.2.14). So the app says which cards it draws, in the run's `forwardedProps`, as MCP Apps has
  * a host declare its UI support and A2UI has a client send the components it renders. The server says
- * no card is shown after a result whose card the run didn't declare (`agents/drawn-cards.ts` on the
- * server), which is what Slack, Teams, a phone and any other AG-UI app get by saying nothing.
+ * no card is shown after a result whose card the run didn't declare, which is what Slack, Teams, a
+ * phone and any other AG-UI app get by saying nothing.
  *
  * `tools` is every server tool whose result this app draws as a card: by name, as its renderer is
  * registered (`useRenderTool`), or by ref, for the settings and Routines cards. `appAccess` is the

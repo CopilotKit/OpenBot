@@ -15,8 +15,8 @@ import { runProperties } from "@/lib/copilot/provider";
 /**
  * THE APP SAYS WHICH CARDS IT DRAWS, AND EVERY ONE IT NAMES IS IN VIEW.
  *
- * A Bot is told of a card only where the person's app declares it draws that card (the server's
- * `agents/drawn-cards.ts`). FOUND IN DOGFOODING (OpenBot Cloud, 1.2.14): the add card, with Connect
+ * A Bot is told of a card only where the person's app declares it draws that card (the server says
+ * so on the result). FOUND IN DOGFOODING (OpenBot Cloud, 1.2.14): the add card, with Connect
  * and allow in it, was folded into the closed "worked through 1 step" line, and the Bot sent the
  * person to it; they asked "Where's the card?". So the declaration is held to two things: every card
  * the app registers is declared, and every card it declares stays in view once its turn has answered.

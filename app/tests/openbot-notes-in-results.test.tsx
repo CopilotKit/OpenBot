@@ -99,7 +99,7 @@ function read(output: unknown, source = "openbot-settings"): string {
 }
 
 /**
- * `unseenCardNote` in the backend's `server/src/agents/drawn-cards.ts`, after a result that speaks of
+ * `unseenCardNote` in the server, after a result that speaks of
  * a card the run's app declared it doesn't draw: a Bot asked in Slack, and the conversation opened here.
  */
 const UNSEEN_CARD =
