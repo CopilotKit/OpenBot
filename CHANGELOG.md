@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.18
+
+**Before upgrading.**
+
+- **No new migration.** 1.2.18 leaves the database at `0263_proactive_item_news`, as 1.2.17 did. From 1.2.16 it is the same one additive migration as 1.2.17, with no downtime. As for every upgrade that changes the database, take a backup first.
+
 ## 1.2.17
 
 **Before upgrading.**
