@@ -30,7 +30,7 @@ const TIME = /\d{1,2}:\d{2}(?:(\s)[AP]M)?/u;
 /** The one break allowed: between a day or a date and the time after it. */
 const BEFORE_TIME = new RegExp(`${BREAKABLE.source}(?=\\d{1,2}:\\d{2})`, "gu");
 
-const LOCALES =["en-US", "en-GB", "de", "ja", "fr", "ko"] as const;
+const LOCALES = ["en-US", "en-GB", "de", "ja", "fr", "ko"] as const;
 const AT = new Date(Date.UTC(2026, 11, 10, 22, 23, 45));
 const ZONE = { timeZone: "UTC" } as const;
 
