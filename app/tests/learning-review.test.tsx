@@ -22,6 +22,7 @@ import type {
   LearningSpace,
 } from "@/lib/api/generated/model";
 import {
+  keepSeenRuns,
   type PersonalReview,
   personalLearningQueryOptions,
   personalReviewQueryOptions,
@@ -65,7 +66,6 @@ afterAll(() => {
 
 const ME = personLearning();
 /** What a POST asked for: the address with its query, as the client sent it. */
-const startedIn = (container: string) => `${ME.runs}?containerId=${container}`;
 const approvedIn = (key: string, container: string) =>
   `${ME.proposal(testId(key))}/approve?containerId=${container}`;
 
@@ -85,8 +85,6 @@ let recordingTitles: { id: string; title: string | null }[] = [];
 let detailOperation: LearningProposal["operation"] = "add";
 /** While set, reading the review answers 429, as the backend does when the shared project key is over its limit. */
 let busy = false;
-/** What the server says when it can't reach Learning (LEARNING_UNREACHABLE). */
-const UNREACHABLE = "Couldn't reach Learning in the backend. Try again.";
 const posts: string[] = [];
 const patches: { url: string; body: unknown }[] = [];
 /** Whether the server reads recordings' titles with their ids in a body (readRecordingTitles). */
@@ -293,21 +291,6 @@ function run(
   };
 }
 
-/** A Learn now that the API refuses for one space, with the sentence a person reads. */
-function refuseLearnNow(container: string) {
-  const ok = global.fetch;
-  global.fetch = Object.assign(
-    async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
-      if (String(path) === startedIn(container) && init?.method === "POST") {
-        posts.push(String(path));
-        return problem(502, UNREACHABLE, "LEARNING_UNREACHABLE");
-      }
-      return ok(path, init);
-    },
-    { preconnect: originalFetch.preconnect },
-  );
-}
-
 test("lists the pending proposals with what each does", async () => {
   const view = draw();
   await view.findByText(/An admin reviews these/);
@@ -358,77 +341,69 @@ test("says some were unreadable when another source was read", async () => {
   expect(alert.textContent).toContain("Couldn't read some of your");
 });
 
-test("with people approving, the latest run shows and Learn now starts one", async () => {
-  review = body(true);
-  const first = review.spaces[0];
-  if (first)
-    first.latestRun = {
-      ...run("run-1", "2026-11-01T00:00:00Z"),
-      proposalCount: 2,
-    };
-  const view = draw();
-  expect(await view.findByText("Latest run finished.")).toBeTruthy();
-  fireEvent.click(
-    await view.findByRole("button", {
-      name: /^Learn from (?!.*Learning in progress)/,
-    }),
-  );
-  await waitFor(() => expect(posts).toEqual([startedIn("user-1")]));
-  const busy = await view.findByRole("button", {
-    name: /Learning in progress…/,
-  });
-  expect((busy as HTMLButtonElement).disabled).toBe(true);
-  expect(view.queryByText(/Learning started/)).toBeNull();
+/*
+ * Learning on Intelligence 0.18 learns from finished conversations on its own: there is no run to
+ * start and none to follow, and OpenBot's runs operations are deprecated (api/openapi/learning.yaml).
+ * So the review has no Learn now and says nothing about a run, whoever reviews, against a server
+ * that answers as the ported one does (no run) and against an older one that still reports one going
+ * or failed. Nothing is ever posted to start a run. Proposals are still reviewed.
+ */
+test("there is no Learn now and no run status, and a proposal is still approved", async () => {
+  for (const latestRun of [
+    null,
+    run("run-1", "2026-11-01T00:00:00Z", "batching"),
+    { ...run("run-2", "2026-11-01T00:00:00Z", "failed"), failure: "It broke." },
+  ])
+    for (const canReview of [true, false]) {
+      cleanup();
+      queryClient.clear();
+      posts.length = 0;
+      review = reviewOf(canReview, null, [
+        space({
+          latestRun,
+          proposals: [proposal("p1", "refund-order", "add")],
+        }),
+        space({
+          containerId: "user-1-chat",
+          kind: "conversations",
+          label: "From your conversations",
+          latestRun,
+          proposals: [proposal("p5", "reply-politely", "add")],
+        }),
+      ]);
+      const view = draw();
+      await view.findByText("Reply politely");
+      expect(
+        view.queryByRole("button", { name: /^Learn (now|from)/ }),
+      ).toBeNull();
+      expect(
+        view.queryByText(/Latest run|Learning in progress|It broke/),
+      ).toBeNull();
+      if (!canReview) continue;
+      fireEvent.click(view.getByText("Reply politely"));
+      fireEvent.click(await view.findByText("Approve and publish"));
+      await waitFor(() =>
+        expect(posts).toEqual([approvedIn("p5", "user-1-chat")]),
+      );
+    }
 });
 
-test("a failed run says why, not only that it failed", async () => {
-  review = body(true);
-  const first = review.spaces[0];
-  const why =
-    "Learning couldn't reach OpenBot to use your model plan. Quit OpenBot and open it again, then choose Learn now.";
-  if (first)
-    first.latestRun = {
-      ...run("run-1", "2026-11-01T00:00:00Z", "failed"),
-      proposalCount: null,
-      failureCode: "BatchInsightAgentFailed",
-      failure: why,
-    };
-  const view = draw();
-  expect(await view.findByText(`Latest run failed. ${why}`)).toBeTruthy();
-});
-
-test("turning automatic approval off shows proposals from recordings and from conversations to review", async () => {
+test("proposals from recordings and from conversations are listed to review", async () => {
   review = reviewOf(true, false, [
     space({ proposals: [proposal("p1", "refund-order", "add")] }),
     space({
       containerId: "user-1-chat",
       kind: "conversations",
       label: "From your conversations",
-      latestRun: run("run-2", "2026-11-02T00:00:00Z"),
       proposals: [proposal("p5", "reply-politely", "add")],
     }),
   ]);
   const view = draw();
-  expect(await view.findByText("Learn from saved recordings")).toBeTruthy();
-  expect(view.getByText("Learn from finished conversations")).toBeTruthy();
-  expect(view.getByText("Refund order")).toBeTruthy();
+  expect(await view.findByText("Refund order")).toBeTruthy();
   expect(view.getByText("Reply politely")).toBeTruthy();
-  expect(
-    view.getByRole("button", { name: /^Learn from saved recordings/ }),
-  ).toBeTruthy();
-  expect(
-    view.getByRole("button", { name: /^Learn from finished conversations/ }),
-  ).toBeTruthy();
-  expect(view.getByText("Latest run finished.")).toBeTruthy();
-  const buttons = view.getAllByRole("button", {
-    name: /^Learn from (?!.*Learning in progress)/,
-  });
-  expect(buttons).toHaveLength(2);
-  fireEvent.click(buttons[1] as HTMLElement);
-  await waitFor(() => expect(posts).toEqual([startedIn("user-1-chat")]));
 });
 
-test("sources with the same label make one group with one Learn now", async () => {
+test("sources with the same label list their proposals together, each decided in its own space", async () => {
   review = reviewOf(
     true,
     false,
@@ -443,62 +418,11 @@ test("sources with the same label make one group with one Learn now", async () =
   );
   const view = draw();
   expect(await view.findByText("Skill a")).toBeTruthy();
-  expect(view.getAllByText("Learn from finished conversations")).toHaveLength(
-    1,
-  );
   fireEvent.click(view.getByText("Skill b"));
   fireEvent.click(await view.findByText("Approve and publish"));
   await waitFor(() => expect(posts).toEqual([approvedIn("p-b", "bot-b")]));
-  posts.length = 0;
-  fireEvent.click(await view.findByText("Done"));
-  fireEvent.click(
-    await view.findByRole("button", {
-      name: /^Learn from (?!.*Learning in progress)/,
-    }),
-  );
-  await waitFor(() =>
-    expect(posts).toEqual([startedIn("bot-a"), startedIn("bot-b")]),
-  );
 });
 
-test("Learn now starts every source in the group even when one fails", async () => {
-  review = reviewOf(
-    true,
-    false,
-    ["a", "b"].map((id) =>
-      space({
-        containerId: `bot-${id}`,
-        kind: "conversations",
-        label: "From your conversations",
-        proposals: [proposal(`p-${id}`, `skill-${id}`, "add")],
-      }),
-    ),
-  );
-  refuseLearnNow("bot-a");
-  const view = draw();
-  fireEvent.click(
-    await view.findByRole("button", {
-      name: /^Learn from (?!.*Learning in progress)/,
-    }),
-  );
-  await waitFor(() =>
-    expect(posts).toEqual([startedIn("bot-a"), startedIn("bot-b")]),
-  );
-  expect((await view.findByRole("alert")).textContent).toBe(UNREACHABLE);
-});
-
-test("with admins approving, there is no Learn now", async () => {
-  const view = draw();
-  await view.findByText(/An admin reviews these/);
-  expect(
-    view.queryByRole("button", {
-      name: /^Learn from (?!.*Learning in progress)/,
-    }),
-  ).toBeNull();
-  expect(view.queryByText(/Latest run/)).toBeNull();
-});
-
-/** A recording the evidence cites, as the evidence read answers it: by id, with its events. */
 const recording = (
   key: string,
   eventCount: number,
@@ -596,11 +520,7 @@ test("the personal edition shows Learning with automatic approval on and no shar
   expect(approve.getAttribute("aria-checked")).toBe("true");
   await view.findByText("Your skills");
   expect(view.queryByText("Who else's Bots use your skills")).toBeNull();
-  expect(
-    await view.findByRole("button", {
-      name: /^Learn from (?!.*Learning in progress)/,
-    }),
-  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: /^Learn (now|from)/ })).toBeNull();
   expect(view.queryByText("Nothing to review")).toBeNull();
   fireEvent.click(approve);
   await waitFor(() =>
@@ -612,15 +532,11 @@ test("the personal edition shows Learning with automatic approval on and no shar
 
 test("review instructions appear when a proposal needs a decision", async () => {
   const base = body(true, true);
-  const source = (
-    proposals: LearningProposal[],
-    status: "batching" | null,
-  ): LearningSpace => ({
+  const source = (proposals: LearningProposal[]): LearningSpace => ({
     ...base.spaces[0]!,
-    latestRun: run("run-1", "2026-11-01T00:00:00Z", status ?? "succeeded"),
     proposals,
   });
-  review = { ...base, spaces: [source([], "batching")] };
+  review = { ...base, spaces: [source([])] };
   const view = render(
     <QueryClientProvider client={queryClient}>
       <LearningSettingsPage />
@@ -632,20 +548,10 @@ test("review instructions appear when a proposal needs a decision", async () => 
   expect(view.queryByText(/Approve a skill to publish it/)).toBeNull();
   expect(view.queryByRole("heading", { name: "Proposed skills" })).toBeNull();
 
-  // The run finished and its skill was approved automatically: still nothing waits.
-  review = { ...base, spaces: [source([], null)] };
-  await queryClient.invalidateQueries({ queryKey: ["learning", "review"] });
-  expect(
-    await view.findByRole("button", {
-      name: /^Learn from (?!.*Learning in progress)/,
-    }),
-  ).toBeTruthy();
-  expect(view.queryByText("Waiting for your review")).toBeNull();
-
   // A pending proposal adds instructions under the same heading.
   review = {
     ...base,
-    spaces: [source([proposal("p1", "refund-order", "add")], null)],
+    spaces: [source([proposal("p1", "refund-order", "add")])],
   };
   await queryClient.invalidateQueries({ queryKey: ["learning", "review"] });
   expect(
@@ -661,14 +567,34 @@ test("an empty queue has no Proposed skills section", async () => {
   review = reviewOf(true, false, [space({ proposals: [] })]);
   const view = draw();
   await view.findByRole("switch", { name: "Approve new skills automatically" });
-  fireEvent.click(
-    view.getByRole("button", {
-      name: /^Learn from (?!.*Learning in progress)/,
-    }),
-  );
-  await waitFor(() => expect(posts).toEqual([startedIn("user-1")]));
   expect(view.queryByRole("heading", { name: "Proposed skills" })).toBeNull();
   expect(view.queryByText("Nothing to review")).toBeNull();
+});
+
+/*
+ * On Intelligence 0.18 a person's own spaces propose nothing (what Learning makes is the
+ * organization's), so in a team, where there is no automatic approval, the review draws nothing at
+ * all: no heading, no rows, no alert, and no words of its own.
+ */
+test("a team member's empty review draws nothing", async () => {
+  for (const canReview of [true, false]) {
+    cleanup();
+    queryClient.clear();
+    review = reviewOf(canReview, null, [
+      space({ proposals: [] }),
+      space({
+        containerId: "user-1-chat",
+        kind: "conversations",
+        label: "From your conversations",
+        proposals: [],
+      }),
+    ]);
+    const view = draw();
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["learning", "review"])).toBeTruthy(),
+    );
+    expect(view.container.textContent).toBe("");
+  }
 });
 
 test("a source Learning is off for says so plainly, without the read failure alert", async () => {
@@ -702,86 +628,6 @@ test("when only some sources are unavailable, the empty state is hidden and the 
     ),
   ).toBeTruthy();
   expect(view.queryByText("Nothing to review")).toBeNull();
-});
-
-test("a Learn now failure in one group does not show in another", async () => {
-  review = reviewOf(
-    true,
-    false,
-    ["a", "b"].map((id) =>
-      space({
-        containerId: `src-${id}`,
-        kind: "conversations",
-        label: `Group ${id}`,
-        proposals: [proposal(`p-${id}`, `skill-${id}`, "add")],
-      }),
-    ),
-  );
-  refuseLearnNow("src-a");
-  const view = draw();
-  const buttons = await view.findAllByRole("button", {
-    name: /^Learn from (?!.*Learning in progress)/,
-  });
-  fireEvent.click(buttons[0] as HTMLElement);
-  expect((await view.findByRole("alert")).textContent).toBe(UNREACHABLE);
-  fireEvent.click(
-    view.getAllByRole("button", {
-      name: /^Learn from (?!.*Learning in progress)/,
-    })[1]!,
-  );
-  await view.findByRole("button", { name: /Learning in progress…/ });
-  // Group b's start does not wipe or borrow group a's failure, and a's button comes back.
-  expect(view.getByRole("alert").textContent).toBe(UNREACHABLE);
-  expect(
-    view.getAllByRole("button", {
-      name: /^Learn from (?!.*Learning in progress)/,
-    }),
-  ).toHaveLength(1);
-});
-
-test("Learn now stays disabled until the run it started has finished", async () => {
-  review = body(true);
-  const first = review.spaces[0];
-  if (first) first.latestRun = run("run-1", "2026-11-01T00:00:00Z");
-  const view = draw();
-  fireEvent.click(
-    await view.findByRole("button", {
-      name: /^Learn from (?!.*Learning in progress)/,
-    }),
-  );
-  await view.findByRole("button", { name: /Learning in progress…/ });
-  const next = review.spaces[0];
-  if (next) next.latestRun = run("run-2", "2026-11-02T00:00:00Z", "batching");
-  await queryClient.invalidateQueries({ queryKey: ["learning", "review"] });
-  await view.findByText("Latest run analyzing.");
-  expect(
-    (
-      view.getByRole("button", {
-        name: /Learning in progress…/,
-      }) as HTMLButtonElement
-    ).disabled,
-  ).toBe(true);
-  if (next) next.latestRun = run("run-2", "2026-11-02T00:00:00Z");
-  await queryClient.invalidateQueries({ queryKey: ["learning", "review"] });
-  await view.findByText("Latest run finished.");
-  expect(
-    (
-      view.getByRole("button", {
-        name: /^Learn from (?!.*Learning in progress)/,
-      }) as HTMLButtonElement
-    ).disabled,
-  ).toBe(false);
-});
-
-test("a run already going shows Learning in progress, disabled", async () => {
-  review = body(true);
-  const first = review.spaces[0];
-  if (first) first.latestRun = run("run-1", "2026-11-01T00:00:00Z", "queued");
-  const view = draw();
-  const busy = await view.findByRole("button", {
-    name: /Learning in progress…/,
-  });
-  expect((busy as HTMLButtonElement).disabled).toBe(true);
 });
 
 test("a source that failed to read still alerts next to one that is unavailable", async () => {
@@ -837,10 +683,8 @@ test("the review is read again every thirty seconds while a run is going, once a
 // Seen on the live review: the backend answered 429 while a run was polled, and the page dropped what it had shown.
 test("a busy backend keeps the last review on screen and says the backend is busy", async () => {
   review = body(true);
-  const first = review.spaces[0];
-  if (first) first.latestRun = run("run-1", "2026-11-01T00:00:00Z");
   const view = draw();
-  await view.findByText("Latest run finished.");
+  await view.findByText("Refund order");
   busy = true;
   // Not awaited: refused 429, the read is asked again quietly until it is answered (query-client.ts).
   void queryClient
@@ -851,9 +695,7 @@ test("a busy backend keeps the last review on screen and says the backend is bus
       "The backend is busy, so this may be out of date. OpenBot checks again in a minute.",
     ),
   ).toBeTruthy();
-  expect(view.getByText("Latest run finished.")).toBeTruthy();
   expect(view.getByText("Refund order")).toBeTruthy();
-  expect(view.queryByText("No run yet.")).toBeNull();
   // Once the backend answers again, the notice goes.
   busy = false;
   await queryClient.refetchQueries({ queryKey: ["learning", "review"] });
@@ -862,18 +704,17 @@ test("a busy backend keeps the last review on screen and says the backend is bus
   );
 });
 
-test("a review that comes back without the run a space had still shows that run", async () => {
-  review = body(true);
-  const first = review.spaces[0];
+// Teach a Bot still follows a recording's run from the review (components/browser/learning-next.tsx).
+test("a review that comes back without the run a space had keeps that run", () => {
+  const before = body(true);
+  const first = before.spaces[0];
   if (first) first.latestRun = run("run-1", "2026-11-01T00:00:00Z");
-  const view = draw();
-  await view.findByText("Latest run finished.");
   // A read that came back short: the space's run is missing, though runs are never taken away.
-  if (first) first.latestRun = null;
-  await queryClient.refetchQueries({ queryKey: ["learning", "review"] });
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(view.getByText("Latest run finished.")).toBeTruthy();
-  expect(view.queryByText("No run yet.")).toBeNull();
+  const short = body(true);
+  expect(keepSeenRuns(before, short).spaces[0]?.latestRun?.id).toBe(
+    testId("run-1"),
+  );
+  expect(keepSeenRuns(undefined, short).spaces[0]?.latestRun).toBeNull();
 });
 
 test("when a refetch finds fewer proposals waiting, Your skills is refreshed", async () => {

@@ -21,12 +21,9 @@ import type {
   LearningProposal,
   LearningProposalDetail,
 } from "@/lib/api/generated/model";
-import type {
-  LearningOverview,
-  LearningRunSummary,
-} from "@/lib/learning/queries";
+import type { LearningOverview } from "@/lib/learning/queries";
 import { queryClient } from "@/query-client";
-import { LearningPage, runPollInterval } from "@/routes/_authed/admin/learning";
+import { LearningPage } from "@/routes/_authed/admin/learning";
 import { answerBotsList } from "./bots-api";
 import {
   LEARNING,
@@ -1035,11 +1032,11 @@ describe("reviewing proposed skills", () => {
     await view.findByText("Couldn't save who approves.");
   });
 
-  test("Refresh status also reads proposed skills, analysis runs and published skills again", async () => {
+  test("Refresh status also reads proposed skills and published skills again", async () => {
     const posts = serveLearning();
     const view = shared();
     await view.findByRole("button", { name: /Invoice lookup/ });
-    const lists = [LEARNING.runs, LEARNING.proposals, LEARNING.skills];
+    const lists = [LEARNING.proposals, LEARNING.skills];
     const count = (path: string) =>
       posts.gets.filter((get) => get === path).length;
     const before = lists.map(count);
@@ -1047,69 +1044,7 @@ describe("reviewing proposed skills", () => {
     await waitFor(() =>
       expect(lists.map(count)).toEqual(before.map((n) => n + 1)),
     );
-  });
-
-  test("a run that failed says so in plain words, and with no container says so like the sections beside it", async () => {
-    serveLearning();
-    override((request) =>
-      request.path === LEARNING.runs && request.method === "GET"
-        ? listPage(
-            learningContract.ListOrganizationLearningRunsResponse,
-            "runs",
-            [
-              runBody({
-                id: "0198a012-a20f-77c0-9e33-8992f18e74c3",
-                status: "failed",
-                triggerSource: "automatic",
-                failureCode: "LEARNING_MODEL_NOT_CONFIGURED",
-                failure:
-                  "Learning has no model to think with. Sign OpenBot in to a model, then choose Learn now.",
-                createdAt: "2026-11-04T10:00:00.000Z",
-              }),
-              runBody({
-                id: "0198a012-a20f-77c0-9e33-8992f18e74c4",
-                status: "failed",
-                triggerSource: "automatic",
-                failureCode: "SOMETHING_NEW",
-                failure:
-                  "Learning stopped before it finished. Choose Learn now to try again.",
-                createdAt: "2026-11-03T10:00:00.000Z",
-              }),
-            ],
-          )
-        : undefined,
-    );
-    const view = shared();
-    await view.findByText("The backend has no model set up for Learning yet.");
-    expect(view.getByText("The run failed.")).not.toBeNull();
-    expect(view.queryByText("LEARNING_MODEL_NOT_CONFIGURED")).toBeNull();
-    cleanup();
-    queryClient.clear();
-    serveLearning();
-    // No space is assigned: the runs list is empty, and the section says why, as Proposed skills does.
-    override((request) =>
-      request.path === LEARNING.settings && request.method === "GET"
-        ? configuration({ enabled: true, defaultTarget: null })
-        : undefined,
-    );
-    const none = shared();
-    await none.findByText("Analysis runs");
-    await waitFor(() =>
-      expect(none.getAllByText("No container").length).toBeGreaterThanOrEqual(
-        2,
-      ),
-    );
-    expect(none.queryByText("No analysis runs yet")).toBeNull();
-  });
-
-  test("runs are polled while one is queued or running, and not otherwise", () => {
-    const run = (status: LearningRunSummary["status"]) =>
-      ({ status }) as LearningRunSummary;
-    expect(runPollInterval([run("succeeded"), run("queued")])).toBe(30_000);
-    expect(runPollInterval([run("batching")])).toBe(30_000);
-    expect(runPollInterval([run("succeeded"), run("failed")])).toBe(false);
-    expect(runPollInterval([])).toBe(false);
-    expect(runPollInterval(undefined)).toBe(false);
+    expect(posts.gets).not.toContain(LEARNING.runs);
   });
 
   test("a failed sharing requests read shows its error instead of hiding the section", async () => {
@@ -1238,80 +1173,60 @@ describe("reviewing proposed skills", () => {
     await view.findByText("Search billing for the invoice number.");
   });
 
-  test("Learn now starts Learning on the container shown", async () => {
-    const posts = serveLearning();
-    const view = shared();
-    await view.findByRole("button", { name: /Refund triage/ });
-    fireEvent.click(view.getByRole("button", { name: "Learn now" }));
-    await view.findByText("Learning started.", { exact: false });
-    expect([...posts]).toEqual([LEARNING.runs]);
+  /*
+   * Learning on Intelligence 0.18 learns from finished conversations on its own: there is no run to
+   * start and none to list, and OpenBot's runs operations are deprecated (api/openapi/learning.yaml).
+   * So the page has no Learn now, no Analysis runs and no line about the latest analysis, against a
+   * server that answers as the ported one does (runs empty, no run going) and against an older one
+   * that still lists a run and says one is going: the page never reads or starts a run either way.
+   * Proposals keep their review: approved by its own call (rejecting has its own test below).
+   */
+  test("there is no Learn now and no runs, and a proposal is still approved", async () => {
+    for (const overview of [
+      noDashboard,
+      { ...noDashboard, hasActiveRun: true, latestRunStatus: "batching" },
+    ]) {
+      const posts = serveLearning(overview);
+      override((request) =>
+        request.path === LEARNING.runs && request.method === "GET"
+          ? listPage(
+              learningContract.ListOrganizationLearningRunsResponse,
+              "runs",
+              overview.hasActiveRun
+                ? [
+                    runBody({
+                      id: "0198a012-a20f-77c0-9e33-8992f18e74c2",
+                      status: "batching",
+                    }),
+                  ]
+                : [],
+            )
+          : undefined,
+      );
+      const view = shared();
+      await view.findByRole("button", { name: /Refund triage/ });
+      await view.findByRole("button", { name: /Invoice lookup/ });
+      expect(view.queryByRole("button", { name: /Learn now/ })).toBeNull();
+      expect(view.queryByRole("heading", { name: "Analysis runs" })).toBeNull();
+      // The line that said how the latest run stood.
+      expect(
+        view.queryByText(/^(Latest analysis|An analysis is|No analysis has)/),
+      ).toBeNull();
+      // The proposal still opens and is approved by its own call.
+      fireEvent.click(view.getByRole("button", { name: /Refund triage/ }));
+      fireEvent.click(
+        await view.findByRole("button", { name: "Approve and publish" }),
+      );
+      await waitFor(() =>
+        expect([...posts]).toEqual([`${LEARNING.proposal(PROPOSAL)}/approve`]),
+      );
+      expect(posts.gets).not.toContain(LEARNING.runs);
+      cleanup();
+      queryClient.clear();
+    }
   });
 
-  test("lists analysis runs and drops the link out to them", async () => {
-    const runsLink = "https://app.intelligence.example/o/acme/support/runs";
-    const runs = [
-      runBody({
-        id: "0198a012-a20f-77c0-9e33-8992f18e74c2",
-        status: "succeeded",
-        triggerSource: "manual",
-        proposalCount: 2,
-        insightCount: 5,
-        createdAt: "2026-11-05T10:00:00.000Z",
-        startedAt: "2026-11-05T10:00:01.000Z",
-        completedAt: "2026-11-05T10:03:00.000Z",
-      }),
-      runBody({
-        id: "0198a012-a20f-77c0-9e33-8992f18e74c3",
-        status: "failed",
-        triggerSource: "automatic",
-        failureCode: "LEARNING_MODEL_NOT_CONFIGURED",
-        failure:
-          "Learning has no model to think with. Sign OpenBot in to a model, then choose Learn now.",
-        createdAt: "2026-11-04T10:00:00.000Z",
-      }),
-      // Seen live as "1 proposed, 1 insights".
-      runBody({
-        id: "0198a012-a20f-77c0-9e33-8992f18e74c5",
-        status: "succeeded",
-        triggerSource: "automatic",
-        proposalCount: 1,
-        insightCount: 1,
-        createdAt: "2026-11-03T10:00:00.000Z",
-      }),
-    ];
-    serveLearning({
-      ...noDashboard,
-      links: {
-        learning: "https://app.intelligence.example/o/acme/support/learning",
-        candidates: null,
-        runs: runsLink,
-      },
-    });
-    override((request) =>
-      request.path === LEARNING.runs && request.method === "GET"
-        ? listPage(
-            learningContract.ListOrganizationLearningRunsResponse,
-            "runs",
-            runs,
-          )
-        : undefined,
-    );
-    const view = shared();
-    await view.findByText("Analysis runs");
-    await view.findByText("The backend has no model set up for Learning yet.");
-    expect(view.queryByText("LEARNING_MODEL_NOT_CONFIGURED")).toBeNull();
-    expect(view.getByText("Finished · Manual")).not.toBeNull();
-    expect(view.getByText("Failed · Automatic")).not.toBeNull();
-    expect(view.getByText("2 proposed, 5 insights")).not.toBeNull();
-    expect(view.getByText("1 proposed, 1 insight")).not.toBeNull();
-    await view.findByText("Manage Learning in the backend dashboard");
-    const anchors = Array.from(view.container.querySelectorAll("a"));
-    expect(anchors.some((a) => a.getAttribute("href") === runsLink)).toBe(
-      false,
-    );
-  });
-
-  test("a sign-in Learning can't use is said on the page, before anyone presses Learn now", async () => {
+  test("a sign-in Learning can't use is said on the page", async () => {
     const said =
       "Learning can't run on the model you signed in with. To use it, sign OpenBot in with an OpenAI or Anthropic API key, or a Claude or ChatGPT plan.";
     serveLearning({ ...noDashboard, modelProblem: said });

@@ -218,13 +218,17 @@ test("in the personal edition, New skill opens the form whose skill has a switch
   );
 });
 
-test("when recording is unavailable, existing recordings can still be analyzed", async () => {
+/*
+ * Learning learns on its own now, with no Learn now (api/openapi/learning.yaml deprecates the runs),
+ * and on Intelligence 0.18 a person's own spaces propose nothing. With no browser to record in either,
+ * the Learning section has nothing to hold, so there is no heading for it: no gap on the page.
+ */
+test("with no browser to record in and nothing to review, there is no Learning section and no Learn now", async () => {
   const view = draw("team");
-  await view.findByRole("heading", { name: "Skills" });
+  await view.findByRole("heading", { name: "Organization skills" });
   expect(view.queryByRole("link", { name: /Record a task/ })).toBeNull();
-  expect(
-    view.getByRole("button", { name: /^Learn from saved recordings/ }),
-  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: /^Learn (now|from)/ })).toBeNull();
+  expect(view.queryByRole("heading", { name: "Learning" })).toBeNull();
 });
 
 test("the skills you wrote and New skill stay when Learning can't be read", async () => {
@@ -308,10 +312,10 @@ test("both lists come before the setting about who else's Bots use them", async 
     }),
   ).toBeNull();
   expect(
-    within(section(view, "Learning")).getByRole("button", {
-      name: /^Learn from (?!.*Learning in progress)/,
+    within(section(view, "Learning")).queryByRole("button", {
+      name: /^Learn (now|from)/,
     }),
-  ).toBeTruthy();
+  ).toBeNull();
   expect(headings.slice(0, 3)).toEqual([
     "Your skills",
     "Learning",

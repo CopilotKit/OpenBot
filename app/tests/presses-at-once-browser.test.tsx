@@ -74,7 +74,7 @@ setDefaultTimeout(30_000);
 
 /**
  * A press answers in the frame it was made in, and the work goes on behind it: a Bot's key for
- * tools and the Bots it can ask, a routine's Run now, Learning's Learn now, a proposal approved and
+ * tools and the Bots it can ask, a routine's Run now, a proposal approved and
  * Approve new skills automatically (in Skills and in Admin), and This computer's Restart, Stop,
  * Check for updates and the update banner's close.
  *
@@ -555,7 +555,6 @@ const RESEARCH = "Let this Bot ask Research";
 const WRITER = "Let this Bot ask Writer";
 const AUTO_APPROVE = "Approve new skills automatically";
 const RUN_NOW = "Run the routine scheduled Weekdays at 09:00 now";
-const LEARN_FROM_RECORDINGS = "Learn from saved recordings";
 const GIVE_GMAIL = "Let Expenses use Gmail";
 const GIVE_NOTION = "Let Expenses use Notion";
 const DIGEST = "Weekly digest";
@@ -913,26 +912,6 @@ describe.skipIf(!asked)("a press answers at once", () => {
     );
 
     test(
-      `Learn now shows the run the server started on its answer, with the review's read still out, in ${engine}`,
-      withPage("skills", async (page, server) => {
-        server.writes = deferred();
-        server.reads = deferred();
-        expect(
-          await pressContaining(page, LEARN_FROM_RECORDINGS, {
-            text: "Learning in progress…",
-            present: true,
-          }),
-        ).toBeLessThan(AT_ONCE_MS);
-        server.writes.release();
-        expect(
-          await shows(page, { text: "Latest run queued.", present: true }),
-        ).toBe(true);
-        expect(await alerts(page)).toEqual([]);
-      }),
-      30_000,
-    );
-
-    test(
       `a proposal of yours is published on the server's answer, never before, in ${engine}`,
       withPage("skills", async (page, server) => {
         await openProposal(page, "Weekly report");
@@ -955,29 +934,6 @@ describe.skipIf(!asked)("a press answers at once", () => {
             text: "Published. Your Bots use it from their next conversation.",
             present: true,
           }),
-        ).toBe(true);
-      }),
-      30_000,
-    );
-
-    test(
-      `Admin's Learn now says it started on the server's answer, with Learning's reads still out, in ${engine}`,
-      withPage("admin", async (page, server) => {
-        server.writes = deferred();
-        server.reads = deferred();
-        expect(
-          await pressUntil(
-            page,
-            { button: "Learn now" },
-            { button: "Starting…", disabled: true },
-          ),
-        ).toBeLessThan(AT_ONCE_MS);
-        server.writes.release();
-        expect(
-          await shows(page, { text: "Learning started.", present: true }),
-        ).toBe(true);
-        expect(
-          await shows(page, { button: "Learn now", disabled: false }, 0),
         ).toBe(true);
       }),
       30_000,
@@ -1364,18 +1320,6 @@ describe.skipIf(!asked)("a press answers at once", () => {
             { switchOf: AUTO_APPROVE, checked: true, disabled: false },
           ],
           [
-            "Learn now: run shown",
-            "skills",
-            LEARN_FROM_RECORDINGS,
-            { text: "Latest run queued.", present: true },
-          ],
-          [
-            "Admin Learn now: started",
-            "admin",
-            { button: "Learn now" },
-            { text: "Learning started.", present: true },
-          ],
-          [
             "Your apps switch on",
             "access",
             { switchOf: GIVE_GMAIL },
@@ -1464,7 +1408,6 @@ describe.skipIf(!asked)("a press answers at once", () => {
           ["setup", { switchOf: RESEARCH }],
           ["routine", { button: RUN_NOW }],
           ["skills", { switchOf: AUTO_APPROVE }],
-          ["admin", { button: "Learn now" }],
           ["computer", { button: "Check for updates" }],
           ["access", { switchOf: GIVE_GMAIL }],
           ["skill", { button: "Planner" }],
@@ -1473,11 +1416,6 @@ describe.skipIf(!asked)("a press answers at once", () => {
           const server = new Server();
           const page = await open(server, screen, theme);
           try {
-            // What is pressed, in view: Admin's Learn now sits below the page's first screen.
-            if (screen === "admin")
-              await page
-                .getByRole("button", { name: "Learn now" })
-                .scrollIntoViewIfNeeded();
             await shoot(page, `${screen}-before-${engine}-${theme}`);
             server.writes = deferred();
             const anything: Shown = { text: "", present: true };

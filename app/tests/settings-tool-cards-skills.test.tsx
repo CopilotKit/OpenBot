@@ -319,6 +319,46 @@ test("an admin's automatic learning lists what waits, publishing to every Bot is
   ).toBeTruthy();
 });
 
+/*
+ * Learning learns on its own now, with no run to start or follow (api/openapi/learning.yaml
+ * deprecates the runs). A Learn now a Bot ran before that is still its own card when the
+ * conversation is read again, with what the server wrote and nothing about a run in progress.
+ */
+test("a Learn now read back from history is its card, saying nothing about a run in progress", async () => {
+  const view = draw([
+    {
+      id: "call-old-learn-now",
+      ask: "Learn now.",
+      tool: "review_learned_skills",
+      args: { scope: "organization", action: "learn_now" },
+      result: ranResult({
+        kind: "learned_skills",
+        scope: "organization",
+        action: "learn_now",
+        subject: {
+          kind: "run",
+          id: null,
+          title: "Learn now",
+          description: null,
+          person: null,
+        },
+        status: "started",
+        screens: [{ label: "Automatic learning", path: "/admin/learning" }],
+        summary: "Look for new skills in finished conversations now",
+        before: { run: null },
+        after: { run: "started", bot: null },
+        changes: [{ label: "Learn now", before: null, after: "Started" }],
+        affected: "Nobody yet: what it finds waits for review",
+      }),
+    },
+  ]);
+  await view.findByText("Started");
+  const [card] = cardsOf(view.container);
+  expect(card).toBeTruthy();
+  expect(card?.querySelector("[data-subject=run]")).toBeTruthy();
+  expect(card?.textContent).not.toMatch(/in progress/i);
+});
+
 test("memory reads as the Memory page, and a change shows the fact, its old words and its switch", async () => {
   const view = scene("memory");
   const waiting = within(

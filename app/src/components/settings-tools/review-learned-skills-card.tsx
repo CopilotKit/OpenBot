@@ -294,6 +294,10 @@ function SubjectRow({
       </CardRows>
     );
   }
+  /*
+   * A Learn now from before Learning learned on its own, drawn as it was asked for when a conversation
+   * is read again. Nothing about a run in progress: there are no runs to follow now.
+   */
   if (subject.kind === "run")
     return (
       <CardRows>
@@ -305,12 +309,11 @@ function SubjectRow({
             <ItemTitle className="line-clamp-2 w-auto">
               {subject.title}
             </ItemTitle>
-            <ItemDescription className="line-clamp-none">
-              {subject.description ??
-                (status === "started"
-                  ? "Learning in progress. Proposed skills show up for review when it finishes."
-                  : null)}
-            </ItemDescription>
+            {subject.description ? (
+              <ItemDescription className="line-clamp-none">
+                {subject.description}
+              </ItemDescription>
+            ) : null}
           </ItemContent>
         </Item>
       </CardRows>
