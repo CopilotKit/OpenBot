@@ -1,16 +1,18 @@
 name: Guards on main's tip
 
 # A pull request's guards, on the pull request merged onto main as main is now
-# (scripts/guards-on-tip.ts). A guard is a test that reads the whole tree rather than its own code:
-# the CI-of-CI set (scripts/ci-of-ci.ts) and every test that walks the files. With no merge queue and
+# (scripts/guards-on-tip.ts). A guard is a test that reads the whole tree or CI's own files rather
+# than its own code: the CI-of-CI set (scripts/ci-of-ci.ts), every test that walks the files, every
+# test under scripts/, and every other test that reads .github/ or scripts/. With no merge queue and
 # no up-to-date rule, a pull request merges on a run against the main it branched from, so a guard
 # that landed since, or the files main gained since its own guard changed, first meet on main, which
 # goes red (11 December 2026, four times in one night).
 #
 # This is its own required check (.github/required-checks.json). It runs on the pull request's events,
 # and again, as a fresh run on the pull request's branch, whenever a push to main could change its
-# answer (guards-sweep.yml): every open pull request when main's guards change, and otherwise only
-# those that change a guard themselves. A newer run on the branch ends the older one.
+# answer (guards-sweep.yml). A newer run on the branch ends the older one, so a run never runs only
+# some of the guards: it would end a run of all of them and report the same check (11 December 2026,
+# #3540 merged on a run of 1 guard of 93).
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -20,11 +22,6 @@ on:
         description: The pull request whose branch this runs on (guards-sweep.yml names it).
         required: true
         type: string
-      only:
-        description: Just these guards (the pull request's own, when main's did not change); empty runs every guard.
-        required: false
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -32,7 +29,9 @@ permissions:
 concurrency:
   group: guards-${{ github.head_ref || github.ref_name }}
   # A newer run on a pull request's branch ends the older one; a run on main is never cancelled.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
+  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event.action != 'ready_for_review' }}
 
 jobs:
   guards:
@@ -65,5 +64,4 @@ jobs:
       - name: The guards
         env:
           PARALLEL: "4"
-          ONLY: ${{ inputs.only }}
         run: bun scripts/guards-on-tip.ts run

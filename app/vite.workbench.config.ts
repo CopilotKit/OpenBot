@@ -133,9 +133,6 @@ export default defineConfig({
       "@": path.resolve(appDir, "src"),
     },
   },
-  define: {
-    __OPENBOT_APP_VERSION__: JSON.stringify(""),
-  },
   server: {
     host: "127.0.0.1",
     port: APP_PORT,

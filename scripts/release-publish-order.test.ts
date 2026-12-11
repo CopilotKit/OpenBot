@@ -5,8 +5,9 @@
  * - the full CI suite runs on the release commit unless `gate` found a tree CI passed that differs
  *   from it only in the release files and tests, and then only those run; nothing is built or
  *   tagged unless one or the other passed;
- * - the signing runs are started as soon as the release they attach to exists, not after a desktop
- *   build of the publish workflow's own;
+ * - a stable release's installers, signed at the cut, are attached as soon as the release exists;
+ *   otherwise the signing runs are started then, not after a desktop build of the publish
+ *   workflow's own;
  * - a stable release builds no installers of its own, since the signing runs' builds are the only
  *   ones it ever carries; a candidate or beta still gets its ad-hoc and unsigned ones, beside the
  *   release rather than before it.
@@ -174,7 +175,7 @@ test("the images are built only after the full checks passed, or after the gate 
   );
 });
 
-test("the release is created right after the images, and the signing runs are started from it", () => {
+test("the release is created right after the images, and its signed installers follow it", () => {
   const release = job("github-release");
   // Not after a desktop build: the signing runs need only the release, and for a candidate its
   // container-images.json, which this job attaches.
@@ -195,8 +196,17 @@ test("the release is created right after the images, and the signing runs are st
   const names = (release.steps ?? []).map((step) => step.name);
   const publishAt = names.indexOf("Tag and publish");
   expect(publishAt).toBeGreaterThan(-1);
-  expect(names.indexOf("Start signing the Mac build")).toBe(publishAt + 1);
-  expect(names.indexOf("Start signing the Windows build")).toBe(publishAt + 2);
+  // The last step: the installers are attached, or signed from the tag, by the job that needs
+  // only this one (scripts/release-signing-approval.test.ts).
+  expect(publishAt).toBe(names.length - 1);
+  expect(needs("signed-installers")).toEqual([
+    "metadata",
+    "verify",
+    "github-release",
+  ]);
+  expect(condition("signed-installers")).toBe(
+    "!cancelled() && needs.metadata.outputs.is_release == 'true' && needs.github-release.result == 'success'",
+  );
   const tag = release.steps?.[publishAt]?.run ?? "";
   expect(tag).toContain(
     'bash scripts/gh.sh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
@@ -310,9 +320,10 @@ test("CI keeps a run for every commit on main, and the release's own checks out 
         "format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)",
     ),
     // A label other than full-ci or release-blocker waits for the run in progress instead of
-    // cancelling it. release-blocker replaces it, so the blocking run starts over at once.
+    // cancelling it, and so does marking a draft ready (scripts/workflow-concurrency.test.ts).
+    // release-blocker replaces it, so the blocking run starts over at once.
     "cancel-in-progress": expression(
-      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')",
+      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')",
     ),
   });
 });

@@ -1,5 +1,4 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import { useEffect } from "react";
 import { BeingDeletedPage } from "@/components/auth/being-deleted-page";
 import { CompanySignInPage } from "@/components/auth/company-sign-in-page";
 import { RouteError } from "@/components/layout/route-error";
@@ -365,13 +364,12 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
   const beingDeleted = beingDeletedRefusal(error);
   // OpenBot holding off for now (an organization being moved, its database out of reach), in its own words.
   const unavailable = unavailableSaid(error);
-  const answer = none || heldOut || beingDeleted || unavailable !== undefined;
-  useEffect(() => {
-    // Somebody in no organization, or held out until they sign in through their company, or whose account is being
-    // deleted, or an organization that is briefly unavailable, is an answer, not a fault: there is nothing to tell
-    // OpenBot.
-    if (!answer) reportAppError("error_boundary", error);
-  }, [error, answer]);
+  /*
+   * Somebody in no organization, or held out until they sign in through their company, or whose account is being
+   * deleted, or an organization that is briefly unavailable, is an answer, not a fault: there is nothing to tell
+   * OpenBot. Anything else is told once the error screen is up (`onShown`), not before: a part of the app that
+   * didn't load loads again by itself first, and a page that did was told as an error screen nobody saw.
+   */
   // Wherever it was found, it is answered with its own page, never the router's error screen.
   if (beingDeleted) return <BeingDeletedPage />;
   if (heldOut) return <CompanySignInPage refusal={error.message} />;
@@ -384,5 +382,10 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
         said={unavailable}
       />
     );
-  return <RouteError {...props} />;
+  return (
+    <RouteError
+      {...props}
+      onShown={() => reportAppError("error_boundary", error)}
+    />
+  );
 }

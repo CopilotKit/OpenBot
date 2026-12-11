@@ -157,7 +157,9 @@ jobs:
   # rollback of this release names exactly the images it was tested with. The OpenBot image runs the
   # server and every Bot's computer, each as a container started with its own command, so a laptop
   # runs it too. Both must carry both architectures: a manifest list holding one installs on half
-  # the machines.
+  # the machines. What "published" means lives in scripts/release-images.ts, the same code the
+  # release PR's `release freeze` check waits on, so a release never merges on one definition and
+  # publishes on another.
   backend-images:
     name: OpenBot images
     needs: components
@@ -165,39 +167,25 @@ jobs:
     timeout-minutes: 15 # reads digests, in about a minute
     permissions:
       contents: read
-      packages: read
     steps:
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      # The commit this workflow runs from, not the one it builds: the script and this file always
+      # come together, whatever older commit an internal build names.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release-images.ts
+            scripts/fetch-retry.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      # Anonymous reads of public images: no login, and no GitHub API quota.
       - name: Pin each image by digest
         env:
           TAG: ${{ needs.components.outputs.backend-tag }}
-        run: |
-          set -euo pipefail
-          mkdir -p manifests
-          # The name the manifest gives each image, as OpenBot Desktop reads it, its repository, and
-          # the architectures it must carry.
-          for entry in openbot:openbot:amd64,arm64 supervisor:openbot-supervisor:amd64,arm64; do
-            IFS=: read -r name image required <<< "$entry"
-            repository="ghcr.io/copilotkit/$image"
-            digest="$(docker buildx imagetools inspect "$repository:$TAG" --format '{{.Manifest.Digest}}')"
-            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::$repository:$TAG has no digest."; exit 1; }
-            platforms="$(docker buildx imagetools inspect --raw "$repository@$digest" \
-              | jq -r '[.manifests[]?.platform | select(.os == "linux") | .architecture] | sort | unique | join(",")')"
-            for arch in ${required//,/ }; do
-              if [[ ",$platforms," != *",$arch,"* ]]; then
-                echo "::error::$repository:$TAG carries '$platforms', not $required."
-                exit 1
-              fi
-            done
-            jq -n --arg name "$name" --arg repository "$repository" --arg digest "$digest" \
-              '{name: $name, repository: $repository, digest: $digest}' > "manifests/$name.json"
-            echo "$name: $repository@$digest"
-          done
+        run: bun scripts/release-images.ts pin "$TAG" --out manifests
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: manifest-openbot-images
@@ -232,9 +220,9 @@ jobs:
           # 16 Depot cores: these builds are CPU-bound, and a release waits on them.
           - arch: amd64
             runner: depot-ubuntu-24.04-16
-          # Depot's Arm runner, with the 4 cores GitHub's standard Arm runner had.
+          # 16 Depot Arm cores, as amd64 has (scripts/runner-class.test.ts).
           - arch: arm64
-            runner: depot-ubuntu-24.04-arm-4
+            runner: depot-ubuntu-24.04-arm-16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -262,8 +250,9 @@ jobs:
           context: .
           file: ${{ matrix.image }}/Dockerfile
           platforms: linux/${{ matrix.platform.arch }}
+          # No release version: an image is the same whichever release names it, so the image
+          # built for a commit can be published as any release of it.
           build-args: |
-            OPENBOT_BUILD_VERSION=${{ inputs.manifest_version }}
             OPENBOT_BUILD_COMMIT=${{ inputs.ref }}
             OPENBOT_BUILD_DISTRIBUTION_ID=${{ env.OPENBOT_DISTRIBUTION_ID }}
             OPENBOT_BUILD_REPOSITORY=${{ github.repository }}

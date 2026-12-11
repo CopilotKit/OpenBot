@@ -58,6 +58,7 @@ pub mod recorder_external;
 pub mod recorder_host;
 pub mod recorder_install;
 pub mod registry;
+pub mod relaunch;
 pub mod release_images;
 pub mod saved_intent;
 pub mod security_floor;
