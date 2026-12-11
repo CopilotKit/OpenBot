@@ -7,7 +7,9 @@
  *   whole suite. It asks Stop a run to cancel its run once it has ended (scripts/stop-run.test.ts).
  * - Every other run of the head is cancelled, whichever workflow failed, in every state GitHub lists
  *   before a run is over, and one created while the stop was cancelling.
- * - A run that starts after the head failed elsewhere cancels itself before its work.
+ * - CI's start cancels the pull request's older heads' runs, and itself when a run of its head ended
+ *   failed, with one listing; every other workflow's start makes no API request.
+ * - What each costs of the Actions token's hour (1,000 REST requests for the whole repository).
  * - Nobody else's runs: another pull request on the same commit, a fork, an older commit.
  */
 import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test";
@@ -83,6 +85,7 @@ function runStop(
     "inputs.job || github.job": given.job || "format",
     "inputs.job": given.job ?? "",
     "inputs.at": given.at ?? "failure",
+    "inputs.cancel-older-heads": given["cancel-older-heads"] ?? "",
     "inputs.runner": given.runner ?? "",
     "inputs.required": given.required ?? "",
     "github.event.pull_request.head.sha": SHA,
@@ -304,23 +307,24 @@ describe("a failure anywhere cancels every other run of this pull request's head
           inputs: { run_id: String(OWN), job: "test (3)" },
         },
       ]);
-      expect(after.calls).toContainEqual(
-        expect.stringContaining("workflow run stop-run.yml --repo"),
-      );
+      // One request, from the default branch.
       expect(
-        after.calls.find((call) => call.startsWith("workflow run")),
-      ).toContain("--ref main");
+        after.calls.filter((call) => call.includes("/dispatches")),
+      ).toEqual([
+        `api -X POST repos/${REPOSITORY}/actions/workflows/stop-run.yml/dispatches -f ref=main -f inputs[run_id]=${OWN} -f inputs[job]=test (3) --silent`,
+      ]);
     },
   );
 });
 
-describe("a run that starts after the head failed elsewhere cancels itself", () => {
+describe("CI's start: the older heads' runs, and a head that already failed", () => {
+  const CI_START = { at: "start", "cancel-older-heads": "true" };
   // Without run 12 (an older head of this pull request, which the start cancels: below).
   const started = (extra: FakeRun[]) =>
     runStop(
       "desktop-signing.yml",
       [...HEAD.filter((other) => other.id !== 5 && other.id !== 12), ...extra],
-      { at: "start" },
+      CI_START,
     ).cancelled;
 
   // Seen 10 Dec 2026: a push did not cancel the older head's run of a path-filtered workflow, since
@@ -341,7 +345,7 @@ describe("a run that starts after the head failed elsewhere cancels itself", () 
     ).toEqual(["30", "31"]);
   });
 
-  test("another workflow's job failed: this run is cancelled", () => {
+  test("another workflow's run ended failed: this run is cancelled", () => {
     const failed = run(20, "desktop.yml", {
       status: "completed",
       jobs: [
@@ -356,6 +360,7 @@ describe("a run that starts after the head failed elsewhere cancels itself", () 
   test("a head whose runs were only cancelled (a newer push, by hand) starts as usual", () => {
     const cancelled = run(20, "desktop.yml", {
       status: "completed",
+      conclusion: "cancelled",
       jobs: [
         job("live (engines)", "cancelled", ["success", "cancelled"]),
         // verify runs always() and reports a cancelled run red: no failure of the head's.
@@ -371,6 +376,7 @@ describe("a run that starts after the head failed elsewhere cancels itself", () 
   test("a called workflow's verify, red only because its run was cancelled, starts as usual", () => {
     const cancelled = run(20, "desktop.yml", {
       status: "completed",
+      conclusion: "cancelled",
       jobs: [
         job("install and upgrade / wait (3.18)", "cancelled", [
           "success",
@@ -395,7 +401,7 @@ describe("a run that starts after the head failed elsewhere cancels itself", () 
           jobs: [job("plain", "failure", ["failure"])],
         }),
       ],
-      { at: "start" },
+      CI_START,
     );
     expect(after.cancelled).toEqual(["40"]);
   });
@@ -449,12 +455,112 @@ describe("a run that starts after the head failed elsewhere cancels itself", () 
       runStop(
         "model-lock.yml",
         [...HEAD.filter((other) => other.id !== 4 && other.id !== 12), failed],
-        { at: "start" },
+        CI_START,
       ).cancelled,
     ).toEqual([String(OWN)]);
   });
 
   test("the gate and the stop are one action: its default is the stop", () => {
     expect(action.inputs?.at?.default).toBe("failure");
+  });
+
+  test("CI is the one workflow whose start lists the runs, and it starts on every pull request head", () => {
+    const starts: string[] = [];
+    for (const file of new Bun.Glob("*.yml").scanSync(
+      join(ROOT, ".github/workflows"),
+    )) {
+      const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
+      if (/cancel-older-heads:\s*"true"/.test(text)) starts.push(file);
+    }
+    expect(starts).toEqual(["ci.yml"]);
+    const ci = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as { on: { pull_request?: Record<string, unknown> } };
+    expect(ci.on.pull_request?.paths).toBeUndefined();
+    expect(ci.on.pull_request?.["paths-ignore"]).toBeUndefined();
+  });
+});
+
+// 11 Dec 2026: in another repository that runs this action, the start read every other run's jobs
+// (a request each) in the first job of every pull request workflow, every one of them listed and
+// cancelled the same older-head runs, and the stop listed twice; that spent the Actions token's
+// 1,000 requests an hour before the hour was out. Counted against the fake, which answers as
+// GitHub's API does: each call below is one REST request.
+describe("what a start and a stop cost of the token's hour", () => {
+  const budget = (name: string) =>
+    (
+      JSON.parse(
+        readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+      ) as Record<string, { rest: number }>
+    )[name]?.rest ?? -1;
+  /** The requests that are not one run's cancel. */
+  const beyondCancels = (calls: string[]) =>
+    calls.filter((call) => !/\/runs\/\d+\/cancel --silent$/.test(call));
+  const passing = [job("checks", "success", ["success"])];
+  const busyHead = () => [
+    ...Array.from({ length: 12 }, (_, i) =>
+      run(100 + i, i % 2 ? "desktop.yml" : "desktop-upgrade.yml", {
+        jobs: passing,
+      }),
+    ),
+    run(150, "desktop.yml", { head_sha: "3".repeat(40) }),
+  ];
+
+  test("every workflow's start but CI's makes no API request", () => {
+    for (const file of [
+      "desktop.yml",
+      "desktop-upgrade.yml",
+      "model-lock.yml",
+    ]) {
+      const after = runStop(file, busyHead(), { at: "start" });
+      expect(after.calls).toHaveLength(
+        budget("stop-on-failure start, outside CI"),
+      );
+      expect(after.cancelled).toEqual([]);
+    }
+  });
+
+  test("CI's start is one listing, however many runs the head has, and a cancel of one request each", () => {
+    const after = runStop("ci.yml", busyHead(), {
+      at: "start",
+      "cancel-older-heads": "true",
+    });
+    expect(after.calls).toEqual([
+      expect.stringMatching(/^api -X GET repos\/[^ ]+\/actions\/runs /),
+      `api -X POST repos/${REPOSITORY}/actions/runs/150/cancel --silent`,
+    ]);
+    expect(beyondCancels(after.calls)).toHaveLength(
+      budget("stop-on-failure start in CI, before its cancels"),
+    );
+    expect(after.cancelled).toEqual(["150"]);
+  });
+
+  test("a stop whose head's runs had all started: the required list, its jobs, one listing, one request per cancel, one dispatch", () => {
+    const runs = [...busyHead().slice(0, 12), ownRun(fake, "ci.yml")];
+    const after = runStop("ci.yml", runs);
+    expect(after.cancelled).toHaveLength(12);
+    const kinds = after.calls.map((call) =>
+      call.includes("/contents/")
+        ? "list"
+        : call.includes("/jobs")
+          ? "jobs"
+          : call.includes("/dispatches")
+            ? "dispatch"
+            : call.endsWith("/cancel --silent")
+              ? "cancel"
+              : call.includes("actions/runs")
+                ? "runs"
+                : call,
+    );
+    expect(kinds).toEqual([
+      "list",
+      "jobs",
+      "runs",
+      ...Array.from({ length: 12 }, () => "cancel"),
+      "dispatch",
+    ]);
+    expect(beyondCancels(after.calls)).toHaveLength(
+      budget("stop-on-failure stop, before its cancels"),
+    );
   });
 });

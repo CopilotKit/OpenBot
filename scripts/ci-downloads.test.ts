@@ -183,11 +183,6 @@ const MANY_REQUESTS: [RegExp, string][] = [
     'gh workflow run costs two requests or more; dispatch in one: gh api -X POST "repos/$REPOSITORY/actions/workflows/FILE/dispatches" -f ref=REF -f "inputs[NAME]=VALUE"',
   ],
 ];
-/** Moving to the one-request calls in a change of its own: drop it from here then. */
-const MANY_REQUESTS_LEFT = new Set([
-  ".github/actions/stop-on-failure/action.yml",
-]);
-
 type Step = { run?: unknown; env?: Record<string, unknown>; name?: unknown };
 type Job = { steps?: Step[]; env?: Record<string, unknown> };
 
@@ -425,10 +420,8 @@ export function problems(path: string, text: string): string[] {
       !/retry\.sh["']?\s+gh release|\bretry\s+gh release/.test(line)
     )
       found.push(`${where}: gh release without scripts/retry.sh`);
-    if (!MANY_REQUESTS_LEFT.has(path)) {
-      const many = MANY_REQUESTS.find(([pattern]) => pattern.test(line));
-      if (many) found.push(`${where}: ${many[1]}`);
-    }
+    const many = MANY_REQUESTS.find(([pattern]) => pattern.test(line));
+    if (many) found.push(`${where}: ${many[1]}`);
     if (
       /Invoke-WebRequest\b/.test(line) &&
       !/-MaximumRetryCount\s+\d/.test(line)

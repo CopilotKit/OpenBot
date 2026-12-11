@@ -9,14 +9,13 @@
  * - `api repos/R/actions/runs/ID` is "Get a workflow run"; `.../ID/jobs` is "List jobs for a workflow
  *   run". A job with `ends_at_look` is in progress until that many looks at its run's jobs, then
  *   completed with its conclusion: a failed job's steps that keep the logs take a while.
- * - `run cancel ID` cancels the run as GitHub does: there is no call that cancels one job, so every
- *   job not yet completed is completed as cancelled, every completed one keeps its conclusion, and
- *   the run is completed as cancelled.
+ *   Each listed run carries its conclusion as GitHub gives it (`conclusionOf`).
+ * - `api -X POST .../runs/ID/cancel` cancels the run as GitHub does: there is no call that cancels
+ *   one job, so every job not yet completed is completed as cancelled, every completed one keeps its
+ *   conclusion, and the run is completed as cancelled; a run already over answers 409.
  *   A run with `ignores_cancel` answers the cancel and stays as it is, as a run waiting for a runner
  *   did on 10 Dec 2026; `api -X POST .../force-cancel` cancels it.
- *   `api -X POST .../runs/ID/cancel` is the same cancel in one request, answering 409 for a run
- *   that is over already.
- * - `workflow run FILE -f k=v` records the dispatch.
+ * - `api -X POST .../workflows/FILE/dispatches -f ref=REF -f inputs[k]=v` records the dispatch.
  * - `api repos/R/contents/PATH` is "Get repository content" with the raw media type: the file the
  *   test gave (`files`), or a 404.
  * --jq is applied with jq, as gh does.
@@ -51,15 +50,13 @@ const cancel = (run) => {
   run.status = "completed";
   run.conclusion = "cancelled";
 };
-if (args[0] === "run" && args[1] === "cancel") {
-  const run = state.runs.find((r) => String(r.id) === args[2]);
-  state.cancelled.push(args[2]);
-  // A run waiting for a runner can accept a cancel (202) and never apply it.
-  if (run && !run.ignores_cancel) cancel(run);
-  save();
-  process.exit(0);
-}
-// "Cancel a workflow run": 202, or 409 when the run is over already.
+// A run's conclusion as GitHub lists it: none until it completes; a cancelled run (a stop, a newer
+// push, by hand) is cancelled whatever its jobs say, even its failed ones; else failure when a job
+// failed.
+const conclusionOf = (run) => run.status !== "completed" ? null
+  : run.conclusion ?? (jobsOf(run).some((job) => job.conclusion === "failure") ? "failure" : "success");
+// "Cancel a workflow run": 202, or 409 when the run is over already. A run waiting for a runner can
+// accept a cancel (202) and never apply it.
 const cancelled = /\\/actions\\/runs\\/(\\d+)\\/cancel$/.exec(args.find((a) => /\\/runs\\/\\d+\\/cancel$/.test(a)) ?? "");
 if (args[0] === "api" && cancelled) {
   const run = state.runs.find((r) => String(r.id) === cancelled[1]);
@@ -81,10 +78,16 @@ if (args[0] === "api" && forced) {
   save();
   process.exit(0);
 }
-if (args[0] === "workflow" && args[1] === "run") {
+// "Create a workflow dispatch event": -f ref=REF, -f inputs[NAME]=VALUE; 204.
+const dispatch = /\\/actions\\/workflows\\/([^/]+)\\/dispatches$/.exec(args.find((a) => a.endsWith("/dispatches")) ?? "");
+if (args[0] === "api" && dispatch) {
   const inputs = {};
-  for (let i = 2; i < args.length; i++) if (args[i] === "-f") { const [k, ...v] = args[++i].split("="); inputs[k] = v.join("="); }
-  state.dispatched.push({ workflow: args[2], inputs });
+  for (let i = 1; i < args.length; i++) if (args[i] === "-f") {
+    const [k, ...v] = args[++i].split("=");
+    const input = /^inputs\\[(.+)\\]$/.exec(k);
+    if (input) inputs[input[1]] = v.join("=");
+  }
+  state.dispatched.push({ workflow: dispatch[1], inputs });
   save();
   process.exit(0);
 }
@@ -126,7 +129,7 @@ if (one) {
     (run.listed_from ?? 1) <= state.lists &&
     (!params.head_sha || run.head_sha === params.head_sha) &&
     (!params.branch || run.head_branch === params.branch) &&
-    (!params.event || run.event === params.event)) };
+    (!params.event || run.event === params.event)).map((run) => ({ ...run, conclusion: conclusionOf(run) })) };
 }
 save();
 const out = Bun.spawnSync(["jq", "-r", jq], { stdin: new TextEncoder().encode(JSON.stringify(body)) });
@@ -192,6 +195,8 @@ export function fakeGitHub(repository: string) {
     file: string,
     fields: Partial<typeof ours> & {
       status?: string;
+      /** A completed run's conclusion when it is not its jobs' (a cancelled run). */
+      conclusion?: string | null;
       repo?: string;
       listed_from?: number;
       ignores_cancel?: boolean;
