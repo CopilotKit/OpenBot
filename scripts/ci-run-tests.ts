@@ -13,7 +13,7 @@
  * module-graph selection, and then only the files of TESTS it did not run.
  */
 import { existsSync, lstatSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { BROWSER_TEST_TIMEOUT_MS } from "./browser-test-timeout";
 import { isBunTest, unusualPath } from "./ci-changes";
@@ -34,6 +34,17 @@ import { testsRan } from "./test-floor";
  * another on one runner took longer than the whole suite's shards.
  */
 export const SUITE_PARALLEL = ["--parallel"];
+
+/**
+ * The browser files side by side as ci.yml's real-browser jobs run them: a worker for every two
+ * cores (eight on Depot's 16, two on a fork's 4), and in a file that marks its groups
+ * `describe.concurrent`, up to four of its tests at once (one on 4 cores). One file at a time, a
+ * narrowed pull request's browser files ran up to five minutes on 16 idle cores.
+ */
+export function browserParallel(cores: number): string[] {
+  const workers = Math.max(1, Math.floor(cores / 2));
+  return [`--parallel=${workers}`, `--max-concurrency=${cores >= 8 ? 4 : 1}`];
+}
 
 /** A path from the changes job, held to being a test file inside this checkout. */
 export function testPaths(json: string | undefined, name: string): string[] {
@@ -246,6 +257,7 @@ if (import.meta.main) {
   const browserEnv = { OPENBOT_APP_BROWSER: "1" };
   // A browser test's default time, as ci.yml's real-browser jobs give it (scripts/browser-test-timeout.ts).
   const browserTimeout = `--timeout=${BROWSER_TEST_TIMEOUT_MS}`;
+  const sideBySide = browserParallel(availableParallelism());
   const base = process.env.CHANGED_BASE ?? "";
   const results: boolean[] = [];
   if (base) {
@@ -277,13 +289,13 @@ if (import.meta.main) {
   results.push(
     await runGroup(
       "Changed browser tests",
-      ["bun", "run", "test", browserTimeout],
+      ["bun", "run", "test", browserTimeout, ...sideBySide],
       own(browser.filter((path) => !webkit.has(path))),
       { env: browserEnv, browser: true },
     ),
     await runGroup(
       "Changed browser tests, in Chromium and WebKit",
-      ["bun", "run", "test", browserTimeout],
+      ["bun", "run", "test", browserTimeout, ...sideBySide],
       own(browser.filter((path) => webkit.has(path))),
       {
         env: { ...browserEnv, OPENBOT_APP_ENGINES: "chromium,webkit" },
@@ -292,7 +304,7 @@ if (import.meta.main) {
     ),
     await runGroup(
       "Changed desktop browser tests",
-      ["bun", "test", browserTimeout],
+      ["bun", "test", browserTimeout, ...sideBySide],
       desktop.map((path) => `./${path.slice("desktop/".length)}`),
       { cwd: "desktop", env: browserEnv, browser: true },
     ),
