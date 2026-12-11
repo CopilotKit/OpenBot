@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -162,6 +169,127 @@ describe.skipIf(!clockReady)("the moved clock", () => {
   }, 60_000);
 });
 
+describe.skipIf(!clockReady)("toolchains and hangs", () => {
+  beforeAll(async () => {
+    await buildLibrary();
+  }, 120_000);
+
+  const numbers = (text: string) =>
+    [...text.matchAll(/^\d{13}$/gm)].map((match) => Number(match[0]));
+
+  test("a command on the real-clock list reads the real clock, and the test process the moved one", () => {
+    // A command of the list's kind: on PATH, named in DATE_BOMB_REAL_CLOCK_COMMANDS, printing the
+    // clock it reads. Beside it, the same clock read by a process that is not on the list.
+    const bin = mkdtempSync(join(scratch, "bin-"));
+    writeFileSync(
+      join(bin, "date-bomb-clock-fixture"),
+      `#!/bin/sh\nexec bun -e 'console.log(Date.now())'\n`,
+      { mode: 0o755 },
+    );
+    const run = runScript(
+      [
+        "run",
+        "--days",
+        "7",
+        "--label",
+        "toolchain",
+        "--",
+        "sh",
+        "-c",
+        "date-bomb-clock-fixture && bun -e 'console.log(Date.now())'",
+      ],
+      {
+        PATH: `${bin}:${process.env.PATH}`,
+        DATE_BOMB_REAL_CLOCK_COMMANDS: "date-bomb-clock-fixture",
+      },
+    );
+    expect(run.exitCode).toBe(0);
+    const [toolchain, test] = numbers(run.stdout);
+    const real = realClock();
+    expect(Math.abs((toolchain as number) - real)).toBeLessThan(10 * 60_000);
+    expect(Math.abs((test as number) - (real + 7 * DAY))).toBeLessThan(
+      10 * 60_000,
+    );
+  }, 60_000);
+
+  const cargo = Bun.spawnSync(["sh", "-c", "command -v cargo"]).exitCode === 0;
+  test.skipIf(!cargo)(
+    "a Rust test builds on the real clock and runs on the moved one: green at +0, red at +7, never hung",
+    () => {
+      const due = String(realClock() + 5 * DAY);
+      // Copied out, so cargo's lockfile and build are written to the scratch folder, not the tree.
+      const crate = join(scratch, "rust");
+      cpSync(join(ROOT, "scripts/date-bomb.fixtures/rust"), crate, {
+        recursive: true,
+      });
+      const leg = (days: number) => {
+        const out = join(scratch, `rust-${days}.json`);
+        const run = runScript(
+          [
+            "run",
+            "--days",
+            String(days),
+            "--label",
+            "rust",
+            "--limit",
+            "4",
+            "--out",
+            out,
+            "--",
+            "cargo",
+            "test",
+            "--offline",
+            "--manifest-path",
+            join(crate, "Cargo.toml"),
+          ],
+          {
+            DATE_BOMB_DUE_MS: due,
+            CARGO_TARGET_DIR: join(crate, "target"),
+          },
+        );
+        return {
+          exitCode: run.exitCode,
+          result: JSON.parse(readFileSync(out, "utf8")) as LegResult,
+        };
+      };
+      expect(leg(0)).toMatchObject({ exitCode: 0, result: { exitCode: 0 } });
+      const moved = leg(7);
+      expect(moved.exitCode).not.toBe(0);
+      expect(moved.result.hung).toBeUndefined();
+    },
+    600_000,
+  );
+
+  test("a leg past its time limit is stopped whole and reported as a hang", () => {
+    const out = join(scratch, "hang.json");
+    const started = Date.now();
+    const run = runScript([
+      "run",
+      "--days",
+      "7",
+      "--label",
+      "tests (shard 5 of 5)",
+      "--limit",
+      "0.05",
+      "--out",
+      out,
+      "--",
+      "sh",
+      "-c",
+      "sleep 6123 & wait",
+    ]);
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(run.exitCode).not.toBe(0);
+    const result = JSON.parse(readFileSync(out, "utf8")) as LegResult;
+    expect(result.hung?.minutes).toBe(0.05);
+    expect(result.hung?.running).toContain("sleep 6123");
+    expect(result.failures).toEqual([]);
+    // Nothing it started is left running.
+    const left = Bun.spawnSync(["pgrep", "-f", "sleep 6123"]);
+    expect(left.stdout.toString().trim()).toBe("");
+  }, 60_000);
+});
+
 describe("what a leg reports", () => {
   test("a test that failed on its retry too is a failure; one that passed on its retry is not", () => {
     const stderr = [
@@ -296,6 +424,32 @@ describe("the date-bomb issue", () => {
       night(201, [leg(30, ["b"])]),
     );
     expect(red).toMatchObject({ kind: "update", state: "open" });
+  });
+
+  test("a leg that hung is named as a tooling hang, not a date bomb, and the night is not green", () => {
+    const hung: LegResult = {
+      label: "tests (shard 5 of 5)",
+      days: 7,
+      exitCode: 124,
+      failures: [],
+      reason: "hung",
+      hung: {
+        minutes: 20,
+        running: ["cargo test --offline", "rustc --crate-name x"],
+      },
+    };
+    const action = planIssue(undefined, night(31, [leg(30), hung]));
+    expect(action.kind).toBe("open");
+    if (action.kind !== "open") return;
+    expect(action.body).toContain("**Tooling hangs, not date bombs.**");
+    expect(action.body).toContain(
+      "- tests (shard 5 of 5) at +7 days, stopped after 20 minute(s)",
+    );
+    expect(action.body).toContain("`cargo test --offline`");
+    // Not a failing test, and not listed again as a leg without a result.
+    expect(action.body).not.toContain("| Test | File |");
+    expect(action.body).not.toContain("did not finish with a result");
+    expect(action.body).toContain("**Last night: red,**");
   });
 
   test("a leg that left no result keeps the night red, and a run is counted once", () => {

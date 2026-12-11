@@ -10,6 +10,11 @@ name: Date bomb
 #
 # A red leg is the job working: the fix goes in the test, never in this workflow.
 #
+# Each leg's tests run under a time limit (--limit) inside the job's: a leg that hangs is stopped,
+# its result names it as a tooling hang with what was still running, and its upload still runs.
+# Compilers and toolchains (cargo, rustc, go, cc and the like) run on the real clock; what they
+# build and run as a test runs on the moved one.
+#
 # Runs on a schedule and by hand only, never on a pull request.
 on:
   schedule:
@@ -66,7 +71,7 @@ jobs:
           DAYS: ${{ matrix.days }}
           SHARD: ${{ matrix.shard }}
         run: |
-          bun "$DATE_BOMB" run --days "$DAYS" --label "tests (shard $SHARD of 5)" \
+          bun "$DATE_BOMB" run --days "$DAYS" --label "tests (shard $SHARD of 5)" --limit 18 \
             --out "$RUNNER_TEMP/date-bomb/result.json" -- bun run test:ci
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -121,7 +126,7 @@ jobs:
           DAYS: ${{ matrix.days }}
         run: |
           mapfile -t files < <(bun scripts/date-bomb.ts files .github/workflows/ci.yml app-browser)
-          bun "$DATE_BOMB" run --days "$DAYS" --label "app (real browser)" \
+          bun "$DATE_BOMB" run --days "$DAYS" --label "app (real browser)" --limit 20 \
             --out "$RUNNER_TEMP/date-bomb/result.json" -- \
             docker run --rm --ipc=host \
               --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
