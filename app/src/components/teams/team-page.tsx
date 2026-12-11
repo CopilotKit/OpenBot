@@ -58,6 +58,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { changedFields } from "@/lib/changed-fields";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { personName } from "@/lib/organizations/words";
 import { SEARCH_MAX } from "@/lib/people/queries";
@@ -470,6 +471,10 @@ function DetailsDialog({
   const update = useMutation(updateTeamMutationOptions(queryClient));
   const [name, setName] = useState(team.name);
   const [description, setDescription] = useState(team.description ?? "");
+  // What it said when this opened. A save sends only what was changed here (changed-fields.ts).
+  const [opened] = useState(() =>
+    teamDetailsFrom({ name: team.name, description: team.description ?? "" }),
+  );
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
@@ -484,11 +489,17 @@ function DetailsDialog({
             id={formId}
             onSubmit={(event) => {
               event.preventDefault();
+              const change = changedFields(
+                opened,
+                teamDetailsFrom({ name, description }),
+              );
+              // Nothing changed is not a save.
+              if (Object.keys(change).length === 0) {
+                onClose();
+                return;
+              }
               update.mutate(
-                {
-                  teamId: team.id,
-                  change: teamDetailsFrom({ name, description }),
-                },
+                { teamId: team.id, change },
                 { onSuccess: onClose },
               );
             }}

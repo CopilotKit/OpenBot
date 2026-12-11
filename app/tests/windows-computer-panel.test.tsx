@@ -23,6 +23,12 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /** Windows computers are on; whether this person has connected one is `enrolled`. */
 let enrolled = true;
+/** Why the computer can't be used right now, when it can't. */
+let unavailableReason: "sleeping" | "starting" | undefined;
+/** Why the asleep computer's last wake failed, when it did. */
+let wakeError: string | null = null;
+/** Screen sockets opened. */
+let socketsOpened = 0;
 
 const server = setupServer(
   http.get("*/api/v2/organizations/:organizationId/bots/:botId", ({ params }) =>
@@ -40,6 +46,18 @@ const server = setupServer(
       available: true,
       connected: enrolled,
       enrolled,
+      ...(unavailableReason
+        ? {
+            unavailableReason,
+            available: false,
+            connected: false,
+            machine: {
+              provider: "azure",
+              state: unavailableReason === "sleeping" ? "sleeping" : "waking",
+              error: wakeError,
+            },
+          }
+        : {}),
       control: { holder: "bot", since: "2026-11-27T09:00:00.000Z" },
     }),
   ),
@@ -54,6 +72,9 @@ beforeAll(() => {
   // The live screen's socket: opened and never answered, which is all these tests need of it.
   globalThis.WebSocket = class {
     readyState = 0;
+    constructor() {
+      socketsOpened += 1;
+    }
     onopen = null;
     onclose = null;
     onerror = null;
@@ -65,6 +86,9 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   enrolled = true;
+  unavailableReason = undefined;
+  wakeError = null;
+  socketsOpened = 0;
 });
 afterAll(() => {
   globalThis.WebSocket = realWebSocket;
@@ -121,4 +145,40 @@ test("a person who has not connected a Windows computer is told so and where to 
       name: "Open your Windows computer's screen full size",
     }),
   ).toBeNull();
+});
+
+test("a sleeping Windows computer shows Wake in place of the screen, and opens no socket", async () => {
+  unavailableReason = "sleeping";
+  const view = drawPanel("general-assistant");
+  expect(await view.findByRole("button", { name: "Wake it" })).toBeTruthy();
+  expect(
+    view.queryByRole("button", {
+      name: "Open your Windows computer's screen full size",
+    }),
+  ).toBeNull();
+  expect(socketsOpened).toBe(0);
+});
+
+test("a sleeping Windows computer whose wake failed says why next to Wake", async () => {
+  unavailableReason = "sleeping";
+  wakeError = "OpenBot couldn't start your Windows computer. Wake it again.";
+  const view = drawPanel("general-assistant");
+  expect(await view.findByRole("button", { name: "Wake it" })).toBeTruthy();
+  expect(view.getByRole("alert").textContent).toBe(wakeError);
+});
+
+test("a starting Windows computer says so in place of the screen, and opens no socket", async () => {
+  unavailableReason = "starting";
+  const view = drawPanel("general-assistant");
+  expect(
+    await view.findByRole("progressbar", {
+      name: "Starting your Windows computer",
+    }),
+  ).toBeTruthy();
+  expect(
+    view.queryByRole("button", {
+      name: "Open your Windows computer's screen full size",
+    }),
+  ).toBeNull();
+  expect(socketsOpened).toBe(0);
 });

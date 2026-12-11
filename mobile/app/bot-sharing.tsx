@@ -151,7 +151,15 @@ export default function BotSharingScreen() {
   const setVisibility = (visibility: "private" | "public") => {
     if (visibility === value.visibility) return;
     void action.run("visibility", async () => {
-      await updateBot(ORGANIZATION_ID, botId, botUpdate(value, { visibility }));
+      await updateBot(
+        ORGANIZATION_ID,
+        botId,
+        botUpdate(
+          value,
+          { visibility },
+          context.offers?.partialBotChanges === true,
+        ),
+      );
       await Promise.all([bot.refresh(), shared.refresh()]);
     });
   };

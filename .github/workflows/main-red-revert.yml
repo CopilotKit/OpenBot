@@ -61,6 +61,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/main-red-revert.ts
+            scripts/bot-pr-checks.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
@@ -87,8 +88,9 @@ jobs:
     permissions:
       # To push the revert's branch.
       contents: write
-      # To read main's runs and the red run's jobs.
-      actions: read
+      # To read main's runs and the red run's jobs, and to start the revert's required checks
+      # (scripts/bot-pr-checks.ts).
+      actions: write
       # To open the revert pull request.
       pull-requests: write
       # To open the issue and comment on the culprit's pull request.

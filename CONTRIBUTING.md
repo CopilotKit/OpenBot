@@ -88,6 +88,8 @@ Every pull request meets the same gates, in this order:
 5. **Main's own run is the gate for what ships.** A pull request merges on its own run's
    `verify`; every push to `main` runs everything, and every release, publish, signing and deploy
    workflow first checks that CI is green at its exact commit (`.github/actions/main-green`).
+   Create release PR ships nothing, so it waits for none of that: it refuses only a commit whose CI
+   already went red, and Publish release holds the release to green CI on its tree.
 
 A pull request that changes only CI (workflows, CI scripts and their tests) may merge without the
 full CI run, but never without CI's own tests:

@@ -16,7 +16,8 @@ import { join } from "node:path";
 //   format, lint, types 1.2 vs 1.1 minutes; API spec 1.6 vs 1.7; each python harness 0.9 vs 0.9;
 //   native types, compose config and the TypeScript engine under a minute on either; Desktop core
 //   1.3 vs 1.2): Depot's 4 cores, as GitHub's standard runner had.
-// - The browser jobs, the test shards and the build: Depot's 16 cores.
+// - The browser jobs, the test shards, a pull request's narrowed tests and the build: Depot's 16
+//   cores.
 //
 // A pull request from a fork keeps GitHub's own standard runners.
 
@@ -58,7 +59,6 @@ const LIGHT: Record<string, string[]> = {
     "static",
     "api",
     "mobile",
-    "changed-tests",
     "langgraph-ts",
     "python-harness",
     "python-harness-compose",
@@ -73,6 +73,8 @@ const LARGER: Record<string, string[]> = {
     "app-browser-webkit",
     "app-browser-desktop",
     "test",
+    // A pull request's narrowed suite, run side by side a worker per core (scripts/ci-run-tests.ts).
+    "changed-tests",
     "build",
   ],
   "desktop.yml": ["live"],
@@ -146,16 +148,19 @@ describe("each job keeps its cores, on Depot", () => {
     );
   });
 
-  // GitHub's Team plan runs five macOS jobs at once across the organization; Depot's macOS 26 (the
-  // image GitHub's macos-latest names) is clear of that cap, so every run tests startup on macOS.
-  test("ci.yml: startup runs on macOS and Windows on every run, on Depot for this repository", () => {
+  // Depot's macOS pool ran one job at a time on Dec 11, and the Desktop builds and signing need it:
+  // every main run sat "queued" for up to 45 minutes on this one-minute leg, and every pull
+  // request's verify with it. The macOS leg takes GitHub's own macOS pool (five at once on the Team
+  // plan), apart from the Desktop jobs; Windows stays on Depot.
+  test("ci.yml: startup runs on macOS and Windows on every run, macOS on GitHub's pool", () => {
     const startup = jobs("ci.yml").startup;
     expect(startup.strategy?.matrix?.os).toEqual([
       "macos-latest",
       "windows-latest",
     ]);
     expect(startup.strategy?.matrix?.exclude).toBeUndefined();
-    expect(startup["runs-on"]).toContain("'depot-macos-26'");
+    expect(startup["runs-on"]).toContain("'macos-latest'");
+    expect(startup["runs-on"]).not.toContain("depot-macos");
     expect(startup["runs-on"]).toContain("'depot-windows-2025-16'");
   });
 });

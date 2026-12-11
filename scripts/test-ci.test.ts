@@ -112,6 +112,45 @@ test("preserves the child stderr tail before returning the child status", async 
   );
 });
 
+test("CI runs the suite's files side by side, each in a worker process of its own", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "openbot-test-ci-parallel-"));
+  createdDirectories.push(directory);
+  await writeFile(
+    join(directory, "package.json"),
+    JSON.stringify({ scripts: { test: "bun test" } }),
+  );
+  await mkdir(join(directory, "ran"));
+  // Each file waits until the other has started, so the run passes only if both are running at once.
+  for (const name of ["first", "second"]) {
+    const other = name === "first" ? "second" : "first";
+    await writeFile(
+      join(directory, `${name}.test.ts`),
+      `import {expect,test} from "bun:test";
+import {existsSync,writeFileSync} from "node:fs";
+test("${name} runs beside ${other}", async () => {
+  writeFileSync("ran/${name}", JSON.stringify({pid: process.pid, worker: process.env.BUN_TEST_WORKER_ID ?? null}));
+  const deadline = Date.now() + 10_000;
+  while (!existsSync("ran/${other}") && Date.now() < deadline) await Bun.sleep(20);
+  expect(existsSync("ran/${other}")).toBe(true);
+});`,
+    );
+  }
+  const result = await runBun(directory, join(import.meta.dir, "test-ci.ts"), [
+    "--shard=1/1",
+  ]);
+  expect(result.exitCode).toBe(0);
+  expect(result.stderr).toContain("2 tests ran in shard 1/1");
+  const ran = await Promise.all(
+    ["first", "second"].map(async (name) =>
+      JSON.parse(await readFile(join(directory, "ran", name), "utf8")),
+    ),
+  );
+  expect(ran[0].pid).not.toBe(ran[1].pid);
+  expect(ran[0].worker).not.toBeNull();
+  expect(ran[1].worker).not.toBeNull();
+  expect(ran[0].worker).not.toBe(ran[1].worker);
+});
+
 test("CI discovery runs production tests without importing Workbench or fake-native tests", async () => {
   const directory = await mkdtemp(join(tmpdir(), "openbot-test-ci-discovery-"));
   createdDirectories.push(directory);

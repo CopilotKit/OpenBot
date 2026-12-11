@@ -220,7 +220,6 @@ export * from "./botDeclineReport";
 export * from "./botDefaultModel";
 export * from "./botDefaultModelInput";
 export * from "./botEndpoint";
-export * from "./botFields";
 export * from "./botFilterParameter";
 export * from "./botForbiddenResponse";
 export * from "./botGrant";
