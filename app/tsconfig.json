@@ -1,7 +1,6 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
       // One AG-UI for the types: CopilotKit's core and react-core each hold a copy of @ag-ui/client
