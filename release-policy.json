@@ -1,6 +1,6 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.2.16",
+  "version": "v1.2.17",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
@@ -34,13 +34,14 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0262_chief_of_staff_why",
+      "to": "0263_proactive_item_news",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
   },
   "upgrade": {
     "fromVersions": [
+      "v1.2.16",
       "v1.2.15",
       "v1.2.14",
       "v1.2.13",
