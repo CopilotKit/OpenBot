@@ -135,7 +135,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/release-refs.ts
+          sparse-checkout: |
+            scripts/release-refs.ts
+            scripts/gh.ts
+            scripts/gh.sh
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -572,7 +575,7 @@ jobs:
           set -euo pipefail
           published="$RUNNER_TEMP/published"
           mkdir -p "$published"
-          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/existing-assets.json" 2>/dev/null; then
+          if bash scripts/gh.sh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/existing-assets.json" 2>/dev/null; then
             if [ "$(jq '.assets | length' "$RUNNER_TEMP/existing-assets.json")" -gt 0 ]; then
               bash scripts/retry.sh gh release download "$VERSION" --clobber --repo "$GITHUB_REPOSITORY" --dir "$published"
             fi
@@ -605,7 +608,8 @@ jobs:
         run: bun scripts/release-manifest.ts
       - id: source-provenance
         name: Authenticate release metadata, source archive and charts
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        # Tried again when Sigstore fails for a moment (.github/actions/attest).
+        uses: $/.github/actions/attest
         with:
           subject-path: |
             release-assets/release-manifest.json
@@ -660,22 +664,22 @@ jobs:
             # provenance bundle, replaced only when the published one attests assets that were
             # never published, and desktop-images.json, the list of images to copy, which this
             # run wrote again from the same inputs.
-            gh release edit "$VERSION" --title "$VERSION" --notes-file notes.md "${edit_flags[@]}"
+            bash scripts/gh.sh release edit "$VERSION" --title "$VERSION" --notes-file notes.md "${edit_flags[@]}"
             for artifact in container-images.json desktop-images.json release-assets/*; do
               name="$(basename "$artifact")"
               published="$OPENBOT_PUBLISHED_ASSETS/$name"
               if [ ! -e "$published" ]; then
-                gh release upload "$VERSION" "$artifact"
+                bash scripts/gh.sh release upload "$VERSION" "$artifact"
               elif ! cmp -s "$artifact" "$published"; then
                 if [ "$name" != release-provenance.sigstore.json ] && [ "$name" != desktop-images.json ]; then
                   echo "::error::Published asset $name differs; publish a new release version."
                   exit 1
                 fi
-                gh release upload "$VERSION" "$artifact" --clobber
+                bash scripts/gh.sh release upload "$VERSION" "$artifact" --clobber
               fi
             done
           else
-            gh release create "$VERSION" container-images.json desktop-images.json release-assets/* \
+            bash scripts/gh.sh release create "$VERSION" container-images.json desktop-images.json release-assets/* \
               --title "$VERSION" --notes-file notes.md "${create_flags[@]}"
           fi
 
@@ -712,7 +716,7 @@ jobs:
           BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
         run: |
           set -euo pipefail
-          gh workflow run desktop-macos-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
+          bash scripts/gh.sh workflow run desktop-macos-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
             -f signing-mode=developer-id -f release-tag="$VERSION" -f make-latest="$BECOMES_LATEST"
       # Windows signing, started the same way and for the same reason. It attaches the signed
       # -setup.exe, pinned like the unsigned one for a candidate, and carries the same Latest
@@ -724,7 +728,7 @@ jobs:
           BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
         run: |
           set -euo pipefail
-          gh workflow run desktop-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
+          bash scripts/gh.sh workflow run desktop-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
             -f signing-mode=keyvault -f release-tag="$VERSION" -f make-latest="$BECOMES_LATEST"
 
   # The back end's and the cluster's images the Desktop app downloads for this release, listed by the
@@ -877,7 +881,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/release-refs.ts
+          sparse-checkout: |
+            scripts/release-refs.ts
+            scripts/gh.ts
+            scripts/gh.sh
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -899,7 +906,7 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY"
 
           # A re-run, or a PR somebody opened by hand, is already what this job is for.
-          existing="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
+          existing="$(bash scripts/gh.sh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
             --state open --json url --jq '.[0].url // empty')"
           if [ -n "$existing" ]; then
             echo "A PR for $MERGE_BRANCH is already open: $existing"
@@ -913,7 +920,7 @@ jobs:
           # file is not there. Any other error stops the run.
           read_file() {
             local out
-            if out="$(gh api "$repo/contents/$1?ref=$2" \
+            if out="$(bash scripts/gh.sh api "$repo/contents/$1?ref=$2" \
               --jq '.sha + " " + (.content | gsub("\n"; ""))' 2>&1)"; then
               printf '%s\n' "$out"
             elif ! grep -q 'HTTP 404' <<<"$out"; then
@@ -923,10 +930,10 @@ jobs:
           }
 
           # A re-run after a failure may find the branch already made. It is used as it is.
-          if out="$(gh api "$repo/git/ref/heads/$MERGE_BRANCH" --jq .object.sha 2>&1)"; then
+          if out="$(bash scripts/gh.sh api "$repo/git/ref/heads/$MERGE_BRANCH" --jq .object.sha 2>&1)"; then
             echo "$MERGE_BRANCH already exists at $out."
           elif grep -q 'HTTP 404' <<<"$out"; then
-            tip="$(gh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha)"
+            tip="$(bash scripts/gh.sh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha)"
             # Refused when $BRANCH's workflows differ from main's: the token's limit, explained by
             # the script (a known gap: it takes a token with the workflows permission).
             bun scripts/release-refs.ts create "$tip" "refs/heads/$MERGE_BRANCH"
@@ -949,7 +956,7 @@ jobs:
               if [ -n "$branch_copy" ]; then
                 put+=(-f sha="${branch_copy%% *}")
               fi
-              gh api "${put[@]}" >/dev/null
+              bash scripts/gh.sh api "${put[@]}" >/dev/null
               echo "Put main's $file back on $MERGE_BRANCH."
             fi
           done
@@ -957,7 +964,7 @@ jobs:
           body="$VERSION was released from $BRANCH. This brings its version and the fixes made on that branch to main."
           body="$body"$'\n\n'"It comes from $MERGE_BRANCH, which is $BRANCH with main's own \`desktop/intelligence-cli.json\` and \`backend-images.env\`. The release pinned the Intelligence CLI and the OpenBot images to exact versions, and main keeps its own choices."
           body="$body"$'\n\n'"A PR opened with GITHUB_TOKEN does not trigger CI. Push an empty commit to $MERGE_BRANCH or close and reopen this PR to run the checks before merging."
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
+          bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
             --title "Merge $BRANCH back into main" --body "$body"
 
   # A stable release is cut from main, and its release PR pinned `backend-images.env` to the release's
@@ -990,6 +997,8 @@ jobs:
           sparse-checkout: |
             scripts/release-main-images.sh
             scripts/release-refs.ts
+            scripts/gh.ts
+            scripts/gh.sh
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -1007,7 +1016,7 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY"
 
           # A re-run, or a PR somebody opened by hand, is already what this job is for.
-          existing="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+          existing="$(bash scripts/gh.sh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
             --state open --json url --jq '.[0].url // empty')"
           if [ -n "$existing" ]; then
             echo "A PR for $BRANCH is already open: $existing"
@@ -1016,14 +1025,14 @@ jobs:
 
           # Reads the file at a ref as "<blob sha> <base64 content>".
           read_file() {
-            gh api "$repo/contents/$FILE?ref=$1" --jq '.sha + " " + (.content | gsub("\n"; ""))'
+            bash scripts/gh.sh api "$repo/contents/$FILE?ref=$1" --jq '.sha + " " + (.content | gsub("\n"; ""))'
           }
 
           # `release refs` made the branch at the release commit when the release PR merged, while
           # GitHub still let this token make it. A re-run after a failure may find the file below
           # already changed on it. It is used as it is; only a missing branch is made here, and
           # scripts/release-refs.ts explains a refusal.
-          if out="$(gh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha 2>&1)"; then
+          if out="$(bash scripts/gh.sh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha 2>&1)"; then
             echo "$BRANCH already exists at $out."
           elif grep -q 'HTTP 404' <<<"$out"; then
             bun scripts/release-refs.ts create "$RELEASE_SHA" "refs/heads/$BRANCH"
@@ -1041,10 +1050,10 @@ jobs:
             echo "$FILE on $BRANCH already runs main's images. Nothing to open."
             exit 0
           fi
-          gh api -X PUT "$repo/contents/$FILE" -f message="Run main's OpenBot images again after $VERSION" \
+          bash scripts/gh.sh api -X PUT "$repo/contents/$FILE" -f message="Run main's OpenBot images again after $VERSION" \
             -f content="$(base64 -w0 < "$RUNNER_TEMP/main-copy")" -f branch="$BRANCH" -f sha="${branch_copy%% *}" >/dev/null
 
           body="$VERSION pinned \`$FILE\` to its own version, so a checkout of $VERSION runs the OpenBot images of that release. This sets the line to \`main\` again, so main runs the images built from main."
           body="$body"$'\n\n'"A PR opened with GITHUB_TOKEN does not trigger CI. Push an empty commit to $BRANCH or close and reopen this PR to run the checks before merging."
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+          bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
             --title "Run main's OpenBot images again after $VERSION" --body "$body"

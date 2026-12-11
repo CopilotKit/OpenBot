@@ -613,7 +613,9 @@ function Fullscreen({
                 <div className="relative flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:bg-background [&_th]:bg-clip-padding">
                   <table
                     className={cn(
-                      "w-full divide-y divide-border tabular-nums",
+                      // The heading's line a whole pixel, as Streamdown's collapsed border is drawn in
+                      // WebKit; the rows' lines are hairlines, as there.
+                      "w-full divide-y divide-border tabular-nums [&>thead]:border-b-1",
                       FLUSH_EDGES,
                       HEADINGS_WRAP,
                       CELLS_AT_TOP,

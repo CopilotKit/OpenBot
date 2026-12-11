@@ -39,8 +39,26 @@ def _sse(events):
 def _provider_app(seen):
     app = FastAPI()
 
-    # `OpenAIChatClient` is the Responses API in Agent Framework, so that is the route an OpenAI key
-    # and an OpenAI-compatible endpoint both reach.
+    # A model that needs the Responses API (`openai_api` in shared/model_providers.py) reaches it
+    # through `OpenAIChatClient`; every other model, an OpenAI-compatible endpoint's included,
+    # reaches Chat Completions through `OpenAIChatCompletionClient`.
+    @app.post("/v1/chat/completions")
+    async def openai_chat_completions(request: Request):
+        body = await request.json()
+        seen.append(("openai", body["model"]))
+        head = {"id": "chat", "object": "chat.completion.chunk", "created": 0, "model": body["model"]}
+        chunks = [
+            {**head, "choices": [{"index": 0, "delta": {"role": "assistant", "content": "hello"}, "finish_reason": None}]},
+            {**head, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+        ]
+
+        async def stream():
+            for chunk in chunks:
+                yield f"data: {json.dumps(chunk)}\n\n"
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
     @app.post("/v1/responses")
     async def openai_responses(request: Request):
         body = await request.json()

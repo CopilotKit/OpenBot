@@ -13,6 +13,13 @@ import {
   MessageHeader,
   Message as MessageRow,
 } from "@/components/ui/message";
+import {
+  MessageScroller,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type ApprovalQueueData,
@@ -154,15 +161,21 @@ export function GroupChat({ channelId }: { channelId: string }) {
   const lastKey = `${messages.length}:${newest?.status ?? ""}`;
   /*
    * OLDER LINES AS THE PERSON SCROLLS BACK. A group opens with its newest page (`GROUP_PAGE`); near
-   * the top, the page before is read and put in above, and the reader is kept on the line they were
-   * reading: the view moves down by exactly what went in above it. Also when the first page doesn't
-   * fill the view, so a short screen never shows a top with nothing to scroll to.
+   * the top, the page before is read and put in above. Also when the first page doesn't fill the
+   * view, so a short screen never shows a top with nothing to scroll to.
+   *
+   * THE READER STAYS ON THE LINE THEY WERE READING, held by the message scroller, as a conversation
+   * with one Bot is: it notes the first line in view on every scroll, sees lines go in above it as
+   * they go into the page (a mutation observer on the lines), and puts that line back where it was
+   * before anything is painted. This was our own hold, taken when the read began and let go a frame
+   * after the read settled. The lines are drawn on a timer of the query cache's, so on a busy page
+   * the frame came first, the hold was gone when the lines went in, and the reader was pushed down
+   * by the whole page (CI run 48646095832, WebKit at a phone's width).
    */
   const olderLines = useMutation(
     loadOlderGroupLinesMutationOptions(queryClient, channelId),
   );
   const olderCursor = group.data?.olderCursor ?? null;
-  const prepending = useRef<{ height: number; top: number } | null>(null);
   const readOlderNearTop = () => {
     const element = viewportRef.current;
     if (
@@ -173,28 +186,11 @@ export function GroupChat({ channelId }: { channelId: string }) {
       element.scrollTop >= OLDER_LINES_MARGIN_PX
     )
       return;
-    prepending.current = {
-      height: element.scrollHeight,
-      top: element.scrollTop,
-    };
-    olderLines.mutate(undefined, {
-      // Once the page is drawn, or there was none to draw: nothing is held in place after that.
-      onSettled: () =>
-        requestAnimationFrame(() => {
-          prepending.current = null;
-        }),
-    });
+    olderLines.mutate();
   };
   const readOlderRef = useRef(readOlderNearTop);
   readOlderRef.current = readOlderNearTop;
   const oldestId = messages[0]?.id;
-  useLayoutEffect(() => {
-    const element = viewportRef.current;
-    const before = prepending.current;
-    if (element === null || before === null || oldestId === undefined) return;
-    prepending.current = null;
-    element.scrollTop = before.top + (element.scrollHeight - before.height);
-  }, [oldestId]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs after each page lands, which is a change of `oldestId`.
   useEffect(() => {
     /*
@@ -258,119 +254,108 @@ export function GroupChat({ channelId }: { channelId: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div
-        // The scrollbar a conversation with one Bot draws (`MessageScroller`): thin, and its room
-        // kept while nothing scrolls, so where scrollbars take room the column sits where that
-        // conversation's does and does not shift when the lines first overflow.
-        className="min-h-0 flex-1 scrollbar-thin scrollbar-gutter-stable overflow-y-auto"
-        onScroll={(event) => {
-          atBottom.current = isNearBottom(event.currentTarget);
-          /*
-           * While a page is on its way, where the reader is now is what is held when it lands: a
-           * scroll carries on after the read began (WebKit keeps a wheel's going), and the place
-           * taken then put the reader most of a screen away from where they had come to rest.
-           */
-          if (prepending.current && olderLines.isPending)
-            prepending.current = {
-              height: event.currentTarget.scrollHeight,
-              top: event.currentTarget.scrollTop,
-            };
-          readOlderNearTop();
-        }}
-        ref={viewportRef}
-      >
-        {/*
-         * The transcript's column and the composer's below are a conversation with one Bot's
-         * (`conversation-columns.tsx`), so a group keeps its side margin on a phone too.
-         */}
-        <div
-          className={cn("flex flex-col gap-5 py-6", transcriptColumn)}
-          data-transcript-column
-        >
-          {olderCursor !== null ? (
-            <div
-              className="flex h-8 items-center justify-center gap-1 text-muted-foreground text-sm"
-              data-older-messages={
-                olderLines.isError
-                  ? "failed"
-                  : olderLines.isPending
-                    ? "reading"
-                    : "more"
-              }
-              role="status"
+      {/*
+       * The message scroller a conversation with one Bot is drawn in (`MessageScroller`): its
+       * scrollbar, and its hold on the reader's place as older lines go in above. It follows nothing
+       * by itself and lands nowhere of its own; where the view goes is this page's, as above.
+       */}
+      <MessageScrollerProvider autoScroll={false}>
+        <MessageScroller className="flex-1">
+          <MessageScrollerViewport
+            // The view's own size and scrolling, named here as well as in the scroller: the group
+            // reads older lines when its lines don't fill this view, so it must be one from the
+            // first frame (the tests style a group from the classes its own files name).
+            className="min-h-0 flex-1 overflow-y-auto"
+            onScroll={(event) => {
+              atBottom.current = isNearBottom(event.currentTarget);
+              readOlderNearTop();
+            }}
+            ref={viewportRef}
+          >
+            {/*
+             * Over the lines, not among them: the scroller reads "the first line moved" as lines put
+             * in above, and a row of its own first would hide that.
+             */}
+            {olderCursor !== null ? (
+              <OlderLinesRow
+                onTryAgain={() => {
+                  olderLines.reset();
+                  olderLines.mutate();
+                }}
+                state={
+                  olderLines.isError
+                    ? "failed"
+                    : olderLines.isPending
+                      ? "reading"
+                      : "more"
+                }
+              />
+            ) : null}
+            {/*
+             * The transcript's column and the composer's below are a conversation with one Bot's
+             * (`conversation-columns.tsx`), so a group keeps its side margin on a phone too.
+             */}
+            <MessageScrollerContent
+              // Under the line over the lines, the lines start a gap below it, as they did when it
+              // was one of them; that line takes the column's top padding (`OlderLinesRow`).
+              className={cn(
+                "gap-5 py-6",
+                olderCursor !== null && "pt-5",
+                transcriptColumn,
+              )}
+              data-transcript-column
             >
-              {olderLines.isError ? (
-                <>
-                  <span>Couldn’t load earlier messages.</span>
-                  <Button
-                    onClick={() => {
-                      olderLines.reset();
-                      const element = viewportRef.current;
-                      if (element)
-                        prepending.current = {
-                          height: element.scrollHeight,
-                          top: element.scrollTop,
-                        };
-                      olderLines.mutate();
-                    }}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    Try again
-                  </Button>
-                </>
-              ) : olderLines.isPending ? (
-                <span className="tool-line-running">
-                  Loading earlier messages…
-                </span>
+              {messages.length === 0 && olderCursor === null ? (
+                <p className="text-sm text-muted-foreground">
+                  Say something to {bots.map((bot) => bot.name).join(" and ")}.
+                  Every Bot answers in turn; start with @Name to ask just one.
+                </p>
               ) : null}
-            </div>
-          ) : null}
-          {messages.length === 0 && olderCursor === null ? (
-            <p className="text-sm text-muted-foreground">
-              Say something to {bots.map((bot) => bot.name).join(" and ")}.
-              Every Bot answers in turn; start with @Name to ask just one.
-            </p>
-          ) : null}
-          {messages.map((message) => (
-            <GroupLine
-              key={message.id}
-              message={message}
-              name={
-                message.agentId
-                  ? (names.get(message.agentId) ?? "A Bot no longer here")
-                  : message.ownerUserId === me?.id
-                    ? "You"
-                    : // A message whose sender deleted their account stays, with no sender: a deleted user's.
-                      !message.ownerUserId || isDeletedUser(message.ownerUserId)
-                      ? DELETED_USER
-                      : // Only the people still in it are named: someone taken out is no longer the reader's to see.
-                        people.get(message.ownerUserId) || "Someone who left"
-              }
-              answeredBy={
-                message.answeredBy
-                  ? (names.get(message.answeredBy) ?? "another Bot")
-                  : undefined
-              }
-              mine={message.ownerUserId === me?.id}
-            />
-          ))}
-          {/*
-           * A person's message the server has taken and no Bot has started on yet. Each Bot's line
-           * says "Thinking" once its run starts, but the page only learns that on its next read, up
-           * to a second and a half later: a first message sat alone under the box for that long,
-           * and read as broken. Which Bot goes first is the server's to say, so the line names none.
-           */}
-          {sending !== undefined || awaitingFirstReply(group.data) ? (
-            <p
-              className="tool-line-running text-sm text-muted-foreground"
-              role="status"
-            >
-              Thinking
-            </p>
-          ) : null}
-        </div>
-      </div>
+              {messages.map((message) => (
+                <MessageScrollerItem key={message.id} messageId={message.id}>
+                  <GroupLine
+                    message={message}
+                    name={
+                      message.agentId
+                        ? (names.get(message.agentId) ?? "A Bot no longer here")
+                        : message.ownerUserId === me?.id
+                          ? "You"
+                          : // A message whose sender deleted their account stays, with no sender: a deleted user's.
+                            !message.ownerUserId ||
+                              isDeletedUser(message.ownerUserId)
+                            ? DELETED_USER
+                            : // Only the people still in it are named: someone taken out is no longer the reader's to see.
+                              people.get(message.ownerUserId) ||
+                              "Someone who left"
+                    }
+                    answeredBy={
+                      message.answeredBy
+                        ? (names.get(message.answeredBy) ?? "another Bot")
+                        : undefined
+                    }
+                    mine={message.ownerUserId === me?.id}
+                  />
+                </MessageScrollerItem>
+              ))}
+              {/*
+               * A person's message the server has taken and no Bot has started on yet. Each Bot's
+               * line says "Thinking" once its run starts, but the page only learns that on its next
+               * read, up to a second and a half later: a first message sat alone under the box for
+               * that long, and read as broken. Which Bot goes first is the server's to say, so the
+               * line names none.
+               */}
+              {sending !== undefined || awaitingFirstReply(group.data) ? (
+                <p
+                  className="tool-line-running text-sm text-muted-foreground"
+                  role="status"
+                >
+                  Thinking
+                </p>
+              ) : null}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+        </MessageScroller>
+      </MessageScrollerProvider>
       {/* The same column and the same compact composer as a conversation with one Bot. */}
       <ComposerColumn>
         {send.error ? (
@@ -425,6 +410,37 @@ export function GroupChat({ channelId }: { channelId: string }) {
           }}
         />
       </ComposerColumn>
+    </div>
+  );
+}
+
+/** The line over a group's lines while older ones are still to come: reading them, or Try again. */
+function OlderLinesRow({
+  state,
+  onTryAgain,
+}: {
+  state: "more" | "reading" | "failed";
+  onTryAgain: () => void;
+}) {
+  return (
+    <div
+      className={cn(
+        "mt-6 flex h-8 items-center justify-center gap-1 text-muted-foreground text-sm",
+        transcriptColumn,
+      )}
+      data-older-messages={state}
+      role="status"
+    >
+      {state === "failed" ? (
+        <>
+          <span>Couldn’t load earlier messages.</span>
+          <Button onClick={onTryAgain} size="sm" variant="ghost">
+            Try again
+          </Button>
+        </>
+      ) : state === "reading" ? (
+        <span className="tool-line-running">Loading earlier messages…</span>
+      ) : null}
     </div>
   );
 }

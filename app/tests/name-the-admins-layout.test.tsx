@@ -137,17 +137,15 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() =>
-    Promise.race([
-      // A motion cancelled before it ends rejects `finished`; it has stopped either way.
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 /** The fixture at `path`, `width` wide. */
@@ -165,12 +163,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/name-the-admins.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.

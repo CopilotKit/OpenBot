@@ -167,20 +167,7 @@ type Server = {
   reads: string[];
   /** Errors the page raised. */
   errors: string[];
-  /** Told of the next read of the roster (`nextRead`). */
-  waiting: (() => void)[];
 };
-
-/** The next read of the roster, or false after `ms` with none. */
-function nextRead(server: Server, ms: number): Promise<boolean> {
-  return new Promise((done) => {
-    const timer = setTimeout(() => done(false), ms);
-    server.waiting.push(() => {
-      clearTimeout(timer);
-      done(true);
-    });
-  });
-}
 
 /**
  * Nothing on the page raised an error. Found in CI: WebKit raised "ResizeObserver loop completed
@@ -220,12 +207,11 @@ async function open(
     rows: roster(total, pinned, now),
     reads: [],
     errors: [],
-    waiting: [],
   };
   // Every error the page raises: none is allowed (`noPageErrors`).
   page.on("pageerror", (error) => server.errors.push(error.message));
   await page.routeWebSocket(/conversation-events/, () => {});
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -236,17 +222,14 @@ async function open(
       });
     if (path === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path === `${ORGANIZATION}/conversations`) {
       const q = url.searchParams.get("q");
       const cursor = url.searchParams.get("cursor") ?? "";
       const limit = Number(url.searchParams.get("limit") ?? PAGE);
-      if (!q) {
-        server.reads.push(cursor);
-        for (const heard of server.waiting.splice(0)) heard();
-      }
+      if (!q) server.reads.push(cursor);
       const rows = q
         ? server.rows.filter((row) =>
             row.summary.toLowerCase().includes(q.toLowerCase()),
@@ -353,12 +336,13 @@ async function scrollDown(page: Page, server: Server, depth: number) {
         `scrolled for 90s and loaded ${held.firstOffset + held.rows} of ${depth}: ${JSON.stringify({ held, seen, reads: server.reads.length })}`,
       );
     }
-    const read = nextRead(server, 5_000);
     await scroller(page).evaluate((root) => {
       root.scrollTop = root.scrollHeight;
     });
-    // The page the scroll asked for, read; then its rows drawn, before scrolling on.
-    await read;
+    // A pause between polls, then the next frames drawn. What the roster holds, read at the top of
+    // the loop, is what says the scroll was answered: no timer is raced against a read, which left a
+    // scroll that asked for nothing waiting five seconds (tests/real-clock-bounds.test.ts).
+    await Bun.sleep(50);
     await page.evaluate(
       () =>
         new Promise((done) =>

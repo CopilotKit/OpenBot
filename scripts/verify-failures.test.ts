@@ -60,6 +60,9 @@ function verify(results: string, fixture?: string) {
       RUN_ATTEMPT: "1",
       NAME_FAILURES: step?.env?.NAME_FAILURES ?? "",
       GITHUB_STEP_SUMMARY: summary,
+      // The step's gh retry, with no wait between its tries.
+      GH_FIRST_DELAY: "0",
+      GH_RATE_LIMIT_DELAY: "0",
       ...(fixture ? { FAKE_JOBS: join(FIXTURES, fixture) } : {}),
     },
     stdout: "pipe",

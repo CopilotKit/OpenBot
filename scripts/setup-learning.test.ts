@@ -6,8 +6,8 @@ import { parseEnv } from "node:util";
 import type { ContainerProbe } from "./learning-key";
 import { setupLearning } from "./setup-learning";
 
-// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (8 ms on a laptop), at least 15 s, not bun's default 5 s.
-setDefaultTimeout(15_000);
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 const directories: string[] = [];
 afterEach(async () => {

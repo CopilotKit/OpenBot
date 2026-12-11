@@ -80,6 +80,7 @@ import {
   writeLedger,
 } from "./ci-budget";
 import { fetchWithRetry } from "./fetch-retry";
+import { GH } from "./gh";
 
 export {
   type Budgets,
@@ -218,7 +219,7 @@ export function quiet(text: string, max = 200): string {
 export class ApiError extends Error {}
 
 function gh(args: string[], input?: string): string {
-  const result = Bun.spawnSync(["gh", "api", ...args], {
+  const result = Bun.spawnSync([...GH, "api", ...args], {
     stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
     stdout: "pipe",
     stderr: "pipe",

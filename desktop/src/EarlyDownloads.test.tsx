@@ -95,6 +95,7 @@ beforeAll(() => GlobalRegistrator.register());
 afterEach(() => {
   cleanup();
   setSystemTime();
+  pinnedAt = null;
   invokeCalls = [];
   downloadListeners.clear();
   measured = async () => null;
@@ -108,12 +109,27 @@ async function said(payload: EarlyDownloads) {
   });
 }
 
+/** Where a test that times its downloads pins the clock, before the window reads it at all. */
+const CLOCK_START = Date.UTC(2026, 11, 10, 12);
+/** The time the test has pinned, or null while the clock is the real one. */
+let pinnedAt: number | null = null;
+
+/** Freezes the clock at `CLOCK_START`, so every time the window reads is one the test set. */
+function pinClock() {
+  pinnedAt = CLOCK_START;
+  setSystemTime(pinnedAt);
+}
+
 /**
  * The same report again once it has run long enough for its speed to say a time from: no time left
- * is said before 3 seconds and 5 MB (`STEADY_SECONDS`, `STEADY_BYTES` in `journey.ts`).
+ * is said before 3 seconds and 5 MB (`STEADY_SECONDS`, `STEADY_BYTES` in `journey.ts`). The clock
+ * moves on from the time the test pinned, never from a real reading.
  */
 async function steadied(payload: EarlyDownloads) {
-  setSystemTime(new Date(Date.now() + 3_500));
+  if (pinnedAt === null)
+    throw new Error("pinClock() before the window reads the clock");
+  pinnedAt += 3_500;
+  setSystemTime(pinnedAt);
   // A new report, as the native side sends one twice a second.
   await said({ ...payload });
 }
@@ -130,6 +146,7 @@ const GB = 1_000_000_000;
  * Windows machine). Install with Self-hosted chosen starts them, as the first thing it does.
  */
 test("the big downloads start with Install, before anyone signs in, and never before the choice", async () => {
+  pinClock();
   let view!: ReturnType<typeof render>;
   await act(async () => {
     view = render(<App />);
@@ -183,6 +200,7 @@ test("the big downloads start with Install, before anyone signs in, and never be
  * background row's words, with the bytes under its bar, and the time left once the speed is steady.
  */
 test("on the first screen, the line says how far the downloads are, with one bar", async () => {
+  pinClock();
   let view!: ReturnType<typeof render>;
   await act(async () => {
     view = render(<App />);

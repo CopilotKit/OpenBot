@@ -304,7 +304,7 @@ function createControlStore(computerId: string): ControlStore {
  * Pressing "Take over to sign in" is the person taking over: ChatGPT's "Take over browser", Gemini's "Take control"
  * and Chrome's "Take over task" all put them at the wheel with that one press, never a second "Take control".
  */
-export function takeComputerFor(
+export async function takeComputerFor(
   computerId: string,
   requestId: string | null | undefined,
 ): Promise<boolean> {
@@ -313,6 +313,20 @@ export function takeComputerFor(
     store = createControlStore(computerId);
     stores.set(computerId, store);
   }
+  /*
+   * ALREADY AT THE WHEEL FOR IT, NOTHING TO TAKE. A person who took over, reloaded, and pressed "Open the Bot's
+   * browser" again holds this very request: taking it a second time asked the computer for a wheel already in their
+   * hands. Read first when nothing has been read here yet.
+   */
+  if (!store.getSnapshot().control) await store.refresh();
+  const held = store.getSnapshot().control;
+  if (
+    held?.holder === "human" &&
+    !held.transitioning &&
+    requestId &&
+    held.request?.id === requestId
+  )
+    return true;
   return store.change("take", requestId ?? undefined);
 }
 

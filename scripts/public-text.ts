@@ -22,6 +22,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { GH } from "./gh";
 
 /** Names and paths that are not public, as SHA-256 hashes of their lowercased text. */
 export const NOT_PUBLIC = new Set([
@@ -121,7 +122,7 @@ export function pullRequestText(
   const number = event.pull_request?.number;
   if (!number) return "";
   const read = Bun.spawnSync([
-    "gh",
+    ...GH,
     "api",
     `repos/${repository}/pulls/${number}`,
     "--jq",

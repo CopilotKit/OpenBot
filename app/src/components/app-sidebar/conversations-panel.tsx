@@ -552,7 +552,6 @@ export function ConversationsPanel({
   return (
     <SectionPanel
       // Folded away with the panel, so a keyboard never tabs into rows nobody can see.
-      className="group-data-[collapsible=icon]:hidden"
       hidden={hidden}
       title="Conversations"
       actions={

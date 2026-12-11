@@ -46,7 +46,7 @@ const action = yaml<{ runs: { using: string; steps: Step[] } }>(
   ".github/actions/stop-on-failure/action.yml",
 );
 const stopStep = action.runs.steps.find((step) =>
-  step.run?.includes("gh run cancel"),
+  step.run?.includes('"$GH_SH" run cancel'),
 );
 
 const allWorkflows = readdirSync(join(ROOT, WORKFLOWS))
@@ -72,7 +72,7 @@ const onLargerRunner = (job: Job) =>
 
 /** A step that waits on or cancels other runs: what a watcher does. */
 const WATCHES =
-  /\bgh run (cancel|watch)\b|\/actions\/runs\/[^\s/]+\/cancel\b|ci-stop/;
+  /\b(gh|gh\.sh"?|GH_SH"?) run (cancel|watch)\b|\/actions\/runs\/[^\s/]+\/cancel\b|ci-stop/;
 
 /**
  * Pull request workflows whose jobs may run on the larger runners. Each is a workflow of checks; a

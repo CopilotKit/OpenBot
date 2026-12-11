@@ -16,6 +16,14 @@
 #                      spaces or commas, that are signed and published but kept from Latest for a
 #                      staged rollout, such as `v1.1.0`
 #
+# A release is also held while the branch release-hold-latest/<tag> exists in the repository, read
+# here, at the moment the release would become Latest. The variable is not: a run sees it as it was
+# when the run was dispatched. On 11 December 2026 v1.2.17 was added to RELEASE_HOLD_LATEST while its
+# signing runs were building, before either attach job started, and the attach job still read the old
+# value and made v1.2.17 Latest. To hold a release whose signing has already started, push the branch
+# (docs/releasing.md, "Staged rollout"). A failed read of the branch fails the run rather than
+# making the release Latest unasked; run it again.
+#
 # A stable release is signed when it carries every fixed download name and a latest.json that lists
 # every platform (scripts/release-update-feed.sh --platforms). On a stable release only the signing
 # runs attach those: publish-release.yml attaches the unsigned installers under their versioned
@@ -59,7 +67,7 @@ lists() {
 
 latest_tag() {
   local out
-  if out="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
+  if out="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
     printf '%s\n' "$out"
   elif grep -q 'HTTP 404' <<<"$out"; then
     printf '\n'
@@ -71,7 +79,7 @@ latest_tag() {
 
 if [ "$make_latest" = true ]; then
   # Assigned first: a failure inside a command's argument would not stop the script.
-  attached="$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+  attached="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
   required="$("$root/scripts/release-download-names.sh" --all)"
   missing=()
   while IFS= read -r name; do
@@ -97,6 +105,13 @@ if [ "$make_latest" = true ]; then
     for hold in ${holds//,/ }; do
       if [ "$hold" = "$RELEASE_TAG" ]; then held=true; fi
     done
+    # The hold as it is now, not as the run was dispatched with it.
+    # Assigned first: a failure inside a command's argument would not stop the script.
+    if ! markers="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/release-hold-latest/$RELEASE_TAG" --jq '.[].ref' 2>&1)"; then
+      echo "::error::Could not read whether $RELEASE_TAG is held back from Latest (release-hold-latest/$RELEASE_TAG): $markers. It is left as it is; run this again."
+      exit 1
+    fi
+    if grep -qxF "refs/heads/release-hold-latest/$RELEASE_TAG" <<<"$markers"; then held=true; fi
     if [ "$becomes" = true ] && [ "$held" = true ]; then
       # A staged rollout: the release stays published, signed and not Latest, so releases/latest,
       # downloads.copilotkit.ai/latest/ and both update feeds keep serving the release before it.
@@ -104,21 +119,25 @@ if [ "$make_latest" = true ]; then
       # of viewers its key value store names (docs/releasing.md, "Staged rollout").
       # Assigned first: a failure inside a command's argument would not stop the script.
       kept="$(latest_tag)"
-      echo "$RELEASE_TAG is held back from Latest (RELEASE_HOLD_LATEST), so $kept stays Latest."
-      gh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main \
+      echo "$RELEASE_TAG is held back from Latest (RELEASE_HOLD_LATEST or release-hold-latest/$RELEASE_TAG), so $kept stays Latest."
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main \
         -f tag="$RELEASE_TAG" -f rollout=true
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai/rollout/$RELEASE_TAG/."
     elif [ "$becomes" = true ]; then
       # The security floor stays where the apps read it, beside latest.json on the Latest release
       # (scripts/release-security-floor.sh), so it is carried to this release before it becomes Latest.
       "$root/scripts/release-security-floor.sh" "$RELEASE_TAG"
-      gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest
       echo "$RELEASE_TAG is now the latest release."
       # downloads.copilotkit.ai mirrors the Latest release (scripts/downloads-sync.sh). An edit made
       # with the workflow's token starts no workflow, and a dispatch does, so the sync is started
       # here rather than by the release changing. It also runs every six hours in case this fails.
-      gh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai."
+      # The release is Latest, so the freeze its cut put on main ends (scripts/release-freeze.ts
+      # sync, which lifts it only once this version or a newer one is Latest).
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync
+      echo "Started the release freeze's sync, which lets main take every pull request again."
       # A fresh install from an older installer lays out this release's server stack, which an
       # older app may not set up as it needs, so the installers of every older release go
       # (scripts/release-older-installers.sh). Their feeds, updater archives, image lists and

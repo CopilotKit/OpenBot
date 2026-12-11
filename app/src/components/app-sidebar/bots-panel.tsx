@@ -511,7 +511,6 @@ export function BotsPanel({
         </Button>
       }
       accessory={accessory}
-      className="group-data-[collapsible=icon]:hidden"
       hidden={hidden}
       title="Bots"
     >

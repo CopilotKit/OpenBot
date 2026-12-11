@@ -52,8 +52,9 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      # To read CI's runs at this commit (.github/actions/main-green).
-      actions: read
+      # To read CI's runs at this commit (.github/actions/main-green), and to start the release
+      # freeze (Release freeze, below).
+      actions: write
     steps:
       # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
       - uses: $/.github/actions/main-green
@@ -180,7 +181,7 @@ jobs:
           # Publishing tags the release commit the moment its PR merges (publish-release.yml's
           # `release refs`), so a publish that failed later leaves its tag without a release.
           if git rev-parse --verify --quiet "refs/tags/v$version" >/dev/null; then
-            if ! gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if ! bash scripts/gh.sh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "::error::v$version is tagged but was never released: its publish failed. Re-run that publish's failed jobs, or delete the tag to cut v$version again from a new commit."
             else
               echo "::error::v$version is already tagged."
@@ -300,7 +301,7 @@ jobs:
           SHA: ${{ steps.prepare.outputs.sha }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$SHA"
+          bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$SHA"
 
       # A pull request opened by a workflow does not trigger the pull_request workflows, so the
       # release PR arrives without its own checks. That is deliberate rather than tolerated: the
@@ -318,3 +319,20 @@ jobs:
           title: "Release v${{ steps.prepare.outputs.version }}"
           base: ${{ steps.prepare.outputs.base }}
           body-path: /tmp/pr-body.md
+
+      # A stable release, or the final that finishes a candidate, is cut: from now until it is
+      # Latest, main takes only this release's own pull requests, in this repository and in those
+      # released with it (scripts/release-freeze.ts). Started here, after its PR is open, so the
+      # switch's sweep gives that PR its passing check. A dispatch, so the freeze is switched by
+      # main's own workflow, the one a person runs by hand to turn it off. A candidate or beta
+      # never becomes Latest, so it freezes nothing.
+      - name: Freeze main for the release
+        if: '!inputs.dry_run && (inputs.kind == ''stable'' || inputs.kind == ''final'')'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v${{ steps.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash scripts/gh.sh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f action=on -f version="$VERSION"
+          echo "Started the release freeze for $VERSION: main takes only its own pull requests until it is Latest."

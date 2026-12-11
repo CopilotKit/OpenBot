@@ -482,7 +482,7 @@ describe("the upstream upgrade workflow", () => {
         expression("steps.app-token.outputs.token || secrets.GITHUB_TOKEN"),
       );
     const propose = publish.steps.find((step) =>
-      step.run?.includes("gh pr create"),
+      step.run?.includes("bash scripts/gh.sh pr create"),
     )!.run!;
     // Said plainly in the PR body and the job summary when falling back.
     expect(propose).toContain('if [ "$TOKEN_KIND" != app ]; then');

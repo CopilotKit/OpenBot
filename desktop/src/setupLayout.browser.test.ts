@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { AGENT_ORB_CSS } from "../../shared/agent-orb";
@@ -22,6 +22,9 @@ import {
   toTheAiStep,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * The AI step's form holds still while the install behind it comes and goes.
@@ -680,8 +683,8 @@ describe.skipIf(!asked)("the first screen at the window's default size", () => {
         await page
           .getByRole("button", { name: "Sign in to OpenBot Cloud" })
           .waitFor();
-        // Measured in the window's own face, at rest: a line set in the fallback, before Figtree
-        // has loaded, can wrap where Figtree's doesn't, and the card's entrance moves every box.
+        // Measured in the window's own face, at rest: a line set in the fallback, before Inter
+        // has loaded, can wrap where Inter's doesn't, and the card's entrance moves every box.
         await settled(page);
         const shape = await page.evaluate(() => {
           const rail = document.querySelector("main > .rail") as HTMLElement;

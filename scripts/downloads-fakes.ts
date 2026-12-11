@@ -355,8 +355,9 @@ export function fakeDownloads(): FakeDownloads {
       GITHUB_REPOSITORY: "CopilotKit/OpenBot",
       GH_TOKEN: "fake",
       // A fake answers the same every time, so scripts/retry.sh tries once here; its retries are
-      // held to scripts/ci-downloads.test.ts.
+      // held to scripts/ci-downloads.test.ts. The same holds for scripts/gh.sh.
       RETRY_ATTEMPTS: "1",
+      GH_ATTEMPTS: "1",
       DOWNLOADS_BUCKET: BUCKET,
       DOWNLOADS_DISTRIBUTION_ID: DISTRIBUTION,
     },

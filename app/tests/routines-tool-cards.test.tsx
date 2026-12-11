@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -124,12 +125,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/cards.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -402,7 +403,9 @@ describe.skipIf(!asked)("the Routines cards", () => {
             );
             // Asked every time: no standing answer is offered.
             expect(askGoal?.text).toContain("Allow once");
-            expect(askGoal?.text).not.toContain("Always allow here");
+            expect(askGoal?.text).not.toContain(
+              APPROVAL_CHOICES.allow_always.label,
+            );
             expect(askGoal?.text).not.toContain("Allow for this conversation");
             const askCheckIn = cards["approval-delete-check-in"];
             expect(askCheckIn?.title).toBe(
@@ -415,7 +418,9 @@ describe.skipIf(!asked)("the Routines cards", () => {
             expect(askCheckIn?.text).toContain(
               "You can't undo this, so OpenBot asks you every time.",
             );
-            expect(askCheckIn?.text).not.toContain("Always allow here");
+            expect(askCheckIn?.text).not.toContain(
+              APPROVAL_CHOICES.allow_always.label,
+            );
 
             // Every card opens its screen with the same link as the settings cards.
             const links = await screenLinkLooks(page);

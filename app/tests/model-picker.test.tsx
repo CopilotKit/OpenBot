@@ -741,14 +741,12 @@ test("a message goes at once on the pick on screen, without waiting for the serv
     exposure: "allowed",
     models: catalogue.models.filter((model) => model.id !== "gpt-6-sol"),
   };
+  // The read is held until the test answers it, below: a send that waited for it would never go,
+  // and meets the test's own timeout. No timer of ours races it.
   let sent = false;
   await act(async () => {
-    await Promise.race([
-      beforeSend().then(() => {
-        sent = true;
-      }),
-      new Promise((resolve) => setTimeout(resolve, 500)),
-    ]);
+    await beforeSend();
+    sent = true;
   });
   expect(sent).toBe(true);
 

@@ -787,6 +787,10 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
   expect(calls.indexOf(dispatch)).toBe(
     calls.indexOf("gh release edit v0.3.0 -R CopilotKit/OpenBot --latest") + 1,
   );
+  // And the release freeze its cut put on main is lifted (scripts/release-freeze.test.ts).
+  const unfreeze =
+    "gh workflow run release-freeze.yml -R CopilotKit/OpenBot --ref main -f action=sync";
+  expect(calls.indexOf(unfreeze)).toBe(calls.indexOf(dispatch) + 1);
 
   // Still waiting for a signed installer: not Latest, and nothing to mirror.
   const waiting = fakeRepo("v0.2.0");
@@ -794,6 +798,7 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
   waiting.attach("latest.json", "OpenBot-mac-arm64.dmg", "OpenBot-mac-x64.dmg");
   expect(promote(waiting).code).toBe(0);
   expect(waiting.calls()).not.toContain(dispatch);
+  expect(waiting.calls()).not.toContain(unfreeze);
 
   // A newer release is Latest already.
   const newer = fakeRepo("v0.4.0");
@@ -801,6 +806,7 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
   complete(newer);
   expect(promote(newer).code).toBe(0);
   expect(newer.calls()).not.toContain(dispatch);
+  expect(newer.calls()).not.toContain(unfreeze);
 
   // Signed again by hand, without asking for Latest.
   const byHand = fakeRepo("v0.2.0");
@@ -808,6 +814,7 @@ test("making a stable release Latest dispatches the sync, and nothing else does"
   complete(byHand);
   expect(promote(byHand, "false").code).toBe(0);
   expect(byHand.calls()).not.toContain(dispatch);
+  expect(byHand.calls()).not.toContain(unfreeze);
   // Four runs of the script, each spawning several processes.
 }, 20_000);
 
@@ -845,9 +852,6 @@ test("a held release is signed but stays not Latest, and fills its rollout folde
     complete(held);
     const result = promote(held, hold);
     expect(result.code).toBe(0);
-    expect(result.out).toContain(
-      "v0.4.0 is held back from Latest (RELEASE_HOLD_LATEST), so v0.3.0 stays Latest.",
-    );
     expect(held.latest()).toBe("v0.3.0");
     expect(held.calls().some((call) => call.includes("--latest"))).toBe(false);
     expect(held.calls()).toContain(rollout);
@@ -865,6 +869,43 @@ test("a held release is signed but stays not Latest, and fills its rollout folde
     expect(free.latest()).toBe("v0.4.0");
     expect(free.calls()).not.toContain(rollout);
   }
+
+  // 11 December 2026: v1.2.17 was added to RELEASE_HOLD_LATEST while its signing ran, and the
+  // attach job, which sees the variable as the run was dispatched with it, made it Latest. The
+  // branch release-hold-latest/<tag> is read when the release would become Latest, so a hold put
+  // in place after dispatch, with the variable still without the tag, keeps it from Latest.
+  const late = fakeRepo("v0.3.0");
+  cleanups.push(late.cleanup);
+  complete(late);
+  late.branch("release-hold-latest/v0.4.0");
+  expect(promote(late, "v0.3.9").code).toBe(0);
+  expect(late.latest()).toBe("v0.3.0");
+  expect(late.calls().some((call) => call.includes("--latest"))).toBe(false);
+  expect(late.calls()).toContain(rollout);
+  expect(late.calls()).not.toContain(
+    "gh workflow run release-freeze.yml -R CopilotKit/OpenBot --ref main -f action=sync",
+  );
+
+  // A hold branch for another release, even one whose name starts with this one's, holds nothing.
+  const other = fakeRepo("v0.3.0");
+  cleanups.push(other.cleanup);
+  complete(other);
+  other.branch("release-hold-latest/v0.4.01");
+  other.branch("release-hold-latest/v0.3.9");
+  expect(promote(other, "").code).toBe(0);
+  expect(other.latest()).toBe("v0.4.0");
+
+  // When the hold can't be read, the release is not made Latest unasked: the run fails, and
+  // running it again decides.
+  const unread = fakeRepo("v0.3.0");
+  cleanups.push(unread.cleanup);
+  complete(unread);
+  unread.failRefs();
+  expect(promote(unread, "").code).toBe(1);
+  expect(unread.latest()).toBe("v0.3.0");
+  expect(
+    unread.calls().some((call) => call.startsWith("gh workflow run")),
+  ).toBe(false);
 
   // Not complete yet: nothing is held, marked or synced.
   const waiting = fakeRepo("v0.3.0");

@@ -28,6 +28,10 @@ import { test } from "./renderer-crash";
  *
  * - A turn cut off here, then carried on by the server: it reads as working with no notice or Carry
  *   on, and ends on its answer with nothing saying it stopped.
+ * - The server running a turn dies: its run is cut off ("Runner connection dropped") while the
+ *   server's queue still holds the turn, and the socket says nothing more. It reads as working with
+ *   no notice while the conversation's own read lists the turn, follows the run another server
+ *   carries it on in to its answer, and says it was interrupted only once the server lets it go.
  * - Carry on pressed while the server still has the turn (carrying the conversation on after an
  *   approval): it waits, drawn as queued, and goes once, when the turn is over.
  *
@@ -60,6 +64,9 @@ const ABOUT_TO = "I'll save the checklist first.";
 const DONE =
   "The checklist is saved. Two things are left: the press kit and the demo.";
 const DM_ASKED = "Send each organizer a DM with their meeting's decisions.";
+const DIED_ASKED = "Draft the launch announcement.";
+const DIED_PART = "Here's a first draft of the";
+const DIED_GONE_ASKED = "Draft the launch announcement, short.";
 const CARRIED_ON = "I sent Ana the decisions, and I'm on to the next meeting.";
 
 const BOT = {
@@ -93,6 +100,15 @@ type Scene = {
   stored: unknown[];
   /** The conversation's work, as the socket says it. */
   work: unknown[];
+  /**
+   * The conversation's work as its own read answers it now, when that differs from the socket's: a
+   * server that died says nothing more over the socket, while the queue still holds its turn.
+   */
+  held: unknown[] | null;
+  /** The thread's last run as a join token names it (`lastRun`); unsaid when undefined. */
+  lastRun?: { id: string; outcome: string | null; endedAt: string | null };
+  /** A join brings nothing and stays open (see the join's answer below). */
+  joinStaysOpen?: boolean;
   /** Bumped when the person's approvals change, as the socket's hint says. */
   approvals: number;
   /** The run going on the thread, as a join token names it. */
@@ -112,6 +128,7 @@ function freshScene(): Scene {
     recorded: [],
     stored: [],
     work: [],
+    held: null,
     approvals: 0,
     going: null,
     endings: new Map(),
@@ -181,6 +198,48 @@ function run(input: {
   scene.runs.push(input);
   scene.endings.set(input.runId, "succeeded");
   const person = input.messages.filter((message) => message.role === "user");
+  /*
+   * The server running this turn dies mid-step, before the Bot has said anything, and another server
+   * has already carried the turn to its answer and let it go by the time the page first asks: the
+   * page never sees the turn held, nor the run that carried it going. A join of the thread then, with
+   * no run going, brings nothing and stays open (as it did in the two-server kill test in WebKit); the
+   * answer is in the stored thread.
+   */
+  if (person.at(-1)?.content === DIED_GONE_ASKED) {
+    scene.stored = [
+      ...person,
+      { id: "done", role: "assistant", content: DONE },
+    ];
+    scene.endings.set("carried-on", "succeeded");
+    scene.recorded = [];
+    scene.joinStaysOpen = true;
+    scene.lastRun = {
+      id: "carried-on",
+      outcome: "succeeded",
+      endedAt: "2026-12-02T06:01:00.000Z",
+    };
+    scene.held = [];
+    return sse([
+      { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+      { type: "RUN_ERROR", message: "Runner connection dropped" },
+    ]);
+  }
+  /*
+   * The server running this turn dies part way through the answer. The service that carries the
+   * run's events, after its grace for the runner to come back, ends the run as it does in production;
+   * the turn stays on the server's queue for another server to carry on.
+   */
+  if (person.at(-1)?.content === DIED_ASKED) {
+    scene.stored = [...person];
+    // Its server died: the run never ends on the server, so it is still the last run, with no outcome.
+    scene.lastRun = { id: input.runId, outcome: null, endedAt: null };
+    return sse([
+      { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+      { type: "TEXT_MESSAGE_START", messageId: "part", role: "assistant" },
+      { type: "TEXT_MESSAGE_CONTENT", messageId: "part", delta: DIED_PART },
+      { type: "RUN_ERROR", message: "Runner connection dropped" },
+    ]);
+  }
   if (person.at(-1)?.content === ASKED) {
     const events = [
       { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
@@ -258,6 +317,15 @@ async function answer(request: Request): Promise<Response | undefined> {
         { type: "RUN_FINISHED", threadId: THREAD, runId: "carried-on" },
       ]);
     }
+    /*
+     * A join that brings nothing and stays open, as the run's event service holds one open with no run
+     * going when the run cut off with its server was never closed there: it says neither that its
+     * replay is done nor that the thread is idle.
+     */
+    if (scene.joinStaysOpen)
+      return new Response(new ReadableStream({ start() {} }), {
+        headers: { "content-type": "text/event-stream" },
+      });
     return sse(scene.recorded);
   }
   if (path.endsWith("/run")) return run(await request.json());
@@ -298,6 +366,22 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
+  // The conversation's own read, its work as the server holds it now.
+  if (
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}` &&
+    request.method === "GET"
+  )
+    return json({
+      conversation: {
+        id: CONVERSATION,
+        name: "General Assistant",
+        botIds: [BOT_ID],
+        threadId: THREAD,
+        active: true,
+        lastMessageAt: "2026-11-25T18:00:00.000Z",
+        work: scene.held ?? scene.work,
+      },
+    });
   if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
     return json(
       {
@@ -305,6 +389,7 @@ async function answer(request: Request): Promise<Response | undefined> {
         expiresAt: "2026-12-02T06:20:30.000Z",
         threadId: THREAD,
         runId: scene.going,
+        ...(scene.lastRun ? { lastRun: scene.lastRun } : {}),
         realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
       },
       201,
@@ -407,7 +492,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -420,7 +505,7 @@ beforeAll(async () => {
         });
       if (path === "/fixture/live")
         return json({ work: scene.work, approvals: scene.approvals });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -593,6 +678,234 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
                 .count(),
             ).toBe(0);
             // Nothing asked of the Bot again from here.
+            expect(scene.runs).toHaveLength(1);
+            await fits(page);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        /*
+         * THE SERVER RUNNING THE TURN DIES. Its run is cut off ("Runner connection dropped") and the
+         * server's queue still holds the turn, but no run is going until another server sees the
+         * first is gone and takes it up, and the server that died says nothing more over the socket.
+         * The page used to ask once whether a run was going, hear none, and say the turn was
+         * interrupted, with Carry on, over a turn the server went on to answer.
+         */
+        test(`a turn whose server died reads as working while the server holds it, then follows the run that carries it on to its answer, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          scene = freshScene();
+          scene.held = CARRYING;
+          const { page, name } = await open("died");
+          try {
+            await page.goto(
+              `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
+            );
+            const box = page.getByRole("textbox", { name: "Message" });
+            await box.click();
+            await box.fill(DIED_ASKED);
+            await page.getByRole("button", { name: "Send message" }).click();
+            await page
+              .getByText(DIED_PART)
+              .first()
+              .waitFor({ timeout: 15_000 });
+            // The run was cut off: the page has asked whether one is going and been told none is.
+            await page.waitForResponse(
+              (response) =>
+                /\/conversations\/[^/]+\/join-tokens$/.test(
+                  new URL(response.url()).pathname,
+                ),
+              { timeout: 15_000 },
+            );
+            // A while into the gap: the page has read the conversation again and again, and still no
+            // run is going, as while a real server's dead-server check runs.
+            for (let read = 0; read < 3; read += 1)
+              await page.waitForResponse(
+                (response) =>
+                  new URL(response.url()).pathname ===
+                    `${ORGANIZATION}/conversations/${CONVERSATION}` &&
+                  response.request().method() === "GET",
+                { timeout: 15_000 },
+              );
+            await shoot(page, name("1-gap"));
+            expect(await page.getByTestId("transcript-stopped").count()).toBe(
+              0,
+            );
+            expect(
+              await page
+                .getByRole("button", { name: "Carry on", exact: true })
+                .count(),
+            ).toBe(0);
+            expect(await page.getByRole("log").getAttribute("aria-busy")).toBe(
+              "true",
+            );
+            await page.getByRole("button", { name: "Stop the Bot" }).waitFor();
+            await fits(page);
+
+            // Another server takes the turn up and redoes the cut-off answer, to its end.
+            scene.going = "carried-on";
+            await page.getByText(DONE).first().waitFor({ timeout: 15_000 });
+            scene.held = [];
+            await page
+              .getByRole("button", { name: "Stop the Bot" })
+              .waitFor({ state: "detached", timeout: 15_000 });
+            await shoot(page, name("2-answered"));
+            expect(await page.getByTestId("transcript-stopped").count()).toBe(
+              0,
+            );
+            expect(
+              await page
+                .getByRole("button", { name: "Carry on", exact: true })
+                .count(),
+            ).toBe(0);
+            // The person never sent it again: the one run this page asked for is the only one.
+            expect(scene.runs).toHaveLength(1);
+            await fits(page);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        test(`a turn whose server died says it was interrupted once the server no longer holds it, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          scene = freshScene();
+          scene.held = CARRYING;
+          const { page, name } = await open("died-given-up");
+          try {
+            await page.goto(
+              `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
+            );
+            const box = page.getByRole("textbox", { name: "Message" });
+            await box.click();
+            await box.fill(DIED_ASKED);
+            await page.getByRole("button", { name: "Send message" }).click();
+            await page
+              .getByText(DIED_PART)
+              .first()
+              .waitFor({ timeout: 15_000 });
+            await page.getByRole("button", { name: "Stop the Bot" }).waitFor();
+            // The server gives the turn up with no run carrying it on.
+            scene.held = [];
+            const stopped = page.getByTestId("transcript-stopped");
+            await stopped.waitFor({ timeout: 15_000 });
+            await shoot(page, name("1-interrupted"));
+            expect(await stopped.getByRole("alert").textContent()).toBe(
+              TURN_INTERRUPTED,
+            );
+            await stopped
+              .getByRole("button", { name: "Carry on", exact: true })
+              .waitFor();
+            await fits(page);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        /*
+         * THE RUN THAT CARRIES THE TURN ON COMES AND GOES BETWEEN TWO LOOKS. Found in the two-server
+         * kill test, killed mid-step: the step's answer came from the step ledger, and the run that
+         * carried the turn to its answer took 0.6 s, between two of the page's asks. The page heard
+         * the turn let go with no run going and said it was interrupted, under the answer.
+         */
+        test(`a turn whose server died, carried to its answer between two looks, ends on its answer with no notice, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          scene = freshScene();
+          scene.held = CARRYING;
+          const { page, name } = await open("died-quick");
+          try {
+            await page.goto(
+              `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
+            );
+            const box = page.getByRole("textbox", { name: "Message" });
+            await box.click();
+            await box.fill(DIED_ASKED);
+            await page.getByRole("button", { name: "Send message" }).click();
+            await page
+              .getByText(DIED_PART)
+              .first()
+              .waitFor({ timeout: 15_000 });
+            // The page has read that the server holds the turn.
+            await page.waitForResponse(
+              (response) =>
+                new URL(response.url()).pathname ===
+                  `${ORGANIZATION}/conversations/${CONVERSATION}` &&
+                response.request().method() === "GET",
+              { timeout: 15_000 },
+            );
+
+            // Another server carries the turn to its answer and lets it go, all between two looks.
+            scene.stored = [
+              ...scene.stored,
+              { id: "done", role: "assistant", content: DONE },
+            ];
+            scene.endings.set("carried-on", "succeeded");
+            // What a join replays now: the run that carried the turn on, whole, from the thread.
+            scene.recorded = [
+              { type: "RUN_STARTED", threadId: THREAD, runId: "carried-on" },
+              { type: "MESSAGES_SNAPSHOT", messages: scene.stored },
+              { type: "RUN_FINISHED", threadId: THREAD, runId: "carried-on" },
+            ];
+            scene.lastRun = {
+              id: "carried-on",
+              outcome: "succeeded",
+              endedAt: "2026-12-02T06:01:00.000Z",
+            };
+            scene.held = [];
+
+            await page.getByText(DONE).first().waitFor({ timeout: 15_000 });
+            await page
+              .getByRole("button", { name: "Stop the Bot" })
+              .waitFor({ state: "detached", timeout: 15_000 });
+            await shoot(page, name("1-answered"));
+            expect(await page.getByTestId("transcript-stopped").count()).toBe(
+              0,
+            );
+            // One answer: the half the cut-off run drew is not left above the one that was redone.
+            expect(await page.getByText(DIED_PART).count()).toBe(0);
+            expect(
+              await page
+                .getByRole("button", { name: "Carry on", exact: true })
+                .count(),
+            ).toBe(0);
+            expect(scene.runs).toHaveLength(1);
+            await fits(page);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        test(`a turn whose server died, carried to its answer before the page first looks, ends on its answer with no notice, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          scene = freshScene();
+          const { page, name } = await open("died-gone");
+          try {
+            // The app's own quiet period: a join that stays open is let go of only after it.
+            await page.goto(`${origin}/channel/${CONVERSATION}?theme=${theme}`);
+            const box = page.getByRole("textbox", { name: "Message" });
+            await box.click();
+            await box.fill(DIED_GONE_ASKED);
+            await page.getByRole("button", { name: "Send message" }).click();
+            // Read from the stored thread well inside the quiet period, though the join stays open.
+            await page.getByText(DONE).first().waitFor({ timeout: 15_000 });
+            // How the carrying run ended is asked once the page has heard the turn was let go.
+            await page
+              .waitForResponse(
+                (response) =>
+                  /\/conversations\/[^/]+\/runs\/carried-on$/.test(
+                    new URL(response.url()).pathname,
+                  ),
+                { timeout: 15_000 },
+              )
+              .catch(() => undefined);
+            await page
+              .getByRole("button", { name: "Stop the Bot" })
+              .waitFor({ state: "detached", timeout: 15_000 });
+            await shoot(page, name("1-answered"));
+            expect(await page.getByTestId("transcript-stopped").count()).toBe(
+              0,
+            );
+            expect(
+              await page
+                .getByRole("button", { name: "Carry on", exact: true })
+                .count(),
+            ).toBe(0);
+            expect(await page.getByText(DIED_PART).count()).toBe(0);
             expect(scene.runs).toHaveLength(1);
             await fits(page);
           } finally {

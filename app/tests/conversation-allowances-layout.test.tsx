@@ -180,13 +180,13 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   const revoked: string[] = [];
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/conversation.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path === GRANTS)
@@ -220,22 +220,16 @@ async function open(
 async function shoot(page: Page, step: string, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  // The transcript fades in: let it, so the picture shows it as a person sees it. A spinner never
-  // finishes, so not past a moment.
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(
-        document
-          .getAnimations()
-          .filter(
-            (animation) =>
-              animation.effect?.getComputedTiming().iterations !== Infinity,
-          )
-          .map((animation) => animation.finished.catch(() => undefined)),
-      ),
-      new Promise((resolve) => setTimeout(resolve, 1500)),
-    ]),
-  );
+  // The transcript fades in: bring it to its end, so the picture shows it as a person sees it.
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
   await page.screenshot({
     path: join(shots, `allowances-${step}-${name}.png`),
   });

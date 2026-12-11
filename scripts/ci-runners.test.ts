@@ -50,6 +50,7 @@ const SMALL: Record<string, string[]> = {
   ],
   "desktop.yml": ["changes", "app-failed"],
   "release-note.yml": ["release-note"],
+  "release-freeze-check.yml": ["check"],
 };
 
 const LIGHT: Record<string, string[]> = {
@@ -114,6 +115,12 @@ describe("each job keeps its cores, on Depot", () => {
         },
       );
     }
+  });
+
+  test("release-freeze.yml: switching the release freeze runs on Depot's 4 cores", () => {
+    expect(jobs("release-freeze.yml").freeze?.["runs-on"]).toBe(
+      "depot-ubuntu-24.04-4",
+    );
   });
 
   test("no workflow names GitHub's 16-core pool any more", () => {

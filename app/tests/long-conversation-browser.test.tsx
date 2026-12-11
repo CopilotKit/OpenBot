@@ -193,6 +193,7 @@ async function open(
   theme: (typeof THEMES)[number],
   width: number,
   query: string,
+  { busy = false }: { busy?: boolean } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -202,6 +203,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
+  if (busy) await page.addInitScript(busyPage);
   /*
    * A group reads older lines when its lines don't fill its view, so it is styled before it is drawn,
    * as the app is: from the classes its own files name. Drawn unstyled, its view filled nothing and
@@ -218,12 +220,12 @@ async function open(
         ),
       )
     : "";
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/transcript.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     const asked = new URL(route.request().url());
@@ -252,6 +254,80 @@ async function open(
     .waitFor({ timeout: 15_000 });
   await style(page);
   return page;
+}
+
+/**
+ * A busy page, as a phone's or a loaded machine's is: a zero-delay timer runs only once a frame has
+ * been drawn after it was set. On an idle page such a timer nearly always comes first; on a busy one
+ * the frame can, and code that hangs a hold on one and lets it go on the other is only right in one
+ * order. Run in the page, before its own scripts. A timer cleared before it runs still never runs.
+ */
+function busyPage() {
+  const set = window.setTimeout.bind(window);
+  const clear = window.clearTimeout.bind(window);
+  /** The zero-delay timers set and not yet run or cleared. */
+  const waiting = new Set<number>();
+  const later = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => {
+    if (ms) return set(run, ms, ...rest);
+    // Held for a moment it never reaches, only so the page has an id it can clear.
+    const id = set(() => {}, 2 ** 31 - 1);
+    waiting.add(id);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!waiting.delete(id)) return;
+        clear(id);
+        if (typeof run === "function") run(...rest);
+      }),
+    );
+    return id;
+  }) as typeof window.setTimeout;
+  window.setTimeout = later;
+  window.clearTimeout = ((id?: number) => {
+    if (id !== undefined) waiting.delete(id);
+    clear(id);
+  }) as typeof window.clearTimeout;
+}
+
+/**
+ * The first line of words in a transcript's view, and how far below the top of the view it sits:
+ * found by what it says, so it reads the same whatever draws the rows.
+ */
+function firstLineInView(page: Page) {
+  return page.evaluate(() => {
+    const column = document.querySelector("[data-transcript-column]");
+    const view = column?.parentElement;
+    if (!column || !view) throw new Error("no transcript");
+    const top = view.getBoundingClientRect().top;
+    for (const line of column.querySelectorAll("*")) {
+      const text = line.textContent?.trim() ?? "";
+      // A line of a message's words: not the line that says older ones are on their way.
+      if (
+        line.childElementCount > 0 ||
+        text.length < 12 ||
+        line.closest("[data-older-messages]")
+      )
+        continue;
+      const box = line.getBoundingClientRect();
+      if (box.bottom > top + 1) return { text, top: box.top - top };
+    }
+    throw new Error("no line in view");
+  });
+}
+
+/** Where the line that says `text` sits below the top of its transcript's view now. */
+function lineTop(page: Page, text: string) {
+  return page.evaluate((wanted) => {
+    const column = document.querySelector("[data-transcript-column]");
+    const view = column?.parentElement;
+    if (!column || !view) throw new Error("no transcript");
+    const line = [...column.querySelectorAll("*")].find(
+      (element) =>
+        element.childElementCount === 0 &&
+        element.textContent?.trim() === wanted,
+    );
+    if (!line) throw new Error(`no line ${wanted}`);
+    return line.getBoundingClientRect().top - view.getBoundingClientRect().top;
+  }, text);
 }
 
 async function shoot(page: Page, name: string) {
@@ -489,6 +565,52 @@ describe.skipIf(!asked)("a long conversation", () => {
             .locator('[data-message-id="m899"]')
             .waitFor({ state: "attached", timeout: 10_000 });
           expect(await page.evaluate(() => window.olderReads)).toBe(2);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  /*
+   * ON A BUSY PAGE, TOO: every list that puts older rows in above holds the reader in place whatever
+   * order the page's frames and timers come in. A group's hold was let go a frame after its read
+   * settled, and its lines were drawn on a zero-delay timer; on a busy page the frame came first and
+   * the reader was pushed down by the whole page (CI run 48646095832, WebKit at a phone's width). Here
+   * every zero-delay timer is made to wait out a frame, so that order is the only one there is.
+   */
+  const lists = [
+    { kind: "a conversation with one Bot", query: "total=1000&delay=2500" },
+    { kind: "a group", query: "screen=group" },
+  ] as const;
+  /** The view a transcript's column scrolls in, whatever draws it. */
+  const COLUMN_VIEW = "div:has(> [data-transcript-column])";
+  for (const engine of engines)
+    for (const list of lists)
+      test(`${list.kind} holds the reader in place as older rows go in above on a busy page, whose timers run after its frames, in ${engine}`, async () => {
+        const page = await open(engine, "light", 390, list.query, {
+          busy: true,
+        });
+        try {
+          // Back to the top with the wheel, as a person does, until the older page is asked for.
+          const box = await page.locator(COLUMN_VIEW).boundingBox();
+          if (!box) throw new Error("no view");
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          const reading = page.locator('[data-older-messages="reading"]');
+          for (
+            let tries = 0;
+            tries < 60 && (await reading.count()) === 0;
+            tries += 1
+          ) {
+            await page.mouse.wheel(0, -3_000);
+            await frames(page, 3);
+          }
+          await reading.waitFor({ timeout: 5_000 });
+          await settled(page, COLUMN_VIEW);
+          const before = await firstLineInView(page);
+          // The page lands, and is drawn above.
+          await reading.waitFor({ state: "detached", timeout: 10_000 });
+          await still(page);
+          const after = await lineTop(page, before.text);
+          expect(Math.abs(after - before.top)).toBeLessThanOrEqual(4);
         } finally {
           await page.close();
         }

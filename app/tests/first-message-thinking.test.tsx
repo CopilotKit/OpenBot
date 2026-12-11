@@ -504,7 +504,7 @@ async function reply(request: Request): Promise<Response> {
   }
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -656,10 +656,10 @@ async function watchFrames(page: Page, by: By) {
             line.textContent?.trim() === "Thinking" &&
             line.getClientRects().length > 0,
         );
-        // A conversation with one Bot writes its words into its log; a group, into the Bot's line.
-        const words = [
-          ...document.querySelectorAll('[role="log"], [data-speaker]'),
-        ].some((log) => log.textContent?.includes(firstWord));
+        // A conversation with one Bot and a group both write their words into the scroller's log.
+        const words = [...document.querySelectorAll('[role="log"]')].some(
+          (log) => log.textContent?.includes(firstWord),
+        );
         watch.frames.push({ at, path: location.pathname, thinking, words });
         requestAnimationFrame(frame);
       };
@@ -715,11 +715,12 @@ async function sendWatched(page: Page, by: By) {
   await page.keyboard.press("Enter");
 }
 
-/** The Bot's words, once drawn: in a conversation's log, or in a group's line for that Bot. */
+/**
+ * The Bot's words, once drawn, in the conversation's log: a conversation with one Bot and a group
+ * are both drawn in the message scroller, whose lines are one `log`.
+ */
 function answerShown(page: Page) {
-  return page
-    .locator('[role="log"], [data-speaker]')
-    .filter({ hasText: ANSWER });
+  return page.getByRole("log").filter({ hasText: ANSWER });
 }
 
 /** Pick a second Bot into To: beside the first, which makes the conversation a group. */

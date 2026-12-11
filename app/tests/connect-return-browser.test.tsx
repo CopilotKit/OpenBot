@@ -180,16 +180,15 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 async function shoot(page: Page, step: string, engine: string) {
@@ -221,7 +220,8 @@ const VERIFIER = "/api/plugins/arcade/verify";
 
 /**
  * Waits for something the page tells the test (a confirm, an address handed over, a message sent),
- * woken by each call the page makes rather than by a clock.
+ * woken by each call the page makes rather than by a clock. A page that never says it meets the
+ * test's own timeout: no timer of ours races it (tests/real-clock-bounds.test.ts).
  */
 function listener() {
   let wake = () => {};
@@ -235,20 +235,9 @@ function listener() {
         wake = done;
       });
     },
-    async until(holds: () => boolean, what: string, ms = 10_000) {
-      const end = Date.now() + ms;
-      while (!holds()) {
-        const left = end - Date.now();
-        if (left <= 0) throw new Error(`never heard ${what}`);
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([
-          next,
-          new Promise<void>((done) => {
-            timer = setTimeout(done, left);
-          }),
-        ]);
-        clearTimeout(timer);
-      }
+    /** Until `holds`, which the test names `what` for the reader: each wake is a call the page made. */
+    async until(holds: () => boolean, _what: string) {
+      while (!holds()) await next;
     },
   };
 }
@@ -346,12 +335,12 @@ async function openContext(
        window.__openbotNavigate = (to) => window.__handed(to);
        ${SHIM}`,
     );
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await context.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/connect-return.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     /*

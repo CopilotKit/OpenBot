@@ -118,13 +118,15 @@ describe("a time or a date is written whole", () => {
 
   /*
    * At fixed moments, in the machine's own time zone, never the real clock: at midday "two hours
-   * ago" is today, and just after midnight it is yesterday, which the phone writes with its day in
-   * front ("Thu 10:00 PM"). The break between that day and its time is allowed; one inside either
-   * is not.
+   * ago" is today, and just after midnight it is yesterday, which a status line writes with its
+   * short day in front ("Thu 10:30 PM"); late in the evening "in three hours" is tomorrow ("Fri
+   * 12:30 AM"). A short day and its time are one piece; only a longer date ("Dec 10, 2026,") may
+   * break from its time.
    */
   for (const [when, now] of [
     ["at midday", new Date(2026, 11, 10, 12, 30)],
     ["just after midnight", new Date(2026, 11, 11, 0, 30)],
+    ["late in the evening", new Date(2026, 11, 10, 21, 30)],
   ] as const) {
     test(`${when}, a relative time, a scheduled time and the phone's times hold no breakable space inside the time`, () => {
       setSystemTime(now);
@@ -146,6 +148,12 @@ describe("a time or a date is written whole", () => {
           ),
         ])
           expect(one.replace(BEFORE_TIME, "")).not.toMatch(BREAKABLE);
+        // A status line's time, today's or with its short day ("Fri 12:30 AM"), is one piece.
+        for (const one of [
+          sayClock(earlier, { now }),
+          sayClock(later, { now }),
+        ])
+          expect(one).not.toMatch(BREAKABLE);
         // A sentence may break between its words, never inside the time it says.
         for (const sentence of [
           sayClock(earlier, { now }),

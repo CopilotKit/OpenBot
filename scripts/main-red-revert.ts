@@ -28,6 +28,7 @@
  * Env: GH_TOKEN, GITHUB_REPOSITORY, RUN_ID, AUTO_MERGE ("true" merges the revert once its checks pass).
  */
 import { appendFileSync } from "node:fs";
+import { GH } from "./gh";
 
 /** A finished run's conclusions that mean it failed. Cancelled and skipped say nothing. */
 export const RED = new Set(["failure", "timed_out", "startup_failure"]);
@@ -280,14 +281,11 @@ function run(cmd: string[], input?: string): { ok: boolean; out: string } {
   };
 }
 
+/** gh through scripts/gh.sh, which tries a 5xx, a rate limit or a dropped connection again. */
 function gh(args: string[], input?: string): string {
-  for (let attempt = 1; ; attempt++) {
-    const result = run(["gh", ...args], input);
-    if (result.ok) return result.out;
-    if (attempt >= 3 || !/HTTP 5\d\d|timeout/i.test(result.out))
-      throw new Error(`gh ${args.join(" ")} failed: ${result.out}`);
-    Bun.sleepSync(attempt * 2000);
-  }
+  const result = run([...GH, ...args], input);
+  if (result.ok) return result.out;
+  throw new Error(`gh ${args.join(" ")} failed: ${result.out}`);
 }
 
 const api = <T>(path: string): T => JSON.parse(gh(["api", path])) as T;

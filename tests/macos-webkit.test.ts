@@ -9,8 +9,8 @@ import {
   windowServerKeepsSurfaces,
 } from "./support/macos-webkit";
 
-// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (296 ms on a laptop), at least 15 s, not bun's default 5 s.
-setDefaultTimeout(15_000);
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * WebKit tests on a Mac must not film a window.

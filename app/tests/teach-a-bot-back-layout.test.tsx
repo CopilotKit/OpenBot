@@ -5,9 +5,9 @@ import type { BrowserApiState } from "@openbot/shared/openbot-browser";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * Teach a Bot has a Back to Skills, on screen above its title, in every shape the page takes.
@@ -161,14 +161,14 @@ async function open(
     colorScheme: scheme,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // The live screen's socket connects and sends no frame: the page keeps its shape without one.
   await page.routeWebSocket(/.*/, () => {});
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/view.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path === OWN_BROWSER) return route.fulfill({ json: stateFor(shape) });

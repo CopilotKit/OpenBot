@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -11,6 +11,9 @@ import {
   marker,
   revertBody,
 } from "./main-red-revert";
+
+// Each test starts processes (scripts/test-timeouts.test.ts): a loaded runner's spawns take longer than bun's 5 s.
+setDefaultTimeout(30_000);
 
 // Runs, commits and jobs read from the GitHub API on 11 December 2026 (scripts/fixtures/main-red-revert):
 // CI's push runs on main, the commits between v1.2.16's green run (21537cc7c) and the first red one

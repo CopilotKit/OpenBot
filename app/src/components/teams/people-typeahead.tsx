@@ -12,7 +12,7 @@ import { IconCornerDownLeft, IconSearch } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
-import { failureSaid } from "@/lib/load-failure";
+import { loadFailure } from "@/lib/load-failure";
 import { DEACTIVATED } from "@/lib/organizations/words";
 import { completionOf, matchIn } from "@/lib/teams/people-search";
 import {
@@ -27,6 +27,10 @@ const DEBOUNCE_MS = 120;
 
 /** How long an answer may take before the box says it is still searching. */
 const SLOW_MS = 300;
+
+/** What the box says when the search itself failed, as against finding nobody. */
+export const SEARCH_FAILED =
+  "Couldn't search the people in this organization. Try again in a moment.";
 
 /**
  * The box for picking somebody from the organization: adding them to a team, to a group
@@ -285,8 +289,10 @@ export function PeopleTypeahead({
           data-slot="people-typeahead-results"
         >
           {found.error && !found.data ? (
+            // The box's own sentence, never the server's bare refusal: on the artifacts host a refused
+            // search read "Not found.", which looked like nobody matched.
             <p className="px-3 py-2.5 text-destructive text-sm" role="alert">
-              {failureSaid(found.error)}
+              {loadFailure(found.error, SEARCH_FAILED)}
             </p>
           ) : !answered ? (
             slow ? (

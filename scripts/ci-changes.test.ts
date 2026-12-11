@@ -1,4 +1,4 @@
-import { describe, expect, test, setDefaultTimeout } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -125,6 +125,14 @@ const readTracked = (path: string) => {
 /** A test that drives a real browser, as ci-changes.ts tells one. */
 const isBrowserFile = (file: string) =>
   isBrowserTest(file, { read: readTracked });
+
+/**
+ * How long a run of the real CLI may take before the test kills it. A run that waited out a stall
+ * is killed here, with no exit code, and fails on that rather than on how long it took.
+ */
+const CLI_OUTER_BOUND_MS = 60_000;
+/** A remote call that never answers in the life of a test: far past `CLI_OUTER_BOUND_MS`. */
+const STALL_MS = 10 * 60_000;
 
 /** Runs the real Actions entry point with a local repository and recorded GitHub responses. */
 function actionsDecision(options: {
@@ -282,6 +290,7 @@ process.exit(result.exitCode);
           GITHUB_STEP_SUMMARY: "",
           CI_HISTORY_BUDGET_MS: String(options.historyBudgetMs ?? 45_000),
         },
+        timeout: CLI_OUTER_BOUND_MS,
       },
     );
     if (options.expectFailure) {
@@ -1511,35 +1520,39 @@ describe("CHANGELOG.md", () => {
 });
 
 describe("the checkout a passing run proves", () => {
-  test("a potentially lazy-fetching Git presence probe stays inside the history deadline", () => {
-    const started = performance.now();
-    const file = "app/tests/artifact-print-browser.test.ts";
-    const result = actionsDecision({
-      event: "pull_request",
-      historyBudgetMs: 1_000,
-      probeDelayMs: 3_000,
-      proof: true,
-      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
-      responses: (sha) => ({
-        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-          {
-            workflow_runs: [
-              {
-                id: 1,
-                event: "pull_request",
-                path: ".github/workflows/ci.yml",
-                head_repository: { full_name: "CopilotKit/OpenBot" },
-              },
-            ],
-          },
-        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-          { jobs: API_BASELINE_JOBS },
-      }),
-    });
-    expect(performance.now() - started).toBeLessThan(2_500);
-    expect(result.suite).toBe("true");
-    expect(JSON.parse(result.browser_tests)).toEqual([file]);
-  });
+  // The probe outlasts the test: a CLI that waited for it is killed at its outer bound and fails on
+  // its exit code. One that kept to its deadline decides, having started the probe.
+  test(
+    "a potentially lazy-fetching Git presence probe stays inside the history deadline",
+    () => {
+      const file = "app/tests/artifact-print-browser.test.ts";
+      const result = actionsDecision({
+        event: "pull_request",
+        historyBudgetMs: 1_000,
+        probeDelayMs: STALL_MS,
+        proof: true,
+        commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+        responses: (sha) => ({
+          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+            {
+              workflow_runs: [
+                {
+                  id: 1,
+                  event: "pull_request",
+                  path: ".github/workflows/ci.yml",
+                  head_repository: { full_name: "CopilotKit/OpenBot" },
+                },
+              ],
+            },
+          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+            { jobs: API_BASELINE_JOBS },
+        }),
+      });
+      expect(result.suite).toBe("true");
+      expect(JSON.parse(result.browser_tests)).toEqual([file]);
+    },
+    CLI_OUTER_BOUND_MS * 2,
+  );
 
   test("CLI CI script edits run unit fixtures in the full suite without browser partial work", () => {
     const result = actionsDecision({
@@ -2006,6 +2019,87 @@ describe("main's run of a push", () => {
   });
 });
 
+/*
+ * REGRESSION (1.2.16, 2026-12-11). The release policy was checked only when publishing, so the
+ * starting database #3463 wrote (0242) first failed at 1.2.16's publish. A pull request that changes
+ * the policy, or anything its check reads, now runs the check, in `API spec`, which `verify`
+ * requires.
+ */
+describe("the release policy check", () => {
+  const ci = Bun.YAML.parse(
+    readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+  ) as {
+    jobs: Record<
+      string,
+      {
+        name?: string;
+        if?: string;
+        needs?: string | string[];
+        outputs?: Record<string, string>;
+        steps?: { run?: string; if?: string }[];
+      }
+    >;
+  };
+
+  test("runs on a pull request that changes the policy or what its check reads", () => {
+    for (const path of [
+      "release-policy.json",
+      "scripts/release-manifest.ts",
+      "backend-images.env",
+      "shared/release-policy.schema.json",
+    ]) {
+      const decision = decide(
+        "ci",
+        PR,
+        deps({
+          passed: { m0: ["API spec"] },
+          changes: { m0: [path] },
+        }),
+      );
+      expect({ path, run: decision.run.release_policy }).toEqual({
+        path,
+        run: true,
+      });
+    }
+  });
+
+  test("is skipped on a pull request that changes nothing it reads, once it passed", () => {
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { m0: ["API spec"] },
+        changes: { m0: ["app/src/lib/marks.ts"] },
+      }),
+    );
+    expect(decision.run.release_policy).toBe(false);
+  });
+
+  test("runs on every push to main", () => {
+    expect(
+      decide("ci", undefined, deps({ passed: {}, changes: {} })).run,
+    ).toMatchObject({ release_policy: true });
+  });
+
+  test("ci.yml: the check runs in a job verify requires, whenever the plan decides it, and checks before publishing", () => {
+    const job = ci.jobs.api;
+    expect(job?.name).toBe("API spec");
+    expect(ci.jobs.verify?.needs).toContain("api");
+    expect(ci.jobs.changes?.outputs?.release_policy).toContain(
+      "steps.decide.outputs.release_policy",
+    );
+    const gate = "needs.changes.outputs.release_policy == 'true'";
+    // The job runs whenever the plan decides to check the policy, even when the spec is unchanged.
+    expect(job?.if?.split(" || ")).toContain(gate);
+    const check = job?.steps?.find((step) =>
+      step.run?.includes(
+        "bun scripts/release-manifest.ts --validate-policy --before-publish",
+      ),
+    );
+    expect(check?.if).toBe(gate);
+  });
+});
+
 describe("a release PR", () => {
   // Release v1.1.2 (#1905): what Create release PR wrote.
   const RELEASE: PullRequest = {
@@ -2041,7 +2135,14 @@ describe("a release PR", () => {
     // `API spec` too: its support window counts a new deprecation from the release, so a sunset too
     // close to it fails here rather than on main once it is published (v1.2.8 skipped it, and two
     // sunsets 364 days after v1.2.8 failed main's checks after the release).
-    expect(running(decision)).toEqual(["api", "partial", "static"]);
+    // And the release policy: the release PR pins the backend tag to its own version, so the policy
+    // is first held to the database the release's images publish here, not at the publish.
+    expect(running(decision)).toEqual([
+      "api",
+      "partial",
+      "release_policy",
+      "static",
+    ]);
     expect(decision.tests).toEqual(RELEASE_TESTS);
   });
 
