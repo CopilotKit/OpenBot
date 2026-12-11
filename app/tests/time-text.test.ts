@@ -1,4 +1,10 @@
-import { describe, expect, setSystemTime, test } from "bun:test";
+import {
+  describe,
+  expect,
+  setDefaultTimeout,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { sayClock, sayMoment, sayNext } from "@openbot/shared/scheduled-time";
@@ -10,6 +16,9 @@ import {
 } from "@openbot/shared/time-text";
 import { relativeTime } from "@/lib/relative-time";
 import { dayAndTime, shortWhen, timeOfDay } from "../../mobile/src/when";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * A TIME NEVER BREAKS ACROSS LINES. On a phone the Chief of Staff's screens wrapped "10:23 AM" into
