@@ -13,8 +13,9 @@ on:
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review, edited]
-  # A pull request a workflow opens with GITHUB_TOKEN starts no pull_request run, so that workflow
-  # dispatches this one on its branch with the pull request's number (scripts/bot-pr-checks.ts).
+  # By hand, on a branch with its pull request's number. A ruleset never counts a dispatched run: a
+  # bot's pull request gets this check by being opened with the CI App's token
+  # (scripts/bot-prs.test.ts).
   workflow_dispatch:
     inputs:
       pull_request:
