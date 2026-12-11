@@ -303,7 +303,7 @@ class World {
   write(method: string, at: string, body: Record<string, unknown>) {
     this.writes.push({ method, path: at, body });
     if (at === "" && method === "PUT") {
-      const input = body as BoundariesInput;
+      const input = body as unknown as BoundariesInput;
       this.mode = input.mode;
       if (!input.rules) return;
       this.rules = input.rules.map((one, index) =>
