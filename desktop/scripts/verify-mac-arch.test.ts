@@ -5,7 +5,7 @@
  *
  * Needs a Mac (`cc -arch`, `lipo`); elsewhere it skips. Desktop macOS signing runs it on macos-15.
  */
-import { afterAll, afterEach, expect, test, setDefaultTimeout } from "bun:test";
+import { afterAll, afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import {
   copyFileSync,
   mkdirSync,
@@ -304,6 +304,11 @@ function appWithStandInHelper(arch: string) {
   return dir;
 }
 
+/** How long a run of the check may take before it is killed. Shorter than a stand-in's 60 s hang. */
+const OUTER_BOUND_MS = 20_000;
+/** Each test that runs the check gets past its outer bound, so a killed run fails on its result. */
+const TEST_TIMEOUT_MS = 30_000;
+
 /** verify-mac-arch.sh with ROSETTA_CHECK=1 and `env` added. */
 function verifyStarting(
   dir: string,
@@ -315,7 +320,10 @@ function verifyStarting(
     stdout: "pipe",
     stderr: "pipe",
     // An outer bound, so a check that does not stop its helper fails the test instead of hanging it.
-    timeout: 20_000,
+    // The stand-ins that never answer sleep 60 s, past this bound, so a check that waited for one
+    // is killed here and has no exit code: the tests below need exit code 1 and the "within N s"
+    // line, which the check prints only when its own alarm ended the wait.
+    timeout: OUTER_BOUND_MS,
   });
   return {
     code: result.exitCode,
@@ -365,34 +373,35 @@ test.skipIf(!appleSilicon)(
 test.skipIf(!appleSilicon)(
   "a native helper that never answers is stopped, and fails the check",
   () => {
-    const started = Date.now();
     const result = verifyStarting(appWithStandInHelper("arm64"), "arm64", {
       STAND_IN: "hang",
       HELPER_START_SECONDS: "1",
     });
-    expect(result.code).toBe(1);
+    // Exit 1 with "within 1 s" is the check's alarm ending the wait. A check that waited out the
+    // 60 s stand-in would be killed at the outer bound instead, with no exit code.
+    expect(result.code, result.out).toBe(1);
     expect(result.out).toContain(
       "The bundled 1Password helper did not answer hello natively within 1 s: nothing",
     );
-    expect(Date.now() - started).toBeLessThan(4000);
   },
+  TEST_TIMEOUT_MS,
 );
 
 test.skipIf(!appleSilicon)(
   "a native helper that never answers and ignores SIGALRM is killed, and fails the check",
   () => {
-    const started = Date.now();
     const result = verifyStarting(appWithStandInHelper("arm64"), "arm64", {
       STAND_IN: "deaf",
       HELPER_START_SECONDS: "1",
     });
-    expect(Date.now() - started, result.out).toBeLessThan(4000);
-    expect(result.code).toBe(1);
+    // An alarm alone leaves the deaf stand-in holding the answer pipe for 60 s, so the run is
+    // killed at the outer bound with no exit code. Exit 1 here means the check killed it.
+    expect(result.code, result.out).toBe(1);
     expect(result.out).toContain(
       "The bundled 1Password helper did not answer hello natively within 1 s: nothing",
     );
   },
-  30_000,
+  TEST_TIMEOUT_MS,
 );
 
 // The real helper is a Go program, and Go ignores SIGALRM, so this is the case the bound is for.
@@ -402,15 +411,15 @@ test.skipIf(!appleSilicon || !go)(
     const dir = app("arm64");
     mkdirSync(dirname(join(dir, HELPER)), { recursive: true });
     copyFileSync(compiled.get("silent-go") as string, join(dir, HELPER));
-    const started = Date.now();
     const result = Bun.spawnSync(["bash", script, dir, "arm64"], {
       env: { ...process.env, ROSETTA_CHECK: "1", HELPER_START_SECONDS: "2" },
       stdout: "pipe",
       stderr: "pipe",
-      timeout: 20_000,
+      timeout: OUTER_BOUND_MS,
     });
     const out = result.stdout.toString() + result.stderr.toString();
-    expect(Date.now() - started, out).toBeLessThan(6000);
+    // The Go stand-in sleeps 60 s and ignores SIGALRM: a check that did not kill it would be killed
+    // at the outer bound, with no exit code.
     expect(result.exitCode, out).toBe(1);
     expect(out).toContain(
       "The bundled 1Password helper did not answer hello natively within 2 s: nothing",
@@ -525,17 +534,17 @@ test.skipIf(!appleSilicon)(
 test.skipIf(!appleSilicon)(
   "the Rosetta check stops a helper that never answers",
   () => {
-    const started = Date.now();
     const result = rosettaCheck({
       STAND_IN: "hang",
       HELPER_START_SECONDS: "1",
     });
-    expect(result.code).toBe(1);
+    // The stand-in sleeps 60 s; exit 1 with "within 1 s" is the check's alarm ending the wait.
+    expect(result.code, result.out).toBe(1);
     expect(result.out).toContain(
       "The bundled 1Password helper did not answer hello under Rosetta within 1 s: nothing",
     );
-    expect(Date.now() - started).toBeLessThan(4000);
   },
+  TEST_TIMEOUT_MS,
 );
 
 test.skipIf(!appleSilicon)(

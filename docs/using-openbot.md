@@ -139,6 +139,17 @@ reflow as you drag. The conversation keeps at least 400 pixels and the panel 320
 On a window too narrow for both, the panel opens over the conversation instead, and has no line to
 drag.
 
+## Change how a deck, dashboard or document looks
+
+A deck, dashboard, document or page a Bot makes starts in OpenBot's default look, **Ink and blue**:
+title slides in ink, section slides, buttons and highlights in blue, and charts in blue first, then
+amber. It reads in light and in dark, and downloads as PowerPoint, Word or PDF look the same. Every
+Bot's artifacts get it, the ones you connect included.
+
+To change it, ask the Bot in the conversation, in your own words: "use our brand colours, navy
+#1e3a5f", "make the title slides white", "use Georgia for the headings". The Bot saves the new look
+as a new version of the artifact, and from then on that look replaces the default for it, in full.
+
 ## Sign a Bot in to a site
 
 When a Bot needs to sign in to a site, it asks you in the conversation. Type your login under

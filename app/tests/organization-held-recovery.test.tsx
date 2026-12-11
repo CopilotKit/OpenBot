@@ -158,7 +158,7 @@ describe.skipIf(!asked)("a hold longer than one Retry-After", () => {
               .waitFor({ timeout: 5_000 });
             // Longer than one Retry-After: the gate asks again once it has waited, is refused again,
             // and still says the hold, not terms.
-            await server.nextRefusal(5_000);
+            await server.nextRefusal();
             await shoot(
               page,
               "organization-held",

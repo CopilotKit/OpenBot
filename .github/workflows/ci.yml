@@ -87,8 +87,8 @@ jobs:
       langgraph_ts: ${{ steps.decide.outputs.langgraph_ts }}
       python_harness: ${{ steps.decide.outputs.python_harness }}
       build: ${{ steps.decide.outputs.build }}
-      release_policy: ${{ steps.decide.outputs.release_policy }}
       components: ${{ steps.decide.outputs.components }}
+      release_policy: ${{ steps.decide.outputs.release_policy }}
       suite: ${{ steps.decide.outputs.suite }}
       partial: ${{ steps.decide.outputs.partial }}
       tests: ${{ steps.decide.outputs.tests }}
@@ -196,7 +196,6 @@ jobs:
       # everything the app of the published launcherApi gives it. See scripts/check-launcher-inputs.ts.
       - name: Every recorded Desktop launch still starts this release's server
         run: bun scripts/check-launcher-inputs.ts
-      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
@@ -232,7 +231,7 @@ jobs:
   api:
     name: API spec
     needs: changes
-    if: needs.changes.outputs.api == 'true'
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.release_policy == 'true'
     # 4 Depot cores: about 1.7 minutes on 4 or 16, so 16 cores buy nothing (scripts/ci-runners.test.ts).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 10 # usually about a minute
@@ -396,6 +395,67 @@ jobs:
           fi
           git show FETCH_HEAD:api/asyncapi.yaml > "$RUNNER_TEMP/base-asyncapi.yaml"
           bun run api:live:diff "$RUNNER_TEMP/base-asyncapi.yaml" api/asyncapi.yaml
+      # release-policy.json, held to the databases the releases it upgrades from really left, on the
+      # pull request that writes it rather than only at publish: 1.2.16's publish refused a starting
+      # database (0242) its policy PR (#3463) had named and nothing had checked. The plan runs these
+      # steps (`release_policy`, scripts/ci-changes.ts) when the policy, the script that checks it or
+      # the backend tag changes, on a release PR, and on every push to main. When the backend tag is
+      # this release's own and its OpenBot images have published their release files, the database
+      # it migrates to and its downtime are checked too; until then publishing checks those
+      # (scripts/release-manifest.ts --before-publish). Steps of this job rather than a job of their
+      # own, since a pull request's job count is at its budget (.github/ci-budgets.json), and not of
+      # `format, lint, types`, whose steps scripts/integrate-upstream.ts runs as they are, unconditioned.
+      #
+      # Each starting release's tag, without file contents: its tree says whether it carries
+      # migrations, and the release manifest it attached says which database it left.
+      - name: Fetch the release tags
+        if: needs.changes.outputs.release_policy == 'true'
+        run: bash scripts/retry.sh git fetch --no-tags --depth=1 --filter=blob:none origin '+refs/tags/v*:refs/tags/v*'
+      # As publishing does: every download the cosign installer makes is retried on any error.
+      - name: Retry the cosign installer's downloads on any error
+        if: needs.changes.outputs.release_policy == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
+      - if: needs.changes.outputs.release_policy == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
+        with:
+          cosign-release: v2.6.5
+      # Only once backend-images.env pins the release the policy describes (the release PR) are its
+      # images' release files this release's. Not there yet is said, and publishing checks them.
+      - name: Fetch this release's published release files, once its images are out
+        if: needs.changes.outputs.release_policy == 'true'
+        run: |
+          set -euo pipefail
+          tag="$(sed -n 's/^OPENBOT_BACKEND_TAG=//p' backend-images.env | tail -1)"
+          version="$(jq -r .version release-policy.json)"
+          if [ "$tag" != "$version" ]; then
+            echo "backend-images.env runs '$tag', not $version: its database is checked when $version is published."
+          elif ! scripts/release-files.sh "$tag" "$RUNNER_TEMP/release-files"; then
+            rm -rf "$RUNNER_TEMP/release-files"
+            echo "::warning title=Release policy::The OpenBot images of $version have published no release files yet, so its database and downtime are checked when it is published."
+          fi
+      - name: Fetch the release manifests of the releases this one upgrades from
+        if: needs.changes.outputs.release_policy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-manifests"
+          while IFS= read -r version; do
+            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
+              --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
+              || echo "$version attached no release manifest."
+          done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
+      - name: The release policy matches the databases its releases left
+        if: needs.changes.outputs.release_policy == 'true'
+        env:
+          OPENBOT_RELEASE_FILES: ${{ runner.temp }}/release-files
+          OPENBOT_RELEASE_MANIFESTS: ${{ runner.temp }}/release-manifests
+        run: VERSION="$(jq -r .version release-policy.json)" bun scripts/release-manifest.ts --validate-policy --before-publish
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -1552,105 +1612,6 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
-  # The release's policy check, Publish release's `verify` step "Validate release compatibility and
-  # source baseline" (scripts/release-manifest.ts --validate-policy), on the pull request that changes
-  # what it reads (the `release_policy` rule in scripts/ci-changes.ts) and on every push to main. It
-  # used to run first on the day of the release, so a policy that upgraded databases from where no
-  # release had left them (1.2.16) was found by the publish. The same check, on the same inputs:
-  #
-  # - the version is the one release-policy.json names. When package.json is at it too (a release's
-  #   own pull request, or main after it), the release files of that version's OpenBot images must
-  #   be published and signed, as the publish needs them. A policy written ahead of its release
-  #   (package.json still at the one before) whose images are not out yet is checked for everything
-  #   but the database it migrates to and its downtime (`--before-release-files`), which the
-  #   release's own pull request then checks.
-  # - every release it upgrades from is read at its tag, and from the release manifest it attached.
-  release-policy:
-    name: release policy
-    needs: changes
-    if: needs.changes.outputs.release_policy == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 10 # usually about a minute
-    permissions:
-      contents: read
-      # To cancel this run at its first failure (.github/actions/stop-on-failure).
-      actions: write
-    steps:
-      # The whole history and the tags: each starting release's database is read at its tag.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.3
-          no-cache: true
-      - id: version
-        name: The release the policy describes
-        run: |
-          set -euo pipefail
-          version="$(jq -r .version release-policy.json)"
-          package="v$(jq -r .version package.json)"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          # At package.json's version, the publish fetches its release files, so they must be out.
-          if [ "$version" = "$package" ]; then required=true; else required=false; fi
-          echo "files_required=$required" >> "$GITHUB_OUTPUT"
-          echo "release-policy.json describes $version; package.json is at $package."
-      # As Publish release's `verify` installs it (its comment there says why the retries).
-      - name: Retry the cosign installer's downloads on any error
-        run: |
-          mkdir -p "$RUNNER_TEMP/cosign-curl"
-          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        env:
-          CURL_HOME: ${{ runner.temp }}/cosign-curl
-        with:
-          cosign-release: v2.6.5
-      - id: files
-        name: Fetch the release files published with the OpenBot images of that release
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          REQUIRED: ${{ steps.version.outputs.files_required }}
-        run: |
-          set -euo pipefail
-          if scripts/release-files.sh "$VERSION" "$RUNNER_TEMP/release-files" > /dev/null; then
-            echo "folder=$RUNNER_TEMP/release-files" >> "$GITHUB_OUTPUT"
-          elif [ "$REQUIRED" = true ]; then
-            echo "::error::package.json and release-policy.json are at $VERSION, but the release files of its OpenBot images are not published and signed, so publishing it would stop here."
-            exit 1
-          else
-            echo "::notice::The OpenBot images of $VERSION are not published yet: its database's 'to' and its downtime are checked on the release's own pull request."
-          fi
-      - name: Fetch the release manifests of the releases it upgrades from
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/release-manifests"
-          while IFS= read -r version; do
-            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
-              --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
-              || echo "$version attached no release manifest."
-          done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
-      - name: Validate release compatibility and source baseline
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          FILES: ${{ steps.files.outputs.folder }}
-          OPENBOT_RELEASE_MANIFESTS: ${{ runner.temp }}/release-manifests
-        run: |
-          set -euo pipefail
-          if [ -n "$FILES" ]; then
-            OPENBOT_RELEASE_FILES="$FILES" bun scripts/release-manifest.ts --validate-policy
-          else
-            bun scripts/release-manifest.ts --validate-policy --before-release-files
-          fi
-      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
-        uses: $/.github/actions/stop-on-failure
-        with:
-          runner: depot-ubuntu-24.04-4
-
   # The images the release publishes from this tree: the Bots and the harnesses. Nothing else here
   # builds them: they are built by `docker compose up --build` or pulled by a harness pick, so a
   # broken Dockerfile used to surface during a release.
@@ -1922,13 +1883,13 @@ jobs:
     # minutes for the release's tag (below).
     timeout-minutes: 15
     if: always()
-    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, release-policy, component-list, component-dockerfiles, server, budget]
+    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
       # as cancelled (.github/actions/stop-on-failure), so the results above do not say which.
       actions: read
-      # To read the release PR a pull request sits behind (the release freeze below).
+      # To read the release PR a pull request sits behind (the wait for its tag, below).
       pull-requests: read
     steps:
       - name: Require every check
@@ -2000,11 +1961,13 @@ jobs:
                 echo "::error::A required check reported $result"; exit 1 ;;
             esac
           done
-      # The release freeze. A release's refs are created when its PR merges, by Publish release's
-      # `release refs`, and GitHub refuses them to the workflow's token once main's
-      # .github/workflows differ from the release commit's. So a pull request that changes a
-      # workflow, while main's tip is a release not yet tagged, waits here until it is; any other
-      # passes at once (scripts/release-refs.ts freeze). Read against main's tip now, not the pull
+      # The wait for a release's tag. Not the release freeze, which holds main from a release's cut
+      # until it is Latest (.github/workflows/release-freeze.yml); this covers what may still merge
+      # then, a release's own pull requests, and a run without the freeze set up. A release's refs
+      # are created when its PR merges, by Publish release's `release refs`, and GitHub refuses
+      # them to the workflow's token once main's .github/workflows differ from the release
+      # commit's. So a pull request that changes a workflow, while main's tip is a release not yet
+      # tagged, waits here until it is; any other passes at once (scripts/release-refs.ts freeze). Read against main's tip now, not the pull
       # request's base commit, so a release that merged after the push still counts.
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

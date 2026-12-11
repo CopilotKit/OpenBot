@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -13,6 +20,9 @@ import {
   StepIntro,
 } from "../src/components/onboarding/onboarding-frame";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * Onboarding's Back stays clear of the window's buttons in OpenBot Desktop on macOS.

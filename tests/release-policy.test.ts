@@ -44,7 +44,7 @@ function git(cwd: string, ...args: string[]): string {
 function validate(
   cwd: string,
   env: Record<string, string>,
-  ...flags: string[]
+  flags: string[] = [],
 ) {
   const run = Bun.spawnSync(
     [process.execPath, cli, "--validate-policy", ...flags],
@@ -363,52 +363,6 @@ describe("release policy", () => {
       expect(result.output).toContain("scripts/release-files.sh");
     });
 
-    /**
-     * CI's `release policy` job, on a pull request that writes the next release's policy before
-     * that release's OpenBot images are out: the database it migrates to is not known yet, so it is
-     * left for the release's own pull request, and everything else is held to the same rules.
-     */
-    describe("written ahead of its release (--before-release-files)", () => {
-      test("passes without the release files, saying what it left for the release", () => {
-        const { repo, env } = publisher(forVersion("v0.4.0"), {
-          migration: null,
-        });
-        const result = validate(repo, env, "--before-release-files");
-        expect(result.exitCode).toBe(0);
-        expect(result.output).toContain("not published yet");
-      });
-
-      test("still stops on a starting database no starting release left", () => {
-        const { repo, env } = publisher(forVersion("v0.4.0"), {
-          tags: { "v0.3.0": "0060_shipped_in_v0_3_0" },
-          migration: null,
-        });
-        const result = validate(repo, env, "--before-release-files");
-        expect(result.exitCode).not.toBe(0);
-        expect(result.output).toContain(
-          'Set compatibility.database.from to ["0060_shipped_in_v0_3_0"].',
-        );
-      });
-
-      test("still holds the release files to the policy when they are given", () => {
-        const { repo, env } = publisher(forVersion("v0.4.0"), {
-          migration: null,
-        });
-        const result = validate(
-          repo,
-          {
-            ...env,
-            OPENBOT_RELEASE_FILES: published("0099_shipped_in_the_image"),
-          },
-          "--before-release-files",
-        );
-        expect(result.exitCode).not.toBe(0);
-        expect(result.output).toContain(
-          'Set compatibility.database.to to "0099_shipped_in_the_image".',
-        );
-      });
-    });
-
     test("reads a starting release with no migrations at its tag from the manifest it attached", () => {
       const from = policy.compatibility.database.from[0];
       const { repo, env } = publisher(
@@ -436,6 +390,85 @@ describe("release policy", () => {
       });
       expect(other.exitCode).not.toBe(0);
       expect(other.output).toContain("0061_other");
+    });
+
+    /**
+     * REGRESSION (1.2.16, 2026-12-11). #3463 wrote a starting database (0242) that no starting
+     * release left, and only 1.2.16's publish checked it. CI now runs the same check on the pull
+     * request that writes the policy, and on main (`release policy`, ci.yml), before the release's
+     * images have published anything that names the database it migrates to.
+     */
+    describe("before publishing, as a pull request's CI checks it", () => {
+      const from = policy.compatibility.database.from[0];
+      const pullRequest = () =>
+        publisher(forVersion("v0.4.0", ["v0.3.0", "v0.3.1"]), {
+          tags: { "v0.3.0": from, "v0.3.1": null },
+          migration: null,
+        });
+
+      test("a starting database its starting release never left fails, naming the fix", () => {
+        const { repo, env } = pullRequest();
+        const result = validate(
+          repo,
+          {
+            ...env,
+            // A folder the release's images have not published into yet.
+            OPENBOT_RELEASE_FILES: join(repo, "not-published"),
+            OPENBOT_RELEASE_MANIFESTS: manifests({
+              "v0.3.1": "0242_where_v0_3_1_did_not_stop",
+            }),
+          },
+          ["--before-publish"],
+        );
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain(
+          `Set compatibility.database.from to ${JSON.stringify([from, "0242_where_v0_3_1_did_not_stop"])}.`,
+        );
+      });
+
+      test("the starting databases its releases left pass, and the database it migrates to waits for the publish", () => {
+        const { repo, env } = pullRequest();
+        const result = validate(
+          repo,
+          {
+            ...env,
+            OPENBOT_RELEASE_FILES: join(repo, "not-published"),
+            OPENBOT_RELEASE_MANIFESTS: manifests({ "v0.3.1": from }),
+          },
+          ["--before-publish"],
+        );
+        expect(result).toEqual({
+          exitCode: 0,
+          output: expect.stringContaining("checked when it is published"),
+        });
+      });
+
+      test("once the release's images have published, the database it migrates to is checked too", () => {
+        const { repo, env } = pullRequest();
+        const result = validate(
+          repo,
+          {
+            ...env,
+            OPENBOT_RELEASE_FILES: published("0099_shipped_in_the_image"),
+            OPENBOT_RELEASE_MANIFESTS: manifests({ "v0.3.1": from }),
+          },
+          ["--before-publish"],
+        );
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain(
+          'Set compatibility.database.to to "0099_shipped_in_the_image".',
+        );
+      });
+
+      test("publishing itself still refuses a release whose database nothing names", () => {
+        const { repo, env } = pullRequest();
+        const result = validate(repo, {
+          ...env,
+          OPENBOT_RELEASE_FILES: join(repo, "not-published"),
+          OPENBOT_RELEASE_MANIFESTS: manifests({ "v0.3.1": from }),
+        });
+        expect(result.exitCode).not.toBe(0);
+      });
     });
 
     /**

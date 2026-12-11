@@ -26,6 +26,9 @@ from claude_agent_sdk.types import StreamEvent
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.adapter import OpenBotClaudeAgentAdapter
 
+# Only the outer safety net for a wait that would otherwise hang the run, never a bound on how long
+# the work takes: a two-second bound here failed whenever the runner was slow, not when the code was.
+HANG_SECONDS = 60
 
 # Under the bound the slow-turn test sets, and three of them over it.
 SLOW_STEP_SECONDS = 0.1
@@ -242,7 +245,7 @@ def sdk(monkeypatch, tool_name):
 
 
 async def events(adapter, input_data):
-    async with asyncio.timeout(2):
+    async with asyncio.timeout(HANG_SECONDS):
         return [event async for event in adapter.run(input_data)]
 
 
@@ -398,9 +401,9 @@ def test_interrupt_cancels_pending_tool_without_fabricating_a_result(sdk, model_
     async def scenario():
         adapter = OpenBotClaudeAgentAdapter(name="test", model_only=model_only)
         await events(adapter, request())
-        await asyncio.wait_for(sdk[0].hooks_entered.wait(), 2)
-        await asyncio.wait_for(adapter.interrupt("thread-a"), 2)
-        await asyncio.wait_for(adapter.shutdown(), 2)
+        await asyncio.wait_for(sdk[0].hooks_entered.wait(), HANG_SECONDS)
+        await asyncio.wait_for(adapter.interrupt("thread-a"), HANG_SECONDS)
+        await asyncio.wait_for(adapter.shutdown(), HANG_SECONDS)
         assert sdk[0].interrupted
         assert sdk[0].disconnected
         assert not sdk[0].results
@@ -414,7 +417,7 @@ def test_disconnected_event_consumer_cancels_the_sdk_query(sdk):
         stream = adapter.run(request())
         assert (await anext(stream)).type == "RUN_STARTED"
         assert (await anext(stream)).type == "STATE_SNAPSHOT"
-        await asyncio.wait_for(stream.aclose(), 2)
+        await asyncio.wait_for(stream.aclose(), HANG_SECONDS)
         assert sdk[0].interrupted
         assert sdk[0].disconnected
         assert not sdk[0].results
@@ -439,7 +442,7 @@ def test_query_timeout_interrupts_sdk_before_abandoning_client_result(sdk, model
         try:
             first = await events(adapter, request())
             assert first[-1].type == "RUN_FINISHED"
-            await asyncio.wait_for(sdk[0].disconnected_event.wait(), 2)
+            await asyncio.wait_for(sdk[0].disconnected_event.wait(), HANG_SECONDS)
             assert sdk[0].interrupted, (
                 "timeout must send the SDK an interrupt, not only cancel a Python future"
             )
@@ -470,7 +473,7 @@ def test_a_result_after_its_query_ended_is_answered_from_the_thread(sdk, model_o
         try:
             first = await events(adapter, request())
             assert any(event.type == "TOOL_CALL_END" for event in first)
-            await asyncio.wait_for(sdk[0].disconnected_event.wait(), 2)
+            await asyncio.wait_for(sdk[0].disconnected_event.wait(), HANG_SECONDS)
             declined = "The person declined this action when you asked for their approval, so it was not done."
             answer = await events(
                 adapter, request(run="decided", results=[("thread-a-tool-0", declined)])
