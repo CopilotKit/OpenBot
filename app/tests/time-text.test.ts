@@ -112,7 +112,11 @@ describe("a time or a date is written whole", () => {
   });
 
   test("a relative time, a scheduled time and the phone's times hold no breakable space inside the time", () => {
+    // Noon on this machine's clock, so two hours back and three ahead fall on the same day. Read off
+    // the wall clock, the run between midnight and 2 AM put "earlier" on yesterday, whose day
+    // name ("Thu 10:01 PM") rightly breaks before its time, and the queue went red (Dec 2026).
     const now = new Date();
+    now.setHours(12, 0, 0, 0);
     const later = new Date(now.getTime() + 3 * 3_600_000).toISOString();
     const earlier = new Date(now.getTime() - 2 * 3_600_000).toISOString();
     for (const one of [
