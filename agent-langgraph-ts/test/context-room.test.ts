@@ -416,12 +416,14 @@ test("Claude: every request carries context editing and its beta, with the whole
 });
 
 /*
- * CLEARED LATE ON A LARGE WINDOW. The same thread, about 210,000 tokens as the engine estimates it,
- * on a model OpenBot says has a 1M window (`openbotContextWindow`): Claude Code keeps everything on
- * such a model until about 367,000 tokens, so nothing here is cleared, and Anthropic is told the
- * same trigger. With no window said, 100,000 as before (the tests above).
+ * NO LATER ON A LARGE WINDOW. The same thread, about 210,000 tokens as the engine estimates it, on
+ * a model OpenBot says has a 1M window (`openbotContextWindow`). FOUND ON OPENBOT CLOUD: the trigger
+ * followed the window up to about 367,000, so every step of a long run on a 1M model sent a quarter
+ * of a million tokens and more. It is now 150,000 input tokens, Anthropic's default compaction
+ * trigger, on any large window (shared/context-window.ts): this thread is cleared, and Anthropic is
+ * told the same trigger. With no window said, 100,000 as before (the tests above).
  */
-test("A model with a 1M window: nothing is cleared until about 367,000 tokens, on any provider", async () => {
+test("A model with a 1M window: cleared from 150,000 tokens, not later, on any provider", async () => {
   const provider = await fakeProvider(
     behindWindow(1_000_000, OPENAI_TOO_LONG, lookupOnce),
   );
@@ -432,10 +434,11 @@ test("A model with a 1M window: nothing is cleared until about 367,000 tokens, o
       openbotContextWindow: 1_000_000,
     };
     await stepAndContinue(openAIEnv(provider.base), input, resultBody(RESULTS));
+    assert.ok(provider.requests.length > 0);
     for (const request of provider.requests) {
       const { whole, notes } = shape(request.body);
-      assert.equal(notes.length, 0, "nothing cleared");
-      assert.ok(whole.length >= RESULTS, "every result whole");
+      assert.ok(notes.length > 0, "old results cleared");
+      assert.ok(whole.length < RESULTS, "not every result whole");
     }
   } finally {
     await provider.close();
@@ -454,7 +457,7 @@ test("A model with a 1M window: nothing is cleared until about 367,000 tokens, o
       assert.deepEqual(
         (request.body.context_management as typeof CONTEXT_EDITING).edits[0]
           ?.trigger,
-        { type: "input_tokens", value: 367_000 },
+        { type: "input_tokens", value: 150_000 },
       );
   } finally {
     await claude.close();
