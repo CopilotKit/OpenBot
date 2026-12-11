@@ -15,6 +15,7 @@ import {
   engineRecord,
   JOB_BUDGET_MINUTES,
   LONG_BY_DESIGN,
+  ONE_TEST_AT_A_TIME,
   longestShardMinutes,
   MAX_FILE_MINUTES,
   recordMinutes,
@@ -257,4 +258,15 @@ test("a browser file whose tests run side by side adds its stylesheet without a 
     );
   });
   expect(offenders).toEqual([]);
+});
+
+test("a file that runs one test at a time says so, and never runs its tests side by side", () => {
+  // ONE_TEST_AT_A_TIME says why each one does: side by side, Playwright's client lost objects in them.
+  for (const file of Object.keys(ONE_TEST_AT_A_TIME)) {
+    const text = readFileSync(join(ROOT, file), "utf8");
+    expect({ file, concurrent: text.includes("describe.concurrent") }).toEqual({
+      file,
+      concurrent: false,
+    });
+  }
 });
