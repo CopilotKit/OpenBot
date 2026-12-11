@@ -1,0 +1,40 @@
+{
+  "$comment": "What a pull request cannot narrow (scripts/ci-changes.ts, runsEverything). A pull request runs only the tests its own changes reach by the import graph (scripts/ci-affected.ts), and main's push runs everything. A change to one of these files is read by every test or every job, however it is imported, so a pull request that changes one runs everything, as main does. `runEverything` are globs from the repository root. `notRunEverything` are the configuration files that stay narrowed, each with why: scripts/ci-run-everything.test.ts fails on a configuration file that is in neither list, or on an entry here that names no file.",
+  "runEverything": [
+    ".github/**",
+    "**/package.json",
+    "**/bun.lock",
+    "**/package-lock.json",
+    "**/bunfig.toml",
+    "**/tsconfig*.json",
+    "biome.json",
+    "**/*.config.{ts,js,mjs,cjs,mts,cts}",
+    "**/*.d.ts",
+    "**/*.css",
+    "**/.env*",
+    "tokens/**",
+    "app/index.html",
+    "app/tests/preload.ts",
+    "tests/support/**",
+    "scripts/ci-*",
+    "scripts/test-ci*",
+    "scripts/test-floor.ts",
+    "scripts/test-timings.json",
+    "scripts/browser-timings/**",
+    "scripts/browser-test-timeout.ts",
+    "scripts/flaky-tests*",
+    "scripts/generate-app-config.ts",
+    "release-policy.json",
+    "backend-images.env"
+  ],
+  "notRunEverything": {
+    ".gitignore": "Git's own list of untracked files: no build, test or job reads it.",
+    ".gitattributes": "Git's line-ending and diff settings: no build, test or job reads it.",
+    ".dockerignore": "Read only by the image builds, which `component dockerfile` runs whenever it changes (scripts/ci-changes.ts, the components rule).",
+    "desktop/.gitignore": "Git's own list of untracked files: no build, test or job reads it.",
+    "desktop/src-tauri/.gitignore": "Git's own list of untracked files: no build, test or job reads it.",
+    "examples/business-intelligence/.gitignore": "Git's own list of untracked files: no build, test or job reads it.",
+    "examples/pydantic-ai-bot/.gitignore": "Git's own list of untracked files: no build, test or job reads it.",
+    "mobile/.gitignore": "Git's own list of untracked files: no build, test or job reads it."
+  }
+}

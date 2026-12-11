@@ -82,11 +82,17 @@ const quarantine = readQuarantine();
 // `bun run test` rather than `bun test`, so the pretest hook fires and the generated application
 // config exists before route imports need it. A failed test runs once more, and one that then
 // passes is flaky: it passes the shard, and is named in the run's notes (scripts/flaky-tests.ts).
+//
+// Files run side by side, one worker process per core (`bun test --parallel`, which also gives each
+// file a fresh global, as --isolate does). With the timings above, each worker starts its slowest
+// file first. A test that needs a port, a directory or a database takes its own (port 0, mkdtemp,
+// BUN_TEST_WORKER_ID), since a worker runs beside fifteen others.
 const proc = Bun.spawn(
   [
     "bun",
     "run",
     "test",
+    "--parallel",
     "--retry=1",
     ...(shard ? [`--shard=${shard.index}/${shard.count}`] : []),
     ...timings,
