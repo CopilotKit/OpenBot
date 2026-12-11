@@ -1,5 +1,5 @@
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import {
   getBotBrowser,
   getBotBrowserNetworkRequest,
@@ -86,17 +86,16 @@ export function networkSince(
  * added to what is held. Never read while the page is hidden (TanStack's interval stops there). Anybody who may use the
  * Bot reads it; nobody needs control. Asked only where the deployment offers it (`useOffersBotBrowserLogs`).
  */
-export function botBrowserConsoleQueryOptions(
-  queryClient: QueryClient,
-  botId: string,
-  tabId: string,
-) {
+export function botBrowserConsoleQueryOptions(botId: string, tabId: string) {
   const queryKey = botBrowserKeys.console(botId, tabId);
   return queryOptions({
     queryKey,
-    queryFn: async ({ signal }): Promise<BotBrowserConsoleMessage[]> => {
+    queryFn: async ({
+      client,
+      signal,
+    }): Promise<BotBrowserConsoleMessage[]> => {
       const kept =
-        queryClient.getQueryData<BotBrowserConsoleMessage[]>(queryKey) ?? [];
+        client.getQueryData<BotBrowserConsoleMessage[]>(queryKey) ?? [];
       const since = kept.at(-1)?.id;
       const answer = await listBotBrowserConsoleMessages(
         organizationId(),
@@ -114,17 +113,16 @@ export function botBrowserConsoleQueryOptions(
  * The network requests of the tab shown in a Bot's browser, newest last, read as the console is: every second while
  * the panel is open, from where `networkSince` says, merged by id with what is held.
  */
-export function botBrowserNetworkQueryOptions(
-  queryClient: QueryClient,
-  botId: string,
-  tabId: string,
-) {
+export function botBrowserNetworkQueryOptions(botId: string, tabId: string) {
   const queryKey = botBrowserKeys.network(botId, tabId);
   return queryOptions({
     queryKey,
-    queryFn: async ({ signal }): Promise<BotBrowserNetworkRequest[]> => {
+    queryFn: async ({
+      client,
+      signal,
+    }): Promise<BotBrowserNetworkRequest[]> => {
       const kept =
-        queryClient.getQueryData<BotBrowserNetworkRequest[]>(queryKey) ?? [];
+        client.getQueryData<BotBrowserNetworkRequest[]>(queryKey) ?? [];
       const since = networkSince(kept);
       const answer = await listBotBrowserNetworkRequests(
         organizationId(),

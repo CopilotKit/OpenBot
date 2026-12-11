@@ -54,7 +54,6 @@ import {
 } from "@/lib/bot-browser/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
-import { queryClient } from "@/query-client";
 
 /*
  * DEVELOPER TOOLS IN A BOT'S BROWSER: what the page in the tab shown wrote to its console and the requests it made,
@@ -263,9 +262,7 @@ function afterCleared<T extends { id: string }>(
 }
 
 function ConsoleView({ botId, tabId }: { botId: string; tabId: string }) {
-  const log = useQuery(
-    botBrowserConsoleQueryOptions(queryClient, botId, tabId),
-  );
+  const log = useQuery(botBrowserConsoleQueryOptions(botId, tabId));
   const [choice, setChoice] = useState<LevelChoice>("all");
   // Clear empties the view, not the page's console: the log is the Bot's too, and its tools still read it.
   const [clearedAt, setClearedAt] = useState<string | null>(null);
@@ -445,9 +442,7 @@ export function timeInWords(ms: number | null | undefined): string {
 }
 
 function NetworkView({ botId, tabId }: { botId: string; tabId: string }) {
-  const log = useQuery(
-    botBrowserNetworkQueryOptions(queryClient, botId, tabId),
-  );
+  const log = useQuery(botBrowserNetworkQueryOptions(botId, tabId));
   const [failedOnly, setFailedOnly] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const failedOnlyId = useId();
@@ -608,6 +603,9 @@ function NetworkRow({
   );
 }
 
+/** A name and its value, the names in one column across every list in a request's detail, as DevTools lines them up. */
+const DETAIL_GRID = "grid grid-cols-3 gap-x-3 gap-y-0.5";
+
 /** One request opened under its row: where it went, how it ended, its headers, and its body when asked for. */
 function RequestDetail({
   botId,
@@ -626,21 +624,21 @@ function RequestDetail({
   const bodyRead = withBody && detail.data && !detail.isPlaceholderData;
   return (
     <div className="flex flex-col gap-3 bg-background px-3 py-3 text-xs">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-        <dt className="text-muted-foreground">Address</dt>
-        <dd className="break-all font-mono">{request.url}</dd>
+      <dl className={DETAIL_GRID}>
+        <dt className="truncate text-muted-foreground">Address</dt>
+        <dd className="col-span-2 break-all font-mono">{request.url}</dd>
         {request.failure ? (
           <>
-            <dt className="text-muted-foreground">Failed</dt>
-            <dd className="break-all font-mono text-destructive">
+            <dt className="truncate text-muted-foreground">Failed</dt>
+            <dd className="col-span-2 break-all font-mono text-destructive">
               {request.failure}
             </dd>
           </>
         ) : null}
         {request.mimeType ? (
           <>
-            <dt className="text-muted-foreground">Type</dt>
-            <dd className="font-mono">{request.mimeType}</dd>
+            <dt className="truncate text-muted-foreground">Type</dt>
+            <dd className="col-span-2 font-mono">{request.mimeType}</dd>
           </>
         ) : null}
       </dl>
@@ -716,12 +714,12 @@ function Headers({
       {headers.length === 0 ? (
         <p className="text-muted-foreground">None.</p>
       ) : (
-        <dl className="grid grid-cols-[minmax(0,auto)_1fr] gap-x-3 gap-y-0.5 font-mono">
+        <dl className={cn(DETAIL_GRID, "font-mono")}>
           {headers.map((header, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a header can be sent more than once under one name, with the same value; the list never reorders.
             <div className="contents" key={`${header.name}-${index}`}>
               <dt className="truncate text-muted-foreground">{header.name}</dt>
-              <dd className="break-all">{header.value}</dd>
+              <dd className="col-span-2 break-all">{header.value}</dd>
             </div>
           ))}
         </dl>

@@ -51,7 +51,10 @@ afterAll(async () => {
 
 type Example = { value: unknown };
 const spec = parse(
-  readFileSync(join(import.meta.dir, "..", "..", "api", "openapi.yaml"), "utf8"),
+  readFileSync(
+    join(import.meta.dir, "..", "..", "api", "openapi.yaml"),
+    "utf8",
+  ),
 ) as { components: { examples: Record<string, Example> } };
 function example<T>(name: string): T {
   const found = spec.components.examples[name]?.value;
@@ -223,6 +226,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // What this file's deployment answered stays out of the next file's (the capabilities never go stale).
+  queryClient.clear();
   global.fetch = originalFetch;
   globalThis.WebSocket = originalSocket;
   HTMLImageElement.prototype.decode = originalDecode;
@@ -268,8 +273,10 @@ const page = () => within(document.body);
  */
 const nextRead = () =>
   queryClient.invalidateQueries({ queryKey: botBrowserKeys.all });
-const consoleReads = () => reads.filter((read) => read.path.endsWith("/console"));
-const networkReads = () => reads.filter((read) => read.path.endsWith("/network"));
+const consoleReads = () =>
+  reads.filter((read) => read.path.endsWith("/console"));
+const networkReads = () =>
+  reads.filter((read) => read.path.endsWith("/network"));
 const dataRows = (panel: ReturnType<typeof within>) =>
   within(panel.getByRole("table", { name: "Network requests" }))
     .getAllByRole("row")
