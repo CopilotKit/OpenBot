@@ -53,8 +53,47 @@ env:
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
 
 jobs:
+  # A test is not run again on code that already passed it (the rule publishing keeps,
+  # scripts/release-ci-gate.ts). A release's signing run is on a tree its release PR already ran the
+  # regressions below on, so off a pull request this looks for a run of this workflow whose own
+  # `checks` passed on exactly this tree, and `checks` runs only when there is none
+  # (scripts/job-passed-on-tree.ts). Anything it cannot read means they run.
+  reuse:
+    name: Signing regressions already passed on this tree
+    if: github.event_name != 'pull_request'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5 # two API reads
+    permissions:
+      contents: read
+      # To read this workflow's runs and their jobs.
+      actions: read
+    outputs:
+      passed: ${{ steps.tree.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/job-passed-on-tree.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      - id: tree
+        name: Did the regressions pass on this tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/job-passed-on-tree.ts desktop-signing.yml "Signing regressions (no Azure access)"
+
   checks:
     name: Signing regressions (no Azure access)
+    needs: reuse
+    # On a pull request `reuse` is skipped, and this always runs.
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     # Depot's Windows Server 2025, with the 4 cores GitHub's standard runner had; a fork's run
     # keeps GitHub's own.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'depot-windows-2025-4' }}
@@ -91,26 +130,32 @@ jobs:
       - name: Latest waits for the signed Windows installer
         run: bun test scripts/signing-workflows.test.ts
         working-directory: desktop
-      # On a failure, stops the pull request's checks at once (.github/actions/stop-on-failure).
-      - if: failure()
+      # On a failure of its own, stops the pull request's checks at once
+      # (.github/actions/stop-on-failure). It runs after `reuse` did not succeed too (off a pull
+      # request), and failure() counts that: no failure of this head's.
+      - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
 
   sign:
     name: Sign and verify app and NSIS installer
-    needs: checks
+    needs: [reuse, checks]
     outputs:
       # The artifact of the attempt that signed, so a re-run of `publish` alone attaches the
       # installer that attempt verified, not one from an earlier attempt.
       artifact: openbot-windows-signed-${{ github.run_id }}-${{ github.run_attempt }}
       # Whether the build carries the updater: every build but a pinned candidate or beta.
       updater: ${{ steps.build.outputs.updater }}
+    # After the regressions passed, here or on this exact tree before (`reuse`).
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.signing-mode == 'keyvault') ||
-      (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
-       github.event.label.name == 'windows-signing' &&
-       github.event.pull_request.head.repo.full_name == github.repository)
+      !cancelled() &&
+      (needs.checks.result == 'success' ||
+       (needs.checks.result == 'skipped' && needs.reuse.outputs.passed == 'true')) &&
+      ((github.event_name == 'workflow_dispatch' && inputs.signing-mode == 'keyvault') ||
+       (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
+        github.event.label.name == 'windows-signing' &&
+        github.event.pull_request.head.repo.full_name == github.repository))
     environment: windows-signing
     permissions:
       contents: read

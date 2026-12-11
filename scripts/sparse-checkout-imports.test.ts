@@ -12,12 +12,11 @@
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
+import { covered, named, needs, ROOT } from "./checkout-needs";
 
 // biome-ignore lint/suspicious/noExplicitAny: a workflow's YAML, read for its checkout steps alone
 const parse = (text: string): any => Bun.YAML.parse(text);
-
-const ROOT = resolve(import.meta.dir, "..");
 
 function yamlFiles(directory: string): string[] {
   if (!existsSync(directory)) return [];
@@ -92,86 +91,6 @@ function sparseCheckouts(): Checkout[] {
     }
   }
   return out;
-}
-
-const IMPORT =
-  /(?:import|export)[^"'`;]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
-
-function resolveLocal(from: string, specifier: string): string | undefined {
-  if (!specifier.startsWith(".")) return undefined;
-  const base = resolve(dirname(from), specifier);
-  for (const candidate of [
-    base,
-    `${base}.ts`,
-    `${base}.js`,
-    join(base, "index.ts"),
-  ]) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
-  }
-  return base;
-}
-
-/** A file a script runs from beside itself: `join(import.meta.dir, "gh.sh")` (scripts/gh.ts). */
-const BESIDE =
-  /import\.meta\.dir,\s*["']([\w-][\w.-]*\.(?:sh|ts|js|json))["']/g;
-/** A file an action runs from its own folder: `${{ github.action_path }}/../../../scripts/gh.sh`. */
-const ACTION_PATH = /\$\{\{\s*github\.action_path\s*\}\}\/([^\s"'`]+)/g;
-
-/**
- * The repository files a script or an action needs: itself, everything it imports by a relative
- * path, every file it names beside itself, and every file an action runs from its own folder.
- */
-function needs(entry: string): string[] {
-  const seen = new Set<string>();
-  const queue = [resolve(ROOT, entry)];
-  while (queue.length) {
-    const file = queue.pop() as string;
-    if (seen.has(file)) continue;
-    seen.add(file);
-    if (!existsSync(file)) continue;
-    if (statSync(file).isDirectory()) {
-      // An action's folder: what its action.yml runs from beside itself.
-      const action = join(file, "action.yml");
-      if (!existsSync(action)) continue;
-      for (const match of readFileSync(action, "utf8").matchAll(ACTION_PATH)) {
-        const target = resolve(file, match[1] as string);
-        if (!target.startsWith(file)) queue.push(target);
-      }
-      continue;
-    }
-    if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
-    const text = readFileSync(file, "utf8");
-    for (const match of text.matchAll(IMPORT)) {
-      const target = resolveLocal(file, (match[1] ?? match[2]) as string);
-      if (target) queue.push(target);
-    }
-    for (const match of text.matchAll(BESIDE))
-      queue.push(join(dirname(file), match[1] as string));
-  }
-  return [...seen].map((file) => relative(ROOT, file));
-}
-
-function covered(file: string, paths: string[]): boolean {
-  return paths.some((path) => {
-    const p = path.replace(/\/+$/, "");
-    return file === p || file.startsWith(`${p}/`);
-  });
-}
-
-/** The scripts and actions of this repository a job's steps run, by path. */
-function named(runs: string[]): string[] {
-  const out = new Set<string>();
-  for (const run of runs)
-    for (const line of run.split("\n")) {
-      if (/^\s*#/.test(line)) continue;
-      for (const match of line.matchAll(
-        /(?:^|[\s"'(=])((?:scripts|\.github\/actions)\/[\w./-]+?)(?=["'\s);]|$)/g,
-      )) {
-        const path = (match[1] as string).replace(/\/$/, "");
-        if (existsSync(join(ROOT, path))) out.add(path);
-      }
-    }
-  return [...out];
 }
 
 describe("a job that checks out a few files has every file its scripts need", () => {

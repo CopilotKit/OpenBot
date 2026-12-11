@@ -146,6 +146,22 @@ const PUNCTUATION_KEYS: Record<string, string> = {
 };
 
 /**
+ * The key a `keydown` or `keyup` says was pressed, or null when no key made it.
+ *
+ * NOT EVERY KEYDOWN IS A KEYSTROKE. When a person picks a saved value from the browser's own
+ * suggestions (an address, a name, a password), Chrome and Edge send the page a `keydown` and a `keyup`
+ * that are plain `Event`s, with no `key` and no `code`; Safari on iOS sends one like it from its
+ * keyboard's suggestions. Read as a keystroke, `event.key.toLowerCase()` threw "Cannot read properties
+ * of undefined" in every shortcut listener on the window (found on OpenBot Cloud, December 2026).
+ * TanStack Hotkeys reads a missing key as no key at all (`normalizeKeyName`), as this does. Every
+ * listener on the window or the document that reads `key` reads it through here.
+ */
+export function pressedKey(event: Event): string | null {
+  const key = (event as Partial<KeyboardEvent>).key;
+  return typeof key === "string" && key !== "" ? key : null;
+}
+
+/**
  * The key a keystroke names, spelled the way a combo spells it.
  *
  * `key` first, because it follows the layout: on Dvorak the letter N is not where QWERTY puts it, and
@@ -155,11 +171,15 @@ const PUNCTUATION_KEYS: Record<string, string> = {
  * character outside ASCII, the physical key in `code` is the only N there is. The same goes for the
  * keys Back and Forward use: German writes "ü" and "+" where US writes "[" and "]", and Safari takes
  * ⌘ and that key as Back there.
+ *
+ * Empty for a keydown no key made (`pressedKey`), which no combo is.
  */
 export function keyOf(event: KeyboardEvent): string {
-  const written = event.key.toLowerCase();
+  const pressed = pressedKey(event);
+  if (pressed === null) return "";
+  const written = pressed.toLowerCase();
   if (written.length !== 1 || written.charCodeAt(0) < 0x80) return written;
-  const physical = /^(?:Key|Digit)([A-Z0-9])$/.exec(event.code);
+  const physical = /^(?:Key|Digit)([A-Z0-9])$/.exec(event.code ?? "");
   return (
     physical?.[1]?.toLowerCase() ?? PUNCTUATION_KEYS[event.code] ?? written
   );
