@@ -13187,18 +13187,20 @@ fn main() {
                 assert_eq!(listed_for_removal(&root).len(), 4);
             }
         }
-        // What 1.0.3 and 1.0.4 pulled, without what 1.0.5 runs.
-        assert_eq!(
-            listed_for_removal(&root),
-            [
-                published("openbot-agent-claude-sdk", 'c'),
-                published("openbot-agent-computer", 'a'),
-                published("openbot-agent-openai-agents", 'a'),
-                published("openbot-agent-openai-agents", 'b'),
-                published("openbot-server", 'a'),
-                published("openbot", 'b'),
-            ]
-        );
+        // What 1.0.3 and 1.0.4 pulled of their own: their published images and the database 1.0.4
+        // pinned by digest. What 1.0.5 runs too (the sign-in image, that database) comes off the
+        // list when the removal finds it needed, below, and stays on the engine.
+        let mut expected = vec![
+            published("openbot-agent-claude-sdk", 'c'),
+            published("openbot-agent-computer", 'a'),
+            published("openbot-agent-openai-agents", 'a'),
+            published("openbot-agent-openai-agents", 'b'),
+            published("openbot-server", 'a'),
+            published("openbot", 'b'),
+            this_database(),
+        ];
+        expected.sort();
+        assert_eq!(listed_for_removal(&root), expected);
         assert_eq!(
             crate::superseded_images::remove(&docker, &root),
             [
@@ -13215,6 +13217,7 @@ fn main() {
             published("openbot", 'd'),
             published("openbot-agent-openai-agents", 'd'),
             published("openbot-agent-claude-sdk", 'c'),
+            this_database(),
         ] {
             assert!(left.contains(&image), "{image} is gone");
         }
