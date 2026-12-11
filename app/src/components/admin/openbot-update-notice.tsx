@@ -34,9 +34,15 @@ export const UPDATE_STEPS_URL =
  * anybody else, and nothing while loading, on a failed read, or where there is nothing newer.
  *
  * `managed`: CopilotKit's managed updates are connected with upgrades on, so the release is
- * installed in the maintenance window and nobody has to update it by hand.
+ * installed in the maintenance window and nobody has to update it by hand. Read only where it is
+ * said (`withManagement`), in Admin, where the page reads managed updates anyway; the Admin tab's
+ * mark doesn't need it, so Settings asks nothing more.
  */
-export function useOpenBotUpdate(): {
+export function useOpenBotUpdate({
+  withManagement,
+}: {
+  withManagement: boolean;
+}): {
   update: OpenBotUpdate;
   managed: boolean;
 } | null {
@@ -46,7 +52,7 @@ export function useOpenBotUpdate(): {
   const update = useQuery({ ...openbotUpdateQueryOptions(), enabled: asks });
   const management = useQuery({
     ...managementQueryOptions(),
-    enabled: asks && asksForManagement(capabilities),
+    enabled: withManagement && asks && asksForManagement(capabilities),
   });
   if (!asks || !updateToShow(update.data)) return null;
   const status = management.data?.applies ? management.data.status : undefined;
@@ -75,7 +81,7 @@ export function OpenBotUpdateNotice({
   /** On Managed updates itself, which needs no link to itself. */
   onManagementPage?: boolean;
 }) {
-  const found = useOpenBotUpdate();
+  const found = useOpenBotUpdate({ withManagement: true });
   if (!found) return null;
   const { update, managed } = found;
   const { current, latest, security, releaseNotesUrl } = update;
@@ -149,7 +155,7 @@ export function OpenBotUpdateNotice({
  * entry's name. Nothing for anybody else.
  */
 export function OpenBotUpdateDot() {
-  const found = useOpenBotUpdate();
+  const found = useOpenBotUpdate({ withManagement: false });
   if (!found) return null;
   const security = found.update.security;
   return (

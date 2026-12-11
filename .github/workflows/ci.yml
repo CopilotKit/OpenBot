@@ -1015,6 +1015,7 @@ jobs:
             app/tests/older-safari-build.test.ts
             app/tests/one-card-per-artifact-browser.test.tsx
             app/tests/one-press-connect-layout.test.tsx
+            app/tests/openbot-update-notice-browser.test.tsx
             app/tests/organization-held-actions.test.tsx
             app/tests/organization-held-recovery.test.tsx
             app/tests/organization-held-reload.test.tsx
