@@ -1085,8 +1085,11 @@ export function ComputerView({
    * step it was taken from, the server takes the browser back for the Bot, this screen closes, and the private
    * sign-in opens again (the conversation's card, or the sign-in's own page). Only where the server offers it.
    */
-  const offersBackToForm = useOffersSignInBackToForm();
+  // Asked only while the wheel is held for a sign-in: every view of a computer reading it besides restarted a failed
+  // read of the deployment each time one mounted, under the panel that waits on that same read.
+  const offersBackToForm = useOffersSignInBackToForm(Boolean(signInAtWheel));
   const goingBack = useMutation(backToSignInFormMutationOptions(queryClient));
+  // Absent where the view is drawn without the app's router (its tests).
   const router = useRouter({ warn: false });
   const backToForm =
     signInAtWheel && offersBackToForm ? (
@@ -1100,6 +1103,7 @@ export function ComputerView({
           goingBack.mutate(id, {
             onSuccess: () => {
               setExpanded(false);
+              // No card here to open it (a sign-in opened from a link): its own page.
               if (!askForPrivateSignIn(id))
                 void router?.navigate({
                   to: "/sign-in/$requestId",

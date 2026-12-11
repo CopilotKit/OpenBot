@@ -648,8 +648,11 @@ export function useOffersBotBrowserSignIns(): boolean {
  * Whether a take-over of a sign-in can go back to the private form: true only once the server has
  * said so, so an older server is never asked for a step it doesn't have.
  */
-export function useOffersSignInBackToForm(): boolean {
-  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+export function useOffersSignInBackToForm(enabled = true): boolean {
+  const capabilities = useQuery({
+    ...deploymentCapabilitiesQueryOptions(),
+    enabled,
+  });
   return capabilities.data?.signInBackToForm === true;
 }
 
