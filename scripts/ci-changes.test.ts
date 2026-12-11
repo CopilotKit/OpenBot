@@ -2714,9 +2714,7 @@ describe("the rules name the jobs the workflows run", () => {
     // scripts/runner-class.test.ts's).
     expect(job?.["runs-on"]).toStartWith(`\${{ ${fork} && 'ubuntu-latest' || `);
     expect(job?.["runs-on"]).toBe(parsed.jobs["app-browser"]?.["runs-on"]);
-    expect(job?.env?.TEST_WORKERS).toBe(
-      `\${{ ${fork} && '2' || matrix.engine == 'Chromium' && '12' || '8' }}`,
-    );
+    expect(job?.env?.TEST_WORKERS).toBe(`\${{ ${fork} && '2' || '8' }}`);
     // A fork's 15 s on every runner now: a loaded larger runner failed tests at 5
     // (scripts/browser-test-timeout.ts).
     expect(job?.env?.TEST_TIMEOUT_MS).toBe("15000");
@@ -2727,8 +2725,11 @@ describe("the rules name the jobs the workflows run", () => {
       .map((step) => step.run ?? "")
       .find((run) => /\bbun test --parallel\b/.test(run));
     expect(list).toContain(
-      'bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" ',
+      'bun test --parallel="$TEST_WORKERS" --concurrent --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" ',
     );
+    // A file's tests side by side, four at a time on the larger runners and one at a time on a
+    // fork's 4 cores, where two files at once already filled them.
+    expect(job?.env?.TEST_CONCURRENCY).toBe(`\${{ ${fork} && '1' || '4' }}`);
   });
 
   test("desktop.yml: core, each platform the shared build makes, and the live tests beside them", () => {
