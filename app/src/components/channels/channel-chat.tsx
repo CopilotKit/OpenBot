@@ -100,6 +100,7 @@ import {
   turnsLeftRunning,
   turnsNoLongerAway,
 } from "@/lib/channels/turns-finished-away";
+import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
 import { useConversationActivity } from "@/lib/computers/activity";
 import {
@@ -2450,6 +2451,8 @@ export function ChannelChat({
       // After the conversation has joined its thread: a run going then streams in through that join.
       await joinSettled();
       let waitMs = CARRY_ON_FIRST_LOOK_MS;
+      // When the conversation was last read from the server, or a run of it last heard here.
+      let lastSure = Date.now();
       while (current && serverRunsRef.current) {
         const target = agentRef.current;
         // This tab's own turn follows the server's runs itself (`deliver`), and a join is a run.
@@ -2470,7 +2473,24 @@ export function ChannelChat({
         if (followed !== null) {
           if (carriedByServerRef.current) lastCarriedRun.current = followed;
           waitMs = CARRY_ON_FIRST_LOOK_MS;
+          lastSure = Date.now();
           continue;
+        }
+        /*
+         * THE SERVER SAYS NO RUN IS GOING: ITS WORK IS READ AGAIN, NOT TAKEN ON TRUST. The work said
+         * the server was carrying the turn, and only the socket's word that it was over ended it
+         * here. Found on OpenBot Cloud (Sofía, 2026-12-11): the server carried a turn on once Notion
+         * was ready, answered in 22 seconds and let go of it, and the conversation went on saying the
+         * Bot was working for as long as anybody looked, the answer folded into its steps and "try
+         * now", typed meanwhile, never sent. This loop asked the server every five seconds whether a
+         * run was going, heard no each time, and still waited on a word that never came. So once the
+         * server says no run is going, the work is read again, no oftener than
+         * `CARRY_ON_LOOK_CAP_MS` (`readWorkAgain`): between two runs of a turn it still lists the
+         * turn and the conversation goes on working; a turn that is over is over here too.
+         */
+        if (!busyHere && Date.now() - lastSure >= CARRY_ON_LOOK_CAP_MS) {
+          lastSure = Date.now();
+          void readWorkAgain(queryClient, channel.id);
         }
         /*
          * NOTHING TO JOIN YET: ASKED AGAIN SOON. The server says it is running the turn as the turn
