@@ -44,8 +44,8 @@ const engines = asked
 const chromiumAsked = engines.has("chromium");
 const webkitAsked = engines.has("webkit");
 const inChromium = test.skipIf(!chromiumAsked);
-// A browser opens a page per case, and the arrow scrolls only while it is hovered.
-setDefaultTimeout(20_000);
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");

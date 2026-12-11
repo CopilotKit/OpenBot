@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { markChannelReadMutationOptions } from "@/lib/channels/mutations";
@@ -10,6 +10,9 @@ import {
   noContent,
 } from "./bots-api";
 import { deferred } from "./press-at-once.harness";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * Opening a conversation marks it read, and that is done when the server has the mark. The Bots

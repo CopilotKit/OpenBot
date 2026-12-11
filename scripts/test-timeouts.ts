@@ -69,6 +69,15 @@ const rootName = (node: ts.Expression): string | undefined =>
       ? rootName(node.expression)
       : undefined;
 
+/** `x.chromium`, `chromium`, `engines.webkit`: an expression that names a browser type. */
+const namesABrowser = (node: ts.Expression): boolean =>
+  ts.isIdentifier(node)
+    ? /^(chromium|webkit|firefox|puppeteer)$/.test(node.text)
+    : ts.isPropertyAccessExpression(node)
+      ? /^(chromium|webkit|firefox)$/.test(node.name.text) ||
+        namesABrowser(node.expression)
+      : false;
+
 const parsed = new Map<string, ts.SourceFile>();
 const parse = (path: string) => {
   let source = parsed.get(path);
@@ -225,11 +234,13 @@ export function startsOf(path: string, seen = new Set<string>()): Module {
           STARTS.has(callee.name.text))
       )
         own.process = true;
-      // chromium.launch(), playwright.webkit.launch(), puppeteer.launch()
+      // chromium.launch(), playwright.webkit.launch(), puppeteer.launch(), and a browser handed
+      // to a helper: factories.chromium.launch(), engines[name].launch() on a browser type.
       if (
         ts.isPropertyAccessExpression(callee) &&
         LAUNCHES.has(callee.name.text) &&
-        launchers.has(rootName(callee.expression) ?? "")
+        (launchers.has(rootName(callee.expression) ?? "") ||
+          namesABrowser(callee.expression))
       ) {
         own.process = true;
         own.browser = true;
