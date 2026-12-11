@@ -519,6 +519,8 @@ jobs:
       platforms: '["macos","windows"]'
     permissions:
       contents: read
+      # The shared build reads the tests set aside (the open flaky-test issues).
+      issues: read
 
   # The release, once the images it describes are pushed, so nothing is announced that was not built.
   # Its tag already exists (`release refs`). The manifest is the useful artefact: it pins the digest, so a deploy or a rollback
