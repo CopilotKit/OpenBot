@@ -385,7 +385,7 @@ describe("`run` checks the format, lint and types of what changed", () => {
   });
 
   // A run stopped part way left its type-check config at the root, and the next run failed on it as a
-  // changed, unformatted file (openbot-backend, 11 December 2026).
+  // changed, unformatted file (11 December 2026).
   test("a type-check config left behind by a stopped run is not part of the change", () => {
     const root = change(
       { "package.json": JSON.stringify({ name: "repo" }) },
