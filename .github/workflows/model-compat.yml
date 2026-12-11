@@ -38,7 +38,7 @@ on:
         default: latest,source
         required: false
       alert:
-        description: Post to #staging-alerts as the daily run does.
+        description: "Post to #staging-alerts as the daily run does."
         type: boolean
         default: false
 
@@ -347,7 +347,7 @@ jobs:
 
   # One line to #staging-alerts, only for what needs a person (see the top of this file).
   alert:
-    name: Post to #staging-alerts
+    name: "Post to #staging-alerts"
     needs: [report, lock]
     # The report job fails by design whenever any model failed, so its result says nothing here:
     # its guard output does ('' when the job broke before the guard ran).
@@ -359,7 +359,7 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Post to #staging-alerts
+      - name: "Post to #staging-alerts"
         env:
           WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK }}
           GUARD: ${{ needs.report.outputs.guard }}

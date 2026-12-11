@@ -149,14 +149,14 @@ jobs:
   # On main only: a client change that merged without this check (a fork's pull request) and
   # breaks a verified model is posted the same day.
   alert:
-    name: Post to #staging-alerts
+    name: "Post to #staging-alerts"
     needs: [changed, check]
     if: failure() && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Post to #staging-alerts
+      - name: "Post to #staging-alerts"
         env:
           WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK }}
           HARNESSES: ${{ needs.changed.outputs.harnesses }}

@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       alert:
-        description: Post to #staging-alerts if it fails, as the daily run does.
+        description: "Post to #staging-alerts if it fails, as the daily run does."
         type: boolean
         default: false
   pull_request:
@@ -80,14 +80,14 @@ jobs:
           exit "$code"
 
   alert:
-    name: Post to #staging-alerts
+    name: "Post to #staging-alerts"
     needs: check
     if: failure() && (github.event_name == 'schedule' || inputs.alert)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Post to #staging-alerts
+      - name: "Post to #staging-alerts"
         env:
           WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK }}
           LINE: ${{ needs.check.outputs.line }}
