@@ -125,6 +125,28 @@ describe("Stop a run cancels the run once the failed job has ended, recorded as 
     ).toEqual([]);
   });
 
+  // 11 Dec 2026: it looked at the run's jobs every 3 seconds, up to 100 times, each look a request
+  // against the token's 1,000 an hour. Now the looks back off to a cap, and there are at most LOOKS.
+  test("a failed job that never ends costs at most its budget of looks, further apart each time, then the cancel", () => {
+    const after = stopRun(String(OWN), [ownRun(fake, "ci.yml", 1000)]);
+    const budget = (
+      JSON.parse(
+        readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+      ) as Record<string, { rest: number }>
+    )["stop-run per stop, looks at most"];
+    const env = step?.env ?? {};
+    expect(Number(env.LOOKS)).toBe(budget?.rest);
+    expect(after.looks[OWN]).toBe(budget?.rest);
+    // The run once, the jobs once a look, then the cancel.
+    expect(after.calls.filter((call) => call.includes("/jobs"))).toHaveLength(
+      budget?.rest ?? -1,
+    );
+    expect(after.calls).toHaveLength((budget?.rest ?? 0) + 2);
+    expect(after.cancelled).toEqual([String(OWN)]);
+    // Backs off to at least 30 seconds between looks.
+    expect(Number(env.MAX_EVERY)).toBeGreaterThanOrEqual(30);
+  });
+
   test("it starts only by dispatch or a call, one at a time per run, and holds only what it needs", () => {
     // A call is another repository's own stop-run.yml, which takes the dispatch and runs this file
     // (scripts/shared-ci.test.ts holds the two to the same inputs).

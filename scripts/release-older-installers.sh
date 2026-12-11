@@ -44,9 +44,6 @@
 #   invalidate the distribution. The bucket is versioned, so a delete only adds a delete marker and
 #   each removed installer can be restored from its earlier version.
 set -euo pipefail
-# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/ci-downloads.test.ts).
-gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
-gh() { bash "$gh_sh" "$@"; }
 
 usage() {
   echo "usage: release-older-installers.sh select <latest tag> | github [--dry-run] | bucket [--dry-run]" >&2

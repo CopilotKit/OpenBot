@@ -509,6 +509,49 @@ describe("the repository's token is shared: a rate limit never fails CI", () => 
       rateLimited = false;
     }
   }, 60_000);
+
+  // 11 Dec 2026: a spent hour made every run's read fail, which set nothing aside, so every known
+  // flaky test failed its run again and was re-run, spending more. With the last good read kept
+  // (the Actions cache, .github/actions/flaky-tests-list), a refused read sets aside what it did.
+  test("a refused read sets aside what the last good read did, in one request, and keeps that copy", async () => {
+    openIssues = [watched(101, "a flaky group > passes every time")];
+    const last = join(summaryDir, `${crypto.randomUUID()}-last.json`);
+    const read = async () => {
+      const list = join(summaryDir, `${crypto.randomUUID()}.json`);
+      const child = Bun.spawn(
+        ["bun", "scripts/flaky-tests.ts", "quarantine", list, "--last", last],
+        {
+          cwd: ROOT,
+          env: childEnv({
+            GITHUB_REPOSITORY: REPOSITORY,
+            GH_TOKEN: "test-token",
+          }),
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const said = await new Response(child.stdout).text();
+      expect(await child.exited).toBe(0);
+      return { said, file: JSON.parse(readFileSync(list, "utf8")) };
+    };
+    const good = await read();
+    expect(Object.keys(good.file.tests)).toHaveLength(1);
+    expect(JSON.parse(readFileSync(last, "utf8"))).toEqual(good.file);
+    rateLimited = true;
+    try {
+      const before = requests;
+      const refused = await read();
+      expect(requests - before).toBe(1);
+      expect(refused.file.tests).toEqual(good.file.tests);
+      expect(refused.file.error).toBeUndefined();
+      expect(refused.file.stale).toBe("GitHub answered HTTP 403 (rate limit)");
+      expect(refused.said).toContain("the last good read's 1 are set aside");
+      // The kept copy is still the good read, not the refusal.
+      expect(JSON.parse(readFileSync(last, "utf8"))).toEqual(good.file);
+    } finally {
+      rateLimited = false;
+    }
+  }, 60_000);
 });
 
 describe("the watch of one finished run makes a bounded number of requests", () => {

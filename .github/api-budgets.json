@@ -1,10 +1,10 @@
 {
-  "$comment": "The most GitHub API requests each CI script may make for one unit of its work, against the repository token's 1,000 REST requests an hour (GraphQL is a separate 1,000 points). Each script's own test runs it against a stand-in that answers as GitHub does and fails past these: stop-on-failure-runs, ci-watch-requests, ci-sweep, release-freeze and release-refs. Raise one only with the reason in the pull request.",
-  "stop-on-failure at: start": { "rest": 1, "graphql": 1 },
+  "$comment": "The most GitHub API requests each CI script may make for one unit of its work, against the repository token's 1,000 REST requests an hour (GraphQL is a separate 1,000 points). Each script's own test runs it against a stand-in that answers as GitHub does and fails past these: ci-watch-requests, ci-sweep, release-freeze, release-refs and stop-run. Raise one only with the reason in the pull request.",
   "ci-watch per run": { "rest": 4, "graphql": 0 },
   "ci-watch per run, from the sweep": { "rest": 3, "graphql": 0 },
   "ci-sweep per tick, finding its window": { "rest": 3, "graphql": 0 },
   "ci-sweep per tick, per workflow listed": { "rest": 1, "graphql": 0 },
   "release-freeze sweep, nothing to change": { "rest": 2, "graphql": 0 },
-  "release-refs freeze, not behind a release": { "rest": 0, "graphql": 0 }
+  "release-refs freeze, not behind a release": { "rest": 0, "graphql": 0 },
+  "stop-run per stop, looks at most": { "rest": 15, "graphql": 0 }
 }

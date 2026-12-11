@@ -30,7 +30,6 @@ import {
 } from "../shared/api-deprecations";
 import { GH } from "./gh";
 import { NOTE_HEADING, noteSection, parseNote } from "./release-notes";
-import { GH } from "./gh";
 
 /** The account the release workflows open their pull requests as (GITHUB_TOKEN). */
 export const RELEASE_AUTHOR = "github-actions[bot]";

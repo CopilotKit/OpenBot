@@ -119,7 +119,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           current=$(bun -e 'console.log(require("./package.json").version)')
 
           # The version in package.json must be one that was actually released, or the bump is

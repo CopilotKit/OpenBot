@@ -50,9 +50,6 @@ jobs:
       # To read which jobs passed on earlier commits, and to cancel this run at its first failure
       # (.github/actions/stop-on-failure).
       actions: write
-      # To read in one GraphQL query whether the head already failed elsewhere (the stop's
-      # `at: start`), not one request per run.
-      checks: read
     outputs:
       core: ${{ steps.decide.outputs.core }}
       app: ${{ steps.decide.outputs.app }}
@@ -77,6 +74,9 @@ jobs:
         name: Decide what runs
         env:
           GH_TOKEN: ${{ github.token }}
+          # Its reads of earlier runs are best effort within this job's few minutes: at a rate
+          # limit scripts/gh.sh gives up at once rather than waiting for the hour's reset.
+          GH_RATE_LIMIT_MAX_WAIT: "0"
           # The caller's name when another workflow calls this one, so Desktop's own run of a push to
           # main is told from it.
           WORKFLOW_NAME: ${{ github.workflow }}
@@ -295,7 +295,6 @@ jobs:
           sparse-checkout: |
             .github/actions/stop-on-failure
             scripts/gh.sh
-            scripts/gh.ts
           sparse-checkout-cone-mode: false
       - if: "!cancelled()"
         uses: $/.github/actions/stop-on-failure

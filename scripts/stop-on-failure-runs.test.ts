@@ -68,7 +68,6 @@ function runStop(
   inputs: Record<string, string> = {},
   runner = FAILING_RUNNER,
   files: Record<string, string> = { [LIST]: TEST_LIST },
-  more: { checksForbidden?: boolean } = {},
 ) {
   const given = Object.fromEntries(
     Object.entries(action.inputs ?? {}).map(([name, input]) => [
@@ -90,7 +89,7 @@ function runStop(
     "github.event.pull_request.head.ref": ours.head_branch,
     "github.event.repository.default_branch": "main",
     "github.workflow_ref": `${REPOSITORY}/.github/workflows/${file}@refs/pull/1/merge`,
-    // The action's real place, so its calls go through the real scripts/gh.sh to the fake.
+    // The action's own folder: it runs scripts/gh.sh from its repository's copy beside it.
     "github.action_path": join(ROOT, ".github/actions/stop-on-failure"),
   });
   return fake.bash(
@@ -99,28 +98,8 @@ function runStop(
     { ...env, RELIST_AFTER: "0", ...(runner ? { RUNNER_NAME: runner } : {}) },
     runs,
     files,
-    more,
   );
 }
-
-/** The REST and GraphQL calls a script made (a cancel is a write, counted apart). */
-function requests(calls: string[]) {
-  const writes = calls.filter(
-    (call) => call.startsWith("run cancel") || call.includes("force-cancel"),
-  );
-  const graphql = calls.filter((call) => call.startsWith("api graphql"));
-  const rest = calls.filter(
-    (call) =>
-      call.startsWith("api ") &&
-      !graphql.includes(call) &&
-      !writes.includes(call),
-  );
-  return { rest: rest.length, graphql: graphql.length, writes: writes.length };
-}
-
-const BUDGETS = JSON.parse(
-  readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
-) as Record<string, { rest: number; graphql: number }>;
 
 // This pull request's head: one run of each workflow, in every state GitHub lists before a run is
 // over, and the runs nobody may touch.
@@ -473,44 +452,6 @@ describe("a run that starts after the head failed elsewhere cancels itself", () 
         { at: "start" },
       ).cancelled,
     ).toEqual([String(OWN)]);
-  });
-
-  // 10 Dec 2026: every start of every workflow read each of the head's runs' jobs, one request a
-  // run, and with the sweeps it spent the token's 1,000 requests an hour. A start is one REST
-  // listing and one GraphQL query however many runs the head has (.github/api-budgets.json).
-  test("a start costs one REST listing and one GraphQL query, however many runs the head has", () => {
-    const many = Array.from({ length: 12 }, (_, i) =>
-      run(100 + i, `workflow-${i}.yml`, {
-        status: "completed",
-        jobs: [job("check", "success", ["success"])],
-      }),
-    );
-    const after = runStop(
-      "desktop-signing.yml",
-      [...HEAD.filter((other) => other.id !== 5 && other.id !== 12), ...many],
-      { at: "start" },
-    );
-    expect(after.cancelled).toEqual([]);
-    const budget = BUDGETS["stop-on-failure at: start"];
-    expect(budget).toEqual({ rest: 1, graphql: 1 });
-    expect(requests(after.calls)).toEqual({ ...budget, writes: 0 } as never);
-  });
-
-  test("a token without checks: read still stops on a failure, reading each run's jobs, and says to grant it", () => {
-    const failed = run(20, "desktop.yml", {
-      status: "completed",
-      jobs: [job("live (engines)", "failure", ["success", "failure"])],
-    });
-    const after = runStop(
-      "desktop-signing.yml",
-      [...HEAD.filter((other) => other.id !== 5 && other.id !== 12), failed],
-      { at: "start" },
-      FAILING_RUNNER,
-      { [LIST]: TEST_LIST },
-      { checksForbidden: true },
-    );
-    expect(after.cancelled).toEqual([String(OWN)]);
-    expect(after.out).toContain("Grant the job `checks: read`");
   });
 
   test("the gate and the stop are one action: its default is the stop", () => {

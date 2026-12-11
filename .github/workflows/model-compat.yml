@@ -199,7 +199,6 @@ jobs:
         if: steps.summary.outputs.code != '0'
         run: |
           set -euo pipefail
-          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           body="$RUNNER_TEMP/issue.md"
           {
             echo "The model compatibility check failed on $(date -u +%Y-%m-%d): $RUN_URL"
@@ -319,7 +318,6 @@ jobs:
           GIT_CONFIG_VALUE_2: /dev/null
         run: |
           set -euo pipefail
-          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           git switch -C "$BRANCH"
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

@@ -19,7 +19,6 @@
 import { GH } from "./gh";
 import { type Group, parseNote } from "./release-notes";
 import { parseVersion } from "./release-version";
-import { GH } from "./gh";
 
 /** A merged pull request, as `GET /repos/{repo}/commits/{sha}/pulls` describes it. */
 export type ApiPull = {

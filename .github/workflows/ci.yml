@@ -75,9 +75,6 @@ jobs:
       actions: write
       # To read the tests set aside (the open flaky-test issues), once for the whole run.
       issues: read
-      # To read in one GraphQL query whether the head already failed elsewhere (the stop's
-      # `at: start`), not one request per run.
-      checks: read
     outputs:
       # The tests set aside, as JSON, for every test job's flaky-tests-quarantine step.
       flaky_tests: ${{ steps.flaky.outputs.list }}
@@ -138,6 +135,9 @@ jobs:
         name: Decide what runs
         env:
           GH_TOKEN: ${{ github.token }}
+          # Its reads of earlier runs are best effort within this job's few minutes: at a rate
+          # limit scripts/gh.sh gives up at once rather than waiting for the hour's reset.
+          GH_RATE_LIMIT_MAX_WAIT: "0"
           # The caller's name in the release's call of these checks, so that call is told from
           # main's own run of the same push.
           WORKFLOW_NAME: ${{ github.workflow }}
@@ -322,7 +322,7 @@ jobs:
       - name: The published releases
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/retry.sh bash scripts/gh.sh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+        run: bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
       # The spec of every release whose apps this tree's server still serves (scripts/support-window.ts
       # held-releases): each release of the last 12 months at or below this tree's version, and the
       # last release even once it has aged out, so a fix on a release branch is held to its own line.
@@ -446,10 +446,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           mkdir -p "$RUNNER_TEMP/release-manifests"
           while IFS= read -r version; do
-            bash scripts/retry.sh bash scripts/gh.sh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
+            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
               --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
               || echo "$version attached no release manifest."
           done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)

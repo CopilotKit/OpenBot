@@ -73,46 +73,6 @@ if (args[0] === "workflow" && args[1] === "run") {
   process.exit(0);
 }
 if (args[0] !== "api") process.exit(2);
-// GraphQL (https://docs.github.com/en/graphql/reference/objects#checksuite): a Blob's text by
-// "<ref>:<path>", and nodes(ids:) as CheckSuites with their latest check runs that concluded
-// FAILURE. A node GitHub cannot give answers null in data with an error beside it, as GitHub does:
-// NOT_FOUND for an id it does not know, FORBIDDEN for a token without checks: read (the test's
-// \`checksForbidden\`); \`gh\` then prints the answer and exits 1.
-if (args[1] === "graphql") {
-  const given = {};
-  const ids = [];
-  for (let i = 2; i < args.length; i++) {
-    if (args[i] !== "-f" && args[i] !== "-F") continue;
-    const [k, ...v] = args[++i].split("=");
-    if (k === "ids[]") ids.push(v.join("=")); else given[k] = v.join("=");
-  }
-  const at = (given.expression ?? "").indexOf(":");
-  const text = (state.files ?? {})[(given.expression ?? "").slice(at + 1)];
-  const errors = [];
-  const nodes = ids.map((id, i) => {
-    const where = { path: ["nodes", i], locations: [{ line: 3, column: 17 }] };
-    if (state.checksForbidden) {
-      errors.push({ type: "FORBIDDEN", ...where, message: "Resource not accessible by integration" });
-      return null;
-    }
-    const run = state.runs.find((r) => r.check_suite_node_id === id);
-    if (!run) {
-      errors.push({ type: "NOT_FOUND", ...where, message: "Could not resolve to a node with the global id of '" + id + "'" });
-      return null;
-    }
-    const failed = jobsOf(run).filter((job) => job.status === "completed" && job.conclusion === "failure");
-    return { id, checkRuns: { nodes: failed.slice(0, 10).map((job) => ({ name: job.name })) } };
-  });
-  save();
-  const answer = { data: { repository: { object: text === undefined ? null : { text } }, nodes } };
-  if (errors.length) answer.errors = errors;
-  process.stdout.write(JSON.stringify(answer));
-  if (errors.length) {
-    process.stderr.write("gh: " + errors.map((e) => e.message).join("\\n") + "\\n");
-    process.exit(1);
-  }
-  process.exit(0);
-}
 let url = "";
 let jq = ".";
 const params = {};
@@ -176,8 +136,6 @@ export type FakeRun = {
   head_branch: string;
   event: string;
   head_repository: { full_name: string };
-  /** The run's check suite, as "List workflow runs" gives it: GraphQL's node id for it. */
-  check_suite_node_id: string;
   listed_from?: number;
   ignores_cancel?: boolean;
   jobs?: FakeJob[];
@@ -192,8 +150,6 @@ export type FakeState = {
   dispatched: { workflow: string; inputs: Record<string, string> }[];
   /** The repository's files the contents API serves, by path. */
   files?: Record<string, string>;
-  /** The token has no `checks: read`: GraphQL refuses every check suite, as GitHub does. */
-  checksForbidden?: boolean;
   /** What the script printed (its annotations). */
   out?: string;
 };
@@ -235,7 +191,6 @@ export function fakeGitHub(repository: string) {
       ...ours,
       ...rest,
       head_repository: { full_name: repo ?? repository },
-      check_suite_node_id: `CS_kwDOfake${id}`,
     };
   };
 
@@ -260,7 +215,6 @@ export function fakeGitHub(repository: string) {
     env: Record<string, string>,
     runs: FakeRun[],
     files: Record<string, string> = {},
-    more: Pick<FakeState, "checksForbidden"> = {},
   ): FakeState => {
     const stateFile = join(work, `state-${Math.random()}.json`);
     const start: FakeState = {
@@ -272,7 +226,6 @@ export function fakeGitHub(repository: string) {
       forceCancelled: [],
       dispatched: [],
       files,
-      ...more,
     };
     writeFileSync(stateFile, JSON.stringify(start));
     const result = Bun.spawnSync(["bash", "-c", script], {

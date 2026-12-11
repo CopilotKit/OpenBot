@@ -107,9 +107,6 @@ jobs:
       contents: read
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
       actions: write
-      # To read in one GraphQL query whether the head already failed elsewhere (the stop's
-      # `at: start`), not one request per run.
-      checks: read
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

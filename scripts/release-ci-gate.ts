@@ -53,7 +53,6 @@ import {
 } from "./ci-changes";
 import { GH } from "./gh";
 import { VERSION_ONLY_RULES } from "./release-candidate-check";
-import { GH } from "./gh";
 
 /** The workflow whose runs stand in for the release commit's own checks. */
 export const CI_WORKFLOW = ".github/workflows/ci.yml";
