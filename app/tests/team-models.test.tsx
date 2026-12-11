@@ -5,6 +5,7 @@ import {
   beforeEach,
   expect,
   mock,
+  setDefaultTimeout,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -43,8 +44,12 @@ import { modelCatalogueQueryOptions, modelKeys } from "@/lib/models/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { settingsBody } from "./admin-settings-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * A team's models: the Models row on a team's page, its dialog, and the line on Admin, AI providers
@@ -90,6 +95,10 @@ const LISTING: ModelCatalogue = {
     { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", vendor: "openai" },
     { id: "gpt-4o", label: "GPT-4o", vendor: "openai" },
   ],
+  imageModels: [
+    { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai", edits: true },
+  ],
+  imageModel: "gpt-image-2",
 };
 
 /** The organization's allowlist: two of the three listed. GPT-4o is not one it allows. */
@@ -277,7 +286,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function Detail() {
   const { teamId } = useParams({ strict: false }) as { teamId: string };
@@ -453,6 +462,44 @@ test("an admin gives a team one model, sees it named, adds another, then lets th
     body: undefined,
   });
   expect(lists.team_sales).toBeUndefined();
+});
+
+/*
+ * FOUND IN THE WHOLE-APP SWEEP: Save stayed on "Saving…" until every teams read and the model
+ * catalogue had been read again after the server had already saved. With every read after the save
+ * held, the dialog closes on the server's answer and the row draws the list it answered with.
+ */
+test("Save closes on the server's answer and the row shows the saved list, with the reads after it still out", async () => {
+  await queryClient.fetchQuery(modelCatalogueQueryOptions());
+  const { view, person } = open("/admin/teams/team_sales");
+  await person.click(
+    await modelsRow(view, "Everything the organization allows"),
+  );
+  const dialog = await view.findByRole("dialog", { name: "Models for Sales" });
+  await person.click(
+    await within(dialog).findByRole("checkbox", { name: "Allow GPT-6 Sol" }),
+  );
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get("*", async () => {
+      await held;
+      return undefined;
+    }),
+  );
+  try {
+    await person.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(
+        view.queryByRole("dialog", { name: "Models for Sales" }),
+      ).toBeNull(),
+    );
+    await modelsRow(view, "GPT-6 Sol");
+  } finally {
+    release();
+  }
 });
 
 test("a model the organization no longer allows stays on the team's list greyed, says why, and comes off on save", async () => {

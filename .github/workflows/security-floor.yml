@@ -1,6 +1,6 @@
 name: Security floor
 
-# Raises the security floor: the lowest safe release of OpenBot Desktop, its back end, the phone app
+# Raises the security floor: the lowest safe release of OpenBot Desktop, its back end, OpenBot Mobile
 # and the Recorder (shared/security-floor.ts, docs/releasing.md "Security floor"). Below it, an app
 # shows one notice, "This version of OpenBot has a security problem. Update to keep using it.", and
 # nothing else until it is updated. Used only when a release has a security problem, and never for
@@ -28,7 +28,7 @@ on:
         default: ""
         required: false
       mobile:
-        description: Lowest safe phone app release. Empty keeps the published floor; none removes it.
+        description: Lowest safe OpenBot Mobile release. Empty keeps the published floor; none removes it.
         type: string
         default: ""
         required: false
@@ -58,20 +58,30 @@ jobs:
   sign:
     name: Sign the security floor
     if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     environment: security-floor
     permissions:
       contents: read # read the Latest release and its current floor
+      actions: read # CI's runs at this commit (.github/actions/main-green)
     outputs:
       latest: ${{ steps.latest.outputs.tag }}
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: SECURITY_FLOOR_SIGNING_KEY
+        env:
+          SECURITY_FLOOR_SIGNING_KEY: ${{ secrets.SECURITY_FLOOR_SIGNING_KEY != '' }}
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      - uses: $/.github/actions/main-green
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Read the Latest release and its floor
         id: latest
@@ -79,11 +89,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          tag="$(bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          names="$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          names="$(bash scripts/gh.sh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
           if grep -qxF security-floor.json <<<"$names"; then
-            gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern security-floor.json --dir "$RUNNER_TEMP/published"
+            bash scripts/retry.sh gh release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern security-floor.json --dir "$RUNNER_TEMP/published"
           fi
       - name: Sign
         env:
@@ -108,7 +118,7 @@ jobs:
   publish:
     name: Publish the security floor
     needs: sign
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
       contents: write # put the floor on the Latest release
@@ -129,4 +139,4 @@ jobs:
       - name: Copy it to downloads.copilotkit.ai
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
+        run: bash scripts/gh.sh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main

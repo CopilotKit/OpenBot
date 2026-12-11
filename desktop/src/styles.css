@@ -22,21 +22,21 @@
    * (and here the whole ground) shares.
    */
   /* tokens/src/scheme.ts, light: background foreground card primary primary-foreground secondary muted muted-foreground destructive success border input ring sidebar sidebar-accent (bun run tokens:generate) */
-  --background: oklch(0.983 0.003 247.9);
-  --foreground: oklch(0.108 0.042 264.7);
+  --background: oklch(0.986 0 0);
+  --foreground: oklch(0.179 0.0108 272);
   --card: oklch(1 0 0);
-  --primary: oklch(0.108 0.042 264.7);
+  --primary: oklch(0.179 0.0108 272);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.956 0.009 250.2);
-  --muted: oklch(0.956 0.009 250.2);
-  --muted-foreground: oklch(0.506 0.045 257.4);
-  --destructive: oklch(0.504 0.178 22.9);
-  --success: oklch(0.514 0.1 167.2);
-  --border: oklch(0.108 0.042 264.7 / 20%);
-  --input: oklch(0.108 0.042 264.7 / 20%);
-  --ring: oklch(0.644 0.167 276.1);
-  --sidebar: oklch(0.948 0.01 251.8);
-  --sidebar-accent: oklch(0.832 0.085 281.4 / 30%);
+  --secondary: oklch(0.963 0.006 272);
+  --muted: oklch(0.937 0.0054 272);
+  --muted-foreground: oklch(0.46 0.0078 272);
+  --destructive: oklch(0.46 0.173 22.6);
+  --success: oklch(0.451 0.0903 168.6);
+  --border: oklch(0.179 0.0108 272 / 10%);
+  --input: oklch(0.179 0.0108 272 / 10%);
+  --ring: oklch(0.567 0.1585 275.2);
+  --sidebar: oklch(0.911 0.006 272);
+  --sidebar-accent: oklch(0.767 0.0951 275.2 / 30%);
   /* end of tokens/src/scheme.ts */
   --radius: 0.625rem;
 
@@ -105,7 +105,8 @@
   --elevation-sm: var(--shadow-xs);
   --elevation-md: var(--shadow-sm);
 
-  --sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  /* Inter covers Latin, Cyrillic, Greek and Vietnamese; other scripts fall to the system's face. */
+  --sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   /* Machine output only (technical details, commands): the system's own monospace. */
   --mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
@@ -622,6 +623,151 @@ button.text-link:hover:not(:disabled) {
   background: var(--muted);
 }
 
+/*
+ * A choice from a short fixed list (Amazon Bedrock's AWS Region): the app's `SelectTrigger`, drawn
+ * as `.field input` is, with its chevron at the inline end. A native select, so the keyboard and a
+ * screen reader get the platform's own list.
+ */
+.field select {
+  font: inherit;
+  font-size: var(--text-sm);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 32px 0 10px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--input);
+  background-color: var(--card);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  color: var(--text-primary);
+  appearance: none;
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.field select:focus-visible {
+  border-color: var(--ring);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--lilac-30);
+}
+
+.field select:disabled {
+  opacity: 0.5;
+  background-color: var(--muted);
+}
+
+/*
+ * The app's `InputGroup`, for the API key fields (`KeyInput`): the group draws the field's border,
+ * ground and focus ring, as `.field input` does, and the input inside it is bare, its end padding
+ * InputGroup's `pr-1.5` before the addon. The addon at the inline end holds the app's ghost
+ * `icon-xs` `InputGroupButton`, which shows and hides the key.
+ */
+.field .input-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--input);
+  background: var(--card);
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.field .input-group:has(> input:focus-visible) {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--lilac-30);
+}
+
+.field .input-group:has(> input:disabled) {
+  opacity: 0.5;
+  background: var(--muted);
+}
+
+.field .input-group > input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.field .input-group > input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.field .input-group > input:disabled {
+  opacity: 1;
+  background: transparent;
+}
+
+.field .input-group:has(> .input-group-addon[data-align="inline-end"]) > input {
+  padding-right: 0.375rem;
+}
+
+/* WebView2 draws Edge's own eye inside a password field: one eye only, the addon's. */
+.field .input-group > input::-ms-reveal {
+  display: none;
+}
+
+.input-group-addon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding-block: 0.375rem;
+  color: var(--muted-foreground);
+  user-select: none;
+}
+
+.input-group-addon[data-align="inline-end"] {
+  order: 1;
+  padding-right: 0.5rem;
+}
+
+/*
+ * InputGroup's `pr-2` and `mr-[-0.3rem]` for an addon holding a button, as one padding: the button
+ * lands where InputGroup puts it, and the addon's box stays inside the field. As a negative margin
+ * it stuck out past the field's edge and gave the step's body a sideways scroll.
+ */
+.input-group-addon[data-align="inline-end"]:has(> button) {
+  padding-right: calc(0.5rem - 0.3rem);
+}
+
+/* The app's `ghost` button at InputGroupButton's `icon-xs`: 24px, its icon 16px. */
+button.input-group-button {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.input-group-button:hover:not(:disabled) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.input-group-button svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
 /* The list of choices. Rows, not a grid of same-size cards. */
 fieldset.picker {
   border: 0;
@@ -656,6 +802,23 @@ button.text-link.change-provider {
   right: 16px;
   transform: translateY(-50%);
   margin: 0;
+}
+
+/* The rows after Show more, in the list's own column and spacing. */
+fieldset.picker.providers > .more-providers {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+
+fieldset.picker.providers > .more-providers[hidden] {
+  display: none;
+}
+
+/* Show more, and then Show less: a text link under the last row, at the rows' left edge. */
+fieldset.picker.providers > button.text-link.show-more-providers {
+  align-self: flex-start;
+  margin: 4px 0 0;
 }
 
 /*
@@ -1515,6 +1678,11 @@ a:hover {
   color: var(--text-primary);
   font-size: var(--text-sm);
   line-height: 20px;
+}
+
+/* Its Try again or Retry, with the sentence it answers: as far under it as the logs are. */
+.blocker > .row {
+  margin-top: 16px;
 }
 
 /*
@@ -2401,21 +2569,21 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
 @media (prefers-color-scheme: dark) {
   :root {
     /* tokens/src/scheme.ts, dark: background foreground card primary primary-foreground secondary muted muted-foreground destructive success border input ring sidebar sidebar-accent (bun run tokens:generate) */
-    --background: oklch(0.182 0.017 252);
-    --foreground: oklch(0.956 0.004 252);
-    --card: oklch(0.212 0.017 252);
-    --primary: oklch(0.956 0.004 252);
-    --primary-foreground: oklch(0.108 0.017 252);
-    --secondary: oklch(0.253 0.017 252);
-    --muted: oklch(0.253 0.017 252);
-    --muted-foreground: oklch(0.69 0.016 252);
-    --destructive: oklch(0.792 0.121 16.4);
-    --success: oklch(0.832 0.13 170.1);
-    --border: oklch(0.956 0.004 252 / 16%);
-    --input: oklch(0.956 0.004 252 / 16%);
-    --ring: oklch(0.713 0.151 277.7);
-    --sidebar: oklch(0.156 0.017 252);
-    --sidebar-accent: oklch(0.832 0.085 281.4 / 12%);
+    --background: oklch(0.172 0.0032 286);
+    --foreground: oklch(0.962 0.002 286);
+    --card: oklch(0.203 0.0031 286);
+    --primary: oklch(0.962 0.002 286);
+    --primary-foreground: oklch(0.172 0.0032 286);
+    --secondary: oklch(0.246 0.0028 286);
+    --muted: oklch(0.323 0.0026 286);
+    --muted-foreground: oklch(0.719 0.0022 286);
+    --destructive: oklch(0.77 0.135 22);
+    --success: oklch(0.782 0.1307 173);
+    --border: oklch(0.962 0.002 286 / 12%);
+    --input: oklch(0.962 0.002 286 / 12%);
+    --ring: oklch(0.61 0.1585 275.2);
+    --sidebar: oklch(0.14 0.002 286);
+    --sidebar-accent: oklch(0.832 0.0951 275.2 / 14%);
     /* end of tokens/src/scheme.ts */
 
     --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.3);
@@ -2438,8 +2606,25 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
     background: color-mix(in srgb, var(--input) 50%, transparent);
   }
 
-  .field input {
+  .field input,
+  .field .input-group {
     background: color-mix(in srgb, var(--input) 30%, transparent);
+  }
+
+  /*
+   * A destructive tint is twice light's in dark, as the app's status fills are (docs/design-system.md,
+   * "Status fills"): at light's strength over the dark grays a red comes out gray.
+   */
+  .local-alert {
+    background: color-mix(in srgb, var(--destructive) 12%, var(--card));
+  }
+
+  .blocker {
+    background: color-mix(in srgb, var(--destructive) 10%, var(--card));
+  }
+
+  .field select {
+    background-color: color-mix(in srgb, var(--input) 30%, transparent);
   }
 
   /* Marks are drawn for a white ground, so on a dark button they sit on a white tile of their own. */
@@ -2879,6 +3064,120 @@ p.move-key-none {
 /* A move that stopped: the reassurance first, then where it stopped. */
 .move-sheet > .move-safe {
   margin: 0 0 16px;
+}
+
+/*
+ * The 1Password window (`OnePasswordPicker`): its offers as the app's outline rows, a title over
+ * its host on the left and Choose on the right, a remembered one badged. Titles come from the
+ * person's vault and can be long, so they wrap rather than push Choose out of the row.
+ */
+.onepassword-offers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.onepassword-offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name choose"
+    "host choose";
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--card);
+}
+
+.onepassword-offer-name {
+  grid-area: name;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  font-size: var(--text-base);
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.onepassword-offer-host {
+  grid-area: host;
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.onepassword-offer > button {
+  grid-area: choose;
+}
+
+/* "Remembered": the app's badge, in the chosen row's ring tint, as `.move-badge` is. */
+.onepassword-offer-remembered {
+  padding: 1px 8px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--ring) 14%, var(--card));
+  color: color-mix(in srgb, var(--ring) 70%, var(--text-primary));
+  font-size: var(--text-xs);
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* "Remember for {site}": the app's checkbox beside its label, not a full-width field. */
+.onepassword-remember {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: start;
+  margin: 16px 0 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--text-primary);
+}
+
+.onepassword-remember input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.onepassword-remember input[type="checkbox"]:disabled {
+  cursor: default;
+}
+
+.onepassword-remember label {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+/* "Couldn't forget the login for {site}.": under the choices, in the destructive ink. */
+.onepassword-error {
+  margin: 16px 0 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--destructive);
+  overflow-wrap: anywhere;
+}
+
+/* The site in the lede is a whole address: it breaks anywhere rather than widen the card. */
+.onepassword-sheet .lede {
+  overflow-wrap: anywhere;
+}
+
+.onepassword-sheet .lede + .footnote {
+  margin: -12px 0 20px;
 }
 
 /*

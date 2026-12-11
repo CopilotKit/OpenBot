@@ -257,8 +257,14 @@ test("/bot preserves an explicit unknown agent as a clear missing-bot state", as
   );
 
   expect(
-    await view.findByText('There\'s no Bot called "missing-agent".'),
+    await view.findByText(
+      "This Bot isn't available to you. It may have been deleted, or it isn't shared with you.",
+    ),
   ).toBeTruthy();
+  // A way on, to the Bots the person does have.
+  expect(
+    view.getByRole("button", { name: "Open Bots" }).getAttribute("href"),
+  ).toBe("/bots");
   expect(view.queryByTestId("copilot-chat")).toBeNull();
 });
 
@@ -388,7 +394,7 @@ test("/bot opens a live Computer sidebar with ownership controls and preserves t
   expect(chat.dataset.agentId).toBe("general-assistant");
   expect(view.getByDisplayValue("Keep this conversation")).toBeTruthy();
   expect(view.getByRole("button", { name: "Open Computer" })).toBeTruthy();
-  fireEvent.click(view.getByRole("button", { name: "New chat" }));
+  fireEvent.click(view.getByRole("button", { name: "New conversation" }));
   await waitFor(() =>
     expect(view.getByTestId("copilot-chat").dataset.threadId).not.toBe(
       chat.dataset.threadId,

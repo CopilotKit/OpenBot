@@ -24,8 +24,10 @@ import type {
   IdempotencyConflictResponse,
   InvalidRequestResponse,
   InvalidSkillResponse,
+  InvalidSkillUploadResponse,
   ListSkillsParams,
   OrganizationNotFoundResponse,
+  PayloadTooLargeResponse,
   ReplaceSkillHeaders,
   ReplaceSkillTeamGrantsHeaders,
   ServerErrorResponse,
@@ -37,8 +39,11 @@ import type {
   SkillPage,
   SkillTeamGrants,
   SkillTeamGrantsInput,
+  SkillUpload,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
+  UploadSkillsHeaders,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -118,6 +123,7 @@ export const getListSkillsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -159,6 +165,7 @@ export type ListSkillsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -169,6 +176,7 @@ export function useListSkills<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -199,6 +207,7 @@ export function useListSkills<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -229,6 +238,7 @@ export function useListSkills<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -255,6 +265,7 @@ export function useListSkills<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -317,6 +328,7 @@ export const getGetSkillQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -360,6 +372,7 @@ export type GetSkillQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | SkillNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -370,6 +383,7 @@ export function useGetSkill<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -400,6 +414,7 @@ export function useGetSkill<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -430,6 +445,7 @@ export function useGetSkill<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -456,6 +472,7 @@ export function useGetSkill<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | SkillNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -542,6 +559,7 @@ export const getReplaceSkillMutationOptions = <
     | SkillForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -590,6 +608,7 @@ export type ReplaceSkillMutationError =
   | SkillForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceSkillMutationVariables = {
@@ -609,6 +628,7 @@ export const useReplaceSkill = <
     | SkillForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -682,6 +702,7 @@ export const getDeleteSkillMutationOptions = <
     | SkillForbiddenResponse
     | SkillNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -730,6 +751,7 @@ export type DeleteSkillMutationError =
   | SkillForbiddenResponse
   | SkillNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteSkillMutationVariables = {
@@ -748,6 +770,7 @@ export const useDeleteSkill = <
     | SkillForbiddenResponse
     | SkillNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -811,6 +834,7 @@ export const getGetSkillTeamGrantsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -862,6 +886,7 @@ export type GetSkillTeamGrantsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | SkillOrTeamNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -872,6 +897,7 @@ export function useGetSkillTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -906,6 +932,7 @@ export function useGetSkillTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -940,6 +967,7 @@ export function useGetSkillTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -970,6 +998,7 @@ export function useGetSkillTeamGrants<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1067,6 +1096,7 @@ export const getReplaceSkillTeamGrantsMutationOptions = <
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1121,6 +1151,7 @@ export type ReplaceSkillTeamGrantsMutationError =
   | AdminOnlyResponse
   | SkillOrTeamNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceSkillTeamGrantsMutationVariables = {
@@ -1140,6 +1171,7 @@ export const useReplaceSkillTeamGrants = <
     | AdminOnlyResponse
     | SkillOrTeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1164,4 +1196,150 @@ export const useReplaceSkillTeamGrants = <
     getReplaceSkillTeamGrantsMutationOptions(options),
     queryClient,
   );
+};
+export const getUploadSkillsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skill-uploads`;
+};
+
+/**
+ * Add skills in the Agent Skills format (agentskills.io): a folder whose SKILL.md starts with a name and a description, with any scripts, references and assets beside it. Send a zip of one skill folder (as Claude's Download gives it), a zip of several, or one SKILL.md on its own. Each skill becomes one of the caller's own, with its files. A Bot that offers it finds those files on its computer under skills/<slug>/, and is told the skill's name and description so it opens SKILL.md when a task calls for it. Uploading the same skill again updates it in place, and one that did not change is left as it is; nothing is made twice. A name another person already uses gets a number after it (pdf-2). A skill the format forbids (no name or description, a name that isn't lower-case letters, numbers and hyphens, a name that doesn't match its folder) and one with a file that holds a key or a password is refused, and the answer says why. The body is at most 30 MiB, and each skill at most 30 MiB once unzipped. Recorded on the audit trail.
+ * @summary Upload skills
+ */
+export const uploadSkills = async (
+  organizationId: string,
+  uploadSkillsBody: Blob | string,
+  headers: UploadSkillsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SkillUpload> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<SkillUpload>(getUploadSkillsUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: { ...headers, ...getHeaders(options?.headers) },
+    body: uploadSkillsBody,
+  });
+};
+
+export const getUploadSkillsMutationKey = () => ["uploadSkills"] as const;
+
+export const getUploadSkillsMutationOptions = <
+  TError =
+    | InvalidSkillUploadResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof uploadSkills>>,
+    TError,
+    UploadSkillsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof uploadSkills>>,
+  TError,
+  UploadSkillsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUploadSkillsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof uploadSkills>>,
+    UploadSkillsMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return uploadSkills(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UploadSkillsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof uploadSkills>>
+>;
+export type UploadSkillsMutationBody = Blob | string;
+export type UploadSkillsMutationError =
+  | InvalidSkillUploadResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UploadSkillsMutationVariables = {
+  organizationId: string;
+  data: Blob | string;
+  headers: UploadSkillsHeaders;
+};
+
+/**
+ * @summary Upload skills
+ */
+export const useUploadSkills = <
+  TError =
+    | InvalidSkillUploadResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof uploadSkills>>,
+      TError,
+      UploadSkillsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof uploadSkills>>,
+  TError,
+  UploadSkillsMutationVariables,
+  TContext
+> => {
+  return useMutation(getUploadSkillsMutationOptions(options), queryClient);
 };

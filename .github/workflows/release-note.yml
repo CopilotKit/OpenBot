@@ -1,0 +1,84 @@
+name: Release note
+
+# A pull request's release note is in its description, under `## Changelog`
+# (scripts/release-note-check.ts): this fails a pull request that changes CHANGELOG.md, other than
+# the release's own, one with no note (`none` is a note: a change nobody running OpenBot would
+# notice, such as one to CI alone), and one that deprecates part of the API without naming it in its
+# note. And the pull request's own text names nothing that is not public (scripts/public-text.ts
+# text): a squash merge makes its title and description the commit message on main.
+#
+# A required check of its own (`release note`, beside CI's `verify`), apart from CI: editing a
+# description starts this workflow alone and re-reads the note in seconds, and never re-runs or
+# cancels CI's run. A newer edit or push replaces a check still running, in this group only.
+#
+# It can be dispatched by hand on a branch with its pull request's number. A ruleset never counts a
+# dispatched run: a bot's pull request gets this check by being opened with the CI App's token
+# (scripts/bot-prs.test.ts).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: The pull request whose note to check, by number
+        required: true
+        type: number
+
+permissions: {}
+
+concurrency:
+  group: release-note-${{ github.event.pull_request.number || inputs.pull_request }}
+  # A dispatch is never cancelled: it is the only run a bot's pull request gets. Marking a draft
+  # ready changes no code: that run waits for the one in progress on the same head instead of
+  # cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'ready_for_review' }}
+
+jobs:
+  release-note:
+    name: release note
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 5 # usually seconds
+    permissions:
+      contents: read
+      # To read the pull request's description and files.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The check and what it imports.
+          sparse-checkout: |
+            scripts/release-note-check.ts
+            scripts/release-notes.ts
+            scripts/public-text.ts
+            shared/api-deprecations.ts
+            shared/client-version.ts
+            package.json
+            release-policy.json
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      # Dispatched for a bot's pull request: the checks read the pull request from the event, so
+      # they are given one that names it, as a pull_request run's does.
+      - name: The pull request a dispatch names
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          NUMBER: ${{ inputs.pull_request }}
+        run: |
+          set -euo pipefail
+          jq -n --argjson number "$NUMBER" '{pull_request: {number: $number}}' > "$RUNNER_TEMP/event.json"
+          # GITHUB_* can't be set through GITHUB_ENV, so each check picks this up in its own shell.
+          echo "DISPATCHED_EVENT=$RUNNER_TEMP/event.json" >> "$GITHUB_ENV"
+      - name: CHANGELOG.md is the release's, and the description has the note
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: GITHUB_EVENT_PATH="${DISPATCHED_EVENT:-$GITHUB_EVENT_PATH}" bun scripts/release-note-check.ts
+      - name: The title and description name nothing that is not public
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: GITHUB_EVENT_PATH="${DISPATCHED_EVENT:-$GITHUB_EVENT_PATH}" bun scripts/public-text.ts text

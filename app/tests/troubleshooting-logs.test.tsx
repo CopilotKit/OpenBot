@@ -49,6 +49,7 @@ import {
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
+import { chooseInSubmenu, openAccountSubmenu } from "./account-menu";
 import {
   installDesktopShell,
   removeDesktopShell,
@@ -90,8 +91,12 @@ let downloads: { name: string; blob: Blob }[] = [];
 let calls: ShellCall[] = [];
 
 beforeAll(() => {
-  (globalThis as Record<string, unknown>).__OPENBOT_APP_VERSION__ = VERSION;
   GlobalRegistrator.register({ url: "https://my.open.bot/" });
+  // The page as the server serves it, naming the release it runs as.
+  document.head.insertAdjacentHTML(
+    "beforeend",
+    `<meta name="openbot:release" content="${VERSION}" />`,
+  );
   globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
 });
 beforeEach(() => {
@@ -154,7 +159,6 @@ afterEach(async () => {
   await settleReactWork();
 });
 afterAll(async () => {
-  delete (globalThis as Record<string, unknown>).__OPENBOT_APP_VERSION__;
   await settleReactWork();
   globalThis.WebSocket = originalWebSocket;
   GlobalRegistrator.unregister();
@@ -262,10 +266,12 @@ async function chooseGetTroubleshootingLogs() {
   const items = within(menu)
     .getAllByRole("menuitem")
     .map((item) => item.textContent?.trim());
-  // Just above Sign out, where a person looks for help.
-  expect(items.slice(-2)).toEqual(["Get troubleshooting logs", "Sign out"]);
-  await user.click(
-    within(menu).getByRole("menuitem", { name: "Get troubleshooting logs" }),
+  // Under Help, just above Sign out, where a person looks for help.
+  expect(items.slice(-2)).toEqual(["Help", "Sign out"]);
+  const help = await openAccountSubmenu(view, user, menu, "Help");
+  await chooseInSubmenu(
+    user,
+    within(help).getByRole("menuitem", { name: "Get troubleshooting logs" }),
   );
 }
 
@@ -321,7 +327,9 @@ test("with nothing gone wrong, the file says so", async () => {
   await settleReactWork();
   setProblemClock(clock);
   await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
-  await user.click(
+  await openAccountSubmenu(view, user, await view.findByRole("menu"), "Help");
+  await chooseInSubmenu(
+    user,
     await view.findByRole("menuitem", { name: "Get troubleshooting logs" }),
   );
   await waitFor(() => expect(downloads).toHaveLength(1));
@@ -333,15 +341,18 @@ test("with nothing gone wrong, the file says so", async () => {
 
 /**
  * FOUND ON A TEST OPENBOT: its image's web app had no build label, and the file said its version
- * wasn't known while every request named `web/<release>`. The file names that release then.
+ * wasn't known while every request named `web/<release>`. The file names that release then: a page
+ * whose server names no release (Vite in development, a server from before servers named it).
  */
-test("a web app with no build label names the release it was built from", async () => {
-  delete (globalThis as Record<string, unknown>).__OPENBOT_APP_VERSION__;
+test("a page whose server names no release names the release it was built from", async () => {
+  document.head.querySelector('meta[name="openbot:release"]')?.remove();
   const { view, user } = renderSidebar();
   await settleReactWork();
   setProblemClock(clock);
   await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
-  await user.click(
+  await openAccountSubmenu(view, user, await view.findByRole("menu"), "Help");
+  await chooseInSubmenu(
+    user,
     await view.findByRole("menuitem", { name: "Get troubleshooting logs" }),
   );
   await waitFor(() => expect(downloads).toHaveLength(1));

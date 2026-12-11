@@ -10,18 +10,121 @@ what it changes and why.
 optional.** OpenBot is live. Anything a released app uses keeps working for 12 months, and a
 migration never breaks a running server. CI enforces most of it; the page says what and how.
 
+## Changes the server must serve
+
+`main` never gets ahead of what the OpenBot server serves. A pull request that changes what the
+server is built from or tested against (the API spec in `api/`, the shared packages, the app's
+screens, the design tokens and fonts, the package list and lockfile) merges only once the server
+serves it.
+
+- **The check.** `server compatibility` is required on every pull request. Within a few minutes of
+  each push, the server's own checks run against the pull request's merge with `main`, which is what
+  merges, and the answer appears as this status on the head. A pull request that changes nothing the
+  server reads passes in seconds. A newer push is checked again.
+- **When it fails,** it names the first failing test and says to land the server half first: the
+  server needs a change to serve yours. A maintainer opens that change, paired with your pull request.
+  The next check runs the two together, and goes green when they pass. The server change lands right
+  after yours.
+- **From a fork,** the check is red until a maintainer has read the change and runs it.
+- **Never get around it** with an admin merge. A change the server doesn't serve breaks every server
+  change that follows until the server catches up.
+
+## The release note goes in the description, not in CHANGELOG.md
+
+`CHANGELOG.md` is written by the release, and by nothing else. Your pull request's description
+carries its note, under `## Changelog` (the template has the heading): what a deployment does
+differently afterwards, for the person deciding whether to upgrade, each line under a bold heading
+on a line of its own, the way `CHANGELOG.md` groups them. Write `none` when nobody running OpenBot
+would notice. Preparing a release collects the notes of every pull request it ships into its section
+of `CHANGELOG.md`.
+
+```md
+## Changelog
+
+**API.**
+
+- **Added: reading an app with its actions in a body.** What changes for a deployment.
+```
+
+The required `release note` check fails a pull request that changes `CHANGELOG.md`, has no note,
+or deprecates part of the API without naming it in the note with its sunset. A change to CI alone
+still needs the section, with `none`. The check is a workflow of its own: editing the description
+runs it again in seconds, and never re-runs or cancels CI. Nothing needs to be pushed. A note can still be corrected after the pull
+request merges, by editing its description before the release is prepared.
+
 ## How CI runs on your pull request
 
 - **A maintainer approves it first.** CI on a pull request from an outside contributor waits for a
   maintainer to approve it before it runs.
 - **It runs on GitHub's standard runners, one contributor run at a time.** Runs from forks share one
-  queue, so yours may wait for another contributor's to finish.
+  queue, so yours may wait for another contributor's to finish. CopilotKit's own runs use Depot's
+  runners.
 - **It may be paused when the team needs the runners.** If CopilotKit's own CI is waiting for a
   runner, contributor runs in progress are stopped and a comment on your pull request says so. Your
   CI re-runs on its own once the runners are free. Nothing is needed from you, and a pause says
   nothing about your change.
 - **A new push starts a new run.** If you push again while a run is waiting, the newer commit is
   the one that gets checked.
+- **It runs the tests your change can reach.** The suite, the real-browser tests and the startup
+  check run only the test files that import what you changed (or name it), when that is quicker
+  than running them all; a change to installs, configuration, stylesheets or CI itself runs
+  everything.
+- **It merges when its own run passes.** Once it is approved and CI's `verify` passes, a maintainer
+  merges it. There is no merge queue: every push to `main` then runs everything, and nothing is
+  released, signed or published from a commit whose CI there is not green. You don't need to update
+  your branch from `main` for it to merge, unless it changes the database (below).
+- **A change to the database must be up to date with `main`.** A pull request that changes
+  `compatibility.database` in `release-policy.json` also changes the one line of
+  `.github/database-guard` (`bun scripts/database-guard.ts write`). Two such pull requests conflict
+  on that line, so the second merges only once it is brought up to date with `main` and passes
+  again. CI's `changes` job fails when the line doesn't match.
+
+## One CI process
+
+Every pull request meets the same gates, in this order:
+
+1. **Only what changed runs** on a pull request (`changes`, `scripts/ci-changes.ts`).
+2. **The first real failure stops the rest** (`.github/actions/stop-on-failure`, Stop a run), and
+   the job that failed stays failed, with its test named.
+3. **A flaky test is set aside**, not retried until green: a test that failed and then passed opens
+   a `flaky-test` issue, and stays set aside while it is open (`scripts/flaky-tests.ts`).
+4. **A run over its time or cost budget fails** (`.github/ci-budgets.json`, `scripts/ci-budget.ts`).
+   A budget is held to the median of the runs since its last change, or its job's: lower a budget
+   in the pull request that makes its job faster, and the runs from before it never count against
+   it.
+5. **Main's own run is the gate for what ships.** A pull request merges on its own run's
+   `verify`; every push to `main` runs everything, and every release, publish, signing and deploy
+   workflow first checks that CI is green at its exact commit (`.github/actions/main-green`).
+   Create release PR ships nothing, so it waits for none of that: it refuses only a commit whose CI
+   already went red, and Publish release holds the release to green CI on its tree.
+
+A pull request that changes only CI (workflows, CI scripts and their tests) may merge without the
+full CI run, but never without CI's own tests:
+
+- Right before merging, rebase it on the current `main` and run every test that reads `.github/`:
+  `bun test $(grep -rl '\.github' tests scripts --include='*.test.ts')`. Merge only if they pass.
+- Merge one at a time. Never merge several in a row that were each tested against an older `main`:
+  two changes that pass alone can fail together.
+
+The CI pieces listed in `.github/shared-ci.json` are kept here once, generic and configured by their
+inputs, so another repository can run the same process from them, pinned to a commit of this one,
+rather than keep a copy that drifts. To share a piece, list it there; `scripts/shared-ci.test.ts`
+then holds it to working from another repository (a workflow callable with its dispatch's inputs and
+checking nothing out, an action that runs only the scripts it brings) and to naming no other
+repository, secret or variable.
+
+Some repositories fetch a few of these files on their own, without the rest of this one (a sparse
+checkout of `main`). `.github/fetched-by-other-repos.json` lists each such fetch and the exact files
+it takes, so those repositories can read their list from it rather than keep a copy. A listed file may import, source or run
+only files listed in the same fetch: `scripts/fetched-by-other-repos.test.ts` copies each fetch's
+files alone into an empty folder and builds them there. Giving a listed file a new import means
+adding that file to its fetch in the same pull request.
+
+A CI-only change (workflows, CI scripts and their tests) never merges without CI's own tests: right
+before merging, rebase it on the current `main` and run `bun scripts/ci-of-ci.ts run` (tests, format,
+lint, typecheck): every test that reads CI, then biome and the types of the files the change touched,
+which an admin merge would otherwise skip. The test set is derived, in every folder (`app/` and `desktop/` too), from what each test
+reads itself or through a helper; `bun scripts/ci-of-ci.ts` lists it. Merge only if it passes.
 
 Locally, `bun install` and then `bun test` runs the suite, `bun run lint` and `bun run format:check`
 run the linters, and `bun run typecheck` checks the types.

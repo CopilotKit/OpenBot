@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type {
+  ImageModelOption,
   ModelCatalogueConnection,
   ModelChoice,
   ModelChoiceInput,
@@ -18,7 +19,7 @@ import {
 import { organizationId } from "@/lib/api/request";
 
 /**
- * The models a person may pick for a built-in Bot's run. See server/src/model-catalogue.ts.
+ * The models a person may pick for a built-in Bot's run. See the server.
  *
  * Read from whatever serves OpenBot's model: the provider, or a gateway or router in front of it.
  * The ids are what a run sends; the labels are what the picker shows. The server has already
@@ -75,6 +76,13 @@ export type ModelCatalogue = {
    * connections.
    */
   connections?: CatalogueConnection[];
+  /**
+   * The models Bots can make pictures with now, across the organization's AI connections, newest
+   * first. Empty when none can. Absent from an OpenBot older than pictures, which makes none.
+   */
+  imageModels?: ImageModelOption[];
+  /** The id of the one OpenBot uses when the person names none. Null when there are none. */
+  imageModel?: string | null;
 };
 
 /**

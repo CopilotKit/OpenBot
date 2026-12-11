@@ -290,6 +290,7 @@ export const getListVoiceSessionsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -346,6 +347,7 @@ export type ListVoiceSessionsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -357,6 +359,7 @@ export function useListVoiceSessions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -393,6 +396,7 @@ export function useListVoiceSessions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -429,6 +433,7 @@ export function useListVoiceSessions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -461,6 +466,7 @@ export function useListVoiceSessions<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -696,6 +702,7 @@ export const getGetVoiceConfigurationQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -742,6 +749,7 @@ export type GetVoiceConfigurationQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -753,6 +761,7 @@ export function useGetVoiceConfiguration<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -787,6 +796,7 @@ export function useGetVoiceConfiguration<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -821,6 +831,7 @@ export function useGetVoiceConfiguration<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -851,6 +862,7 @@ export function useGetVoiceConfiguration<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,

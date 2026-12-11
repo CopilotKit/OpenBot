@@ -1,0 +1,110 @@
+name: CI sweep
+
+# CI's housekeeping, every ten minutes, on one runner (scripts/ci-sweep.ts). It replaces
+# CI watch, Flaky tests and Contributor CI, which each started a run of their own on every run of CI
+# and Desktop (`workflow_run`), and the merge queue's sweep, which went with the queue. Each tick:
+#
+# - CI watch (scripts/ci-watch.ts) on every run of CI and Desktop that completed since the last
+#   tick, each once: flaky-test issues, ci-budget issues and a pull request's job count. A pull
+#   request's own .github is read as data to count its jobs, never run; runs from forks are left
+#   alone. A run over its run-level budget, or a pull request over its job count, fails this tick
+#   once every run has been read.
+# - Flaky tests (scripts/flaky-tests-watch.ts) on each of those runs that a push started (main):
+#   keeps one `flaky-test` issue per flaky test, and sets the test aside while it is open.
+# - Contributor CI (scripts/contributor-ci.ts): fork runs make way while a job of CopilotKit's has
+#   waited over three minutes for a runner, and go again once nothing is waiting.
+#
+# A tick reads the runs completed between where the tick before stopped (its notice) and when this
+# one started, so each run is read once. It reads runs, jobs, notes and logs through the API, and
+# a pull request's .github as files; nothing here runs a pull request's code.
+# Schedules run on the default branch only, may start late (most at the top of the hour, hence
+# off it) and are turned off after 60 days without activity in a public repository:
+# https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
+on:
+  schedule:
+    - cron: "3,13,23,33,43,53 * * * *"
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The id of one run of CI or Desktop to read (empty, a tick).
+        required: false
+        type: string
+      dry_run:
+        description: Say what would be filed or changed, and do nothing.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One tick at a time, none cancelled: a tick stopped halfway would leave its window to the next.
+concurrency:
+  group: ci-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: sweep
+    # Depot's 4 cores, a runner of its own: it calls the API, and must not wait behind the runs it reads.
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # To read runs, jobs and logs, and to cancel and re-run contributors' runs.
+      actions: write
+      # To read the notes test steps left, and the last tick's.
+      checks: read
+      # To open and update the flaky-test and ci-budget issues.
+      issues: write
+      # To find a run's pull request, and to say so on a contributor's.
+      pull-requests: write
+    steps:
+      # The default branch's scripts, workflows and budgets, which every run is held to. Without the
+      # files of older commits, so a pull request's .github can be fetched alone.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          filter: blob:none
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions; no
+      # package's install scripts.
+      - name: The scripts' packages
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: CI watch and flaky tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          bun scripts/ci-sweep.ts "${args[@]}"
+      # Every tick, whatever the sweep found: a scheduled run on main that failed, or failed to start,
+      # is on the one `main-red` issue until it is green (scripts/main-red.ts). Three or four requests:
+      # the issue, and the last day's scheduled runs a page of 100 at a time.
+      - name: Scheduled runs on main
+        if: ${{ !cancelled() && !inputs.run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          bun scripts/main-red.ts "${args[@]}"
+      # Every tick, whatever the sweep found; not for one run read by hand.
+      - name: Pause or resume contributor CI
+        if: ${{ !cancelled() && !inputs.run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(--watch)
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          bun scripts/contributor-ci.ts "${args[@]}"

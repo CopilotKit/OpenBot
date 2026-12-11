@@ -1333,6 +1333,22 @@ export function LocalIntelligence({
                 : { ...row, detail: podmanTooSmallSaid(tooSmall, plan) },
             )
           : sequence.steps;
+  /*
+   * A stop with a problem is what the screen is about now, so what went wrong and Retry come first,
+   * where the current step was, and the rows that led to it follow as a quiet history. On a Mac
+   * with a 1024x768 screen the rows came first: the window showed "Failed · OpenBot did not
+   * start." while the reason and Retry sat below the fold, and nothing said the window scrolled.
+   * A stop that asks the person for something (signing in, the agreement, setting up again) or a
+   * Podman machine too small keeps its own card and action instead.
+   */
+  const failedFirst =
+    offerStart &&
+    stopped &&
+    Boolean(problem) &&
+    !waitingOn &&
+    !room &&
+    !(plan && tooSmall) &&
+    !needsPerson(sequence);
 
   return (
     <section
@@ -1341,6 +1357,13 @@ export function LocalIntelligence({
         presentation === "rail" && journeying ? "update-progress" : undefined
       }
     >
+      {failedFirst && problem && (
+        <Failure
+          problem={problem}
+          onRetry={sequence.retry}
+          retryLabel="Retry"
+        />
+      )}
       {journeying && (
         <StartJourney
           sequence={sequence}
@@ -1348,9 +1371,12 @@ export function LocalIntelligence({
           now={handOff}
           releaseDue={releaseDue}
           description={
-            presentation === "rail"
-              ? "OpenBot opens by itself when it's ready."
-              : undefined
+            presentation !== "rail"
+              ? undefined
+              : releaseDue || releasing
+                ? "OpenBot opens by itself when it's ready."
+                : // A start, with the Starting screen's words: the wait has a reason, said plainly.
+                  "Everything OpenBot needs runs on your computer. OpenBot opens by itself when it's ready."
           }
         />
       )}
@@ -1360,10 +1386,19 @@ export function LocalIntelligence({
       )}
       {!(presentation === "rail" && journeying) && (
         <SetupProgress
-          steps={rows}
+          // The rail holds every stage; the page keeps only the one that stopped, with its words.
+          steps={
+            presentation === "rail"
+              ? rows.filter((row) => !completed(row))
+              : rows
+          }
           showElapsed={!journeying}
           presentation={
-            offerStart ? (journeying ? "milestones" : "focus") : "list"
+            offerStart
+              ? journeying || failedFirst
+                ? "milestones"
+                : "focus"
+              : "list"
           }
         />
       )}
@@ -1372,14 +1407,14 @@ export function LocalIntelligence({
       {journeying && releaseDetail && presentation !== "rail" && (
         <p>{detail}</p>
       )}
-      {journeying && presentation === "rail" && (
+      {journeying && presentation === "rail" && (releaseDue || releasing) && (
         <p className="update-data-reassurance">
           Your Bots, sign-ins and data stay as they are.
         </p>
       )}
       {handOff && !journeying && <StatusLine>{handOff}</StatusLine>}
       <LocalNeeds sequence={sequence} />
-      {stopped && problem && !waitingOn && !room && (
+      {stopped && problem && !waitingOn && !room && !failedFirst && (
         <Failure problem={problem} />
       )}
       {plan && tooSmall && !waitingOn && (
@@ -1390,8 +1425,9 @@ export function LocalIntelligence({
           onRetry={sequence.retry}
         />
       )}
-      {/* Nothing else to offer under a too-small Podman machine: its card holds Retry. */}
-      {!(plan && tooSmall) && !(room && stopped) && (
+      {/* Nothing else to offer under a too-small Podman machine, or under a failure shown first:
+          their cards hold Retry. */}
+      {!(plan && tooSmall) && !(room && stopped) && !failedFirst && (
         <div className="row">
           {running && at !== "start" && (
             <button type="button" className="quiet" onClick={sequence.cancel}>

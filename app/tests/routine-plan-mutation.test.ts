@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { zoneName } from "@openbot/shared/person-time-zone";
 import type { QueryClient } from "@tanstack/react-query";
 import { viewerTimeZone } from "../src/components/routines/routine-page";
 import { NEW_CONVERSATION } from "../src/lib/routines/form";
@@ -217,8 +218,9 @@ test("a routine in another time zone than the reader's says the zone", async () 
       timezone: answerZone,
     },
   });
+  // Named as a person reads it, by the one rule every scheduled time follows (shared/scheduled-time.ts).
   expect(made).toMatchObject({
-    when: "Weekdays at 09:00 · Pacific/Kiritimati",
+    when: `Weekdays at 09:00 · ${zoneName("Pacific/Kiritimati")}`,
   });
 });
 
@@ -344,7 +346,7 @@ test("a refused write takes the new conversation back", async () => {
 
 test("a check-in the Bot already has is refused, says so, and takes the new conversation back", async () => {
   const same =
-    "This Bot already checks in on this. Give this one a different name, or change that one on its row.";
+    "This Bot already watches this. Give this one a different name, or change that one on its row.";
   const calls = stub({
     "POST /api/v2/organizations/default/check-ins?refuseExisting=true": {
       status: 409,

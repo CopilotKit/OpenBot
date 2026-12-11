@@ -1,41 +1,31 @@
-import {
-  IconChevronRight,
-  IconClock,
-  IconPlayerPause,
-} from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
+import { IconChevronRight, IconClock } from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
   PageEmpty,
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
-import { goalStatusOf } from "@/components/responsibilities/goal-page";
 import { KIND_LABEL } from "@/components/responsibilities/triggers";
 import { useGoalTriggers } from "@/components/responsibilities/use-goal-reads";
-import {
-  SettingRow,
-  useCheckInsBlocked,
-} from "@/components/suggestions/proactive-panel";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { useGoalEventSources } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
-import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import {
   type ResponsibilityRecord,
   responsibilitiesQueryOptions,
 } from "@/lib/responsibilities";
-import { describeEvent } from "@/lib/routines/events";
+import { describeEvent, subscriptionStarts } from "@/lib/routines/events";
 import {
   goalCanEnd,
   goalStarts,
@@ -46,7 +36,9 @@ import {
   type RoutineRecord,
   routinesQueryOptions,
 } from "@/lib/routines/queries";
+import { STOPPED_STATUS } from "@/lib/run-stop";
 import { NewRoutineButton } from "./new-routine-button";
+import { ProactivityPointer } from "./proactivity-pointer";
 import { lastRunLabel, scheduleWords } from "./routine-page";
 
 type BotDirectory = Map<string, AgentProfile>;
@@ -90,10 +82,7 @@ function RoutineItem({
       }
       size="sm"
     >
-      <ItemMedia variant="icon">
-        {routine.enabled ? <IconClock /> : <IconPlayerPause />}
-      </ItemMedia>
-      <ItemContent className={routine.enabled ? "" : "opacity-60"}>
+      <ItemContent>
         {/* The clamp is on the words: on the title itself it undid the gap before the kind label. */}
         <ItemTitle>
           <span className="line-clamp-2">{routine.title ?? does}</span>
@@ -106,7 +95,9 @@ function RoutineItem({
           <ItemDescription className="line-clamp-1">{does}</ItemDescription>
         ) : null}
         {/* Only a last run worth stopping for: a quiet success is in the details. */}
-        {outcome === "failed" || outcome === "skipped" ? (
+        {outcome === "failed" ||
+        outcome === "skipped" ||
+        outcome === STOPPED_STATUS ? (
           <ItemDescription className={lastRun.className}>
             {lastRun.text}
           </ItemDescription>
@@ -160,16 +151,23 @@ function GoalItem({
       goalCanEnd(goal, routines, undefined) &&
       !goal.endsWhenMet);
   const triggers = useGoalTriggers(goal.id, { enabled: triggersDecide });
-  const Icon = goalStatusOf(goal.status).icon;
+  const enabled = triggers.data?.filter((trigger) => trigger.enabled);
+  const matched = useGoalEventSources();
   const starts =
     goal.status === "active"
       ? goalStarts(
           goal,
-          triggers.data
-            ?.filter((trigger) => trigger.enabled)
-            .map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
+          enabled?.map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
           routines,
           describeEvent,
+          // A subscription nothing sends events for is not named as what starts it.
+          (subscription) =>
+            !matched ||
+            subscriptionStarts(
+              subscription,
+              matched,
+              (enabled ?? []).map((trigger) => trigger.kind),
+            ),
         )
       : null;
   const line = [
@@ -194,10 +192,7 @@ function GoalItem({
       }
       size="sm"
     >
-      <ItemMedia variant="icon">
-        <Icon />
-      </ItemMedia>
-      <ItemContent className={goal.status === "active" ? "" : "opacity-60"}>
+      <ItemContent>
         <ItemTitle>
           {goal.title}
           <span className="font-normal text-muted-foreground text-xs">
@@ -228,9 +223,10 @@ const EMPTY_BODY =
   "Like “every weekday at 9, send me yesterday's new leads”. Or ask a Bot in a conversation.";
 
 /**
- * Every routine a Bot has, in one list: its routines, its goals, and its check-ins, each row the
- * same four-part sentence (`lib/routines/merged.ts`). Built from the three reads each kind already
- * has, so each row opens and changes its own record the way it always did.
+ * Every routine a Bot has, in one list: its routines and its goals, each row the same four-part
+ * sentence (`lib/routines/merged.ts`). Built from the reads each kind already has, so each row opens
+ * and changes its own record the way it always did. Proactive checks tell rather than work, so they
+ * live on each Bot's Proactivity tab, and a row after the list points there.
  *
  * Scoped by `agentId` on a Bot's Routines page, unscoped on Routines. One query per kind
  * either way: each is owner-scoped and small, so the scope is a filter here.
@@ -246,8 +242,6 @@ export function RoutinesList({
 } = {}) {
   const routines = useQuery(routinesQueryOptions());
   const goals = useQuery(responsibilitiesQueryOptions());
-  const checkIns = useQuery(proactiveSettingsQueryOptions());
-  const blocked = useCheckInsBlocked();
   /* Names and faces for each row's Bot, hidden Bots included: a routine outlives hiding its Bot. */
   const shownBots = useQuery(agentListQueryOptions());
   const hiddenBots = useQuery({
@@ -264,15 +258,15 @@ export function RoutinesList({
   const rows = mergeRoutines({
     routines: routines.data?.routines ?? [],
     goals: goals.data ?? [],
-    checkIns: checkIns.data ?? [],
+    // Proactive checks live on each Bot's Proactivity tab; the pointer below leads there.
+    checkIns: [],
     agentId,
   });
   const showBot = agentId === undefined;
-  const pending = routines.isPending || goals.isPending || checkIns.isPending;
+  const pending = routines.isPending || goals.isPending;
   const failed = [
     routines.error ? "routines" : null,
     goals.error ? "goals" : null,
-    checkIns.error ? "check-ins" : null,
   ].filter((name): name is string => name !== null);
 
   return (
@@ -281,7 +275,7 @@ export function RoutinesList({
       {failed.length > 0 ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
-            [routines.error, goals.error, checkIns.error],
+            [routines.error, goals.error],
             `Couldn't load your ${failed.join(" and ")}. Try again in a moment.`,
           )}
         </p>
@@ -329,19 +323,15 @@ export function RoutinesList({
                   goal={row.goal}
                   routines={routines.error ? undefined : row.routines}
                 />
-              ) : (
-                <SettingRow
-                  agentId={agentId}
-                  blocked={blocked}
-                  botName={bots.get(row.agentId)?.name ?? "A Bot"}
-                  label="Check-in"
-                  setting={row.checkIn}
-                  showBot={showBot}
-                />
-              )}
+              ) : null}
             </Fragment>
           ))}
         </PageRows>
+      )}
+      {pending ? null : (
+        <div className="mt-4">
+          <ProactivityPointer agentId={agentId} />
+        </div>
       )}
     </PageSection>
   );

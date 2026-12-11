@@ -1,61 +1,28 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { contrast } from "../../tokens/src/color";
+import { declarations, layered, skinColor, skinCss } from "./skin-colors";
 
 /**
- * The OpenDots skin's colours and motion, read from its own stylesheet.
+ * The OpenDots skin's colours, as it draws them, and its motion, read from its own stylesheet.
  *
  * Every text colour the skin draws must meet WCAG AA (4.5:1) on the surface it sits on, and every
  * icon 3:1 (WCAG 1.4.11), in light and in dark. OpenDots' own greys did not: its "YOUR WORKSPACE"
- * label measured 2.7:1 and its page description 3.0:1. The pairs below are the ones the frame and
- * its screens actually draw, so a token changed later is measured where it is used.
+ * label measured 2.7:1 and its page description 3.0:1. The skin now wears OpenBot's colours: each of
+ * its roles reads the scheme (`--opendots-label: var(--muted-foreground)`), so the pairs below, the
+ * ones the frame and its screens actually draw, are measured on the scheme's values
+ * (./skin-colors.ts). A role pointed at another token later is measured where it is used.
  */
 
-const css = readFileSync(
-  new URL("../src/skins/opendots/skin.css", import.meta.url),
-  "utf8",
-).replace(/\/\*[\s\S]*?\*\//g, "");
-
-function tokens(selector: string): Record<string, string> {
-  const start = css.indexOf(`${selector} {`);
-  if (start < 0) throw new Error(`No ${selector} block`);
-  const body = css.slice(start, css.indexOf("}", start));
-  const found: Record<string, string> = {};
-  for (const match of body.matchAll(/(--[\w-]+):\s*([^;]+);/g)) {
-    found[match[1]] = match[2].trim();
-  }
-  return found;
-}
-
-const themes = {
-  light: tokens(':root[data-skin="opendots"]'),
-  dark: tokens(':root[data-skin="opendots"].dark'),
-};
-
-function channels(hex: string) {
-  const value = hex.slice(1);
-  return [0, 2, 4].map(
-    (at) => Number.parseInt(value.slice(at, at + 2), 16) / 255,
-  );
-}
-
-function luminance(hex: string) {
-  const [r, g, b] = channels(hex).map((c) =>
-    c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4,
-  );
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** The WCAG 2 contrast ratio of two opaque sRGB colours. */
-export function contrast(a: string, b: string) {
-  const [x, y] = [luminance(a), luminance(b)];
-  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-}
+const css = skinCss("opendots");
 
 const TEXT = 4.5;
 const ICON = 3;
 
-/** [foreground token, the surface it sits on, minimum, where it is drawn] */
-const PAIRS: Array<[string, string, number, string]> = [
+/**
+ * [foreground, the surface it sits on, minimum, where it is drawn]. A surface is a role, or roles
+ * laid one over the next; a translucent one on its own is laid over the sidebar, where it is drawn.
+ */
+const PAIRS: Array<[string, string | string[], number, string]> = [
   ["--foreground", "--background", TEXT, "page text"],
   ["--foreground", "--opendots-sidebar", TEXT, "product name"],
   ["--foreground", "--opendots-tab", TEXT, "computer pane tab"],
@@ -103,6 +70,12 @@ const PAIRS: Array<[string, string, number, string]> = [
     TEXT,
     "Bot name under a conversation",
   ],
+  [
+    "--opendots-tag-ink",
+    ["--opendots-hover", "--opendots-sidebar"],
+    TEXT,
+    "Bot name under a hovered conversation",
+  ],
   ["--opendots-crumb", "--opendots-topbar", TEXT, "breadcrumb"],
   ["--opendots-crumb-ink", "--opendots-topbar", TEXT, "current breadcrumb"],
   ["--opendots-pause-ink", "--opendots-topbar", TEXT, "Pause"],
@@ -125,26 +98,52 @@ const PAIRS: Array<[string, string, number, string]> = [
   ["--opendots-rail-icon", "--opendots-rail", ICON, "rail icons"],
   ["--opendots-toggle-ink", "--opendots-topbar", ICON, "the sidebar toggle"],
   ["--opendots-menu-ink", "--opendots-topbar", ICON, "the phone menu button"],
-  ["--opendots-teal", "--opendots-sidebar", ICON, "the unread dot"],
+  ["--opendots-accent", "--opendots-sidebar", ICON, "the unread dot"],
+  [
+    "--opendots-icon",
+    ["--opendots-tab-hover", "--opendots-topbar"],
+    ICON,
+    "the closed computer toggle under the pointer",
+  ],
 ];
 
-describe("OpenDots colours meet WCAG AA", () => {
-  test("the measure agrees with WCAG's own examples", () => {
-    expect(contrast("#000000", "#ffffff")).toBeCloseTo(21, 5);
-    expect(contrast("#767676", "#ffffff")).toBeCloseTo(4.54, 2);
-  });
+/** A surface as it is drawn: its layers one over the next, a translucent one over the sidebar. */
+function surface(mode: "light" | "dark", ground: string | string[]) {
+  const layers = typeof ground === "string" ? [ground] : ground;
+  const colors = layers.map((layer) => skinColor("opendots", mode, layer));
+  const bottom = colors[colors.length - 1];
+  if (bottom && bottom.alpha < 1)
+    colors.push(skinColor("opendots", mode, "--opendots-sidebar"));
+  return layered(colors);
+}
 
-  for (const [theme, values] of Object.entries(themes)) {
+/** What the row you are on sets for the text under its title. */
+const current = declarations(
+  css,
+  ':root[data-skin="opendots"] [aria-current="page"]',
+);
+
+describe("OpenDots colours meet WCAG AA", () => {
+  for (const mode of ["light", "dark"] as const) {
     test.each(PAIRS)(
-      `${theme}: %s on %s reaches %d:1 (%s)`,
-      (foreground, surface, minimum) => {
-        const color = values[foreground];
-        const ground = values[surface];
-        expect(color).toMatch(/^#[0-9a-f]{6}$/i);
-        expect(ground).toMatch(/^#[0-9a-f]{6}$/i);
-        expect(contrast(color, ground)).toBeGreaterThanOrEqual(minimum);
+      `${mode}: %s on %p reaches %d:1 (%s)`,
+      (foreground, ground, minimum) => {
+        const under = surface(mode, ground);
+        const ink = layered([skinColor("opendots", mode, foreground), under]);
+        expect(contrast(ink, under)).toBeGreaterThanOrEqual(minimum);
       },
     );
+
+    test(`${mode}: the Bot's name and a count on the row you are on reach 4.5:1`, () => {
+      const value = current["--opendots-tag-ink"];
+      expect(value).toBeDefined();
+      const under = surface(mode, ["--opendots-active", "--opendots-sidebar"]);
+      const ink = layered([
+        skinColor("opendots", mode, value as string),
+        under,
+      ]);
+      expect(contrast(ink, under)).toBeGreaterThanOrEqual(TEXT);
+    });
   }
 });
 

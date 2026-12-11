@@ -1,14 +1,3 @@
-import {
-  IconClockHour3,
-  IconDeviceDesktop,
-  IconLayoutSidebar,
-  IconLogout,
-  IconMenu2,
-  IconPlayerPause,
-  IconPlayerPlay,
-  IconPlus,
-  IconSearch,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Link,
@@ -21,12 +10,26 @@ import AgentOrb from "@/components/agents/orb/agent-orb";
 import { DesktopAppMenuItem } from "@/components/app-sidebar/desktop-app-item";
 import { TroubleshootingLogsMenuItem } from "@/components/app-sidebar/troubleshooting-logs-item";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
+import { ChiefOfStaffNavBadge } from "@/components/chief-of-staff/needs-you-count";
 import { NavigationTarget } from "@/components/edition/team-features-dialog";
+import {
+  IconClockHour3,
+  IconDeviceDesktop,
+  IconLayoutSidebar,
+  IconLogout,
+  IconMenu2,
+  IconPlayerPause,
+  IconPlayerPlay,
+  IconPlus,
+  IconSearch,
+} from "@/components/icons";
+import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { OpenBotVersion } from "@/components/layout/openbot-version";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
+import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import {
   COMMAND_MENU_KEYS,
   openCommandMenu,
@@ -42,6 +45,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { toast } from "@/components/ui/toast";
 import {
   Tooltip,
   TooltipContent,
@@ -49,13 +53,17 @@ import {
 } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  openSignedOutPage,
+  signOutMutationOptions,
+} from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import { botLifecycleQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { appConfig } from "@/lib/generated/application-config";
+import { failureSaid, failureToastType } from "@/lib/load-failure";
 import { type NavigationItem, useNavigationItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -128,9 +136,8 @@ function RailUserMenu() {
             disabled={signOut.isPending}
             onClick={async () => {
               const { leaving } = await signOut.mutateAsync();
-              if (!leaving) await navigate({ to: "/sign" });
+              if (!leaving) await openSignedOutPage(navigate);
             }}
-            variant="destructive"
           >
             <IconLogout />
             Sign out
@@ -171,6 +178,16 @@ function RailDestination({
             )}
           >
             <BotsNavBadge onIcon />
+          </span>
+        ) : item.id === "chief-of-staff" ? (
+          // The count of what is under its Needs you, drawn as Bots' is. Only the number.
+          <span
+            className={cn(
+              iconBadge,
+              "top-[calc(50%-9px)] left-[calc(50%+9px)] *:ring-2 *:ring-(--opendots-rail)",
+            )}
+          >
+            <ChiefOfStaffNavBadge onIcon />
           </span>
         ) : null}
       </NavigationTarget>
@@ -279,8 +296,12 @@ function Rail({
 /**
  * Pause and resume for the one Bot the page is about. OpenDots pauses every Dot at once; OpenBot
  * pauses each Bot on its own, so this is that Bot's switch and only appears where there is one.
+ *
+ * It says the new state from the press and waits, dimmed, while the server decides. A refusal puts
+ * the old state back, and the server's sentence is said in a toast: the top bar has no line of its
+ * own for it, as the artifact viewer's menu actions say theirs.
  */
-function PauseControl({ botId, name }: { botId: string; name: string }) {
+export function PauseControl({ botId, name }: { botId: string; name: string }) {
   const lifecycle = useQuery(botLifecycleQueryOptions(botId));
   const setPaused = useMutation(setBotPausedMutationOptions(queryClient));
   if (!lifecycle.data) return null;
@@ -290,7 +311,20 @@ function PauseControl({ botId, name }: { botId: string; name: string }) {
       aria-label={paused ? `Resume ${name}` : `Pause ${name}`}
       className="inline-flex items-center gap-[5px] rounded-md p-1 text-[12px] text-(--opendots-pause-ink) outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&_svg]:size-3.5"
       disabled={setPaused.isPending}
-      onClick={() => setPaused.mutate({ agentId: botId, paused: !paused })}
+      onClick={() =>
+        setPaused.mutate(
+          { agentId: botId, paused: !paused },
+          {
+            onError: (error) =>
+              toast.add({
+                title: failureSaid(error),
+                // A move or a brief outage is said calmly, as news, and only a failure as an error.
+                type: failureToastType(error),
+                priority: "high",
+              }),
+          },
+        )
+      }
       title={
         paused
           ? `${name} is paused. Nothing runs for you until you resume it.`
@@ -382,7 +416,9 @@ function Topbar({
           aria-expanded={computerOpen}
           className={cn(
             "size-8 [&_svg:not([class*='size-'])]:size-[18px]",
-            computerOpen && "bg-(--opendots-tab) text-foreground",
+            computerOpen
+              ? "bg-(--opendots-tab) text-foreground hover:bg-(--opendots-tab)"
+              : "hover:bg-(--opendots-tab-hover)",
           )}
           label={computerOpen ? "Hide computer" : "Show computer"}
           onClick={onToggleComputer}
@@ -521,6 +557,8 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
         />
         <ConnectionBanner />
         <MovedAppsBanner />
+        <MovedBotKeysBanner />
+        <ImportReminderBanner />
         <UpdateBanner />
         <SelfHostBanner />
         <div className="relative flex min-h-0 flex-1">

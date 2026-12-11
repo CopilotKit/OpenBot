@@ -1,0 +1,130 @@
+name: Main red revert
+
+# Main went red: find the change that broke it, and open its revert (scripts/main-red-revert.ts).
+#
+# A pull request merges on its own run, with no merge queue and no up-to-date rule, so two that each
+# passed can break main together, or one can pass on a base older than a guard that just landed.
+# This runs the moment a push run of CI or Desktop on main ends red, and does what Chromium's culprit
+# finder and Google's TAP do:
+#
+# - `rerun`, the run's first attempt: its failed jobs run once more, and nothing else, to rule out a
+#   flake. A culprit already pinned hears it on its pull request, and that a `fix-forward` label
+#   stops the revert.
+# - `revert`, red again on a later attempt: the culprit is the one commit between the last green run
+#   and the first red one. A pinned culprit without `fix-forward` gets a revert pull request,
+#   labelled `main-red-revert`, naming the failed jobs and their logs. Several untested commits
+#   (cancelled or superseded runs) are not guessed at: the issue lists them. Always: one issue,
+#   assigned to the author(s), and a comment on the culprit's pull request.
+#
+# Cancelled, superseded and passing runs, and runs off main or from pull requests, start nothing
+# (each job's `if`, so they take no runner). It runs main's own script, never a pull request's code.
+on:
+  workflow_run:
+    workflows: [CI, Desktop]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-red-revert-${{ github.event.workflow_run.workflow_id }}
+  cancel-in-progress: false
+
+env:
+  # The one switch: "true" merges the revert pull request once its checks pass (gh pr merge --auto).
+  AUTO_MERGE: "false"
+
+jobs:
+  rerun:
+    name: rerun the failed jobs once
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      (github.event.workflow_run.conclusion == 'failure' ||
+       github.event.workflow_run.conclusion == 'timed_out' ||
+       github.event.workflow_run.conclusion == 'startup_failure')
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To rerun the run's failed jobs.
+      actions: write
+      # To find the culprit commit's pull request.
+      pull-requests: read
+      # To comment on that pull request (a pull request's comments are an issue's).
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/main-red-revert.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - name: Rerun the failed jobs, and warn the culprit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bun scripts/main-red-revert.ts --phase rerun
+
+  revert:
+    name: open the revert
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.run_attempt > 1 &&
+      (github.event.workflow_run.conclusion == 'failure' ||
+       github.event.workflow_run.conclusion == 'timed_out' ||
+       github.event.workflow_run.conclusion == 'startup_failure')
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key. The revert is pushed and opened with the App's
+    # token, so its checks start at once: a push or pull request GITHUB_TOKEN makes starts none, and
+    # a revert that waits for a person keeps main red. Only the jobs that open a bot's pull request
+    # name this environment (scripts/bot-prs.test.ts).
+    environment: ci-app
+    permissions:
+      # To switch on the revert's auto-merge, when AUTO_MERGE is on.
+      contents: write
+      pull-requests: write
+      # To read main's runs and the red run's jobs.
+      actions: read
+      # To open the issue and comment on the culprit's pull request.
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 100
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      # Workflows write: a revert of a change to .github/workflows pushes that file back.
+      - id: ci-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+      - name: Find the culprit, open its revert and the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOT_PR_TOKEN: ${{ steps.ci-app.outputs.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          # The App's token for the revert's push, for this step only (the checkout keeps none).
+          auth=$(printf 'x-access-token:%s' "$BOT_PR_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          bun scripts/main-red-revert.ts --phase act

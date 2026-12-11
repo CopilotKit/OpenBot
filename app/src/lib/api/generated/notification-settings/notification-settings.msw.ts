@@ -19,7 +19,13 @@ export const getGetNotificationSettingsResponseMock =
       decision: "all",
       question: ["push", "slack"],
       attention: "all",
+      appAccessRequest: ["email"],
     },
+    appAccessRequestChannels: [
+      { id: "push", title: "Push" },
+      { id: "email", title: "Email" },
+      { id: "slack", title: "Slack" },
+    ],
   });
 
 export const getUpdateNotificationSettingsResponseMock =
@@ -29,7 +35,13 @@ export const getUpdateNotificationSettingsResponseMock =
       decision: "all",
       question: ["push", "slack"],
       attention: "all",
+      appAccessRequest: ["email"],
     },
+    appAccessRequestChannels: [
+      { id: "push", title: "Push" },
+      { id: "email", title: "Email" },
+      { id: "slack", title: "Slack" },
+    ],
   });
 
 export const getGetBotNotificationSettingsResponseMock =

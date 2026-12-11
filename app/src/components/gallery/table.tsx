@@ -2,12 +2,29 @@ import { useContext, useState } from "react";
 import { z } from "zod";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
 import { FailedCard, UNREADABLE } from "./failed";
-import { Badge, GalleryFrame } from "./frame";
+import { Badge, GalleryFrame, GalleryPlaceholder } from "./frame";
 import { GalleryMarkdown } from "./markdown";
 import { byPosition } from "./positions";
 import { GalleryStreamingContext } from "./streaming";
 
 const TITLE = "Data table";
+const PLACEHOLDER_ROWS = [0, 1, 2];
+
+function PlaceholderRow({ columns }: { columns: number }) {
+  return (
+    <tr aria-hidden>
+      {byPosition(
+        Array.from({ length: columns }, (_, position) => position),
+      ).map(({ item: position, key }) => (
+        <td className="h-10 min-w-24 px-3 py-2.5" key={key}>
+          <GalleryPlaceholder
+            className={position % 2 === 0 ? "h-2.5 w-3/5" : "h-2.5 w-2/5"}
+          />
+        </td>
+      ))}
+    </tr>
+  );
+}
 
 export const DataTableProps = z
   .object({
@@ -77,15 +94,36 @@ export function DataTable(props: Record<string, unknown>) {
     // Only a table still being written is waited for. Once its arguments are final, nothing more
     // is coming, and waiting would last for good.
     if (!streaming) return <FailedCard reason={UNREADABLE} title={TITLE} />;
+    const columns =
+      Array.isArray(props.columns) && props.columns.length
+        ? Math.min(props.columns.length, 8)
+        : 3;
     return (
-      <GalleryFrame title="Table">
-        <p className="text-sm text-muted-foreground">
-          Waiting for complete table data…
-        </p>
+      <GalleryFrame
+        action={<GalleryPlaceholder className="h-5 w-10" />}
+        pendingTitle
+        title={typeof props.title === "string" ? props.title : undefined}
+      >
+        <div role="status">
+          <span className="sr-only">Drawing the table…</span>
+          <div aria-hidden className="overflow-hidden">
+            <table className="w-full table-fixed">
+              <tbody className="divide-y divide-border">
+                <PlaceholderRow columns={columns} />
+                {PLACEHOLDER_ROWS.map((row) => (
+                  <PlaceholderRow columns={columns} key={row} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </GalleryFrame>
     );
   }
   const { title, caption, columns, rows } = parsed.data;
+  const pendingRows = streaming
+    ? Math.max(PLACEHOLDER_ROWS.length - rows.length, arriving ? 1 : 0)
+    : 0;
   const ordered = rows.map((row, position) => ({ ...row, position }));
   if (sort) {
     ordered.sort((left, right) => {
@@ -105,22 +143,32 @@ export function DataTable(props: Record<string, unknown>) {
       title={title}
       caption={caption}
       action={
-        <Badge>
-          {rows.length} {rows.length === 1 ? "row" : "rows"}
-        </Badge>
+        streaming && rows.length === 0 ? (
+          <GalleryPlaceholder className="h-5 w-10" />
+        ) : (
+          <Badge>
+            {rows.length} {rows.length === 1 ? "row" : "rows"}
+          </Badge>
+        )
       }
     >
+      {streaming && rows.length === 0 && (
+        <span role="status" className="sr-only">
+          Drawing the table…
+        </span>
+      )}
       <section
-        className="overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring"
+        className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
+        aria-busy={streaming || undefined}
         aria-label={`${title} table, scroll for more columns`}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Overflow regions need keyboard focus to scroll in Safari; the region has an accessible name.
         tabIndex={0}
       >
-        <table className="w-full border-collapse text-left text-sm">
+        <table className="w-full border-collapse text-left text-sm [&_td:first-child]:pl-0 [&_th:first-child>button]:pl-0 [&_th:last-child>button]:pr-0 [&_td:last-child]:pr-0">
           <caption className="sr-only">
             {title}. Select a column heading to sort.
           </caption>
-          <thead className="bg-muted/50 text-xs text-muted-foreground">
+          <thead className="text-xs text-muted-foreground">
             <tr>
               {byPosition(columns).map(({ item: column, key }, index) => (
                 <th
@@ -137,7 +185,7 @@ export function DataTable(props: Record<string, unknown>) {
                 >
                   <button
                     type="button"
-                    className="flex w-full items-center justify-between gap-3 whitespace-nowrap px-3 py-2.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                    className="group/sort flex w-full items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-left hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     onClick={() =>
                       setSort({
                         column: index,
@@ -149,7 +197,12 @@ export function DataTable(props: Record<string, unknown>) {
                     {column}
                     <span
                       aria-hidden="true"
-                      className="text-muted-foreground/70"
+                      className={
+                        sort?.column === index
+                          ? undefined
+                          : // Shown on hover or focus where there is hover; always on a touch screen.
+                            "transition-opacity motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/sort:opacity-100 [@media(hover:hover)]:group-focus-visible/sort:opacity-100"
+                      }
                     >
                       {sort?.column === index
                         ? sort.ascending
@@ -164,10 +217,7 @@ export function DataTable(props: Record<string, unknown>) {
           </thead>
           <tbody className="divide-y divide-border">
             {ordered.map((row) => (
-              <tr
-                key={row.position}
-                className="even:bg-muted/20 hover:bg-muted/40"
-              >
+              <tr key={row.position}>
                 {byPosition(columns).map(({ key }, index) => (
                   <td
                     key={key}
@@ -192,18 +242,10 @@ export function DataTable(props: Record<string, unknown>) {
                 ))}
               </tr>
             ))}
-            {arriving ? (
-              // The row still being written, holding its place rather than the whole table waiting.
-              <tr>
-                <td
-                  colSpan={columns.length}
-                  className="px-3 py-2.5 text-muted-foreground"
-                >
-                  <span aria-hidden="true">…</span>
-                </td>
-              </tr>
-            ) : null}
-            {rows.length === 0 && !arriving && (
+            {PLACEHOLDER_ROWS.slice(0, pendingRows).map((row) => (
+              <PlaceholderRow columns={columns.length} key={`pending-${row}`} />
+            ))}
+            {rows.length === 0 && !streaming && (
               <tr>
                 <td
                   colSpan={columns.length}
@@ -216,13 +258,14 @@ export function DataTable(props: Record<string, unknown>) {
           </tbody>
         </table>
       </section>
-      {rows.length > 1 && (
-        <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">
+      {rows.length > 1 ? (
+        // Said to a screen reader; on screen the arrow shows the sort.
+        <p className="sr-only" aria-live="polite">
           {sort
             ? `Sorted by ${columns[sort.column]}, ${sort.ascending ? "ascending" : "descending"}.`
             : "Select a column heading to sort."}
         </p>
-      )}
+      ) : null}
     </GalleryFrame>
   );
 }

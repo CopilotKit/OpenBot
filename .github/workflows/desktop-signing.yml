@@ -23,6 +23,23 @@ on:
         type: boolean
         default: false
         required: false
+  # Release signing (release-signing.yml) calls this at the cut, on the release PR's branch, beside
+  # Desktop macOS signing, so every signing job of the release waits for its approval in one run and
+  # one review approves them all. It attaches nothing: Publish release attaches what it signed.
+  workflow_call:
+    inputs:
+      signing-mode:
+        type: string
+        default: none
+        required: true
+      release-tag:
+        type: string
+        default: ""
+        required: false
+      make-latest:
+        type: boolean
+        default: false
+        required: false
   # A label permits validation before this workflow exists on main. New pushes
   # run only the checks: remove/reapply the label to request signing a new head.
   pull_request:
@@ -33,14 +50,18 @@ on:
       - .github/workflows/desktop-signing.yml
       - .github/workflows/publish-release.yml
       - scripts/release-*
-      - docs/windows-signing.md
+      # Prose nothing here reads (scripts/ci-changes.ts, isDocs).
+      - "!**/*.md"
 
 permissions:
   contents: read
 
+# A pull request's newer push cancels the run of the commit before it: its checks, and its signing,
+# which a new head has to ask for again anyway. Adding a label does not: it may be the label that
+# asks for signing, and the run in progress is the same commit's. Runs by hand never cancel.
 concurrency:
   group: desktop-windows-signing-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
 
 # Match the source publisher's exact repository/distribution identity in official and fork builds.
 env:
@@ -49,15 +70,70 @@ env:
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
 
 jobs:
+  # A test is not run again on code that already passed it (the rule publishing keeps,
+  # scripts/release-ci-gate.ts). A release's signing run is on a tree its release PR already ran the
+  # regressions below on, so off a pull request this looks for a run of this workflow whose own
+  # `checks` passed on exactly this tree, and `checks` runs only when there is none
+  # (scripts/job-passed-on-tree.ts). Anything it cannot read means they run.
+  reuse:
+    name: Signing regressions already passed on this tree
+    if: github.event_name != 'pull_request'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5 # two API reads
+    permissions:
+      contents: read
+      # To read this workflow's runs and their jobs.
+      actions: read
+    outputs:
+      passed: ${{ steps.tree.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/job-passed-on-tree.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - id: tree
+        name: Did the regressions pass on this tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/job-passed-on-tree.ts desktop-signing.yml "Signing regressions (no Azure access)"
+
   checks:
     name: Signing regressions (no Azure access)
-    runs-on: windows-2025
+    needs: reuse
+    # On a pull request `reuse` is skipped, and this always runs.
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
+    # Depot's Windows Server 2025, with the 4 cores GitHub's standard runner had; a fork's run
+    # keeps GitHub's own.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'depot-windows-2025-4' }}
+    permissions:
+      contents: read
+      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
+      actions: write
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      # Every tool this job runs that the runner image lacks, named before anything runs
+      # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
+      - name: Check the runner image's tools
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash
+      # A run that starts after the pull request's head already failed elsewhere stops here
+      # (.github/actions/stop-on-failure).
+      - uses: $/.github/actions/stop-on-failure
+        with:
+          at: start
       - name: PowerShell signing regressions
         shell: pwsh
         run: ./desktop/scripts/test-windows-signing.ps1
@@ -66,15 +142,25 @@ jobs:
       # Updater regressions (no Apple access) and the main test suite; this checks the wiring here.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Latest waits for the signed Windows installer
         run: bun test scripts/signing-workflows.test.ts
         working-directory: desktop
+      # On a failure of its own, stops the pull request's checks at once
+      # (.github/actions/stop-on-failure). It runs after `reuse` did not succeed too (off a pull
+      # request), and failure() counts that: no failure of this head's.
+      - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
+  # Beside the regressions, not after them: nothing is attached until they have passed (`publish`
+  # here, `signed installers` in Publish release), and a signing job that needs no other job waits
+  # for its approval from the start of the run, with every other signing job of a release's signing
+  # run, so one review approves them all (scripts/release-signing-approval.test.ts).
   sign:
     name: Sign and verify app and NSIS installer
-    needs: checks
     outputs:
       # The artifact of the attempt that signed, so a re-run of `publish` alone attaches the
       # installer that attempt verified, not one from an earlier attempt.
@@ -90,7 +176,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'openbot-windows-16core' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'depot-windows-2025-16' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -110,6 +196,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # Every tool this job runs that the runner image lacks, named before anything runs
+      # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
+      - name: Check the runner image's tools
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash git az rustup rustc cargo gh 7z cygpath curl sha256sum cut mktemp uname jq
       - name: Check signing configuration
         run: |
           foreach ($name in @('AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_KEY_VAULT_URL', 'CODE_SIGNING_CERT_NAME')) {
@@ -132,17 +223,43 @@ jobs:
       # behind. The same rule as Desktop macOS signing.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
+      # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
+      - name: Rust stable
+        shell: bash
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: "1"
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
+      # Go builds the 1Password helper (desktop/scripts/onepassword-helper.ts) with CGO_ENABLED=0, so
+      # no C compiler. The same release as Desktop macOS signing, and no cache, by the rule above.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          toolchain: stable
+          go-version: 1.26.11
+          cache: false
       - name: Install pinned AzureSignTool
         run: |
           $toolDirectory = Join-Path $env:RUNNER_TEMP 'azuresigntool-7.0.1'
           New-Item -ItemType Directory -Path $toolDirectory -Force | Out-Null
           $tool = Join-Path $toolDirectory 'AzureSignTool.exe'
-          Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool
+          # -MaximumRetryCount retries a 4xx/5xx answer only, not a failed connection, so the loop
+          # tries that again too: five tries, then this step fails.
+          for ($attempt = 1; ; $attempt++) {
+            try {
+              Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool -MaximumRetryCount 5 -RetryIntervalSec 5
+              break
+            } catch {
+              if ($attempt -ge 5) { throw }
+              Write-Host "Downloading AzureSignTool failed (try $attempt of 5): $_"
+              Start-Sleep -Seconds (2 * $attempt)
+            }
+          }
           if ((Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash -ne 'DC85A3F24BCD5978C63FCFD167A9B41313AF9116722B99B831400F05F387FCBA') {
             throw 'AzureSignTool download hash mismatch.'
           }
@@ -151,18 +268,15 @@ jobs:
         working-directory: desktop
       - run: bun run typecheck
         working-directory: desktop
-      # A tag is a release, and its installer carries the release version, as the unsigned one
-      # it replaces does. Anything else is an internal build named after its commit.
+      # A tag, or a stable release PR's branch, is a release, and its installer carries the release
+      # version, as the unsigned one it replaces does (scripts/release-build-kind.sh). Anything else
+      # is an internal build named after its commit. Bash, the shell that script is written for.
       - name: Prepare the build version
+        shell: bash
         run: |
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            bun scripts/desktop-version.ts release
-          } else {
-            bun scripts/desktop-version.ts internal
-          }
-          if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the build version.' }
-          Get-Content build-version.json
-        working-directory: desktop
+          set -euo pipefail
+          bun desktop/scripts/desktop-version.ts "$(bash scripts/release-build-kind.sh)"
+          cat desktop/build-version.json
       # signed-build.ts builds what desktop-build.yml built for the same release: a candidate or
       # beta pinned to its release's images, and the CLI whenever the tree can bundle one. On a
       # release this signed installer replaces the unsigned one, so it must be the same product.
@@ -186,6 +300,7 @@ jobs:
           WINDOWS_SIGNING: keyvault
           # To read the release's container-images.json when this build is a candidate.
           GH_TOKEN: ${{ github.token }}
+          OPENBOT_CLOUDFLARE_MODEL_OAUTH_CLIENT_ID: ${{ vars.OPENBOT_CLOUDFLARE_MODEL_OAUTH_CLIENT_ID }}
         run: bun scripts/signed-build.ts win32 x64 src-tauri/tauri.windows-signing.conf.json --bundles nsis
         working-directory: desktop
       # Tauri restores the unsigned build output after bundling. Verify the app
@@ -196,30 +311,38 @@ jobs:
           if ($installers.Count -ne 1) { throw 'Expected exactly one NSIS installer.' }
           & 7z e $installers[0].FullName '-odesktop/signed-app' '-r' '-y' 'openbot-desktop.exe'
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract signed app from NSIS installer.' }
+          # The 1Password helper, signed by signed-build.ts before the app was built.
+          & 7z e $installers[0].FullName '-odesktop/signed-app' '-r' '-y' 'openbot-1password.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the 1Password helper from NSIS installer.' }
+          if (-not (Test-Path -LiteralPath 'desktop/signed-app/openbot-1password.exe' -PathType Leaf)) { throw 'The installer has no 1Password helper.' }
       # The CLI is in what people install, not only in the build folder.
       - name: Verify the installer carries the Intelligence CLI
         run: |
           $installers = @(Get-ChildItem 'desktop/src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
           $listing = & 7z l $installers[0].FullName
           if ($LASTEXITCODE -ne 0) { throw 'Could not list the NSIS installer.' }
-          foreach ($file in @('cli-bundle\runtime\node.exe', 'cli-bundle\cli\index.js')) {
+          foreach ($file in @('cli-bundle\runtime\node.exe', 'cli-bundle\cli\index.js', 'onepassword-helper\openbot-1password.exe')) {
             if (-not ($listing | Select-String -SimpleMatch $file)) { throw "The installer has no $file." }
           }
-      - name: Verify publisher, trust, and timestamp on both executables
+      - name: Verify publisher, trust, and timestamp on every executable
         run: |
           $build = Get-Content desktop/build-version.json -Raw | ConvertFrom-Json
-          ./desktop/scripts/verify-windows-signatures.ps1 -ExpectedVersion $build.version
+          ./desktop/scripts/verify-windows-signatures.ps1 -ExpectedVersion $build.version -HelperPath desktop/signed-app/openbot-1password.exe
       - name: Retain verified binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openbot-windows-signed-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             desktop/signed-app/openbot-desktop.exe
+            desktop/signed-app/openbot-1password.exe
             desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
             desktop/build-version.json
           if-no-files-found: error
           retention-days: 14
       - name: Retain verification evidence
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -233,45 +356,83 @@ jobs:
   # verified and people download. The updater key is the one Desktop macOS signing signs with, and
   # it lives in the `macos-signing` environment only, so this job runs there: its reviewers approve
   # it as they approve the Mac build, and the key is never in `windows-signing`. It needs no
-  # repository write access and no Azure access. Only a run that attaches to a release signs for
-  # the updater; a pinned candidate or beta has no updater.
+  # repository write access and no Azure access. Only a run that attaches to a release, or signs a
+  # release at its cut (a `release/publish/v*` branch, scripts/release-build-kind.sh), signs for the
+  # updater; a pinned candidate or beta has no updater, and this job then signs nothing.
+  #
+  # It needs no other job, so it waits for its approval from the start of the run, beside `sign`,
+  # and the one review that approves the signing approves this too, rather than a second review
+  # once the installer is built (scripts/release-signing-approval.test.ts). Approved, it waits for
+  # `sign` to finish (scripts/wait-for-job.sh) and takes the installer it verified.
   sign-update:
     name: Sign the installer for the updater
-    needs: sign
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.release-tag != '' &&
-      needs.sign.outputs.updater == 'true'
+      github.event_name == 'workflow_dispatch' && inputs.signing-mode == 'keyvault' &&
+      (inputs.release-tag != '' || startsWith(github.ref, 'refs/heads/release/publish/v'))
     environment: macos-signing
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: depot-ubuntu-24.04-4
+    # Waits for `sign` (its own limit is 60 minutes), then signs in under a minute.
+    timeout-minutes: 75
     permissions:
       contents: read
+      # To read this run's jobs while it waits for `sign`.
+      actions: read
     outputs:
       artifact: openbot-windows-updater-signature-${{ github.run_id }}-${{ github.run_attempt }}
+      # Whether it signed: a pinned candidate or beta carries no updater.
+      signed: ${{ steps.updater.outputs.signed }}
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.3
-          no-cache: true
-      # The Tauri CLI the build used, from the lockfile, to sign as `tauri build` signs.
-      - run: bun install --frozen-lockfile
-        working-directory: desktop
-      - name: Install minisign
-        run: sudo apt-get install -y --no-install-recommends minisign
+      - name: Wait for the signed installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/wait-for-job.sh "Sign and verify app and NSIS installer"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.sign.outputs.artifact }}
+          name: openbot-windows-signed-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts
-      - name: Sign and verify against the app's public key
+      # The build says itself whether it carries the updater: a pinned build does not.
+      - id: updater
+        name: Does the build carry the updater
+        run: |
+          set -euo pipefail
+          if [ -n "$(jq -r '.pinned // empty' artifacts/build-version.json)" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "A pinned build carries no updater, so there is nothing to sign for it."
+          else
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.updater.outputs.signed == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      # The Tauri CLI the build used, from the lockfile, to sign as `tauri build` signs.
+      - if: steps.updater.outputs.signed == 'true'
+        run: bun install --frozen-lockfile
+        working-directory: desktop
+      - if: steps.updater.outputs.signed == 'true'
+        name: Install minisign
+        run: sudo apt-get install -y --no-install-recommends minisign
+      - if: steps.updater.outputs.signed == 'true'
+        name: Sign and verify against the app's public key
         env:
           ARTIFACTS: artifacts
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: desktop/scripts/sign-windows-update.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: steps.updater.outputs.signed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openbot-windows-updater-signature-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
@@ -287,7 +448,9 @@ jobs:
   # them again. The details are in desktop/scripts/publish-signed-windows.sh.
   publish:
     name: Attach to the release
-    needs: [sign, sign-update]
+    # The signed installer and its updater signature, once the regressions passed, here or on this
+    # exact tree before (`reuse`).
+    needs: [reuse, checks, sign, sign-update]
     # One attach job at a time per release, across Desktop macOS signing and Desktop Windows
     # signing: each ends by asking whether every signed installer is on the release, and the one
     # that runs second must see what the first attached, or neither would make it Latest. Same
@@ -295,12 +458,12 @@ jobs:
     concurrency:
       group: release-attach-${{ inputs.release-tag || github.ref_name }}
       cancel-in-progress: false
-    # After sign-update, or without it for a pinned build, which it skips.
     if: >-
-      !cancelled() && needs.sign.result == 'success' &&
-      (needs.sign-update.result == 'success' || needs.sign-update.result == 'skipped') &&
+      !cancelled() && needs.sign.result == 'success' && needs.sign-update.result == 'success' &&
+      (needs.checks.result == 'success' ||
+       (needs.checks.result == 'skipped' && needs.reuse.outputs.passed == 'true')) &&
       github.event_name == 'workflow_dispatch' && inputs.release-tag != ''
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     # `actions: write` to start Downloads sync when this run makes the release Latest
     # (scripts/release-make-latest.sh).
@@ -314,6 +477,8 @@ jobs:
       # Tags kept from Latest for a staged rollout (scripts/release-make-latest.sh).
       HOLD_LATEST: ${{ vars.RELEASE_HOLD_LATEST }}
     steps:
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      - uses: $/.github/actions/main-green
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -321,7 +486,7 @@ jobs:
         with:
           name: ${{ needs.sign.outputs.artifact }}
           path: artifacts
-      - if: needs.sign-update.result == 'success'
+      - if: needs.sign-update.outputs.signed == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.sign-update.outputs.artifact }}

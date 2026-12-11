@@ -30,7 +30,7 @@ jobs:
   # because a commit message is something anybody can write.
   metadata:
     name: classify
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15 # reads the release, in seconds
     permissions:
       contents: read
@@ -113,13 +113,61 @@ jobs:
             core.setOutput("final_from_candidate", String(finalFromCandidate));
             core.info(`Releasing ${version} from ${branch}.`);
 
+  # Every ref the release publishes, created before anything else runs. A workflow's GITHUB_TOKEN
+  # cannot create a ref whose commit's .github/workflows differ from main's (HTTP 403, whatever
+  # `contents: write` says), and a release commit's workflows match main's only until the next
+  # workflow change merges. v1.2.15 was tagged at the end of its publish, after seven had, and was
+  # refused. So the tag, and for a stable release from main the `main-images/vX.Y.Z` branch, are
+  # made here, the moment the release PR merges; a pull request's `verify` holds a workflow change
+  # behind an untagged release until they exist (CI's `verify`, scripts/release-refs.ts freeze). A re-run
+  # finds them naming this commit and leaves them. A tag no workflow started from: GITHUB_TOKEN's
+  # pushes start none, so the signing runs are still dispatched on it by `tag and release`.
+  refs:
+    name: release refs
+    needs: metadata
+    if: needs.metadata.outputs.is_release == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10 # two API calls per ref
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release-refs.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - name: Create the tag and the release's branches
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.metadata.outputs.version }}
+          PRERELEASE: ${{ needs.metadata.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          refs=()
+          # The branch `main images` opens its PR from, for a stable release from main.
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$PRERELEASE" != true ]; then
+            refs+=("refs/heads/main-images/$VERSION")
+          fi
+          # The tag last: a pull request's `verify` waits for it, so every ref before it exists by then.
+          refs+=("refs/tags/$VERSION")
+          bun scripts/release-refs.ts create "$GITHUB_SHA" "${refs[@]}"
+
   # The version in the tree has to agree with the branch that is publishing it. They are written by
   # the same workflow, so disagreement means something was edited by hand after review.
   verify:
     name: verify
-    needs: metadata
+    # After the refs: a release whose tag cannot be made builds nothing.
+    needs: [metadata, refs]
     if: needs.metadata.outputs.is_release == 'true'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60 # checks the release before it is published
     # Reading the releases is all the decision below needs.
     permissions:
@@ -142,7 +190,7 @@ jobs:
       # release branch can restore is one that a less careful branch could have written.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - env:
           VERSION: ${{ needs.metadata.outputs.version }}
@@ -166,7 +214,18 @@ jobs:
               exit 1
             }
           fi
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      # The installer downloads cosign with curl --retry 3, which counts only a few failures as
+      # transient: github.com's release downloads have answered HTTP 618, which fails at once.
+      # curl reads $CURL_HOME/.curlrc before its command line, so this file adds --retry-all-errors,
+      # a fixed delay and a time limit to every download the installer makes, and its --retry 3
+      # still bounds them. The installer's own checksum and signature checks are unchanged.
+      - name: Retry the cosign installer's downloads on any error
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
         with:
           cosign-release: v2.6.5
       # What the OpenBot images of this release were published with: the two Helm charts the release
@@ -192,7 +251,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/release-manifests"
           while IFS= read -r version; do
-            gh release download "$version" --repo "$GITHUB_REPOSITORY" \
+            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
               --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
               || echo "$version attached no release manifest."
           done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
@@ -242,39 +301,53 @@ jobs:
           echo "becomes_latest=$becomes_latest" >> "$GITHUB_OUTPUT"
           echo "$VERSION becomes the latest release: $becomes_latest."
 
-  # Whether the full CI suite runs again on the release commit (scripts/release-ci-gate.ts). A release
-  # PR that changes only the release files (the versions, CHANGELOG.md and release-policy.json),
-  # merged onto a commit main's CI passed, has a tree that has already been through every check, so
-  # `checks` below is skipped and that run stands in for it. Anything else in the diff, or a parent
-  # whose CI did not pass, runs the full suite as before. When the suite is skipped, the checks CI
-  # makes that read the release files run here instead, so a changelog or policy edited in the
-  # release PR is still held to them.
+  # What runs on the release commit (scripts/release-ci-gate.ts): no test runs again on a tree that
+  # already passed it. The gate looks for a commit whose CI passed (the release commit itself, its
+  # first parents, or main's) and whose tree differs from the release commit's in nothing a run
+  # would check differently, and runs only the difference:
+  #
+  # - `reuse`, the same tree, a revert back to a tree that passed included: nothing runs again, but
+  #   the support window, which counts from the day of the release.
+  # - `release-files`, only the versions, CHANGELOG.md and release-policy.json differ: the checks
+  #   that read them run here.
+  # - `tests`, only those and the suite's test files differ: the release-file checks and types run
+  #   here, and the changed tests, in each engine they run in, in `release tests`.
+  # - `full`, anything else, or anything it cannot read: `checks` below runs the full suite.
   gate:
     name: checks needed
     needs: [metadata, verify]
     if: needs.metadata.outputs.is_release == 'true'
-    runs-on: ubuntu-latest
-    # The decision waits up to 40 minutes for main's CI on the parent while it is still running.
-    timeout-minutes: 50
+    runs-on: depot-ubuntu-24.04-4
+    # The decision waits up to 10 minutes for CI still running on a commit that would stand in
+    # (MAX_WAIT_SECONDS in the script), then the release-file checks below run.
+    timeout-minutes: 20
     permissions:
       contents: read
-      # To read main's CI runs.
+      # To read the CI runs that stand in.
       actions: read
     outputs:
       full_checks: ${{ steps.decide.outputs.full_checks }}
+      mode: ${{ steps.decide.outputs.mode }}
+      tests: ${{ steps.decide.outputs.tests }}
+      browser_tests: ${{ steps.decide.outputs.browser_tests }}
+      webkit_tests: ${{ steps.decide.outputs.webkit_tests }}
+      desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
     steps:
-      # The release commit and its parent, which the decision compares.
+      # The release commit and the history it is compared with: its own first parents, and main's
+      # for a release branch. Without file contents, which the decision fetches for the few files it
+      # reads; the release commit's own tree is checked out whole.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - id: decide
-        name: Decide whether the full checks run again
+        name: Decide what runs again
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun scripts/release-ci-gate.ts "$GITHUB_SHA"
@@ -283,18 +356,22 @@ jobs:
       # CI's `format, lint, types` job formats and lints package.json and the policy, and checks the
       # versions the release moved still agree with each other.
       - name: Format and lint
-        if: steps.decide.outputs.full_checks == 'false'
+        if: steps.decide.outputs.mode == 'release-files' || steps.decide.outputs.mode == 'tests'
         run: |
           set -euo pipefail
           bun run format:check
           bun run lint
+      # The changed tests are type checked, as CI's `format, lint, types` would.
+      - name: Types
+        if: steps.decide.outputs.mode == 'tests'
+        run: bun run typecheck
       - name: Desktop version tracks the release version
-        if: steps.decide.outputs.full_checks == 'false'
+        if: steps.decide.outputs.mode == 'release-files' || steps.decide.outputs.mode == 'tests'
         run: bun desktop/scripts/desktop-version.ts check
       # Every test that reads the changelog or the policy, found by name so a new one is included
       # without anybody adding it here.
       - name: The tests that read CHANGELOG.md and release-policy.json
-        if: steps.decide.outputs.full_checks == 'false'
+        if: steps.decide.outputs.mode == 'release-files' || steps.decide.outputs.mode == 'tests'
         run: |
           set -euo pipefail
           tests=()
@@ -304,19 +381,81 @@ jobs:
           test "${#tests[@]}" -gt 0
           printf '%s\n' "${tests[@]}"
           bun test "${tests[@]}"
+      # CI's `API spec` holds every deprecation's sunset to 365 days after the release that first
+      # serves it, and for a deprecation no release has served yet that day is this one's, known only
+      # now. So it runs again here, on the day this release is published, before anything is tagged:
+      # v1.2.8 shipped two sunsets 364 days out, and main's checks failed from the moment it was out.
+      - name: The published releases
+        if: steps.decide.outputs.full_checks == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+      - name: The 12-month support window holds on the day this is published
+        if: steps.decide.outputs.full_checks == 'false'
+        run: bun scripts/support-window.ts check --releases "$RUNNER_TEMP/releases.json"
 
-  # The same checks CI runs, against the commit being published, unless `gate` found the release
-  # commit is the release files on a commit main's CI passed. This or that run is the gate: nothing is
-  # built or tagged unless one of them passed on this tree.
+  # The test files the release commit changed from the tree whose CI passed, with every test that
+  # names one, when `gate` found nothing else changed: each in the engines CI runs it in, as CI's
+  # `tests (changed files)` runs them (scripts/ci-run-tests.ts). A browser test runs in Chromium, and
+  # in WebKit too when it asks for it; the desktop setup window's from desktop/.
+  release-tests:
+    name: release tests
+    needs: [metadata, verify, gate]
+    if: needs.metadata.outputs.is_release == 'true' && needs.gate.outputs.mode == 'tests'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 25 # pulls Playwright's image when a browser test changed, then runs a few files
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      # The same installs as CI's, since a changed file can be anywhere the suite looks.
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: agent-mastra
+      - run: bun install --frozen-lockfile
+        working-directory: desktop
+      # Browser tests run in Playwright's own image (scripts/ci-run-tests.ts), which has the browsers
+      # and their system packages: nothing comes from the Ubuntu mirror, whose stalls failed jobs
+      # before a test ran (scripts/playwright-apt.test.ts).
+      - name: Run the changed tests
+        env:
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+          TESTS: ${{ needs.gate.outputs.tests }}
+          BROWSER_TESTS: ${{ needs.gate.outputs.browser_tests }}
+          WEBKIT_TESTS: ${{ needs.gate.outputs.webkit_tests }}
+          DESKTOP_BROWSER_TESTS: ${{ needs.gate.outputs.desktop_browser_tests }}
+        run: bun scripts/ci-run-tests.ts
+
+  # The same checks CI runs, against the commit being published, unless `gate` found a tree whose CI
+  # passed that differs from this one only in the release files and tests. This or that run is the
+  # gate: nothing is built or tagged unless one of them passed on this tree.
   checks:
     needs: [metadata, verify, gate]
     if: needs.metadata.outputs.is_release == 'true' && needs.gate.outputs.full_checks == 'true'
     uses: $/.github/workflows/ci.yml
     permissions:
       contents: read
-      # CI's `changes` job asks for it, and a called job cannot have more than its caller grants. On
-      # this push event it reads nothing and runs every check.
-      actions: read
+      # CI's jobs ask for it, and a called job cannot have more than its caller grants: one that asked
+      # for more would stop this call from starting. They use it on a pull request only, to cancel
+      # their run at its first failure (.github/actions/stop-on-failure). On this push event `changes`
+      # reads nothing and runs every check, and nothing is cancelled.
+      actions: write
+      # CI's `release note` asks for it, to read a pull request's description. It runs on a pull
+      # request only, so on this push it is skipped and reads nothing.
+      pull-requests: read
+      # CI's `changes` asks for it, to read the tests set aside (open flaky-test issues,
+      # scripts/flaky-tests.ts).
+      issues: read
+      # CI's `tests` and `verify` ask for it, to name what cancelled a cancelled run
+      # (scripts/cancelled-by.ts). Nothing is cancelled on this push, so it reads nothing.
+      checks: read
 
   # The images, built once from the commit that passed the checks above, and tagged with this
   # release's version and `latest`, with the server, computer and supervisor pinned at the tag this
@@ -325,15 +464,18 @@ jobs:
   # decision made in `verify`, the same one that marks the GitHub release Latest: whoever pulls
   # `latest` gets the newest stable release, never a candidate, a beta or an older patch.
   #
-  # After `checks` passed, or after `gate` passed having decided `checks` need not run. Nothing else:
-  # a `checks` skipped for any other reason, or a `gate` that failed, publishes nothing.
+  # After `checks` passed, or after `gate` passed having decided `checks` need not run, and the
+  # changed tests passed when it decided they run. Nothing else: a `checks` or `release tests`
+  # skipped for any other reason, or a `gate` that failed, publishes nothing.
   images:
-    needs: [metadata, verify, gate, checks]
+    needs: [metadata, verify, gate, release-tests, checks]
     if: >-
       !cancelled() && needs.metadata.outputs.is_release == 'true' &&
       needs.verify.result == 'success' && needs.gate.result == 'success' &&
       (needs.checks.result == 'success' ||
-       (needs.checks.result == 'skipped' && needs.gate.outputs.full_checks == 'false'))
+       (needs.checks.result == 'skipped' && needs.gate.outputs.full_checks == 'false' &&
+        (needs.release-tests.result == 'success' ||
+         (needs.release-tests.result == 'skipped' && needs.gate.outputs.mode != 'tests'))))
     uses: $/.github/workflows/images.yml
     with:
       ref: ${{ github.sha }}
@@ -377,11 +519,14 @@ jobs:
       platforms: '["macos","windows"]'
     permissions:
       contents: read
+      # The shared build reads the tests set aside (the open flaky-test issues).
+      issues: read
 
-  # The tag and the release, once the images it describes are pushed, so nothing is announced that
-  # was not built. The manifest is the useful artefact: it pins the digest, so a deploy or a rollback
-  # names an exact image rather than a tag somebody could move. The installers come after: the
-  # signing runs it starts build, sign and attach them, and for a candidate or beta `installers`
+  # The release, once the images it describes are pushed, so nothing is announced that was not built.
+  # Its tag already exists (`release refs`). The manifest is the useful artefact: it pins the digest, so a deploy or a rollback
+  # names an exact image rather than a tag somebody could move. The installers come after:
+  # `signed installers` attaches the ones signed at the cut, or starts signing from the tag, and for
+  # a candidate or beta `installers`
   # attaches the ad-hoc and unsigned ones first if they are ready first. A stable release is
   # published not Latest, so `releases/latest` keeps serving the previous release's signed
   # installers until this one has all of its own (scripts/release-make-latest.sh).
@@ -392,17 +537,16 @@ jobs:
       !cancelled() && needs.metadata.outputs.is_release == 'true' &&
       needs.verify.result == 'success' && needs.images.result == 'success' &&
       needs.image-list.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60 # uploads the release's files
     permissions:
       contents: write
       id-token: write
       attestations: write
-      # Only to dispatch Desktop macOS signing and Desktop Windows signing for the tag below.
-      actions: write
     steps:
-      # No credential is left in the runner: the tag is created through the API below rather than
-      # with `git push`, so nothing here needs one, and no later step or action can read one.
+      # No credential is left in the runner: the tag is created through the API (`release refs`)
+      # rather than with `git push`, so nothing here needs one, and no later step or action can read
+      # one.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -410,7 +554,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # The manifest the images above were recorded in, into the workspace, where the step below
       # attaches it to the release.
@@ -435,13 +579,20 @@ jobs:
           set -euo pipefail
           published="$RUNNER_TEMP/published"
           mkdir -p "$published"
-          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/existing-assets.json" 2>/dev/null; then
+          if bash scripts/gh.sh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/existing-assets.json" 2>/dev/null; then
             if [ "$(jq '.assets | length' "$RUNNER_TEMP/existing-assets.json")" -gt 0 ]; then
-              gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$published"
+              bash scripts/retry.sh gh release download "$VERSION" --clobber --repo "$GITHUB_REPOSITORY" --dir "$published"
             fi
             echo "OPENBOT_PUBLISHED_ASSETS=$published" >> "$GITHUB_ENV"
           fi
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      # As above: every download the installer makes is retried on any error.
+      - name: Retry the cosign installer's downloads on any error
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
         with:
           cosign-release: v2.6.5
       # The two Helm charts, `openbot` and `openbot-bundle`, as the OpenBot images of this release
@@ -461,7 +612,8 @@ jobs:
         run: bun scripts/release-manifest.ts
       - id: source-provenance
         name: Authenticate release metadata, source archive and charts
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        # Tried again when Sigstore fails for a moment (.github/actions/attest).
+        uses: $/.github/actions/attest
         with:
           subject-path: |
             release-assets/release-manifest.json
@@ -505,15 +657,9 @@ jobs:
           awk -v v="$section" '$0==v{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
           test -s notes.md
 
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" > tag.json 2>/dev/null; then
-            test "$(jq -r .object.sha tag.json)" = "$GITHUB_SHA" || {
-              echo "::error::$VERSION already identifies another source commit."
-              exit 1
-            }
-          else
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" \
-              -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" >/dev/null
-          fi
+          # `release refs` made the tag when the release PR merged. This only checks it still names
+          # this commit (scripts/release-refs.ts).
+          bun scripts/release-refs.ts create "$GITHUB_SHA" "refs/tags/$VERSION"
 
           if [ -n "${OPENBOT_PUBLISHED_ASSETS:-}" ]; then
             # Release-specific source/chart URLs are immutable after first publication. A rerun
@@ -522,22 +668,22 @@ jobs:
             # provenance bundle, replaced only when the published one attests assets that were
             # never published, and desktop-images.json, the list of images to copy, which this
             # run wrote again from the same inputs.
-            gh release edit "$VERSION" --title "$VERSION" --notes-file notes.md "${edit_flags[@]}"
+            bash scripts/gh.sh release edit "$VERSION" --title "$VERSION" --notes-file notes.md "${edit_flags[@]}"
             for artifact in container-images.json desktop-images.json release-assets/*; do
               name="$(basename "$artifact")"
               published="$OPENBOT_PUBLISHED_ASSETS/$name"
               if [ ! -e "$published" ]; then
-                gh release upload "$VERSION" "$artifact"
+                bash scripts/gh.sh release upload "$VERSION" "$artifact"
               elif ! cmp -s "$artifact" "$published"; then
                 if [ "$name" != release-provenance.sigstore.json ] && [ "$name" != desktop-images.json ]; then
                   echo "::error::Published asset $name differs; publish a new release version."
                   exit 1
                 fi
-                gh release upload "$VERSION" "$artifact" --clobber
+                bash scripts/gh.sh release upload "$VERSION" "$artifact" --clobber
               fi
             done
           else
-            gh release create "$VERSION" container-images.json desktop-images.json release-assets/* \
+            bash scripts/gh.sh release create "$VERSION" container-images.json desktop-images.json release-assets/* \
               --title "$VERSION" --notes-file notes.md "${create_flags[@]}"
           fi
 
@@ -547,8 +693,9 @@ jobs:
           {
             echo "### Installers for $VERSION"
             echo ""
-            echo "Desktop macOS signing and Desktop Windows signing build, sign and attach them, under"
-            echo "their own names and their fixed download names, once each is approved."
+            echo "\`signed installers\` attaches them, under their own names and their fixed download"
+            echo "names: the ones Release signing signed at the cut, or, when nothing signed this tree"
+            echo "there, the ones Desktop macOS signing and Desktop Windows signing sign from the tag."
             if [ "$PRERELEASE" = true ]; then
               echo "The ad-hoc and unsigned installers are attached by the \`installers\` job when they are built, unless a signed one is already there."
             fi
@@ -556,38 +703,132 @@ jobs:
               echo "They carry the CLI the candidate pinned."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-      # The tag above was created with GITHUB_TOKEN, and GitHub starts no workflow from that push, so
-      # Mac signing is dispatched explicitly; a dispatch is the one event GITHUB_TOKEN may start. On
-      # the tag, so the signed build is this commit and carries the release version. The
-      # `macos-signing` environment's required reviewers still approve the signing itself. A
-      # candidate's signed build is pinned to this release's images, read from the
-      # container-images.json just attached. Both are started here, as soon as the release they
-      # attach to exists, so they build while the rest of this run finishes. Each signing run
-      # attaches its signed installers under both their names, replacing any unsigned ones. A
-      # stable release becomes Latest in whichever signing run, Mac or Windows, finishes second,
-      # once every signed installer is on it, when `verify` said it should
-      # (scripts/release-make-latest.sh).
+
+  # The signed installers onto the release, the moment it exists.
+  #
+  # A stable release was signed at its cut: Create release PR started Release signing on the release
+  # PR's branch, so its Mac and Windows builds were signed and notarized while its images were built.
+  # They are taken only when the commit that run signed has exactly this release commit's tree
+  # (scripts/release-signed-at-cut.ts), and attached here as the signing runs attach theirs:
+  # publish-signed-windows.sh, then publish-signed-mac.sh, the second of which makes the release
+  # Latest when `verify` said it should, once every signed installer is on it
+  # (scripts/release-make-latest.sh).
+  #
+  # Otherwise (a candidate or beta, whose signed build is pinned to the images just published; a
+  # release PR changed after its cut; a signing run that failed), signing starts here from the tag,
+  # as before: the tag was created with GITHUB_TOKEN, and GitHub starts no workflow from that push,
+  # so each is dispatched, the one event GITHUB_TOKEN may start. Each of those runs attaches its own
+  # installers, and the second to finish makes the release Latest.
+  signed-installers:
+    name: signed installers
+    needs: [metadata, verify, github-release]
+    if: >-
+      !cancelled() && needs.metadata.outputs.is_release == 'true' &&
+      needs.github-release.result == 'success'
+    # The same group as the signing runs' own attach jobs: each asks, once it has attached, whether
+    # every signed installer is on the release, so attaches of one release never overlap.
+    concurrency:
+      group: release-attach-${{ needs.metadata.outputs.version }}
+      cancel-in-progress: false
+    runs-on: depot-ubuntu-24.04-4
+    # Waits up to an hour for a signing run that is still running, then attaches in a minute or two.
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      # To read Release signing's run and download its artifacts, to start the signing runs on the
+      # tag, and to start Downloads sync when this makes the release Latest.
+      actions: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.metadata.outputs.version }}
+      BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - id: cut
+        name: Find the signing run of this tree at the cut
+        run: bun scripts/release-signed-at-cut.ts "$VERSION" "$GITHUB_SHA"
       - name: Start signing the Mac build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.metadata.outputs.version }}
-          BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
+        if: steps.cut.outputs.run == ''
         run: |
           set -euo pipefail
-          gh workflow run desktop-macos-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
+          bash scripts/gh.sh workflow run desktop-macos-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
             -f signing-mode=developer-id -f release-tag="$VERSION" -f make-latest="$BECOMES_LATEST"
-      # Windows signing, started the same way and for the same reason. It attaches the signed
-      # -setup.exe, pinned like the unsigned one for a candidate, and carries the same Latest
-      # decision as Mac signing.
       - name: Start signing the Windows build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.metadata.outputs.version }}
-          BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
+        if: steps.cut.outputs.run == ''
         run: |
           set -euo pipefail
-          gh workflow run desktop-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
+          bash scripts/gh.sh workflow run desktop-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
             -f signing-mode=keyvault -f release-tag="$VERSION" -f make-latest="$BECOMES_LATEST"
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green), as in the
+      # signing runs' own attach jobs.
+      - if: steps.cut.outputs.run != ''
+        uses: $/.github/actions/main-green
+      - if: steps.cut.outputs.run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.cut.outputs.mac_arm64 }}
+          path: signed/mac
+          run-id: ${{ steps.cut.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.cut.outputs.run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.cut.outputs.mac_x64 }}
+          path: signed/mac
+          run-id: ${{ steps.cut.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.cut.outputs.run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.cut.outputs.windows }}
+          path: signed/windows
+          run-id: ${{ steps.cut.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.cut.outputs.run != '' && steps.cut.outputs.updater != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.cut.outputs.updater }}
+          path: signed/windows/updater-signature
+          run-id: ${{ steps.cut.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      # What each build says it is: a release build of this version, from the commit that run signed.
+      # The attach scripts check the version again; the tree was checked above.
+      - name: The signed builds are this release, from the commit signed at the cut
+        if: steps.cut.outputs.run != ''
+        env:
+          SIGNED_SHA: ${{ steps.cut.outputs.sha }}
+        run: |
+          set -euo pipefail
+          for build in signed/mac/build-version.json signed/windows/build-version.json; do
+            jq -e --arg sha "$SIGNED_SHA" --arg version "${VERSION#v}" \
+              '.sourceSha == $sha and .channel == "release" and .version == $version' "$build" > /dev/null || {
+              echo "::error::$build is not the release build of $VERSION from $SIGNED_SHA: $(cat "$build")"
+              exit 1
+            }
+          done
+      - name: Attach the signed Windows installer
+        if: steps.cut.outputs.run != ''
+        env:
+          ARTIFACTS: signed/windows
+          RELEASE_TAG: ${{ needs.metadata.outputs.version }}
+          MAKE_LATEST: ${{ needs.verify.outputs.becomes_latest }}
+          HOLD_LATEST: ${{ vars.RELEASE_HOLD_LATEST }}
+        run: desktop/scripts/publish-signed-windows.sh
+      - name: Attach the signed Mac installers and latest.json
+        if: steps.cut.outputs.run != ''
+        env:
+          ARTIFACTS: signed/mac
+          RELEASE_TAG: ${{ needs.metadata.outputs.version }}
+          MAKE_LATEST: ${{ needs.verify.outputs.becomes_latest }}
+          HOLD_LATEST: ${{ vars.RELEASE_HOLD_LATEST }}
+        run: desktop/scripts/publish-signed-mac.sh
 
   # The back end's and the cluster's images the Desktop app downloads for this release, listed by the
   # app's own code (desktop/src-tauri/src/release_images.rs) from this commit's Compose file, the
@@ -601,7 +842,7 @@ jobs:
     if: >-
       !cancelled() && needs.metadata.outputs.is_release == 'true' &&
       needs.verify.result == 'success' && needs.images.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
     permissions:
       contents: read
@@ -612,11 +853,20 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
+      # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
+      # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
+      - name: Rust stable
+        shell: bash
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: "1"
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
@@ -652,7 +902,7 @@ jobs:
     if: >-
       !cancelled() && needs.metadata.outputs.prerelease == 'true' &&
       needs.github-release.result == 'success' && needs.desktop.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
       contents: write
@@ -720,15 +970,41 @@ jobs:
     if: >-
       !cancelled() && needs.metadata.outputs.final_from_candidate == 'true' &&
       needs.github-release.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20 # opens the merge back to main
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key. Only the jobs that open a bot's pull request name
+    # this environment (scripts/bot-prs.test.ts).
+    environment: ci-app
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release-refs.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      # The merge back is pushed and opened with the CI App's token, so its required checks start at once: a
+      # push or pull request GITHUB_TOKEN makes starts no workflow, and a dispatched run never counts
+      # for main's rules. Workflows write: the branch carries the release's workflow files.
+      - id: ci-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
       - name: Open the merge-back PR
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.ci-app.outputs.token }}
           VERSION: ${{ needs.metadata.outputs.version }}
         run: |
           set -euo pipefail
@@ -742,7 +1018,7 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY"
 
           # A re-run, or a PR somebody opened by hand, is already what this job is for.
-          existing="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
+          existing="$(bash scripts/gh.sh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
             --state open --json url --jq '.[0].url // empty')"
           if [ -n "$existing" ]; then
             echo "A PR for $MERGE_BRANCH is already open: $existing"
@@ -756,7 +1032,7 @@ jobs:
           # file is not there. Any other error stops the run.
           read_file() {
             local out
-            if out="$(gh api "$repo/contents/$1?ref=$2" \
+            if out="$(bash scripts/gh.sh api "$repo/contents/$1?ref=$2" \
               --jq '.sha + " " + (.content | gsub("\n"; ""))' 2>&1)"; then
               printf '%s\n' "$out"
             elif ! grep -q 'HTTP 404' <<<"$out"; then
@@ -766,11 +1042,13 @@ jobs:
           }
 
           # A re-run after a failure may find the branch already made. It is used as it is.
-          if out="$(gh api "$repo/git/ref/heads/$MERGE_BRANCH" --jq .object.sha 2>&1)"; then
+          if out="$(bash scripts/gh.sh api "$repo/git/ref/heads/$MERGE_BRANCH" --jq .object.sha 2>&1)"; then
             echo "$MERGE_BRANCH already exists at $out."
           elif grep -q 'HTTP 404' <<<"$out"; then
-            tip="$(gh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha)"
-            gh api "$repo/git/refs" -f ref="refs/heads/$MERGE_BRANCH" -f sha="$tip" >/dev/null
+            tip="$(bash scripts/gh.sh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha)"
+            # The App's token holds the workflows permission, so $BRANCH's workflows may differ from
+            # main's. A refusal is explained by the script.
+            bun scripts/release-refs.ts create "$tip" "refs/heads/$MERGE_BRANCH"
             echo "Created $MERGE_BRANCH at $tip, the tip of $BRANCH."
           else
             echo "::error::Could not read $MERGE_BRANCH: $out"
@@ -790,23 +1068,23 @@ jobs:
               if [ -n "$branch_copy" ]; then
                 put+=(-f sha="${branch_copy%% *}")
               fi
-              gh api "${put[@]}" >/dev/null
+              bash scripts/gh.sh api "${put[@]}" >/dev/null
               echo "Put main's $file back on $MERGE_BRANCH."
             fi
           done
 
           body="$VERSION was released from $BRANCH. This brings its version and the fixes made on that branch to main."
           body="$body"$'\n\n'"It comes from $MERGE_BRANCH, which is $BRANCH with main's own \`desktop/intelligence-cli.json\` and \`backend-images.env\`. The release pinned the Intelligence CLI and the OpenBot images to exact versions, and main keeps its own choices."
-          body="$body"$'\n\n'"A PR opened with GITHUB_TOKEN does not trigger CI. Push an empty commit to $MERGE_BRANCH or close and reopen this PR to run the checks before merging."
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
+          bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
             --title "Merge $BRANCH back into main" --body "$body"
 
   # A stable release is cut from main, and its release PR pinned `backend-images.env` to the release's
   # version, so a checkout of the release runs the OpenBot images of that release. main runs the
-  # images built from main (`main`), so this opens the PR that puts main's line back, from the
-  # commit the release PR merged onto. It is a PR and not a push, so a person reviews it. A PR
-  # opened with the workflow's token does not start CI, so the body says to push or close and reopen
-  # it before merging. A candidate, beta or final is published from `release/X.Y`, which keeps its
+  # images built from main (`main`), so this opens the PR that sets the line to `main` again
+  # (scripts/release-main-images.sh). It writes `main` rather than copying the line from the commit
+  # the release PR merged onto: that copy was v1.2.4 after 1.2.4's own PR went unmerged, and 1.2.5
+  # and 1.2.6 put it back. It is a PR and not a push, so a person reviews it. It is made and opened
+  # with the CI App's token, so its required checks start at once. A candidate, beta or final is published from `release/X.Y`, which keeps its
   # pin; the merge-back above puts main's copy back for a final.
   main-images:
     name: main images
@@ -815,15 +1093,43 @@ jobs:
       !cancelled() && github.ref == 'refs/heads/main' &&
       needs.metadata.outputs.is_release == 'true' &&
       needs.github-release.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60 # moves main's images to the release
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key. Only the jobs that open a bot's pull request name
+    # this environment (scripts/bot-prs.test.ts).
+    environment: ci-app
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
+      # Only for the scripts: the file itself is read and written through the API.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release-main-images.sh
+            scripts/release-refs.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      # The PR is pushed and opened with the CI App's token, so its required checks start at once: a
+      # push or pull request GITHUB_TOKEN makes starts no workflow, and a dispatched run never counts
+      # for main's rules. Workflows write: the branch carries the release's workflow files.
+      - id: ci-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
       - name: Open the PR that runs main's images again
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.ci-app.outputs.token }}
           VERSION: ${{ needs.metadata.outputs.version }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
@@ -833,7 +1139,7 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY"
 
           # A re-run, or a PR somebody opened by hand, is already what this job is for.
-          existing="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+          existing="$(bash scripts/gh.sh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
             --state open --json url --jq '.[0].url // empty')"
           if [ -n "$existing" ]; then
             echo "A PR for $BRANCH is already open: $existing"
@@ -842,33 +1148,34 @@ jobs:
 
           # Reads the file at a ref as "<blob sha> <base64 content>".
           read_file() {
-            gh api "$repo/contents/$FILE?ref=$1" --jq '.sha + " " + (.content | gsub("\n"; ""))'
+            bash scripts/gh.sh api "$repo/contents/$FILE?ref=$1" --jq '.sha + " " + (.content | gsub("\n"; ""))'
           }
 
-          # main's line is the one the release PR replaced: the file on the commit it merged onto.
-          before="$(gh api "$repo/commits/$RELEASE_SHA" --jq '.parents[0].sha')"
-          main_copy="$(read_file "$before")"
-
-          # A re-run after a failure may find the branch already made. It is used as it is.
-          if out="$(gh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha 2>&1)"; then
+          # `release refs` made the branch at the release commit when the release PR merged, while
+          # GitHub still let this token make it. A re-run after a failure may find the file below
+          # already changed on it. It is used as it is; only a missing branch is made here, and
+          # scripts/release-refs.ts explains a refusal.
+          if out="$(bash scripts/gh.sh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha 2>&1)"; then
             echo "$BRANCH already exists at $out."
           elif grep -q 'HTTP 404' <<<"$out"; then
-            gh api "$repo/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$RELEASE_SHA" >/dev/null
-            echo "Created $BRANCH at $RELEASE_SHA, the release commit."
+            bun scripts/release-refs.ts create "$RELEASE_SHA" "refs/heads/$BRANCH"
           else
             echo "::error::Could not read $BRANCH: $out"
             exit 1
           fi
 
+          # main's line is always `main`: the release's own copy with that one line set
+          # (scripts/release-main-images.sh), never a copy of an earlier commit's.
           branch_copy="$(read_file "$BRANCH")"
-          if [ "${main_copy#* }" = "${branch_copy#* }" ]; then
-            echo "$FILE on $BRANCH is already main's own. Nothing to open."
+          printf '%s' "${branch_copy#* }" | base64 -d > "$RUNNER_TEMP/release-copy"
+          bash scripts/release-main-images.sh < "$RUNNER_TEMP/release-copy" > "$RUNNER_TEMP/main-copy"
+          if cmp -s "$RUNNER_TEMP/release-copy" "$RUNNER_TEMP/main-copy"; then
+            echo "$FILE on $BRANCH already runs main's images. Nothing to open."
             exit 0
           fi
-          gh api -X PUT "$repo/contents/$FILE" -f message="Run main's OpenBot images again after $VERSION" \
-            -f content="${main_copy#* }" -f branch="$BRANCH" -f sha="${branch_copy%% *}" >/dev/null
+          bash scripts/gh.sh api -X PUT "$repo/contents/$FILE" -f message="Run main's OpenBot images again after $VERSION" \
+            -f content="$(base64 -w0 < "$RUNNER_TEMP/main-copy")" -f branch="$BRANCH" -f sha="${branch_copy%% *}" >/dev/null
 
-          body="$VERSION pinned \`$FILE\` to its own version, so a checkout of $VERSION runs the OpenBot images of that release. This puts main's own line back, so main runs the images built from main again."
-          body="$body"$'\n\n'"A PR opened with GITHUB_TOKEN does not trigger CI. Push an empty commit to $BRANCH or close and reopen this PR to run the checks before merging."
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+          body="$VERSION pinned \`$FILE\` to its own version, so a checkout of $VERSION runs the OpenBot images of that release. This sets the line to \`main\` again, so main runs the images built from main."
+          bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
             --title "Run main's OpenBot images again after $VERSION" --body "$body"

@@ -120,7 +120,7 @@ export function parsePlace(
     return { section: "skills", label: "Skills", ownsWatch: false };
   }
   if (path.startsWith("/connections") || underConnections(path)) {
-    return { section: "connections", label: "Connections", ownsWatch: false };
+    return { section: "connections", label: "Apps", ownsWatch: false };
   }
   return {
     section: "other",

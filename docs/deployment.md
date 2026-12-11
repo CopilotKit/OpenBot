@@ -113,13 +113,14 @@ and the fix would not be available.
 | Variable | |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL where this role can create the `vector` extension. Not needed with `EMBEDDED_POSTGRES=on` |
-| an identity provider | `GOOGLE_OAUTH_*`, `MICROSOFT_OAUTH_*` or `OKTA_OAUTH_*`, with `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` and `INITIAL_ADMIN_EMAILS`. See the README |
+| an identity provider | `GOOGLE_OAUTH_*`, `MICROSOFT_OAUTH_*`, `OKTA_OAUTH_*` or `APPLE_OAUTH_*`, with `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` and `INITIAL_ADMIN_EMAILS`. See the README |
 | `EMBEDDED_POSTGRES` | `on` to run the database inside the container. Off by default |
 | `KEY_ENCRYPTION_KEY` | base64 32 bytes. `openssl rand -base64 32`. The example key is refused in production |
 | `INTELLIGENCE_API_URL`, `INTELLIGENCE_GATEWAY_WS_URL`, `CPK_INTELLIGENCE_API_KEY` | CopilotKit Intelligence. A free plan is available and it can be self-hosted. The older `INTELLIGENCE_API_KEY` is still read |
 | `COPILOTKIT_LICENSE_TOKEN` | optional. Managed Intelligence issues none; set it for a self-hosted Intelligence, which needs the same license on its own deployment too |
 | a model key | `OPENAI_API_KEY`, or the provider you configured |
 | `EMBEDDED_ENGINE` | `off` to run no engine in the container. On by default. See below |
+| `EMBEDDED_COMPUTER` | `off` to run no browser in the container, so the server reaches a computer elsewhere through `AGENT_COMPUTER_URL` or a supervisor. On by default |
 
 **A license, or a key Intelligence accepts, is required.** The server checks before it starts. With
 `COPILOTKIT_LICENSE_TOKEN` set, the license must be valid and current; one that is not refuses to
@@ -154,7 +155,7 @@ every Bot on the built-in agent, set `OPENBOT_DEFAULT_BOT_ENGINE=built-in`.
 
 **Authentication is required.** With no identity provider configured, the deployment refuses to start,
 because a public URL where every visitor is an administrator fails silently: it looks like it works.
-Configure Google, Microsoft or Okta, or set `OPENBOT_SINGLE_USER=true` to say you meant an open
+Configure Google, Microsoft, Okta or Apple, or set `OPENBOT_SINGLE_USER=true` to say you meant an open
 deployment. `NODE_ENV` does not affect this.
 
 That flag does not cover a public address. `OPENBOT_SINGLE_USER=true` alongside an
@@ -229,8 +230,10 @@ OpenBot alone pointed at an Intelligence that already runs. The `openbot` chart'
 (`helm show readme`) covers EKS, GKE, AKS and a plain self-hosted cluster from the same templates.
 
 **CopilotKit management, on by default on Kubernetes.** From the release after v1.1.2, both charts
-install a management agent into `openbot-system`, and a team-licensed install connects to
-CopilotKit's management service by itself. It sends a heartbeat every minute (versions, digests,
+install a management agent into `openbot-system`, and a team-licensed install asks to connect to
+CopilotKit's management service by itself. On a server that asks for approval, an admin of the
+licence's organization approves it first at CopilotKit's approval page; 1.2.16 and earlier connect
+with the licence alone. It sends a heartbeat every minute (versions, digests,
 the last migration, pod readiness, upgrade state) and upgrades nothing until you set managed
 upgrades up. `management.enabled=false` (`openbot.management.enabled=false` on the bundle) turns it
 off, and so does Disconnect on Admin → Managed updates. A single container run as above has no

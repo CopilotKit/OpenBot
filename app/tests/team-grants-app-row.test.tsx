@@ -24,7 +24,6 @@ import {
   getReplaceAppTeamGrantsMockHandler,
 } from "@/lib/api/generated/bot-grants/bot-grants.msw";
 import type { Team } from "@/lib/api/generated/model";
-import { getListTeamsMockHandler } from "@/lib/api/generated/teams/teams.msw";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { answerAppsApi } from "./apps-api";
@@ -33,6 +32,7 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { settleReactWork } from "./settle-react-work";
 import {
@@ -41,6 +41,7 @@ import {
   recordWrites,
   type SentWrite,
   team,
+  teamsApi,
 } from "./team-grants-api";
 
 /**
@@ -60,7 +61,7 @@ let writes: SentWrite[];
 let reads: string[];
 
 const server = setupServer(
-  getListTeamsMockHandler(() => ({ teams, canCreate: true, nextCursor: null })),
+  ...teamsApi(() => teams),
   getGetAppTeamGrantsMockHandler(({ params }) => ({
     teams: granted[params.appId] ?? [],
   })),
@@ -125,7 +126,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Notion's page in Admin, as an admin of this edition opens it. */
 function open(edition: "team" | "personal" = "team") {

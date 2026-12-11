@@ -1,5 +1,10 @@
-import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
+import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
+import {
+  TURN_ORIGIN_ACTIVITY,
+  turnOfOriginMessage,
+} from "@openbot/shared/turn-origin";
+import { isPlanStep } from "@/components/channels/plan-turns";
 import {
   asksThePerson,
   type TranscriptItem,
@@ -8,6 +13,13 @@ import { isPersonSentMessage } from "@/components/channels/transcript-turns";
 import { readOutcome } from "@/lib/computers/activity";
 import { sentFileOf } from "@/lib/computers/sent-file";
 import { claudeCodeCall } from "@/lib/copilot/coding-calls";
+import {
+  asText,
+  cutOffStep,
+  refusalOf,
+  toolResultFailed,
+  unofferedTool,
+} from "@/lib/plugins/tool-result";
 
 /*
  * A task's thread, read the way dots reads one: what it was asked, one "Worked for 2m" row, and
@@ -46,19 +58,32 @@ export const NO_TURN_WORK: TurnWorkFolds = { at: new Map(), inside: new Set() };
 
 /**
  * Whether a call drawn on its own is a step of the work: Claude Code's own tools, the Bot computer's
- * (but not its requests to the person, nor a file it sent them), an app's call, a subtask. Finished,
- * and asking nothing.
+ * (but not its requests to the person, nor a file it sent them), a subtask, a plan. Finished, and
+ * asking nothing.
  *
  * A FILE SENT TO THE PERSON IS PART OF THE ANSWER, NOT A STEP. Folded with the rest, the card for
  * the CSV a task made sat behind "Worked for 13s", and the thread showed only the answer's words
  * (found by the end-to-end pass). A send that did not go through is a step like any other.
+ *
+ * A CARD DRAWN FOR THE PERSON IS PART OF THE ANSWER TOO, whichever Bot called its tool. Every call
+ * the app draws as a plain line is already in a run of lines (`tools`, from `groupToolSteps`), so a
+ * call that stands alone here is one the app draws itself: a guide, a settings or Routines card, an
+ * app's access card, a chart, a picture. Only the cards that show how the work went (a command and
+ * its terminal, a file changed, a page opened on the Bot's computer, a subtask, a plan) are steps.
+ * FOUND IN DOGFOODING: asked "how do I import from ChatGPT?", General Assistant drew the guide card
+ * with the steps and "Open Import", and once it answered the card was inside the closed "OpenBot
+ * settings worked through 1 step" line, under words that said "The steps are on the card". Every app
+ * call alone used to count as a step here. Claude and ChatGPT draw an app's card in the conversation
+ * above the words that follow it, and Cursor called its MCP widgets hidden in "Worked for" a bug.
  */
 function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (item.result === undefined || asksThePerson(item.result)) return false;
   const { name, arguments: args } = item.toolCall.function;
-  if (name === SEND_FILE_TOOL && sentFileOf(readOutcome(item.result)))
+  if (isSendFileTool(name) && sentFileOf(readOutcome(item.result)))
     return false;
-  if (name.startsWith("mcp__") || name === SUBAGENT_TOOL) return true;
+  if (name === SUBAGENT_TOOL) return true;
+  // A Bot's plan is how the work went, folded with it once the answer is in.
+  if (isPlanStep(item)) return true;
   if (name.startsWith("computer_"))
     return !name.startsWith("computer_request_");
   return claudeCodeCall(name, args);
@@ -85,11 +110,44 @@ function waitsOnThePerson(
   );
 }
 
+/*
+ * A TURN NOBODY TYPED STARTS AT ITS ORIGIN LINE. Work on it sends the Bot the item as its run's
+ * instruction and keeps nothing in the person's name (David, 2026-12-08), so a task's thread opens
+ * with the app's line naming the item, then the Bot's work. The turn answered that instruction, as
+ * the server names it, and the line is written under that turn's name.
+ */
+function originTurn(item: TranscriptItem): string | null {
+  if (
+    item.kind !== "activity" ||
+    item.message.activityType !== TURN_ORIGIN_ACTIVITY
+  )
+    return null;
+  return turnOfOriginMessage(item.id) ?? item.id;
+}
+
 function isPersons(item: TranscriptItem): boolean {
   return (
     (item.kind === "text" && isPersonSentMessage(item.role, item.text)) ||
     item.kind === "attachments"
   );
+}
+
+function hasVisibleOutcome(item: TranscriptItem): boolean {
+  const steps =
+    item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
+  return steps.some(({ result, toolCall }) => {
+    if (result === undefined) return false;
+    return (
+      cutOffStep(result) ||
+      refusalOf(asText(result)) !== undefined ||
+      unofferedTool(result) ||
+      toolResultFailed(result) ||
+      // A send that sent nothing reads the same whichever of the two tools tried it.
+      ((toolCall.function.name.startsWith("computer_") ||
+        isSendFileTool(toolCall.function.name)) &&
+        readOutcome(result)?.ok === false)
+    );
+  });
 }
 
 /**
@@ -101,11 +159,17 @@ export function foldTurnWork(
   items: readonly TranscriptItem[],
   running: boolean,
   waiting: ReadonlySet<string> = new Set(),
+  scope: "task" | "conversation" = "task",
 ): TurnWorkFolds {
   const folds: TurnWorkFolds = { at: new Map(), inside: new Set() };
   // Where each turn starts: just after what the person (or the brief) said.
   const starts: { askId: string; at: number; from: number }[] = [];
   items.forEach((item, index) => {
+    const origin = originTurn(item);
+    if (origin !== null) {
+      starts.push({ askId: origin, at: index, from: index + 1 });
+      return;
+    }
     if (!isPersons(item)) return;
     const previous = starts.at(-1);
     // A caption and its files are one ask: the turn answers the text, when there is text.
@@ -125,22 +189,125 @@ export function foldTurnWork(
       if (item?.kind === "text" && item.role === "assistant") said.push(index);
     }
     // What it came back with: its last line, once the turn is over; while it runs, the newest line
-    // only when it is the newest row, since that may be the answer arriving.
+    // only when it is the newest row, since that may be the answer arriving. A conversation's turn
+    // still running has no answer yet: what the Bot says is its thinking, drawn on its line.
     const answer = inFlight
-      ? said.at(-1) === end - 1
-        ? end - 1
-        : -1
+      ? scope === "conversation"
+        ? -1
+        : said.at(-1) === end - 1
+          ? end - 1
+          : -1
       : (said.at(-1) ?? -1);
+    // A finished conversation turn with no last words of its own leaves its work in view.
+    if (scope === "conversation" && !inFlight && answer === -1) return;
     const rows: TurnWork["rows"] = [];
     for (let index = start.from; index < end; index += 1) {
       const item = items[index];
       if (!item || index === answer) continue;
+      // The plan stays in view while its turn runs: it is how the person sees how far along it is.
+      if (inFlight && isPlanStep(item)) continue;
+      // Keep existing refusal and issue notices at their original place in conversation replies.
+      if (scope === "conversation" && hasVisibleOutcome(item)) continue;
+      // A conversation's subtasks stay rows of their own while its turn runs: the person follows them.
+      if (
+        scope === "conversation" &&
+        inFlight &&
+        item.kind === "tools" &&
+        item.steps.every(
+          (step) => step.toolCall.function.name === SUBAGENT_TOOL,
+        )
+      )
+        continue;
       if (
         (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting)) ||
         (item.kind === "tool" && isWorkStep(item)) ||
-        (item.kind === "text" && item.role === "assistant")
+        (scope === "task" && item.kind === "text" && item.role === "assistant")
       )
         rows.push({ item, index });
+    }
+    /*
+     * WHAT THE BOT SAYS ON THE WAY IS PART OF ITS WORK, IN ONE GROUP WITH ITS STEPS. Its words between
+     * steps were paragraphs of their own, each splitting the steps into another line: a long job read
+     * as a wall of half-thoughts and lines. Now, once a turn has taken a step, what the Bot says on
+     * the way goes into the turn's one line with its steps, in order: while it works, the line reads
+     * its latest thought (`WorkLine`); once it has answered, the line says what it did and the answer
+     * stands under it. Words before anything left out of the line (a chart, a card, a refusal) stay
+     * beside it, in view.
+     *
+     * A TURN THAT ENDS ON STEPS HAS NO LAST WORDS TO STAND AS ITS ANSWER, SO NONE OF ITS WORDS FOLD.
+     * FOUND IN DOGFOODING: asked to total three receipts with a skill's script, a Bot wrote "Total:
+     * 22.85 (12.50 + 7.25 + 3.10)", then ran two more commands, said "I'll look for the script and
+     * run it with your amounts." and read the skill again, and the turn ended there. Its last words
+     * were taken for its answer and stood under "Worked through 9 steps"; the total was folded with
+     * the steps, as if it were a half-thought on the way. Claude Code collapses tool calls "with full
+     * text responses" and treats text hidden by a trailing tool call as a bug; ChatGPT and Cursor fold
+     * completed tool activity into "Worked for". So when a finished turn has a step after its last
+     * words, its words all stay in view, and each run of steps between them is a line of its own,
+     * where it ran.
+     */
+    if (
+      scope === "conversation" &&
+      !inFlight &&
+      rows.some((row) => row.index > answer)
+    ) {
+      let run: TurnWork["rows"] = [];
+      const close = () => {
+        const [head] = run;
+        if (head) {
+          const work: TurnWork = {
+            id: `work:${head.item.id}`,
+            askId: start.askId,
+            rows: run,
+            running: false,
+          };
+          folds.at.set(head.item.id, work);
+          for (const row of run) folds.inside.add(row.item.id);
+        }
+        run = [];
+      };
+      for (const row of rows) {
+        const previous = run.at(-1);
+        // Words between two steps end one line and start the next.
+        if (
+          previous &&
+          said.some((at) => at > previous.index && at < row.index)
+        )
+          close();
+        run.push(row);
+      }
+      close();
+      return;
+    }
+    if (scope === "conversation") {
+      // Nothing done yet but words: they stand as words until the Bot takes a step.
+      if (inFlight && rows.length === 0) return;
+      const folded = new Set(rows.map((row) => row.index));
+      for (const index of said) {
+        if (index === answer) continue;
+        let next = index + 1;
+        while (
+          next < end &&
+          items[next]?.kind === "text" &&
+          (items[next] as { role?: string }).role === "assistant"
+        )
+          next += 1;
+        const item = items[index];
+        const nextItem = items[next];
+        // The newest words of a turn still running are its thinking now, and so are words that
+        // start its subtasks, which run as rows of their own beside its line.
+        const startsSubtasks =
+          inFlight &&
+          nextItem?.kind === "tools" &&
+          nextItem.steps.every(
+            (step) => step.toolCall.function.name === SUBAGENT_TOOL,
+          );
+        if (
+          item &&
+          (folded.has(next) || (inFlight && next >= end) || startsSubtasks)
+        )
+          rows.push({ item, index });
+      }
+      rows.sort((a, b) => a.index - b.index);
     }
     const first = rows[0];
     if (!first) return;
@@ -156,6 +323,44 @@ export function foldTurnWork(
   return folds.at.size ? folds : NO_TURN_WORK;
 }
 
+/**
+ * Where a finished reply's actions (Copy) are drawn when its turn ends on a line of steps after its
+ * last words: by the id that line is drawn at, the id of the reply's last words, which `replyCopies`
+ * keys it on. A reply whose turn ends on words, or on anything but such a line, is not in it.
+ *
+ * AT THE END OF THE TURN, AS CLAUDE AND CHATGPT PUT IT. A turn that ends on steps keeps its words in
+ * view with a line for each run of steps between them (`foldTurnWork`), and the toolbar under its
+ * last words then sat mid-turn, with "Worked through 1 step" under it.
+ */
+export function actionsAfterSteps(
+  items: readonly TranscriptItem[],
+  replies: ReadonlyMap<string, string>,
+  folds: TurnWorkFolds,
+): Map<string, string> {
+  const after = new Map<string, string>();
+  if (folds.at.size === 0) return after;
+  for (const id of replies.keys()) {
+    const at = items.findIndex((item) => item.id === id);
+    if (at < 0) continue;
+    // The turn's last row: the one before the next ask, or the end.
+    let end = at + 1;
+    while (end < items.length) {
+      const item = items[end];
+      if (item && (isPersons(item) || originTurn(item) !== null)) break;
+      end += 1;
+    }
+    const last = items[end - 1];
+    if (!last || end - 1 === at || !folds.inside.has(last.id)) continue;
+    for (const [anchor, work] of folds.at)
+      if (
+        (work.rows[0]?.index ?? -1) > at &&
+        work.rows.some((row) => row.item.id === last.id)
+      )
+        after.set(anchor, id);
+  }
+  return after;
+}
+
 /** How many steps a fold holds: each tool call in it, a run of them counted call by call. */
 export function stepsIn(work: TurnWork): number {
   return work.rows.reduce(
@@ -164,7 +369,9 @@ export function stepsIn(work: TurnWork): number {
       (item.kind === "tools"
         ? item.steps.length
         : item.kind === "tool"
-          ? 1
+          ? isPlanStep(item)
+            ? 0
+            : 1
           : 0),
     0,
   );

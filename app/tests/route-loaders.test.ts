@@ -5,11 +5,15 @@ import {
   beforeEach,
   describe,
   expect,
+  jest,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient } from "@tanstack/react-query";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  agentListQueryOptions,
+  botPagesQueryOptions,
+} from "@/lib/agents/queries";
 import {
   appSetupQueryOptions,
   appsQueryOptions,
@@ -28,17 +32,21 @@ import {
   appsSettingQueryOptions,
   computerModeQueryOptions,
 } from "@/lib/enterprise/queries";
-import { managementQueryOptions } from "@/lib/management/queries";
 import {
   identityProvidersQueryOptions,
   linkedAccountsQueryOptions,
 } from "@/lib/identity/queries";
-import { memoriesQueryOptions, memorySourcesQueryOptions } from "@/lib/memory";
+import { managementQueryOptions } from "@/lib/management/queries";
+import {
+  memoryPagesQueryOptions,
+  memorySourcesQueryOptions,
+} from "@/lib/memory";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationHasOthersQueryOptions } from "@/lib/organizations/queries";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
+import { FIRST_SCREEN_WAIT_MS } from "@/lib/route-data";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { skillListQueryOptions } from "@/lib/skills/queries";
@@ -51,9 +59,9 @@ import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
 import { Route as RoutinesRoute } from "@/routes/_authed/_app/routines";
 import { Route as SkillsRoute } from "@/routes/_authed/_app/skills";
-import { Route as TeamsRoute } from "@/routes/_authed/_app/teams";
 import { Route as AdminRoute } from "@/routes/_authed/admin/index";
 import { Route as SettingsRoute } from "@/routes/_authed/settings/index";
+import { Route as TeamsRoute } from "@/routes/_authed/settings/teams";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -170,8 +178,7 @@ test("Bots loads the roster, what needs attention and whether anyone else is in 
   expect(await keysAfterLoading(BotsRoute)).toEqual(
     keysOf(
       deploymentCapabilitiesQueryOptions(),
-      agentListQueryOptions(),
-      agentListQueryOptions(true),
+      ...rosterFirstPages(),
       botAttentionQueryOptions(),
       organizationHasOthersQueryOptions("default"),
     ),
@@ -184,12 +191,25 @@ test("Bots in the personal edition does not ask who else is in the organization"
   expect(await keysAfterLoading(BotsRoute)).toEqual(
     keysOf(
       deploymentCapabilitiesQueryOptions(),
-      agentListQueryOptions(),
-      agentListQueryOptions(true),
+      ...rosterFirstPages(),
       botAttentionQueryOptions(),
     ),
   );
 });
+
+/**
+ * The first page of each of the roster's sections and of the hidden Bots, never the whole list.
+ * Yours and Shared with you are read newest first, so a Bot just made heads Yours.
+ */
+function rosterFirstPages() {
+  return [
+    botPagesQueryOptions({ group: "pinned" }),
+    botPagesQueryOptions({ group: "mine", orderBy: "newest" }),
+    botPagesQueryOptions({ group: "shared", orderBy: "newest" }),
+    botPagesQueryOptions({ group: "included" }),
+    botPagesQueryOptions({ hidden: true }),
+  ];
+}
 
 test("Routines loads the routines, goals, check-ins and Bots", async () => {
   expect(await keysAfterLoading(RoutinesRoute)).toEqual(
@@ -203,10 +223,10 @@ test("Routines loads the routines, goals, check-ins and Bots", async () => {
   );
 });
 
-test("Memory loads the memories, the Bots and the sources", async () => {
+test("Memory loads the first page of memories, the Bots and the sources", async () => {
   expect(await keysAfterLoading(MemoryRoute)).toEqual(
     keysOf(
-      memoriesQueryOptions(),
+      memoryPagesQueryOptions(),
       agentListQueryOptions(),
       memorySourcesQueryOptions(),
     ),
@@ -340,6 +360,24 @@ test("Admin under hosted sign-in leaves managed updates out", async () => {
   );
 });
 
+/**
+ * Regression: the personal edition has no company sign-in, and its server has no such route, so
+ * asking failed on every visit to Settings.
+ */
+test("Settings in the personal edition asks for no company sign-in", async () => {
+  queryClient.setQueryData(currentUserQueryOptions().queryKey, {
+    role: "admin",
+  } as never);
+  seedEdition("personal");
+  expect(await keysAfterLoading(SettingsRoute)).toEqual(
+    keysOf(
+      currentUserQueryOptions(),
+      deploymentCapabilitiesQueryOptions(),
+      instructionsQueryOptions(),
+    ),
+  );
+});
+
 /** No organization has a company sign-in of its own under hosted sign-in. */
 test("Settings under hosted sign-in asks for no company sign-in", async () => {
   queryClient.setQueryData(currentUserQueryOptions().queryKey, {
@@ -369,15 +407,42 @@ describe("a capabilities read that never answers", () => {
     }) as typeof fetch;
   });
 
+  /**
+   * On Bun's fake clock, so "hands over at the first-screen wait, not before and not after" is
+   * exact, rather than a bound on how long a loaded machine took (tests/real-clock-bounds.test.ts).
+   */
+  async function handsOverAtTheWait(route: { options: { loader?: unknown } }) {
+    jest.useFakeTimers();
+    try {
+      const settle = async () => {
+        for (let i = 0; i < 50; i += 1) await Promise.resolve();
+      };
+      // A millisecond at a time, settling between, as promises a timer starts run in real life.
+      const advance = async (ms: number) => {
+        for (let moved = 0; moved < ms; moved += 1) {
+          jest.advanceTimersByTime(1);
+          await settle();
+        }
+      };
+      let done = false;
+      void keysAfterLoading(route).then(() => {
+        done = true;
+      });
+      await settle();
+      await advance(FIRST_SCREEN_WAIT_MS - 1);
+      expect(done).toBe(false);
+      await advance(1);
+      expect(done).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  }
+
   test("Settings hands over within the first-screen wait", async () => {
-    const started = Date.now();
-    await keysAfterLoading(SettingsRoute);
-    expect(Date.now() - started).toBeLessThan(450);
+    await handsOverAtTheWait(SettingsRoute);
   });
 
   test("Admin hands over within the first-screen wait, though neither deciding read answers", async () => {
-    const started = Date.now();
-    await keysAfterLoading(AdminRoute);
-    expect(Date.now() - started).toBeLessThan(450);
+    await handsOverAtTheWait(AdminRoute);
   });
 });

@@ -1,18 +1,15 @@
+import { formatDateTime } from "@openbot/shared/time-text";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
+import { Fragment, useId, useState } from "react";
 import {
   IconChevronRight,
   IconCircleCheck,
   IconFlag,
-  IconHistory,
-  IconMessage,
   IconPlayerPause,
-  IconPlayerPlay,
   IconProgress,
   IconTarget,
-  IconWebhook,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
-import { Fragment, useId, useState } from "react";
+} from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
   PageCard,
@@ -27,6 +24,7 @@ import {
   RoutineDetailMissing,
   useDeletedHere,
 } from "@/components/routines/routine-detail-missing";
+import { MoreRuns } from "@/components/routines/routine-runs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -50,13 +48,14 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useGoalEventSources } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useDraft } from "@/lib/use-draft";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
@@ -68,12 +67,19 @@ import {
   type TriggerRecord,
   updateResponsibilityMutationOptions,
 } from "@/lib/responsibilities";
-import { describeEvent, eventIdentifier } from "@/lib/routines/events";
+import {
+  describeEvent,
+  eventIdentifier,
+  neverStartsWords,
+  subscriptionStarts,
+} from "@/lib/routines/events";
 import { goalStarts } from "@/lib/routines/merged";
 import {
   type RoutineRecord,
   routinesQueryOptions,
 } from "@/lib/routines/queries";
+import { type RunTone, runStatusWords } from "@/lib/routines/words";
+import { STOPPED_STATUS, withoutStopNote } from "@/lib/run-stop";
 import { queryClient } from "@/query-client";
 import { KIND_LABEL, Triggers } from "./triggers";
 import { useGoalRuns, useGoalTriggers } from "./use-goal-reads";
@@ -115,6 +121,8 @@ export function summaryFor(
   goal: ResponsibilityRecord,
   triggers: TriggerRecord[] | undefined,
   routines: readonly RoutineRecord[] | undefined,
+  /** The sources the server matches to subscriptions; undefined until it says, when all are named. */
+  matched?: readonly string[],
 ): string {
   const status = goalStatusOf(goal.status).label;
   // A state this app doesn't know: nothing it can say about it, or about what starts it.
@@ -122,13 +130,19 @@ export function summaryFor(
   if (goal.status === "completed") return status;
   if (goal.status === "paused")
     return `${status} · Nothing starts it until you resume it`;
+  const enabled = triggers?.filter((trigger) => trigger.enabled);
   const starts = goalStarts(
     goal,
-    triggers
-      ?.filter((trigger) => trigger.enabled)
-      .map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
+    enabled?.map((trigger) => `${KIND_LABEL[trigger.kind]} trigger`),
     routines,
     describeEvent,
+    (subscription) =>
+      !matched ||
+      subscriptionStarts(
+        subscription,
+        matched,
+        (enabled ?? []).map((trigger) => trigger.kind),
+      ),
   );
   if (starts === null) return status;
   return `${status} · ${starts === "When you ask" ? "Runs when asked" : starts}`;
@@ -225,25 +239,45 @@ export function GoalPage({
   back: LinkProps;
 }) {
   const formId = useId();
-  const [title, setTitle] = useState(goal.title);
-  const [instruction, setInstruction] = useState(goal.instruction);
-  const [successCriteria, setSuccessCriteria] = useState(goal.successCriteria);
+  // Only what the person changed is saved; what they left alone follows the goal (use-draft.ts).
+  const draft = useDraft({
+    title: goal.title,
+    instruction: goal.instruction,
+    successCriteria: goal.successCriteria,
+  });
+  const { title, instruction, successCriteria } = draft.values;
   const [criteriaMissing, setCriteriaMissing] = useState(false);
   const triggers = useGoalTriggers(goal.id);
+  const matched = useGoalEventSources();
+  // The kinds of its enabled triggers: a subscription to one of them starts it through the trigger.
+  const triggerKinds = (triggers.data ?? [])
+    .filter((trigger) => trigger.enabled)
+    .map((trigger) => trigger.kind);
   const action = useMutation(responsibilityActionMutationOptions(queryClient));
   const edit = useMutation(updateResponsibilityMutationOptions(queryClient));
   const remove = useMutation(deleteResponsibilityMutationOptions(queryClient));
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const navigate = useNavigate();
-  const changed =
-    title !== goal.title ||
-    instruction !== goal.instruction ||
-    successCriteria !== goal.successCriteria;
+  const changed = draft.changed;
   // Not known: the sentence that leaves no schedule out.
   const starters =
     routines === undefined || routines.some((routine) => routine.enabled)
       ? "schedules, events and triggers"
       : "events and triggers";
+  /*
+   * The last result is the last run's reply, kept on the goal. Kept by a server that took OpenBot's
+   * note on a stop in with the reply, it ends with the stop said again: read off by the stopped
+   * runs' own sentences, as each run's reply is under Runs.
+   */
+  const runs = useGoalRuns(goal.id);
+  const lastResult = goal.lastResult
+    ? withoutStopNote(
+        goal.lastResult,
+        (runs.data ?? [])
+          .filter((run) => run.status === STOPPED_STATUS)
+          .map((run) => run.error),
+      )
+    : goal.lastResult;
   const standing = [
     goal.progress
       ? {
@@ -253,12 +287,12 @@ export function GoalPage({
           text: goal.progress,
         }
       : null,
-    goal.lastResult
+    lastResult
       ? {
           key: "result",
           label: "Last result",
           icon: IconFlag,
-          text: goal.lastResult,
+          text: lastResult,
         }
       : null,
   ].filter((entry) => entry !== null);
@@ -266,7 +300,7 @@ export function GoalPage({
   return (
     <PageShell
       backButton={{ label: "Routines", linkProps: back }}
-      description={summaryFor(goal, triggers.data, routines)}
+      description={summaryFor(goal, triggers.data, routines, matched)}
       title={goal.title}
     >
       {/* What can be done to it now. The page title names it, so this first section has no heading. */}
@@ -275,11 +309,8 @@ export function GoalPage({
           {goal.status !== "completed" ? (
             <>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconTarget />
-                </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>Active</ItemTitle>
+                  <ItemTitle>On</ItemTitle>
                   <ItemDescription>
                     {goal.status === "active"
                       ? `Its ${starters} start it.`
@@ -287,8 +318,9 @@ export function GoalPage({
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
+                  {/* Binary and immediate: it takes effect when switched, there is no save. */}
                   <Switch
-                    aria-label="Active"
+                    aria-label="On"
                     checked={goal.status === "active"}
                     disabled={action.isPending}
                     onCheckedChange={(active) =>
@@ -319,9 +351,6 @@ export function GoalPage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconPlayerPlay />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Run now</ItemTitle>
                   <ItemDescription>
@@ -347,9 +376,6 @@ export function GoalPage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconCircleCheck />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Complete</ItemTitle>
                   <ItemDescription>
@@ -369,9 +395,6 @@ export function GoalPage({
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconMessage />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Open conversation</ItemTitle>
             </ItemContent>
@@ -410,7 +433,7 @@ export function GoalPage({
             }
             edit.mutate({
               id: goal.id,
-              patch: { title, instruction, successCriteria },
+              patch: draft.changes,
             });
           }}
         >
@@ -421,9 +444,7 @@ export function GoalPage({
                 <Button
                   disabled={!changed || edit.isPending}
                   onClick={() => {
-                    setTitle(goal.title);
-                    setInstruction(goal.instruction);
-                    setSuccessCriteria(goal.successCriteria);
+                    draft.discard();
                     setCriteriaMissing(false);
                     edit.reset();
                   }}
@@ -449,7 +470,7 @@ export function GoalPage({
                 <Input
                   id={`${formId}-title`}
                   maxLength={160}
-                  onChange={(event) => setTitle(event.target.value)}
+                  onChange={(event) => draft.set("title", event.target.value)}
                   required
                   value={title}
                 />
@@ -461,7 +482,9 @@ export function GoalPage({
                 <Textarea
                   id={`${formId}-instruction`}
                   maxLength={6000}
-                  onChange={(event) => setInstruction(event.target.value)}
+                  onChange={(event) =>
+                    draft.set("instruction", event.target.value)
+                  }
                   required
                   value={instruction}
                 />
@@ -477,7 +500,7 @@ export function GoalPage({
                   id={`${formId}-criteria`}
                   maxLength={3000}
                   onChange={(event) => {
-                    setSuccessCriteria(event.target.value);
+                    draft.set("successCriteria", event.target.value);
                     setCriteriaMissing(false);
                   }}
                   value={successCriteria}
@@ -501,13 +524,10 @@ export function GoalPage({
       {standing.length ? (
         <PageSection title="Where it stands">
           <PageRows>
-            {standing.map(({ key, label, icon: Icon, text }, index) => (
+            {standing.map(({ key, label, text }, index) => (
               <Fragment key={key}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <Icon />
-                  </ItemMedia>
                   <ItemContent className="min-w-0">
                     <ItemTitle>{label}</ItemTitle>
                     <RunMarkdown>{text}</RunMarkdown>
@@ -529,25 +549,49 @@ export function GoalPage({
       {goal.subscriptions.length > 0 ? (
         <PageSection title="Events">
           <PageRows>
-            {goal.subscriptions.map((subscription, index) => (
-              <Fragment
-                key={`${subscription.source}:${subscription.eventType}`}
-              >
-                {index > 0 ? <Separator /> : null}
-                <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconWebhook />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle>{describeEvent(subscription)}</ItemTitle>
-                    {/* The exact identifier under the words: this is where a person checks it. */}
-                    <ItemDescription className="line-clamp-none break-all">
-                      {eventIdentifier(subscription)}
-                    </ItemDescription>
-                  </ItemContent>
-                </Item>
-              </Fragment>
-            ))}
+            {goal.subscriptions.map((subscription, index) => {
+              /*
+               * Whether it starts the goal, once the server has said which sources it matches and
+               * the triggers are read: on the row as `data-starts` ("yes" or "never"), beside the
+               * subscription as `data-event` (source:eventType), the state its words follow.
+               */
+              const starts =
+                matched && triggers.data
+                  ? subscriptionStarts(subscription, matched, triggerKinds)
+                  : undefined;
+              return (
+                <Fragment
+                  key={`${subscription.source}:${subscription.eventType}`}
+                >
+                  {index > 0 ? <Separator /> : null}
+                  <Item
+                    data-event={`${subscription.source}:${subscription.eventType}`}
+                    data-starts={
+                      starts === undefined
+                        ? undefined
+                        : starts
+                          ? "yes"
+                          : "never"
+                    }
+                    size="sm"
+                  >
+                    <ItemContent>
+                      <ItemTitle>{describeEvent(subscription)}</ItemTitle>
+                      {/* The exact identifier under the words: this is where a person checks it. */}
+                      <ItemDescription className="line-clamp-none break-all">
+                        {eventIdentifier(subscription)}
+                      </ItemDescription>
+                      {/* Saved before such events were refused: said plainly, with what to do instead. */}
+                      {starts === false ? (
+                        <ItemDescription className="line-clamp-none text-destructive">
+                          {neverStartsWords(subscription)}
+                        </ItemDescription>
+                      ) : null}
+                    </ItemContent>
+                  </Item>
+                </Fragment>
+              );
+            })}
           </PageRows>
         </PageSection>
       ) : null}
@@ -601,25 +645,23 @@ export function GoalPage({
   );
 }
 
-const RUN_LABEL: Record<string, string> = {
-  queued: "Queued",
-  running: "Running",
-  waiting: "Waiting for you",
-  succeeded: "Succeeded",
-  failed: "Failed",
-  skipped: "Skipped",
+/**
+ * A goal run's title color, by what its status means (`runStatusWords`): a run OpenBot stopped is
+ * drawn as needing the person, never as a success or a failure.
+ */
+const RUN_TONE: Record<RunTone, string> = {
+  queued: "text-muted-foreground",
+  running: "text-muted-foreground",
+  success: "text-success",
+  failure: "text-destructive",
+  attention: "text-warning",
+  waiting: "text-muted-foreground",
 };
-function runStatusClass(status: string) {
-  return status === "failed"
-    ? "text-destructive"
-    : status === "succeeded"
-      ? "text-success"
-      : "text-muted-foreground";
-}
 
 /**
- * The runs, newest first, polled while the page is open so the one Run now started appears and
- * moves through its states without a reload.
+ * The runs, newest first: the newest page, read again when the server says a run started or ended,
+ * so the one Run now started appears and moves through its states without a reload. Older runs on
+ * Show more.
  */
 function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
   const runs = useGoalRuns(goalId);
@@ -644,53 +686,68 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
         </div>
       ) : runs.data.length ? (
         <PageRows>
-          {runs.data.map((run, index) => (
-            <Fragment key={run.id}>
-              {index > 0 ? <Separator /> : null}
-              <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconHistory />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle className={runStatusClass(run.status)}>
-                    {RUN_LABEL[run.status]}
-                  </ItemTitle>
-                  <ItemDescription>
-                    {new Date(run.createdAt).toLocaleString()}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <Link
-                    className="text-sm underline"
-                    params={{ channelId }}
-                    to="/channel/$channelId"
-                  >
-                    Open conversation
-                  </Link>
-                </ItemActions>
-                {run.waiting || run.error || run.replyText ? (
-                  <ItemFooter className="min-w-0 flex-col items-stretch">
-                    {run.waiting && (
-                      <p>
-                        Waiting for {run.waiting.kind}. Answer at the top of
-                        this Bot's page or in the conversation.
-                      </p>
-                    )}
-                    {run.error && (
-                      <p className="text-muted-foreground">{run.error}</p>
-                    )}
-                    {run.replyText && (
-                      <RunMarkdown>{run.replyText}</RunMarkdown>
-                    )}
-                  </ItemFooter>
-                ) : null}
-              </Item>
-            </Fragment>
-          ))}
+          {runs.data.map((run, index) => {
+            const status = runStatusWords(run.status, run.stopReason);
+            // A stopped run's reason is said once, above its reply: never again at the reply's end.
+            const reply =
+              run.replyText && run.status === STOPPED_STATUS
+                ? withoutStopNote(run.replyText, [run.error])
+                : run.replyText;
+            return (
+              <Fragment key={run.id}>
+                {index > 0 ? <Separator /> : null}
+                <Item data-run-status={run.status} size="sm">
+                  <ItemContent>
+                    {status ? (
+                      <ItemTitle className={RUN_TONE[status.tone]}>
+                        {status.text}
+                      </ItemTitle>
+                    ) : null}
+                    <ItemDescription>
+                      {formatDateTime(run.createdAt)}
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <Link
+                      className="text-sm underline"
+                      params={{ channelId }}
+                      to="/channel/$channelId"
+                    >
+                      Open conversation
+                    </Link>
+                  </ItemActions>
+                  {run.waiting || run.error || reply ? (
+                    <ItemFooter className="min-w-0 flex-col items-stretch">
+                      {run.waiting && (
+                        <p>
+                          Waiting for {run.waiting.kind}. Answer at the top of
+                          this Bot's page or in the conversation.
+                        </p>
+                      )}
+                      {run.error && (
+                        <p
+                          className="text-muted-foreground"
+                          data-slot="run-reason"
+                        >
+                          {run.error}
+                        </p>
+                      )}
+                      {reply && (
+                        <div data-slot="run-reply">
+                          <RunMarkdown>{reply}</RunMarkdown>
+                        </div>
+                      )}
+                    </ItemFooter>
+                  ) : null}
+                </Item>
+              </Fragment>
+            );
+          })}
         </PageRows>
       ) : (
         <p className="mt-4 text-muted-foreground text-sm">No runs yet.</p>
       )}
+      <MoreRuns runs={runs} />
     </PageSection>
   );
 }

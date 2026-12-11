@@ -1,7 +1,36 @@
 import { ssoClient } from "@better-auth/sso/client";
 import { createAuthClient } from "better-auth/react";
 import { withClientName } from "@/lib/client";
+import { apiUrl, embedConfig } from "@/lib/embed/config";
 import type { AuthProviderId } from "./queries";
+import { fittedReturn } from "./return-address";
+
+/**
+ * Better Auth builds its URLs from the page's origin when the module loads. Embedded, the server is
+ * somewhere else, so a page-origin `/api/` address is pointed at the configured one at call time.
+ */
+export function toApiAddress(input: Parameters<typeof fetch>[0]): typeof input {
+  if (!embedConfig()) return input;
+  const raw =
+    typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.href
+        : undefined;
+  if (raw === undefined) return input;
+  try {
+    const url = new URL(raw, window.location.origin);
+    if (
+      url.origin !== window.location.origin ||
+      !url.pathname.startsWith("/api/")
+    )
+      return input;
+    return apiUrl(url.pathname + url.search);
+  } catch {
+    // An opaque page origin ("null": a sandboxed frame, file:) cannot resolve a relative address.
+    return raw.startsWith("/api/") ? apiUrl(raw) : input;
+  }
+}
 
 export const authClient = createAuthClient({
   plugins: [ssoClient()],
@@ -9,13 +38,18 @@ export const authClient = createAuthClient({
     // The page's fetch at the time of each call, as every other request in the app uses it, rather
     // than the one there was when this module loaded. Naming this app, as every request does.
     customFetchImpl: (input, init) =>
-      fetch(input, { ...init, headers: withClientName(init?.headers) }),
+      fetch(toApiAddress(input), {
+        ...init,
+        headers: withClientName(init?.headers),
+        credentials: "include",
+      }),
   },
 });
 
 /** What each provider is called on the button, since none of them are called by their id. */
 const PROVIDER_NAMES: Record<AuthProviderId, string> = {
   google: "Google",
+  apple: "Apple",
   microsoft: "Microsoft",
   okta: "Okta",
 };
@@ -30,7 +64,7 @@ type SocialResult = { error?: { message?: string } | null };
 /**
  * Start sign-in with one provider.
  *
- * One call for all three, including Okta. Okta is served by the generic OAuth plugin rather than as
+ * One call for every provider, including Okta. Okta is served by the generic OAuth plugin rather than as
  * a named provider, but the plugin registers under a provider id like any other, so the browser does
  * not need to know which kind it is asking for. Keeping that distinction on the server is the point:
  * a deployment can gain a provider without the app being rebuilt.
@@ -82,7 +116,7 @@ export async function linkCompanyAccount(
         signIn: { sso: (i: unknown) => Promise<SocialResult> };
       }
     ).signIn.sso(input),
-  callbackURL: string = window.location.href,
+  callbackURL: string = fittedReturn(window.location.href),
 ) {
   const result = await start({ providerId, callbackURL });
   if (result.error)

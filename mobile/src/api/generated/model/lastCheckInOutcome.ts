@@ -3,7 +3,7 @@
  */
 
 /**
- * quiet found nothing; raised opened at least one item; skipped never looked.
+ * quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).
  */
 export type LastCheckInOutcome =
   (typeof LastCheckInOutcome)[keyof typeof LastCheckInOutcome];

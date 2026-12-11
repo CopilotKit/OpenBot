@@ -17,6 +17,7 @@ import type {
   IdempotencyConflictResponse,
   InvalidRequestResponse,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -88,6 +89,7 @@ export const getCancelFollowUpMutationOptions = <
     | ForbiddenResponse
     | FollowUpNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -142,6 +144,7 @@ export type CancelFollowUpMutationError =
   | ForbiddenResponse
   | FollowUpNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CancelFollowUpMutationVariables = {
@@ -161,6 +164,7 @@ export const useCancelFollowUp = <
     | ForbiddenResponse
     | FollowUpNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

@@ -10,7 +10,8 @@ search's text, `mcp__routines__create_routine`. That is no tool it was given; up
 
 Real adapter, real AG-UI and SDK message types, and a controlled SDK process boundary: the fake
 client calls a tool it holds by its SDK name and, holding none by that name, calls the name the search
-gave, as Claude did. It runs the configured PostToolUse hooks, as the CLI does.
+gave, as Claude did. It runs the configured PostToolUse hooks, as the CLI does, and lists the `ag_ui`
+server's tools again when the server is turned off and on, as the CLI does.
 """
 
 import asyncio
@@ -154,6 +155,11 @@ def sdk(monkeypatch):
         async def set_model(self, model=None):
             pass
 
+        async def toggle_mcp_server(self, server_name, enabled):
+            # Turned on again, Claude Code connects to the server anew and holds what it lists now.
+            if enabled and server_name == "ag_ui":
+                self.held = await listed_tools(self.options)
+
         async def query(self, prompt, session_id):
             self.input = [message async for message in prompt]
             self.session = session_id
@@ -259,12 +265,11 @@ def test_the_step_after_a_search_holds_and_calls_the_found_tool(sdk):
                 "the found tool must be called by the name the server offered it under"
             )
             assert second[-1].type == "RUN_FINISHED"
-            assert f"mcp__ag_ui__{FOUND}" in sdk[-1].held
-            # The first query, which never held it, is stopped rather than resumed, and the new
-            # one answers from the search's real result.
-            assert len(sdk) == 2
-            assert sdk[0].interrupted
-            assert SEARCH_ANSWER.splitlines()[0] in json.dumps(sdk[1].input)
+            # The query the first step started now holds it, and carries on: it is not stopped
+            # and replaced by one replaying the thread (see test_query_kept_across_steps.py).
+            assert f"mcp__ag_ui__{FOUND}" in sdk[0].held
+            assert len(sdk) == 1
+            assert not sdk[0].interrupted
         finally:
             await adapter.shutdown()
 

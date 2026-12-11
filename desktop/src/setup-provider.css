@@ -30,11 +30,12 @@ main
   overflow-wrap: anywhere;
 }
 
-/* Read the catalogue from the top; the selected provider's form uses safe centering. */
-main
-  > .rail
-  + .sheet.setup-layout.provider-layout
-  > .setup-body:has(> fieldset.picker.providers) {
+/*
+ * Read from the top: the catalogue, and the chosen provider's panel under its tab row. Centred, the
+ * panel's tab row moved each time the panel's height changed, between its tabs, as a key was
+ * typed, and when a sign-in waited or failed under it.
+ */
+main > .rail + .sheet.setup-layout.provider-layout > .setup-body {
   justify-content: flex-start;
 }
 

@@ -203,7 +203,7 @@ test("a Shared app with no team account: Request access, not a sentence", async 
   );
   const drawn = await card(view);
   expect(drawn.textContent).toContain(
-    "Your organisation's Gmail account isn't connected yet.",
+    "Your organization's Gmail account isn't connected yet.",
   );
   expect(
     view.getByRole("button", { name: "Request access to Gmail" }),
@@ -274,7 +274,7 @@ test("a team account the vendor lost: says an admin has to reconnect it, with no
   const view = mount(<AppAccessCard prompt={prompt({ reason: "shared" })} />);
   const drawn = await card(view);
   expect(drawn.textContent).toContain(
-    "Your organisation's Gmail account needs reconnecting. Only an admin can reconnect it.",
+    "Your organization's Gmail account needs reconnecting. Only an admin can reconnect it.",
   );
   expect(view.queryByRole("button")).toBeNull();
 });
@@ -456,6 +456,9 @@ describe("apps open", () => {
     // His account is connected: nothing of his own to connect.
     expect(view.queryByRole("button", { name: "Connect Gmail" })).toBeNull();
     fireEvent.click(ask);
+    fireEvent.click(
+      await view.findByRole("button", { name: "Send request for Gmail" }),
+    );
     await waitFor(() =>
       expect(
         sent.find(

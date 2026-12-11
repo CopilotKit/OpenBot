@@ -2,8 +2,9 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
@@ -13,7 +14,7 @@ import { settleReactWork } from "./settle-react-work";
  * An app's tool that OpenBot asks about is decided in the conversation, where the person is.
  *
  * An app's tool runs on the server, and the server stops the turn and opens a request for the
- * person (`HeadlessToolSuspension`, server/src/approvals/service.ts). The conversation drew that
+ * person (`HeadlessToolSuspension`, the server). The conversation drew that
  * call as a line still running, with no card, so the only place to answer was the Bots page. A
  * browser step's card was drawn in the conversation all along.
  */
@@ -134,7 +135,7 @@ test("an app's call OpenBot asks about draws its card in the conversation", asyn
   for (const name of [
     "Allow once",
     "Allow for this conversation",
-    "Always allow here",
+    APPROVAL_CHOICES.allow_always.label,
     "Deny",
   ])
     expect(card.getByRole("radio", { name })).toBeTruthy();
@@ -175,11 +176,15 @@ test("a send the admin set to ask every time offers Allow once and Deny only", a
   expect(
     card.queryByRole("radio", { name: "Allow for this conversation" }),
   ).toBeNull();
-  expect(card.queryByRole("radio", { name: "Always allow here" })).toBeNull();
+  expect(
+    card.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
+  ).toBeNull();
 });
 
-test("with nothing waiting, the call is the line it always was", async () => {
+test("with nothing waiting, the call is its app's line, as any step on an app is", async () => {
   const view = draw();
+  // Not yet answered, in a turn no longer running: its app's line, which opens to "Create event".
+  fireEvent.click(await view.findByText(/Google ?Calendar/));
   expect(await view.findByText("Create event")).toBeTruthy();
   expect(
     view.queryByRole("region", { name: "Waiting for your approval" }),

@@ -1,12 +1,25 @@
-# The OpenBot management agent: one small process and kubectl, run unprivileged.
+# The OpenBot management agent: one small process, run unprivileged. It talks to the Kubernetes API
+# with its own in-process client and its ServiceAccount; the image carries no kubectl.
 #
 # Built from the repository root: docker build --file management-agent/Dockerfile .
 #
 # The agent is bundled into one file in the first stage, so the image carries no node_modules.
-# kubectl is the official binary, checked against its published SHA-256.
+#
+# The image also carries the official Helm binary, for one thing only: the agent's own upgrade Job
+# (management-agent/src/self-upgrade.ts) runs `helm upgrade` on the agent's release with it, under
+# its own ServiceAccount. The agent process never runs it. Pinned to a release and its published
+# SHA-256 (https://github.com/helm/helm/releases/tag/v4.3.2), checked by the build.
+ARG TARGETARCH=amd64
 
-# oven/bun:1.4.3-slim, pinned.
-FROM oven/bun@sha256:14a223fa35747ec728bce300ef85888bc5f7958164d15bbba6a54b22b52a3288 AS build
+FROM scratch AS helm-amd64
+ADD --checksum=sha256:d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983 \
+    https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz /helm.tar.gz
+FROM scratch AS helm-arm64
+ADD --checksum=sha256:df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0 \
+    https://get.helm.sh/helm-v4.3.2-linux-arm64.tar.gz /helm.tar.gz
+FROM helm-${TARGETARCH} AS helm
+
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS build
 WORKDIR /src
 COPY package.json bun.lock ./
 COPY app/package.json app/package.json
@@ -22,29 +35,18 @@ ARG AGENT_VERSION=0.1.0
 RUN bun build management-agent/src/main.ts --target bun \
       --define "process.env.OPENBOT_AGENT_VERSION=\"${AGENT_VERSION}\"" \
       --outfile /out/agent.js
-
-FROM oven/bun@sha256:14a223fa35747ec728bce300ef85888bc5f7958164d15bbba6a54b22b52a3288 AS kubectl
 ARG TARGETARCH
-ARG KUBECTL_VERSION=v1.37.2
-ARG KUBECTL_SHA256_AMD64=c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4
-ARG KUBECTL_SHA256_ARM64=fcc16f63186659d9722014b7e02d5fdd2d4e669cb8c0ab66365d7d3b8ba03509
-ADD https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl /kubectl
-RUN set -eu; \
-    case "${TARGETARCH}" in \
-      amd64) expected="${KUBECTL_SHA256_AMD64}" ;; \
-      arm64) expected="${KUBECTL_SHA256_ARM64}" ;; \
-      *) echo "unsupported architecture ${TARGETARCH}"; exit 1 ;; \
-    esac; \
-    echo "${expected}  /kubectl" | sha256sum -c -; \
-    chmod 0755 /kubectl
+COPY --from=helm /helm.tar.gz /tmp/helm.tar.gz
+RUN tar -xzf /tmp/helm.tar.gz -C /tmp "linux-${TARGETARCH}/helm" \
+    && mv "/tmp/linux-${TARGETARCH}/helm" /out/helm
 
-FROM oven/bun@sha256:14a223fa35747ec728bce300ef85888bc5f7958164d15bbba6a54b22b52a3288
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
 # The repository this image is built from, as every published OpenBot image names it.
 LABEL org.opencontainers.image.source="https://github.com/CopilotKit/OpenBot"
-COPY --from=kubectl /kubectl /usr/local/bin/kubectl
 COPY --from=build /out/agent.js /app/agent.js
-# Not root, and no shell needed at run time.
-# kubectl keeps its discovery cache under $HOME; /tmp is the writable volume.
+COPY --from=build /out/helm /usr/local/bin/helm
+# Not root, and no shell needed at run time. /tmp is the writable volume; with no kubeconfig under
+# $HOME the client uses the pod's ServiceAccount.
 ENV HOME=/tmp
 USER 65532:65532
 WORKDIR /tmp

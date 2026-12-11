@@ -1,20 +1,17 @@
+import { formatDate } from "@openbot/shared/time-text";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment, useState } from "react";
+import { HarnessMark } from "@/components/agents/harness-mark";
 import {
-  IconBrain,
   IconBuilding,
   IconChartBar,
   IconChevronRight,
   IconCloud,
   IconCube,
-  IconKey,
   IconSearch,
-  IconShieldLock,
   IconSparkles,
-  IconUsers,
-} from "@tabler/icons-react";
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
-import { HarnessMark } from "@/components/agents/harness-mark";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -47,6 +44,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { describeConnection } from "@/lib/ai-connection/describe";
@@ -99,7 +97,7 @@ const SOURCE_VENDORS: Partial<Record<ModelSource, string>> = {
   openai: "openai",
   anthropic: "anthropic",
   google: "google",
-  xai: "xai",
+  // xAI's models have no mark: SpaceXSI gives none for this use (shared/ai-provider-brands.ts).
   chatgpt: "openai",
   claude: "claude",
 };
@@ -414,9 +412,6 @@ export function ModelChoiceSection() {
       ) : (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconBrain />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {open
@@ -473,9 +468,6 @@ function OwnModelsChoice({
       ) : (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconUsers />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {allowed
@@ -527,15 +519,13 @@ export function ModelAllowlistSection() {
       }
       title="Allowed models"
     >
-      {({ data, setSetting, saving }) => {
+      {({ data, setSetting, savingSetting }) => {
         const { modelAllowlist } = data.settings;
+        const saving = savingSetting("modelAllowlist");
         return (
           <>
             <PageRows>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconShieldLock />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Only allowed models</ItemTitle>
                   <ItemDescription>
@@ -567,9 +557,6 @@ export function ModelAllowlistSection() {
                 render={<button onClick={() => setOpen(true)} type="button" />}
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconKey />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Allowed models</ItemTitle>
                   <ItemDescription>
@@ -620,9 +607,6 @@ function TeamsWithOwnModelsRow() {
     <>
       <Separator />
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconUsers />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Teams with their own list</ItemTitle>
           <ItemDescription className="line-clamp-none">
@@ -744,7 +728,7 @@ export function AllowedModelsDialog({
          */}
         {/* Nothing listed and nothing added yet: nothing to search. */}
         {listsModels || selected.length > 0 ? (
-          <Input
+          <SearchInput
             aria-label="Search models"
             className="mt-4 shrink-0"
             onChange={(event) => setSearch(event.target.value)}
@@ -772,7 +756,11 @@ export function AllowedModelsDialog({
             // With nothing listed and nothing searched for, the note above says why. A listing that
             // is still on its way, or couldn't be read, is no answer to a search either.
             (listsModels ? available.data !== undefined : needle) ? (
-              <PageEmpty icon={IconSearch} title="No matches" />
+              <PageEmpty icon={IconSearch} title="No matches">
+                {needle
+                  ? `No model matches "${search.trim()}". Clear the search to see them all.`
+                  : null}
+              </PageEmpty>
             ) : null
           ) : (
             <div className="flex flex-col gap-px">
@@ -800,7 +788,7 @@ export function AllowedModelsDialog({
                      * listing doesn't have is titled by its full name, which is all it has.
                      */}
                     {modelFacts(model.name === defaultName, model.model) ? (
-                      <ItemDescription className="text-xs">
+                      <ItemDescription>
                         {modelFacts(model.name === defaultName, model.model)}
                       </ItemDescription>
                     ) : null}
@@ -945,9 +933,6 @@ export function ModelUsageSection({ team }: { team: boolean }) {
             <div key={`${row.model}-${row.source}`}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconChartBar />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{usageModelName(row.model, nameOf)}</ItemTitle>
                   <ItemDescription>
@@ -959,7 +944,7 @@ export function ModelUsageSection({ team }: { team: boolean }) {
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-sm">
-                    {new Date(row.lastUsedAt).toLocaleDateString()}
+                    {formatDate(row.lastUsedAt)}
                   </span>
                 </ItemActions>
               </Item>

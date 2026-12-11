@@ -20,11 +20,9 @@ type Fixed = "restart-needed" | "done" | "declined";
 
 /** How long the line saying Windows will ask stays on screen before its prompt covers it. */
 export const BEFORE_PROMPT_MS = 2500;
-/** How long after a declined prompt OpenBot asks again by itself. */
-export const ASK_AGAIN_MS = 15_000;
 
 const DECLINED =
-  "OpenBot needs Windows' permission to turn on a feature it needs. It asks again in a moment, or choose Try again.";
+  "OpenBot needs Windows' permission to turn on a feature it needs. Choose Try again when you're ready.";
 
 /*
  * Windows Subsystem for Linux is named here because it is the Windows feature the person turns on:
@@ -106,8 +104,9 @@ export function commandsIn(instruction: string): string[] {
  * No button first: the screen says what Windows will ask and why, leaves it a moment to be read,
  * and OpenBot runs the commands behind Windows's own administrator prompt by itself, then hands
  * over to the restart. An install step informs the person and moves forward (the product's call
- * for 1.0.1). A prompt the person says no to is said plainly and asked again by itself, with Try
- * again for now; only a failure asks for Try again alone. The commands are still here, for somebody
+ * for 1.0.1). A prompt the person says no to is their answer: said plainly, with Try again, and
+ * asked again only when they choose it (1.2.7 asked again every 15 s, forever). A failure also
+ * offers Try again. The commands are still here, for somebody
  * who would rather run them, or whose machine will not let OpenBot. They come from the native
  * side's instruction, which is what its tests hold to, in a block that copies whole, because nobody
  * should have to retype `dism.exe /online /enable-feature …` from a sentence.
@@ -121,7 +120,6 @@ export function WindowsBlocker({
   onRestartNeeded,
   onCleared = () => window.location.reload(),
   beforePromptMs = BEFORE_PROMPT_MS,
-  askAgainMs = ASK_AGAIN_MS,
 }: {
   blocker: Blocker;
   /** The native instruction; only the commands in it are shown. */
@@ -131,7 +129,6 @@ export function WindowsBlocker({
   /** The fix ran and nothing else is needed: check the machine again. */
   onCleared?: () => void;
   beforePromptMs?: number;
-  askAgainMs?: number;
 }) {
   const screen = SCREENS[blocker];
   const commands = commandsIn(instruction);
@@ -152,11 +149,9 @@ export function WindowsBlocker({
     try {
       const fixed = await invoke<Fixed>("windows_fix", { blocker });
       if (fixed === "restart-needed") onRestartNeeded();
-      else if (fixed === "declined") {
-        // Said plainly, and asked again by itself after a while.
-        setDeclined(true);
-        timer.current = setTimeout(() => void fix(), askAgainMs);
-      } else onCleared();
+      // Said plainly, and asked again only on Try again.
+      else if (fixed === "declined") setDeclined(true);
+      else onCleared();
     } catch (error) {
       setFailure(asProblem(error));
     } finally {

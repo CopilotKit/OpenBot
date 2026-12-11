@@ -18,6 +18,8 @@ name: Desktop upgrade
 # engine; Windows and macOS runners have none that runs Linux containers.
 on:
   pull_request:
+    # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "desktop/src-tauri/**"
       - "desktop/scripts/upgrade-legs.ts"
@@ -34,7 +36,9 @@ permissions:
 
 concurrency:
   group: desktop-upgrade-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
+  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event.action != 'ready_for_review' }}
 
 jobs:
   # The window of releases, for the nightly and on-demand runs. A pull request has a single leg, the
@@ -42,7 +46,7 @@ jobs:
   legs:
     name: releases to upgrade from
     if: github.event_name != 'pull_request'
-    runs-on: openbot-ubuntu-16core
+    runs-on: depot-ubuntu-24.04-16
     timeout-minutes: 5
     outputs:
       releases: ${{ steps.legs.outputs.releases }}
@@ -52,25 +56,72 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - id: legs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+          bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
           releases="$(bun desktop/scripts/upgrade-legs.ts window --releases "$RUNNER_TEMP/releases.json")"
           echo "Upgrading from (window): $releases"
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
 
+  # Whether the pull request is a draft now, not when the run's event fired (scripts/ci-changes.ts,
+  # liveDraft): marking it ready while this run is on keeps the run, which then upgrades
+  # (scripts/workflow-live-draft.test.ts). A standard runner, a few seconds, pull requests only.
+  draft:
+    name: still a draft
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 5 # usually under half a minute
+    permissions:
+      contents: read
+      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
+      actions: write
+      # To read whether the pull request is still a draft (scripts/ci-changes.ts, liveDraft).
+      pull-requests: read
+    outputs:
+      draft: ${{ steps.draft.outputs.draft }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A run that starts after the pull request's head already failed elsewhere stops here
+      # (.github/actions/stop-on-failure).
+      - uses: $/.github/actions/stop-on-failure
+        with:
+          at: start
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/ci-changes.ts draft
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
+
   upgrade:
     name: upgrade from ${{ matrix.release }}
-    needs: legs
-    # `legs` is skipped on a pull request, so this runs unless the run was cancelled.
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.legs.result == 'success' && needs.legs.outputs.releases != '[]')) }}
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
-    timeout-minutes: 60
+    needs: [legs, draft]
+    # `legs` is skipped on a pull request and `draft` on any other run, so this runs unless the run
+    # was cancelled.
+    permissions:
+      contents: read
+      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
+      actions: write
+    if: ${{ !cancelled() && needs.draft.outputs.draft != 'true' && (github.event_name == 'pull_request' || (needs.legs.result == 'success' && needs.legs.outputs.releases != '[]')) }}
+    # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
+    # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
+    runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
+    timeout-minutes: 30 # usually about 3 minutes (.github/ci-budgets.json holds every job to 30)
     strategy:
+      # A pull request holds at most 16 of the 16-core pool at once (scripts/runner-class.test.ts).
+      max-parallel: ${{ github.event_name == 'pull_request' && 16 || 256 }}
       fail-fast: false
       matrix:
         release: ${{ fromJSON(github.event_name == 'pull_request' && '["previous"]' || needs.legs.outputs.releases) }}
@@ -82,10 +133,15 @@ jobs:
         with:
           ref: ${{ env.COMMIT }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: matrix.release == 'previous'
+      # A run that starts after the pull request's head already failed elsewhere stops here
+      # (.github/actions/stop-on-failure).
+      - uses: $/.github/actions/stop-on-failure
         with:
-          bun-version: 1.4.3
+          at: start
+      # Every leg: finding the previous release, and reading the images it upgrades to.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
       # On a pull request, the newest published release at or below this tree's version; none when
       # nothing has been published below it, and then there is nothing to upgrade from.
       - id: from
@@ -96,15 +152,24 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RELEASE" = previous ]; then
-            gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+            bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
             RELEASE="$(bun desktop/scripts/upgrade-legs.ts previous --releases "$RUNNER_TEMP/releases.json" | jq -r '.[0] // empty')"
           fi
           echo "Upgrading from: ${RELEASE:-no earlier release, nothing to upgrade}"
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
+      # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
+      - name: Rust stable
         if: steps.from.outputs.release != ''
-        with:
-          toolchain: stable
+        shell: bash
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: "1"
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.from.outputs.release != ''
         with:
@@ -115,17 +180,22 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       # This tree's release as an internal build pins it: the server, computer and supervisor images
-      # at the tag backend-images.env names, each by its digest, under the commit's own version.
+      # at the tag backend-images.env names, each by its digest, under the commit's own version, read
+      # the way Publish release pins them (scripts/release-images.ts). A release's own pull request
+      # is open while its images are being published, so there it waits for them (20 minutes, under
+      # the job's 30), and Release freeze runs it again once if they came later
+      # (scripts/release-freeze.ts): it never goes red on images that are on their way.
       - name: This tree's image list
         if: steps.from.outputs.release != ''
+        env:
+          WAIT: ${{ startsWith(github.head_ref, 'release/publish/') && 1200 || 0 }}
         run: |
           set -euo pipefail
           tag="$(sed -n 's/^OPENBOT_BACKEND_TAG=//p' backend-images.env | tail -1)"
-          openbot="$(docker buildx imagetools inspect "ghcr.io/copilotkit/openbot:$tag" --format '{{.Manifest.Digest}}')"
-          supervisor="$(docker buildx imagetools inspect "ghcr.io/copilotkit/openbot-supervisor:$tag" --format '{{.Manifest.Digest}}')"
+          pinned="$(bun scripts/release-images.ts pin "$tag" --wait "$WAIT")"
           jq -n --arg version "internal-${COMMIT::12}" \
-            --arg openbot "ghcr.io/copilotkit/openbot@$openbot" \
-            --arg supervisor "ghcr.io/copilotkit/openbot-supervisor@$supervisor" \
+            --arg openbot "$(jq -r .openbot <<<"$pinned")" \
+            --arg supervisor "$(jq -r .supervisor <<<"$pinned")" \
             '{version: $version, images: {openbot: {reference: $openbot}, server: {reference: $openbot}, "agent-computer": {reference: $openbot}, supervisor: {reference: $supervisor}}}' \
             > "$RUNNER_TEMP/container-images.json"
           cat "$RUNNER_TEMP/container-images.json"
@@ -139,3 +209,10 @@ jobs:
           set -euo pipefail
           export OPENBOT_UPGRADE_TO_IMAGES="$RUNNER_TEMP/container-images.json"
           cargo test --locked --lib upgrade::real_release -- --ignored --test-threads=1 --nocapture
+      # On a failure of its own, stops the pull request's checks at once
+      # (.github/actions/stop-on-failure). It runs after `legs` did not succeed too (off a pull
+      # request), and failure() counts that: no failure of this head's.
+      - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4

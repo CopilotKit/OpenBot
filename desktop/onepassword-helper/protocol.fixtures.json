@@ -1,0 +1,162 @@
+{
+  "about": "The wire contract between OpenBot Desktop and its 1Password helper (protocol.go). Each case is one request line and the exact answer line the helper writes for it. The Go tests (protocol_test.go) and the Rust tests (src-tauri/src/onepassword/helper.rs) both read this file, so the two sides cannot drift. \"fake\" describes what the Go tests' fake 1Password returns for that case; an error text is matched as the SDK's message would be. The Rust side ignores it. Cases run in order in one helper process, so the account named first is the process's account.",
+  "protocol": 1,
+  "cases": [
+    {
+      "name": "hello",
+      "request": "{\"op\":\"hello\"}",
+      "answer": "{\"ok\":{\"protocol\":1,\"sdk\":\"onepassword-sdk-go v0.4.1\"}}"
+    },
+    {
+      "name": "list returns Login items with exactly five fields",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": {
+        "items": [
+          {
+            "vaultId": "v1",
+            "itemId": "i1",
+            "title": "GitHub",
+            "category": "Login",
+            "websites": ["https://github.com"]
+          },
+          {
+            "vaultId": "v1",
+            "itemId": "i2",
+            "title": "Bank card",
+            "category": "CreditCard",
+            "websites": []
+          },
+          {
+            "vaultId": "v2",
+            "itemId": "i3",
+            "title": "Router",
+            "category": "Login",
+            "websites": []
+          }
+        ]
+      },
+      "answer": "{\"ok\":{\"items\":[{\"vaultId\":\"v1\",\"itemId\":\"i1\",\"title\":\"GitHub\",\"category\":\"Login\",\"websites\":[\"https://github.com\"]},{\"vaultId\":\"v2\",\"itemId\":\"i3\",\"title\":\"Router\",\"category\":\"Login\",\"websites\":[]}]}}"
+    },
+    {
+      "name": "list with no Login items",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": { "items": [] },
+      "answer": "{\"ok\":{\"items\":[]}}"
+    },
+    {
+      "name": "resolve with a username",
+      "request": "{\"op\":\"resolve\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "fake": {
+        "login": { "username": "octocat", "password": "correct horse" }
+      },
+      "answer": "{\"ok\":{\"username\":\"octocat\",\"password\":\"correct horse\"}}"
+    },
+    {
+      "name": "resolve without a username",
+      "request": "{\"op\":\"resolve\",\"account\":\"My Family\",\"vaultId\":\"v2\",\"itemId\":\"i3\"}",
+      "fake": { "login": { "username": null, "password": "admin" } },
+      "answer": "{\"ok\":{\"username\":null,\"password\":\"admin\"}}"
+    },
+    {
+      "name": "not_enabled",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": {
+        "error": "error initializing client: desktop app connection channel is closed. Make sure Settings > Developer > Integrate with other apps is enabled, or contact 1Password support"
+      },
+      "answer": "{\"error\":{\"kind\":\"not_enabled\"}}"
+    },
+    {
+      "name": "locked",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": { "error": "1Password is locked hunter2" },
+      "answer": "{\"error\":{\"kind\":\"locked\"}}"
+    },
+    {
+      "name": "denied",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": { "error": "the user denied the authorization request hunter2" },
+      "answer": "{\"error\":{\"kind\":\"denied\"}}"
+    },
+    {
+      "name": "not_found",
+      "request": "{\"op\":\"resolve\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"gone\"}",
+      "fake": { "error": "item not found hunter2" },
+      "answer": "{\"error\":{\"kind\":\"not_found\"}}"
+    },
+    {
+      "name": "refused",
+      "request": "{\"op\":\"resolve\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "fake": {
+        "error": "something 1Password said that no table row knows hunter2"
+      },
+      "answer": "{\"error\":{\"kind\":\"refused\"}}"
+    },
+    {
+      "name": "denied: item access refused (captured from 1Password 2026-11-30, macOS, SDK v0.4.1)",
+      "request": "{\"op\":\"resolve\",\"account\":\"My Family\",\"vaultId\":\"v1\",\"itemId\":\"i1\"}",
+      "fake": {
+        "error": "you do not have the right permissions to perform this action: performing an item operation"
+      },
+      "answer": "{\"error\":{\"kind\":\"denied\"}}"
+    },
+    {
+      "name": "not_found: account not found (captured from 1Password 2026-11-30, macOS, SDK v0.4.1)",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": {
+        "error": "error initializing client: An error occurred when processing SDK request: Error { msg: Account not found, inner: None }"
+      },
+      "answer": "{\"error\":{\"kind\":\"not_found\"}}"
+    },
+    {
+      "name": "unreachable",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": {
+        "error": "connection was unexpectedly dropped by the desktop app. Make sure the desktop app is running and Settings > Developer > Integrate with other apps is enabled, or contact 1Password support"
+      },
+      "answer": "{\"error\":{\"kind\":\"unreachable\"}}"
+    },
+    {
+      "name": "unreachable when 1Password's library is not installed",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": { "library": "missing" },
+      "answer": "{\"error\":{\"kind\":\"unreachable\"}}"
+    },
+    {
+      "name": "untrusted_library",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": { "library": "untrusted" },
+      "answer": "{\"error\":{\"kind\":\"untrusted_library\"}}"
+    },
+    {
+      "name": "bad_request for an unknown op",
+      "request": "{\"op\":\"accounts\"}",
+      "answer": "{\"error\":{\"kind\":\"bad_request\"}}"
+    },
+    {
+      "name": "bad_request for a line that is not JSON",
+      "request": "{\"op\":\"hello\"",
+      "answer": "{\"error\":{\"kind\":\"bad_request\"}}"
+    },
+    {
+      "name": "bad_request for a missing account",
+      "request": "{\"op\":\"list\"}",
+      "answer": "{\"error\":{\"kind\":\"bad_request\"}}"
+    },
+    {
+      "name": "bad_request for resolve without an item",
+      "request": "{\"op\":\"resolve\",\"account\":\"My Family\",\"vaultId\":\"v1\"}",
+      "answer": "{\"error\":{\"kind\":\"bad_request\"}}"
+    },
+    {
+      "name": "bad_request for a second account in the same process",
+      "request": "{\"op\":\"list\",\"account\":\"Work\"}",
+      "answer": "{\"error\":{\"kind\":\"bad_request\"}}"
+    },
+    {
+      "name": "the first account still works after a second was refused",
+      "request": "{\"op\":\"list\",\"account\":\"My Family\"}",
+      "fake": { "items": [] },
+      "answer": "{\"ok\":{\"items\":[]}}"
+    }
+  ]
+}

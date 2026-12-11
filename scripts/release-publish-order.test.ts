@@ -2,10 +2,12 @@
  * The order publish-release.yml does things in, which is what decides how long a release takes and
  * what it guarantees on the way:
  *
- * - the full CI suite runs on the release commit unless `gate` found it is only the release files on
- *   a commit main's CI passed, and nothing is built or tagged unless one or the other passed;
- * - the signing runs are started as soon as the release they attach to exists, not after a desktop
- *   build of the publish workflow's own;
+ * - the full CI suite runs on the release commit unless `gate` found a tree CI passed that differs
+ *   from it only in the release files and tests, and then only those run; nothing is built or
+ *   tagged unless one or the other passed;
+ * - a stable release's installers, signed at the cut, are attached as soon as the release exists;
+ *   otherwise the signing runs are started then, not after a desktop build of the publish
+ *   workflow's own;
  * - a stable release builds no installers of its own, since the signing runs' builds are the only
  *   ones it ever carries; a candidate or beta still gets its ad-hoc and unsigned ones, beside the
  *   release rather than before it.
@@ -52,12 +54,24 @@ const expression = (body: string) => `\${{ ${body} }}`;
 /** A job's condition, with its whitespace collapsed, for comparing conditions. */
 const condition = (name: string) => (job(name).if ?? "").replace(/\s+/g, " ");
 
-test("the gate decides with release-ci-gate.ts, and re-runs the checks that read the release files when it skips the suite", () => {
+const RELEASE_FILE_CHECKS =
+  "steps.decide.outputs.mode == 'release-files' || steps.decide.outputs.mode == 'tests'";
+
+test("the gate decides with release-ci-gate.ts, and runs only what no passing run checked", () => {
   const gate = job("gate");
   expect(needs("gate")).toEqual(["metadata", "verify"]);
-  expect(gate.outputs?.full_checks).toBe(
-    expression("steps.decide.outputs.full_checks"),
-  );
+  for (const output of [
+    "full_checks",
+    "mode",
+    "tests",
+    "browser_tests",
+    "webkit_tests",
+    "desktop_browser_tests",
+  ]) {
+    expect(gate.outputs?.[output]).toBe(
+      expression(`steps.decide.outputs.${output}`),
+    );
+  }
   expect(gate.permissions).toEqual({ contents: "read", actions: "read" });
   const steps = gate.steps ?? [];
   const decide = steps.find((step) => step.id === "decide");
@@ -65,22 +79,71 @@ test("the gate decides with release-ci-gate.ts, and re-runs the checks that read
   const checkout = steps.find((step) =>
     step.uses?.startsWith("actions/checkout@"),
   );
-  // The release commit and its parent.
-  expect(checkout?.with?.["fetch-depth"]).toBe(2);
+  // The history it compares trees along, without the file contents it does not read.
+  expect(checkout?.with?.["fetch-depth"]).toBe(0);
+  expect(checkout?.with?.filter).toBe("blob:none");
   const after = steps.slice(steps.indexOf(decide as Step) + 1);
-  expect(after.length).toBeGreaterThan(0);
+  const named = (name: string) => {
+    const step = after.find((each) => each.name === name);
+    if (!step) throw new Error(`the gate has no step ${name}`);
+    return step;
+  };
+  // Every step after the decision runs only when the full suite does not.
   for (const step of after) {
-    expect(step.if).toBe("steps.decide.outputs.full_checks == 'false'");
+    expect(step.if ?? "").not.toBe("");
   }
-  const runs = after.map((step) => step.run ?? "").join("\n");
-  for (const check of [
-    "bun run format:check",
-    "bun run lint",
-    "bun desktop/scripts/desktop-version.ts check",
-    "-e CHANGELOG.md -e release-policy.json",
+  // The release-file checks, when the release files differ from the tree that passed.
+  for (const name of [
+    "Format and lint",
+    "Desktop version tracks the release version",
+    "The tests that read CHANGELOG.md and release-policy.json",
   ]) {
-    expect(runs).toContain(check);
+    expect(named(name).if).toBe(RELEASE_FILE_CHECKS);
   }
+  expect(named("Format and lint").run).toContain("bun run format:check");
+  expect(named("Format and lint").run).toContain("bun run lint");
+  expect(
+    named("The tests that read CHANGELOG.md and release-policy.json").run,
+  ).toContain("-e CHANGELOG.md -e release-policy.json");
+  // Changed tests are type checked, as CI's `format, lint, types` would.
+  expect(named("Types")).toMatchObject({
+    if: "steps.decide.outputs.mode == 'tests'",
+    run: "bun run typecheck",
+  });
+  // The support window counts from the day of the release, so it runs whenever the suite does not,
+  // a tree that already passed included.
+  expect(
+    named("The 12-month support window holds on the day this is published").if,
+  ).toBe("steps.decide.outputs.full_checks == 'false'");
+});
+
+test("the changed tests run on their own, in each engine, only when the gate says so", () => {
+  const tests = job("release-tests");
+  expect(needs("release-tests")).toEqual(["metadata", "verify", "gate"]);
+  expect(condition("release-tests")).toBe(
+    "needs.metadata.outputs.is_release == 'true' && needs.gate.outputs.mode == 'tests'",
+  );
+  const steps = tests.steps ?? [];
+  const runner = steps.find(
+    (step) => step.run === "bun scripts/ci-run-tests.ts",
+  );
+  expect(runner).toBeDefined();
+  const env = (runner as Step & { env?: Record<string, string> }).env ?? {};
+  // Browser tests in Playwright's image, as CI's real-browser jobs run them, never apt's packages.
+  expect(env.PLAYWRIGHT_IMAGE).toMatch(
+    /^mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[0-9a-f]{64}$/,
+  );
+  expect(env).toEqual({
+    PLAYWRIGHT_IMAGE: env.PLAYWRIGHT_IMAGE,
+    TESTS: expression("needs.gate.outputs.tests"),
+    BROWSER_TESTS: expression("needs.gate.outputs.browser_tests"),
+    WEBKIT_TESTS: expression("needs.gate.outputs.webkit_tests"),
+    DESKTOP_BROWSER_TESTS: expression(
+      "needs.gate.outputs.desktop_browser_tests",
+    ),
+  });
+  const runs = steps.map((step) => step.run ?? "").join("\n");
+  expect(runs).not.toContain("--with-deps");
 });
 
 test("the full checks run only when the gate says so", () => {
@@ -92,18 +155,27 @@ test("the full checks run only when the gate says so", () => {
 });
 
 // A skipped `checks` must not let anything through unless the gate decided to skip it and then
-// passed, re-checks included. A failed gate, or a `checks` skipped for any other reason, stops it.
+// passed, re-checks included, and the changed tests passed when it said they run. A failed gate, a
+// failed `release tests`, or either skipped for any other reason, stops it.
 test("the images are built only after the full checks passed, or after the gate passed having skipped them", () => {
-  expect(needs("images")).toEqual(["metadata", "verify", "gate", "checks"]);
+  expect(needs("images")).toEqual([
+    "metadata",
+    "verify",
+    "gate",
+    "release-tests",
+    "checks",
+  ]);
   expect(condition("images")).toBe(
     "!cancelled() && needs.metadata.outputs.is_release == 'true' && " +
       "needs.verify.result == 'success' && needs.gate.result == 'success' && " +
       "(needs.checks.result == 'success' || " +
-      "(needs.checks.result == 'skipped' && needs.gate.outputs.full_checks == 'false'))",
+      "(needs.checks.result == 'skipped' && needs.gate.outputs.full_checks == 'false' && " +
+      "(needs.release-tests.result == 'success' || " +
+      "(needs.release-tests.result == 'skipped' && needs.gate.outputs.mode != 'tests'))))",
   );
 });
 
-test("the release is created right after the images, and the signing runs are started from it", () => {
+test("the release is created right after the images, and its signed installers follow it", () => {
   const release = job("github-release");
   // Not after a desktop build: the signing runs need only the release, and for a candidate its
   // container-images.json, which this job attaches.
@@ -124,11 +196,20 @@ test("the release is created right after the images, and the signing runs are st
   const names = (release.steps ?? []).map((step) => step.name);
   const publishAt = names.indexOf("Tag and publish");
   expect(publishAt).toBeGreaterThan(-1);
-  expect(names.indexOf("Start signing the Mac build")).toBe(publishAt + 1);
-  expect(names.indexOf("Start signing the Windows build")).toBe(publishAt + 2);
+  // The last step: the installers are attached, or signed from the tag, by the job that needs
+  // only this one (scripts/release-signing-approval.test.ts).
+  expect(publishAt).toBe(names.length - 1);
+  expect(needs("signed-installers")).toEqual([
+    "metadata",
+    "verify",
+    "github-release",
+  ]);
+  expect(condition("signed-installers")).toBe(
+    "!cancelled() && needs.metadata.outputs.is_release == 'true' && needs.github-release.result == 'success'",
+  );
   const tag = release.steps?.[publishAt]?.run ?? "";
   expect(tag).toContain(
-    'gh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
+    'bash scripts/gh.sh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
   );
   // Nothing in this job waits for, or attaches, a desktop build.
   expect(JSON.stringify(release)).not.toContain("openbot-desktop-");
@@ -196,13 +277,29 @@ test("a stable release from main opens the PR that runs main's images again", ()
   expect(condition("main-images")).toBe(
     "!cancelled() && github.ref == 'refs/heads/main' && needs.metadata.outputs.is_release == 'true' && needs.github-release.result == 'success'",
   );
-  const run = job("main-images").steps?.[0]?.run ?? "";
+  const steps = job("main-images").steps ?? [];
+  const run = steps.find((step) => step.run)?.run ?? "";
   expect(run).toContain("FILE=backend-images.env");
-  expect(run).toContain("gh pr create");
+  expect(run).toContain("bash scripts/gh.sh pr create");
+});
+
+// 1.2.4's post-release PR went unmerged, so the commit 1.2.5 and 1.2.6 merged onto still said
+// v1.2.4, and copying the line from there put main back on v1.2.4's images twice.
+test("the PR that runs main's images writes `main`, never a line copied from an earlier commit", () => {
+  const steps = job("main-images").steps ?? [];
+  const run = steps.find((step) => step.run)?.run ?? "";
+  expect(run).toContain("bash scripts/release-main-images.sh");
+  expect(run).not.toContain("parents[0]");
+  const checkout = steps.find((step) =>
+    step.uses?.startsWith("actions/checkout@"),
+  );
+  expect(checkout?.with?.["sparse-checkout"]).toBe(
+    "scripts/release-main-images.sh\nscripts/release-refs.ts\nscripts/gh.ts\nscripts/gh.sh\n",
+  );
 });
 
 test("the merge-back keeps main's own image tag and CLI", () => {
-  const run = job("merge-back").steps?.[0]?.run ?? "";
+  const run = job("merge-back").steps?.find((step) => step.run)?.run ?? "";
   expect(run).toContain(
     "MAIN_KEEPS=(desktop/intelligence-cli.json backend-images.env)",
   );
@@ -222,8 +319,11 @@ test("CI keeps a run for every commit on main, and the release's own checks out 
       `${fork} && format('ci-{0}-forks', github.workflow) || ` +
         "format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)",
     ),
+    // A label other than full-ci or release-blocker waits for the run in progress instead of
+    // cancelling it, and so does marking a draft ready (scripts/workflow-concurrency.test.ts).
+    // release-blocker replaces it, so the blocking run starts over at once.
     "cancel-in-progress": expression(
-      `github.ref != 'refs/heads/main' && !(${fork})`,
+      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')",
     ),
   });
 });

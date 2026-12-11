@@ -1,0 +1,885 @@
+# The Tasks list: one ranked list of everything a person's Bots and Chief of Staff have for them, and
+# the morning brief that reads it to them each workday.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# The list merges what used to be read from five places (check-in items, approvals, questions,
+# tasks and stalled hand-offs) into one answer, each entry with the Bots it belongs to, where it
+# stands (needs_you, being_handled, done) and its speed (now or today). It is the Chief of Staff
+# page's Tasks tab, OpenBot Mobile's Tasks tab and the strip on the Bots page.
+#
+# SPEED. Whoever raises an item says how soon it matters: `now` for a decision or risk that can't
+# wait for the next brief, `today` for everything else. A Bot says it with the optional `speed`
+# argument of `suggest_next_step`, offered to every Bot, built-in or connected over AG-UI; left
+# out, it is `today`. Only a `now` item is pushed at once, within a minute, to the person's phones,
+# browsers and chat apps; a `today` item is never pushed and waits for the morning brief. A `now` item
+# a covered Bot raises also wakes the person's Chief of Staff at once.
+#
+# DONE. Only the person marks a task done. A Bot may say a task looks finished: the entry says so
+# (`looksDone`), and it moves to Done when the person agrees (resolveTask) or stays open when they
+# say it isn't (keepTaskOpen).
+#
+# AN APPROVAL NOBODY ANSWERS YET doesn't stall its task: the task finishes every step that doesn't
+# need it, then brings the approval back here (`returnedAt`), where it waits until the person
+# decides.
+#
+# Everything here is the caller's own: only the person themselves may read or change it, by `me` or
+# by their own id. An administrator can't either.
+paths:
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Tasks]
+      operationId: listTaskListEntries
+      summary: List a person's Tasks list
+      description: >-
+        Return one page of the person's Tasks list: every item, approval,
+        question, task and stalled hand-off their Bots and Chief of Staff have
+        for them, ranked as one list. Needs you comes first, its `now` entries
+        before its `today` ones, then Being handled, then what was done today
+        in the person's time zone. Counts are of the whole list, whatever the
+        page and the filters. With state, only entries that stand at one of
+        those; with botId, only entries that Bot holds or that came from it. A
+        missing cursor starts at the first page and nextCursor null ends the
+        list.
+      security:
+        - webSession: []
+        - appOAuth: [tasks:read]
+        - apiKey: []
+      parameters:
+        - name: state
+          in: query
+          description: >-
+            Only entries that stand at one of these. Repeat it for several.
+            Every state when absent.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 3
+            items:
+              $ref: '#/components/schemas/TaskListStateFilter'
+        - name: botId
+          in: query
+          description: Only entries this Bot holds, or that came from it.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: \S
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the Tasks list.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tasks/{taskId}/keep-open:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - name: taskId
+        in: path
+        required: true
+        description: The task's id.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: \S
+    post:
+      tags: [Tasks]
+      operationId: keepTaskOpen
+      summary: Say a task isn't done yet
+      description: >-
+        The person's answer to a Bot that said the task looks finished: it
+        isn't. The Bot's word is cleared and the task stays where it stands.
+        Only the person marks a task done (resolveTask); a Bot can only say it
+        looks finished. A task no Bot said looks finished is answered as it
+        stands. Another person's task is not found.
+      security:
+        - webSession: []
+        - appOAuth: [tasks:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The task's entry on the Tasks list, as it stands now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListEntry'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListTaskEntryExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TaskListTaskNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/morning-brief:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Tasks]
+      operationId: getMorningBriefSettings
+      summary: Read a person's morning brief settings
+      description: >-
+        Whether the person's Chief of Staff briefs them each workday, at what
+        local time, when it next will and when it last did. On by default, at
+        8:00 in the person's time zone, Monday to Friday. The brief is the
+        workday's first look: the Chief of Staff rebuilds the Tasks list and
+        posts one summary in its conversation, with a push. It never emails.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The person's morning brief settings.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MorningBriefSettings'
+              examples:
+                answer:
+                  $ref: '#/components/examples/MorningBriefSettingsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Tasks]
+      operationId: updateMorningBriefSettings
+      summary: Change a person's morning brief
+      description: >-
+        Turn the morning brief on or off, move it to another local time, or
+        change the person's own time zone. Only the fields sent change. A new
+        time takes effect from the next workday that hasn't had its brief yet:
+        moving it later on a day that was already briefed doesn't brief again.
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMorningBriefSettingsRequest'
+            examples:
+              request:
+                value:
+                  enabled: true
+                  time: '07:30'
+      responses:
+        '200':
+          description: The morning brief settings, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MorningBriefSettings'
+              examples:
+                answer:
+                  $ref: '#/components/examples/MorningBriefSettingsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/morning-briefs/{morningBriefId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - name: morningBriefId
+        in: path
+        required: true
+        description: The brief's id.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: \S
+    get:
+      tags: [Tasks]
+      operationId: getMorningBrief
+      summary: Read one morning brief
+      description: >-
+        One morning brief as it was posted, with each entry it named as that
+        entry stands now, so the brief's card in the Chief of Staff's
+        conversation shows what became of each one when it is opened again,
+        on any device. Each entry's `current` is the entry on the list that
+        stands for the same work now: the entry itself, or, while a task's run
+        asks the person something, the approval or question it asks. An
+        entry nothing on the list stands for any more (answered,
+        hidden or cleared long ago) keeps its words and has `current` null.
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The brief.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MorningBrief'
+              examples:
+                answer:
+                  $ref: '#/components/examples/MorningBriefExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/MorningBriefNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  schemas:
+    TaskListStateFilter:
+      type: string
+      enum: [needs_you, being_handled, done]
+      description: A state to filter the Tasks list by.
+    TaskListState:
+      type: string
+      x-extensible-enum: [needs_you, being_handled, done]
+      description: >-
+        Where an entry stands. needs_you waits on the person: a decision, an
+        approval, a question, a card a run is stopped on, a task to review,
+        answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is
+        working on. done was finished today, in the person's time zone.
+    TaskListSpeed:
+      type: string
+      x-extensible-enum: [now, today]
+      description: >-
+        How soon it matters. now is a decision or risk that can't wait for the
+        next brief: it is pushed within a minute. today is everything else: it
+        is never pushed and waits for the morning brief. A Bot says it with
+        `suggest_next_step`'s optional `speed`; left out, today. Approvals,
+        questions and cards a run is stopped on are now; the rest are today.
+    TaskListEntryKind:
+      type: string
+      x-extensible-enum: [item, approval, question, task, handoff, card]
+      description: >-
+        What the entry is: an item a Bot raised (a check-in item), an action
+        waiting for the person's approval, a question a Bot asked, a task, a
+        hand-off between Bots that stalled, or a card a run outside any task
+        is stopped on in a conversation (an approval card, a choice, a form, or
+        a run paused at its limit asking whether to keep going). A card is
+        answered in its conversation; its `ask` is approval for an approval
+        card and question for the rest. A card asked in a task's own
+        conversation is never an entry of its own: the task is listed, needing
+        the person's input. A client that doesn't know a kind reads it as
+        other and opens its conversation.
+    TaskListAsk:
+      type: string
+      x-extensible-enum: [decision, action, information, approval, question, review, input, retry, working, waiting]
+      description: >-
+        What it asks of the person, for its badge: for an item, the kind its
+        detail starts with (Decision, Action, For information); for the rest,
+        approve, answer, review, give input, try again, or nothing yet
+        (working, waiting).
+    TaskListWaitingOn:
+      type: string
+      x-extensible-enum: [working, app, bot, approval]
+      description: >-
+        For an entry being handled, what it is on: a Bot working, an app it
+        waits on, another Bot it handed to, or an approval it set aside while
+        it finished the rest.
+    TaskListBotRole:
+      type: string
+      x-extensible-enum: [holder, origin]
+      description: >-
+        How a Bot is part of an entry: the Bot that holds it (raised the item,
+        asks the question, works the task), or a Bot it came from (an item the
+        Chief of Staff raised from what other Bots found).
+    TaskListBot:
+      type: object
+      description: A Bot an entry belongs to.
+      required: [id, name, role]
+      properties:
+        id:
+          type: string
+          description: The Bot's id.
+        name:
+          type: string
+          description: The Bot's name.
+        avatarSeed:
+          type:
+            - string
+            - 'null'
+          description: What its orb is drawn from, or null for its id.
+        role:
+          $ref: '#/components/schemas/TaskListBotRole'
+    TaskListLooksDone:
+      type: object
+      description: >-
+        A Bot's word that a task looks finished. The task moves to Done only
+        when the person agrees.
+      required: [botId, note, at]
+      properties:
+        botId:
+          type: string
+          description: The Bot that said so.
+        note:
+          type:
+            - string
+            - 'null'
+          description: Why it looks finished, in the Bot's words, or null.
+        at:
+          type: string
+          format: date-time
+          description: When it said so.
+    TaskListEntry:
+      type: object
+      description: One entry on a person's Tasks list.
+      required: [id, kind, sourceId, state, speed, rank, title, detail, ask, bots, taskId, conversationId, link, sourceApp, waitingOn, looksDone, returnedAt, raisedAt, updatedAt, doneAt]
+      properties:
+        id:
+          type: string
+          description: >-
+            The entry's id on the list, stable while it is listed: its kind and
+            its source's id (`item:<id>`, `approval:<id>`, `question:<id>`,
+            `task:<id>`, `handoff:<id>`, `card:<id>`).
+        kind:
+          $ref: '#/components/schemas/TaskListEntryKind'
+        sourceId:
+          type: string
+          description: >-
+            The id of what it is, for the operations that act on it: a check-in
+            item's id (startCheckInItem, dismissCheckInItem), an approval's
+            (decideApproval), a question's (respondToQuestion), a task's
+            (resolveTask, keepTaskOpen, retryTask). For a card, the card's own
+            id in its conversation, opaque: no operation here acts on it, and
+            it is answered in `conversationId`.
+        state:
+          $ref: '#/components/schemas/TaskListState'
+        speed:
+          $ref: '#/components/schemas/TaskListSpeed'
+        rank:
+          type: integer
+          minimum: 1
+          description: >-
+            Its place on the whole list, 1 first: Needs you ranked now before
+            today, then Being handled, then Done. The same entry keeps its rank
+            on every page of one read.
+        title:
+          type: string
+          description: The bottom line, in plain words.
+        detail:
+          type:
+            - string
+            - 'null'
+          description: Why it is here and what the Bot found, or null.
+        ask:
+          $ref: '#/components/schemas/TaskListAsk'
+        bots:
+          type: array
+          minItems: 1
+          description: >-
+            The Bots it belongs to: first the Bot that holds it, then any it
+            came from.
+          items:
+            $ref: '#/components/schemas/TaskListBot'
+        taskId:
+          type:
+            - string
+            - 'null'
+          description: >-
+            The task it belongs to: the task itself, or the task whose run
+            asked an approval or question. Null when it belongs to none, and
+            always null on a card.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: Where it is answered or worked on, or null.
+        link:
+          type:
+            - string
+            - 'null'
+          description: Where what it is about can be opened in its own app, or null.
+        sourceApp:
+          type:
+            - string
+            - 'null'
+          description: The app the Bot read it in, or null.
+        waitingOn:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListWaitingOn'
+            - type: 'null'
+          description: For an entry being handled, what it is on; null otherwise.
+        looksDone:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListLooksDone'
+            - type: 'null'
+          description: >-
+            On a task, a Bot's word that it looks finished, until the person
+            agrees (it moves to Done) or says it isn't (keepTaskOpen). Null
+            otherwise.
+        returnedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: >-
+            On an approval nobody answered in time: when its task finished
+            every step that didn't need it and brought it back here. Null
+            otherwise.
+        raisedAt:
+          type: string
+          format: date-time
+          description: When it first reached the list.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When it last changed.
+        doneAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When it was done, for an entry in Done; null otherwise.
+    TaskListCounts:
+      type: object
+      description: How many entries the whole list has, whatever the page and the filters.
+      required: [needsYou, beingHandled, done, now]
+      properties:
+        needsYou:
+          type: integer
+          minimum: 0
+        beingHandled:
+          type: integer
+          minimum: 0
+        done:
+          type: integer
+          minimum: 0
+          description: Done today, in the person's time zone.
+        now:
+          type: integer
+          minimum: 0
+          description: How many of Needs you are now.
+    TaskListPage:
+      type: object
+      required: [entries, counts, nextCursor]
+      properties:
+        entries:
+          type: array
+          description: By rank.
+          items:
+            $ref: '#/components/schemas/TaskListEntry'
+        counts:
+          $ref: '#/components/schemas/TaskListCounts'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+    MorningBriefSettings:
+      type: object
+      description: The person's morning brief.
+      required: [enabled, time, timeZone, weekdays, nextAt, lastAt, lastBriefId]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the Chief of Staff briefs the person each workday. On by default.
+        time:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+          description: The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.
+        timeZone:
+          $ref: './common.yaml#/components/schemas/TimeZoneName'
+          description: >-
+            The IANA time zone the time is read in: the person's own, or UTC
+            when OpenBot doesn't know theirs yet. While it doesn't, no brief
+            comes and nextAt is null: the person is never briefed at UTC's
+            time. OpenBot learns it from the first zone an OpenBot app names
+            on any request (the OpenBot-Time-Zone header) or a chat run
+            carries, or from the person's Slack or Teams profile; or the person
+            sets it here.
+        weekdays:
+          type: array
+          description: The days it briefs on, ISO numbered (1 Monday to 7 Sunday). Monday to Friday.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+        nextAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: >-
+            When it next briefs. Null while it is off, while Proactivity is off
+            for the person, before they have a Chief of Staff, or while OpenBot
+            doesn't know their time zone yet.
+        lastAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When it last briefed, or null before the first.
+        lastBriefId:
+          type:
+            - string
+            - 'null'
+          description: The last brief, for getMorningBrief, or null before the first.
+    UpdateMorningBriefSettingsRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        enabled:
+          type: boolean
+          description: Turn the morning brief on or off.
+        time:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+          description: The local time to brief at, 24-hour HH:MM.
+        timeZone:
+          $ref: './common.yaml#/components/schemas/TimeZoneName'
+          description: >-
+            The person's own IANA time zone (America/Los_Angeles), the one the brief and every run
+            no app starts are read in. OpenBot keeps the zone of the first device a person uses and
+            never changes it from another device on its own: this is how the person changes it.
+            One OpenBot doesn't know is refused.
+    MorningBriefEntry:
+      type: object
+      description: One entry a brief named, as it was then and as it stands now.
+      required: [entryId, title, speed, bots, firstStep, current]
+      properties:
+        entryId:
+          type: string
+          description: The entry's id on the Tasks list.
+        title:
+          type: string
+          description: Its title when the brief was posted.
+        speed:
+          $ref: '#/components/schemas/TaskListSpeed'
+        bots:
+          type: array
+          description: The Bots it belonged to when the brief was posted.
+          items:
+            $ref: '#/components/schemas/TaskListBot'
+        firstStep:
+          type:
+            - string
+            - 'null'
+          description: >-
+            A first step the Chief of Staff prepared for the person to review:
+            a drafted reply or a plan. Nothing is sent or changed until the
+            person says so. Null when it prepared none.
+        current:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListEntry'
+            - type: 'null'
+          description: >-
+            The entry on the list that stands for the same work now: the entry
+            itself, or, while a task's run asks the person something, the
+            approval or question it asks (its `id` is then not
+            `entryId`, and its `taskId` is the task's). Null when nothing on
+            the list stands for it any more.
+    MorningBrief:
+      type: object
+      description: One morning brief, as the Chief of Staff posted it.
+      required: [id, botId, conversationId, localDate, summary, counts, needsYou, beingHandled, createdAt]
+      properties:
+        id:
+          type: string
+          description: The brief's id.
+        botId:
+          type: string
+          description: The Chief of Staff that posted it.
+        conversationId:
+          type: string
+          description: The Chief of Staff's conversation it was posted in.
+        localDate:
+          type: string
+          format: date
+          description: The workday it briefed, in the person's time zone.
+        summary:
+          type: string
+          description: The Chief of Staff's one-paragraph read of the day.
+        counts:
+          $ref: '#/components/schemas/TaskListCounts'
+        needsYou:
+          type: array
+          description: What needs the person, by rank, now first.
+          items:
+            $ref: '#/components/schemas/MorningBriefEntry'
+        beingHandled:
+          type: array
+          description: What Bots are working on.
+          items:
+            $ref: '#/components/schemas/MorningBriefEntry'
+        createdAt:
+          type: string
+          format: date-time
+          description: When it was posted.
+  responses:
+    TaskListTaskNotFound:
+      description: >-
+        The task does not exist or is another person's, or the organization
+        does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that task.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    MorningBriefNotFound:
+      description: >-
+        The brief does not exist or is another person's, or the organization
+        does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that brief.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    TaskListTaskEntryExample:
+      summary: A task a Bot says looks finished.
+      value:
+        id: task:7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+        kind: task
+        sourceId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+        state: needs_you
+        speed: today
+        rank: 2
+        title: Draft the Q1 renewal reply to Acme
+        detail: The draft is in the conversation, ready to send.
+        ask: review
+        bots:
+          - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            name: Sales Bot
+            avatarSeed: null
+            role: holder
+        taskId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+        conversationId: 2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31
+        link: null
+        sourceApp: null
+        waitingOn: null
+        looksDone:
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          note: The reply is drafted and the pricing is checked.
+          at: '2026-12-09T10:12:00Z'
+        returnedAt: null
+        raisedAt: '2026-12-09T09:40:00Z'
+        updatedAt: '2026-12-09T10:12:00Z'
+        doneAt: null
+    TaskListPageExample:
+      summary: A Tasks list with a now item first.
+      value:
+        entries:
+          - id: item:c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f
+            kind: item
+            sourceId: c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f
+            state: needs_you
+            speed: now
+            rank: 1
+            title: Approve the revised Acme contract before their 11:00 deadline
+            detail: 'Decision: Legal sent the redline at 08:52; Acme signs today or the price lapses.'
+            ask: decision
+            bots:
+              - id: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
+                name: Chief of Staff
+                avatarSeed: null
+                role: holder
+              - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Sales Bot
+                avatarSeed: null
+                role: origin
+            taskId: null
+            conversationId: null
+            link: https://mail.google.com/mail/u/0/#inbox/18c2f
+            sourceApp: Gmail
+            waitingOn: null
+            looksDone: null
+            returnedAt: null
+            raisedAt: '2026-12-09T09:01:00Z'
+            updatedAt: '2026-12-09T09:01:00Z'
+            doneAt: null
+          - id: approval:appr_5d1c2b3a
+            kind: approval
+            sourceId: appr_5d1c2b3a
+            state: needs_you
+            speed: now
+            rank: 2
+            title: Send the follow-up to dana@acme.com
+            detail: Gmail · Send email
+            ask: approval
+            bots:
+              - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Sales Bot
+                avatarSeed: null
+                role: holder
+            taskId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+            conversationId: 2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31
+            link: null
+            sourceApp: Gmail
+            waitingOn: null
+            looksDone: null
+            returnedAt: '2026-12-09T09:30:00Z'
+            raisedAt: '2026-12-09T09:10:00Z'
+            updatedAt: '2026-12-09T09:30:00Z'
+            doneAt: null
+        counts:
+          needsYou: 2
+          beingHandled: 0
+          done: 0
+          now: 2
+        nextCursor: null
+    MorningBriefSettingsExample:
+      summary: On, at 8:00 on weekdays.
+      value:
+        enabled: true
+        time: '08:00'
+        timeZone: Europe/London
+        weekdays: [1, 2, 3, 4, 5]
+        nextAt: '2026-12-10T08:00:00Z'
+        lastAt: '2026-12-09T08:00:41Z'
+        lastBriefId: brief_0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87
+    MorningBriefExample:
+      summary: A morning brief.
+      value:
+        id: brief_0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87
+        botId: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
+        conversationId: 5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73
+        localDate: '2026-12-09'
+        summary: One decision can't wait (the Acme contract, by 11:00). Sales Bot is drafting the renewal reply.
+        counts:
+          needsYou: 1
+          beingHandled: 1
+          done: 0
+          now: 1
+        needsYou:
+          - entryId: item:c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f
+            title: Approve the revised Acme contract before their 11:00 deadline
+            speed: now
+            bots:
+              - id: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
+                name: Chief of Staff
+                avatarSeed: null
+                role: holder
+            firstStep: 'Reply to Legal: "Approved as redlined, please send to Acme for signature."'
+            current: null
+        beingHandled: []
+        createdAt: '2026-12-09T08:00:41Z'

@@ -1,9 +1,11 @@
-import { IconCheck } from "@tabler/icons-react";
 import { type RegisterableHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useId, useRef, useState } from "react";
+import { CHAT_CARD, ChatFold } from "@/components/gallery/fold";
 import { Badge, type Tone } from "@/components/gallery/frame";
+import { IconCheck } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { isComposing } from "@/lib/composing";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -26,6 +28,8 @@ export type DecisionAnswer = {
   /** Words the person typed with it, if any. */
   note?: string;
   tone: Tone;
+  /** The wait closed with nothing chosen: its line carries no tick. */
+  unchosen?: boolean;
 };
 
 /** The value the "something else" row submits. */
@@ -62,6 +66,7 @@ export function DecisionCard({
   onSubmit,
   submitting = false,
   error,
+  secondary,
 }: {
   title: string;
   /** One line under the title: why this is being asked. */
@@ -78,6 +83,8 @@ export function DecisionCard({
   submitting?: boolean;
   /** Why the last answer didn't go, kept whole so a hold is drawn calmly (lib/load-failure.tsx). */
   error?: Failure | null;
+  /** A second control beside the send button, before it: one that goes somewhere, never an answer. */
+  secondary?: ReactNode;
 }) {
   const id = useId();
   const reduceMotion = useReducedMotion();
@@ -137,7 +144,8 @@ export function DecisionCard({
   return (
     <figure
       ref={card}
-      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
+      {...CHAT_CARD}
+      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
       data-slot="decision-card"
     >
       <figcaption className="flex items-start gap-4 px-4 pt-3 pb-2">
@@ -150,11 +158,12 @@ export function DecisionCard({
         {/* Swapped in place, so the badge's change of word is the only thing that moves. */}
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span
-            animate={{ opacity: 1, scale: 1 }}
+            // A 2px blur while the two words cross, so they read as one badge changing, not two overlapping.
+            animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
             // The title's line height, centred, so the badge sits level with the title.
             className="flex h-5 shrink-0 items-center"
-            exit={{ opacity: 0, scale: 0.9 }}
-            initial={{ opacity: 0, scale: 0.9 }}
+            exit={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
+            initial={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
             key={answer ? "answered" : "waiting"}
             transition={fold}
           >
@@ -177,102 +186,115 @@ export function DecisionCard({
             style={{ overflow: "hidden" }}
             transition={fold}
           >
-            {children ? <div className="px-4 pb-3">{children}</div> : null}
             {/*
-             * Native radios, one group per card, styled as rows: the browser gives them the radio
-             * group's keys (Tab to the picked row, Up and Down to move) and screen readers name
-             * them as choices.
+             * What to decide and the answers are folded to fit the chat it is drawn in (`ChatFold`):
+             * a dozen long answers stood taller than the window. The button that sends stays under
+             * the fold, always in view, and names the answer picked.
              */}
-            {/* A fieldset is as wide as its longest word unless told otherwise, which clipped a long link. */}
-            <fieldset
-              aria-label={title}
-              className="min-w-0 border-border border-t"
-            >
-              {options.map((option, index) => (
-                <label
-                  className={cn(
-                    "flex w-full cursor-pointer items-start gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:bg-foreground/5",
-                    picked === option.value
-                      ? "bg-primary/[0.06]"
-                      : "hover:bg-foreground/[0.03]",
-                  )}
-                  key={option.value}
-                >
-                  <input
-                    // Named for the answer, with what it does read after it.
-                    aria-describedby={
-                      option.description ? `${id}-${index}` : undefined
-                    }
-                    aria-label={option.label}
-                    checked={picked === option.value}
-                    className="peer sr-only"
-                    disabled={submitting}
-                    name={id}
-                    onChange={() => pick(option.value)}
-                    type="radio"
-                    value={option.value}
-                  />
-                  <Dot on={picked === option.value} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium text-sm">
-                      {option.label}
-                    </span>
-                    {option.description ? (
-                      <span
-                        className="mt-0.5 block break-words text-muted-foreground text-xs"
-                        id={`${id}-${index}`}
-                      >
-                        {option.description}
-                      </span>
-                    ) : null}
-                  </span>
-                  <Key index={index} />
-                </label>
-              ))}
-              {other ? (
-                <div
-                  className={cn(
-                    "flex w-full items-center gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150",
-                    picked === OTHER && "bg-primary/[0.06]",
-                  )}
-                >
-                  <input
-                    aria-label={other.placeholder}
-                    checked={picked === OTHER}
-                    className="peer sr-only"
-                    disabled={submitting}
-                    name={id}
-                    onChange={() => pick(OTHER)}
-                    type="radio"
-                    value={OTHER}
-                  />
-                  <Dot on={picked === OTHER} />
-                  <input
-                    aria-label="Your answer"
-                    className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                    disabled={submitting}
-                    onChange={(event) => setText(event.target.value)}
-                    onFocus={() => setPicked(OTHER)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        send();
+            <ChatFold controlsClassName="px-4 pt-1.5">
+              {children ? <div className="px-4 pb-3">{children}</div> : null}
+              {/*
+               * Native radios, one group per card, styled as rows: the browser gives them the radio
+               * group's keys (Tab to the picked row, Up and Down to move) and screen readers name
+               * them as choices.
+               */}
+              {/* A fieldset is as wide as its longest word unless told otherwise, which clipped a long link. */}
+              <fieldset
+                aria-label={title}
+                className="min-w-0 border-border border-t"
+              >
+                {/*
+                 * ONLY A CLICK OR A KEY PICKS, AND ONLY THE PICKED ROW LOOKS PICKED. A row under the
+                 * pointer used to take a tint all but the picked row's, so moving the pointer across
+                 * the card made "Allow for this conversation" look chosen (PX-40, PX-45 in the parity
+                 * runs). The pointer now only darkens the row's own ring, as a radio's hover does.
+                 */}
+                {options.map((option, index) => (
+                  <label
+                    className={cn(
+                      "group flex w-full cursor-pointer items-start gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
+                      picked === option.value && "bg-primary/[0.06]",
+                    )}
+                    data-picked={picked === option.value ? "" : undefined}
+                    key={option.value}
+                  >
+                    <input
+                      // Named for the answer, with what it does read after it.
+                      aria-describedby={
+                        option.description ? `${id}-${index}` : undefined
                       }
-                    }}
-                    placeholder={other.placeholder}
-                    ref={field}
-                    value={text}
-                  />
-                  <Key index={values.length - 1} />
-                </div>
-              ) : null}
-            </fieldset>
+                      aria-label={option.label}
+                      checked={picked === option.value}
+                      className="peer sr-only"
+                      disabled={submitting}
+                      name={id}
+                      onChange={() => pick(option.value)}
+                      type="radio"
+                      value={option.value}
+                    />
+                    <Dot on={picked === option.value} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium text-sm">
+                        {option.label}
+                      </span>
+                      {option.description ? (
+                        <span
+                          className="mt-0.5 block break-words text-muted-foreground text-xs"
+                          id={`${id}-${index}`}
+                        >
+                          {option.description}
+                        </span>
+                      ) : null}
+                    </span>
+                    <Key index={index} />
+                  </label>
+                ))}
+                {other ? (
+                  <div
+                    className={cn(
+                      "flex w-full items-center gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
+                      picked === OTHER && "bg-primary/[0.06]",
+                    )}
+                  >
+                    <input
+                      aria-label={other.placeholder}
+                      checked={picked === OTHER}
+                      className="peer sr-only"
+                      disabled={submitting}
+                      name={id}
+                      onChange={() => pick(OTHER)}
+                      type="radio"
+                      value={OTHER}
+                    />
+                    <Dot on={picked === OTHER} />
+                    <input
+                      aria-label="Your answer"
+                      className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                      disabled={submitting}
+                      onChange={(event) => setText(event.target.value)}
+                      onFocus={() => setPicked(OTHER)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && !isComposing(event)) {
+                          event.preventDefault();
+                          send();
+                        }
+                      }}
+                      placeholder={other.placeholder}
+                      ref={field}
+                      value={text}
+                    />
+                    <Key index={values.length - 1} />
+                  </div>
+                ) : null}
+              </fieldset>
+            </ChatFold>
             {error ? (
               <p className="px-4 pt-2 text-destructive text-sm" role="alert">
                 {failureSaid(error)}
               </p>
             ) : null}
-            <div className="flex justify-end px-4 py-2.5">
+            <div className="flex justify-end gap-2 px-4 py-2.5">
+              {secondary}
               <Button disabled={!canSend} onClick={send}>
                 {submitting
                   ? "Sending…"
@@ -295,8 +317,18 @@ export function DecisionCard({
             transition={{ ...fold, delay: reduceMotion ? 0 : 0.06 }}
           >
             <p className="flex min-w-0 items-center gap-2 border-border border-t px-4 py-2.5 text-sm">
-              <IconCheck aria-hidden className="size-4 shrink-0 text-success" />
-              <span className="font-medium">
+              {answer.unchosen ? null : (
+                <IconCheck
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+              )}
+              <span
+                className={cn(
+                  "font-medium",
+                  answer.unchosen && "font-normal text-muted-foreground",
+                )}
+              >
                 {answer.choice ?? answer.label}
               </span>
               {answer.note ? (
@@ -319,7 +351,9 @@ function Dot({ on }: { on: boolean }) {
       aria-hidden
       className={cn(
         "mt-0.5 size-3.5 shrink-0 rounded-full border transition-[border-width,border-color] duration-150",
-        on ? "border-[4.5px] border-primary" : "border-foreground/25",
+        on
+          ? "border-4 border-primary"
+          : "border-muted-foreground group-hover:border-foreground",
       )}
     />
   );

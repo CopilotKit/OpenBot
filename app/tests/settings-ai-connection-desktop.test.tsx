@@ -91,6 +91,13 @@ const MANUAL = claudeAuthorize(
 
 let connection: AiConnection;
 let refuse: boolean;
+/**
+ * What `prepare_ai_connection` rejects with when set: Desktop's Problem (`said` + `detail`), so the
+ * dialog can show the technical details the setup sentence points at.
+ */
+let prepareRefusal: { said: string; detail?: string } | null;
+/** The sign-ins Desktop runs that this server says it serves (the deployment answer's `desktopSignIns`). */
+let served: string[] | undefined;
 /** What this Desktop answers `begin_plan_sign_in` for Claude with. */
 let claudeUrl: string;
 /** Everything Desktop and the server were asked, in order. */
@@ -104,7 +111,6 @@ const AI_CALLS = new Set([
   "cancel_plan_sign_in",
   "begin_provider_sign_in",
   "finish_provider_sign_in",
-  "cancel_provider_sign_in",
   "prepare_ai_connection",
   "replaceAiConnection",
   "settle_ai_connection",
@@ -122,18 +128,32 @@ async function shellInvoke(command: string, args?: Record<string, unknown>) {
       return { url: claudeUrl };
     case "begin_provider_sign_in":
       return {
-        attemptId: "tr-attempt",
-        url: "https://trustedrouter.com/v1/auth?callback_url=http%3A%2F%2F127.0.0.1%3A54321%2Foauth%2Fcallback%3Fstate%3Ds&code_challenge=c&code_challenge_method=S256&key_label=OpenBot",
+        ...(args?.provider === "trustedrouter"
+          ? {
+              attemptId: "tr-attempt",
+              url: "https://trustedrouter.com/v1/auth?callback_url=http%3A%2F%2F127.0.0.1%3A54321%2Foauth%2Fcallback%3Fstate%3Ds&code_challenge=c&code_challenge_method=S256&key_label=OpenBot",
+            }
+          : {
+              attemptId: "cloudflare-attempt",
+              url: "https://dash.cloudflare.com/oauth2/auth?synthetic=1",
+            }),
         userCode: null,
       };
+    /*
+     * Nothing handed back where the session stays in the file Desktop wrote for the server
+     * (Cloudflare); the key TrustedRouter's sign-in minted, for the page to send on.
+     */
     case "finish_provider_sign_in":
-      return { apiKey: "sk-tr-v1-synthetic" };
+      return args?.attemptId === "tr-attempt"
+        ? { apiKey: "sk-tr-v1-synthetic" }
+        : null;
+    case "cancel_provider_sign_in":
     case "finish_plan_sign_in":
     case "cancel_plan_sign_in":
-    case "cancel_provider_sign_in":
     case "settle_ai_connection":
       return null;
     case "prepare_ai_connection":
+      if (prepareRefusal) throw prepareRefusal;
       return { ready: true };
   }
   throw `command ${command} not found`;
@@ -145,6 +165,8 @@ beforeAll(() => GlobalRegistrator.register({ url: "http://127.0.0.1:3010/" }));
 beforeEach(() => {
   calls = [];
   refuse = false;
+  prepareRefusal = null;
+  served = ["xai", "cloudflare"];
   connection = OPENAI_KEY;
   claudeUrl = LOOPBACK;
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
@@ -156,6 +178,9 @@ beforeEach(() => {
   global.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://127.0.0.1:3010/");
+      // What this OpenBot offers: here, only which Desktop sign-ins it serves.
+      if (url.pathname.endsWith("/deployment"))
+        return Response.json(served ? { desktopSignIns: served } : {});
       if (url.pathname !== AI_CONNECTION)
         return new Response(null, { status: 404 });
       if ((init?.method ?? "GET") === "GET")
@@ -301,6 +326,97 @@ test("a Claude sign-in finishes in Desktop only when its redirect comes back to 
   expect(finishesInDesktop("not an address")).toBe(false);
 });
 
+/*
+ * Cloudflare's row has one way in, the sign-in, which Desktop runs. The model goes to the server
+ * under the name AI Gateway knows it by, and no key ever passes through the page.
+ */
+test("a Cloudflare sign-in: signed in through Desktop, and the server switched to its gateway model", async () => {
+  const view = renderProviders();
+  await userEvent.click(
+    await view.findByRole("button", { name: /Uses your OpenAI API key/ }),
+  );
+  const dialog = await view.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
+  // Cloudflare is behind Show more, after the six every picker shows first.
+  await userEvent.click(
+    await within(dialog).findByRole("button", { name: "Show more" }),
+  );
+  await userEvent.click(
+    await within(dialog).findByRole("button", { name: /^Cloudflare/ }),
+  );
+  // One way in, so no tabs to choose between.
+  expect(within(dialog).queryByRole("tablist")).toBeNull();
+  await userEvent.click(
+    await within(dialog).findByRole("button", {
+      name: "Sign in with Cloudflare",
+    }),
+  );
+  // The sign-in switches at once, and asks for no model: the connection names the one new Bots
+  // run on.
+  await within(dialog).findByText("Connected to Cloudflare");
+  expect(within(dialog).queryByLabelText("Model name")).toBeNull();
+
+  const asked = aiCalls();
+  expect(asked.map((call) => call.what)).toEqual([
+    "ai_providers",
+    "begin_provider_sign_in",
+    "finish_provider_sign_in",
+    // No engine to start first: that is a plan's, and this session is served by the server itself.
+    "replaceAiConnection",
+    "settle_ai_connection",
+  ]);
+  expect(asked[1]?.args).toEqual({ provider: "cloudflare" });
+  expect(asked[2]?.args).toEqual({ attemptId: "cloudflare-attempt" });
+  expect(asked[3]?.args).toEqual({
+    provider: "cloudflare",
+    login: "oauth",
+    model: "openai/gpt-5.5",
+  });
+  expect(asked[4]?.args).toMatchObject({
+    provider: "cloudflare",
+    login: "oauth",
+  });
+});
+
+/*
+ * Desktop can be newer than the OpenBot it started. Signed in to Cloudflare on a server that does
+ * not serve it, every model call would be refused, so the row is offered only where the server names
+ * the sign-in: not on one that names xAI's alone, nor on one from before it named any.
+ */
+test.each([
+  ["names xAI's alone", ["xai"]],
+  ["is from before it named any", undefined],
+])(
+  "a server that %s is not offered Cloudflare's sign-in, and xAI's stays",
+  async (_, names) => {
+    served = names;
+    const view = renderProviders();
+    await userEvent.click(
+      await view.findByRole("button", { name: /Uses your OpenAI API key/ }),
+    );
+    const dialog = await view.findByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Change" }),
+    );
+    await within(dialog).findByRole("button", { name: /^Grok/ });
+    // Every row behind Show more, open: Cloudflare is not among them either.
+    await userEvent.click(
+      await within(dialog).findByRole("button", { name: "Show more" }),
+    );
+    await within(dialog).findByRole("button", { name: /^LiteLLM/ });
+    await settleReactWork();
+    expect(
+      within(dialog).queryByRole("button", { name: /^Cloudflare/ }),
+    ).toBeNull();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /^Grok/ }),
+    );
+    expect(
+      await within(dialog).findByRole("tab", { name: "Sign in" }),
+    ).toBeDefined();
+  },
+);
+
 test("a refused switch says why in one sentence, and Desktop settles back to the connection still in use", async () => {
   refuse = true;
   const view = renderProviders();
@@ -318,6 +434,38 @@ test("a refused switch says why in one sentence, and Desktop settles back to the
     }),
   );
   expect(calls.map((call) => call.what)).not.toContain("change_ai_connection");
+});
+
+/**
+ * Prepare keeps Problem.detail for the page (#2258): the setup sentence promises details below, and
+ * the dialog shows them behind Technical details instead of dropping them at the IPC boundary.
+ */
+test("a prepare failure shows Desktop's sentence and its technical details", async () => {
+  const refusal = {
+    said: "Something went wrong while setting OpenBot up. The details below are worth sending to whoever set this up.",
+    detail: "compose up: engine refused: port 4202 is already allocated",
+  };
+  prepareRefusal = refusal;
+  const view = renderProviders();
+  const dialog = await signInWithClaude(view);
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Connect" }),
+  );
+  const alert = await within(dialog).findByRole("alert");
+  expect(alert.textContent).toContain(refusal.said);
+  expect(
+    within(alert).getByText("Technical details").closest("details"),
+  ).toBeDefined();
+  expect(alert.textContent).toContain(refusal.detail);
+  // Prepare refused before the server switch; settle restores the connection still in use.
+  expect(aiCalls().map((call) => call.what)).toContain("prepare_ai_connection");
+  expect(aiCalls().map((call) => call.what)).not.toContain(
+    "replaceAiConnection",
+  );
+  expect(aiCalls().at(-1)).toEqual({
+    what: "settle_ai_connection",
+    args: { provider: "openai", login: "api-key" },
+  });
 });
 
 test("after a switch, the models a person may pick and each conversation's pick are read again", async () => {
@@ -348,6 +496,10 @@ test("TrustedRouter signs in through Desktop, mints a key, and connects at once 
   );
   const dialog = await view.findByRole("dialog");
   await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
+  // TrustedRouter is behind Show more, after the six every picker shows first.
+  await userEvent.click(
+    await within(dialog).findByRole("button", { name: "Show more" }),
+  );
   await userEvent.click(
     await within(dialog).findByRole("button", { name: /^TrustedRouter/ }),
   );

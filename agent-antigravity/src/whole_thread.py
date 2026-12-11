@@ -41,15 +41,17 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
+from ag_ui.core import RunErrorEvent
 from ag_ui_antigravity import AntigravityAgent
 from ag_ui_antigravity.agent import _message_prompt
 from ag_ui_antigravity.session_manager import SessionManager
 from ag_ui_antigravity.ui_bridge import UIBridge
+from google.antigravity.types import StepStatus
 
 logger = logging.getLogger(__name__)
 
 # The ids the server gives the system messages it writes for a remote Bot: `standingRoleMessage`
-# and `holdingsMessageFor` in server/src/copilot.ts. The server drops every incoming message whose
+# and `holdingsMessageFor` in the server. The server drops every incoming message whose
 # id starts with one of these before it adds its own, so in a run only its own carry one. Other
 # system rows are conversation data: the browser inserts a skill's instructions as one, and the
 # server its personal-memory record, quoted as untrusted. Those are replayed labelled with their
@@ -393,6 +395,24 @@ def _divergence(session, messages) -> Optional[str]:
     return None
 
 
+#: What a person reads when a run is sent a thread with no question in it to answer.
+NO_QUESTION_IN_THREAD = (
+    "The Bot was sent this conversation without your message, so it had nothing to answer. "
+    "Send your message again."
+)
+#: The RUN_ERROR's code for it.
+NO_QUESTION_CODE = "THREAD_HAS_NO_QUESTION"
+
+
+def _has_question(messages) -> bool:
+    """Whether the thread has a user message with something in it to answer."""
+    return any(
+        getattr(message, "role", None) == "user"
+        and _message_prompt(getattr(message, "content", None))
+        for message in messages or []
+    )
+
+
 def _record(event) -> None:
     """Notes on this run's session the assistant messages and tool calls it streamed."""
     held = _held(_run_session.get())
@@ -461,6 +481,19 @@ class _FreshSessions(SessionManager):
                 await self._close_locked(thread_id)
 
 
+def _unknown_tool(step) -> bool:
+    """A step the harness reports for a call to a tool name it does not offer.
+
+    Measured against google-antigravity 0.1.24: the step is marked as an error, its error reads
+    "model output error: invalid tool call error (unknown_tool) unknown tool name: `run_command`",
+    and the harness goes on to send the model that error with the retries it has left.
+    """
+    return (
+        getattr(step, "status", None) == StepStatus.ERROR
+        and "invalid tool call error (unknown_tool)" in (getattr(step, "error", None) or "")
+    )
+
+
 class OpenBotAntigravityAgent(AntigravityAgent):
     """`AntigravityAgent`, answering from the whole thread and in this run's role."""
 
@@ -480,6 +513,50 @@ class OpenBotAntigravityAgent(AntigravityAgent):
         async for event in super().run(input_data):
             _record(event)
             yield event
+
+    async def _run_locked(self, session, input_data):
+        """The run, unless a session that holds nothing is sent a thread with nothing to answer.
+
+        A new session is seeded from the thread, and answers its newest user message. A thread with
+        no user message gives it nothing to send: upstream then ends the run with nothing in it and
+        no error ("Nothing to say and nothing to resume"), and the person sees their question go
+        unanswered. Found on OpenBot Desktop (issue 3627): a continuation that had lost the
+        person's message rebuilt the session from `[system, system, assistant(call), tool]` and the
+        run ended empty, logged only at INFO. So it ends here, with an error the person reads and
+        the server counts as a failed run.
+        """
+        if not _seeded(session) and not _has_question(input_data.messages):
+            logger.error(
+                "Not starting the Antigravity session for thread %s: the thread it was sent has "
+                "no user message to answer (%d messages: %s).",
+                input_data.thread_id,
+                len(input_data.messages or []),
+                ", ".join(str(getattr(m, "role", "?")) for m in input_data.messages or []),
+            )
+            yield RunErrorEvent(
+                message=NO_QUESTION_IN_THREAD,
+                code=NO_QUESTION_CODE,
+                metadata={"failureReason": "internal_error"},
+            )
+            return
+        async for event in super()._run_locked(session, input_data):
+            yield event
+
+    async def _steps_with_bridge(self, session, bridge):
+        """The harness's steps, less a call to a tool this Bot was never given.
+
+        The harness answers such a call itself: it tells the model the tool does not exist and
+        lets it try again, a few times, and raises once those retries are spent. Upstream ends the
+        run at the first one, because it treats every step marked as an error as fatal. With the
+        harness's own tools off (`_ONLY_OPENBOT_TOOLS` in main.py), a model that still asks for
+        its shell out of habit, or because the thread shows it using one, would end the person's
+        run there rather than go on with the tools OpenBot gave it.
+        """
+        async for step in super()._steps_with_bridge(session, bridge):
+            if _unknown_tool(step):
+                logger.info("The model asked for a tool it does not have: %s", step.error)
+                continue
+            yield step
 
     def _build_agent(self, bridge, input_data, previous_conversation_id: Optional[str]):
         # Synchronous, so swapping the attribute for this one build cannot race another run.

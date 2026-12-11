@@ -49,6 +49,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -119,6 +121,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -170,6 +174,8 @@ paths:
           $ref: '#/components/responses/CredentialNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -216,6 +222,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/ModelKeyNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -279,6 +287,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -331,6 +341,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -400,6 +412,8 @@ paths:
           $ref: './common.yaml#/components/responses/ConversationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -454,6 +468,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -514,7 +530,7 @@ paths:
                   login: endpoint
                   apiKey: example-gemini-key
                   baseUrl: https://generativelanguage.googleapis.com/v1beta/openai
-                  model: gemini-3-pro
+                  model: gemini-3.1-pro-preview
               signIn:
                 value:
                   provider: xai
@@ -555,6 +571,8 @@ paths:
           $ref: '#/components/responses/AiConnectionFixed'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -612,6 +630,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/AiConnectionFixed'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -627,12 +647,15 @@ paths:
       description: >-
         Return the AI connection a person set for themselves, never its key,
         and which AI their runs use: their own, the organization's, or none
-        yet. On OpenBot Cloud each person brings their own AI, and it is
-        theirs alone: it follows them into every organization they are in,
-        no administrator can read or use it, and the organization's Bots
-        never run on it for anybody else. Where an organization's AI is the
-        only one (a self-hosted OpenBot, OpenBot Desktop on its own),
-        available is false and the person's runs use the organization's.
+        yet. On OpenBot Cloud each person brings their own AI, and so may
+        each person on a self-hosted OpenBot that allows it
+        (OPENBOT_PERSONAL_AI), where anyone who connects none keeps using
+        the organization's. It is theirs alone: it follows them into every
+        organization they are in, no administrator can read or use it, and
+        the organization's Bots never run on it for anybody else. Where an
+        organization's AI is the only one (a self-hosted OpenBot that doesn't
+        allow it, OpenBot Desktop on its own), available is false and the
+        person's runs use the organization's.
         Where the person connected several of their own
         (listPersonalAiConnections), connection is the default one. Only the
         person themselves may read it.
@@ -668,6 +691,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/PersonNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -750,6 +775,8 @@ paths:
           $ref: '#/components/responses/PersonalAiConnectionUnavailable'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -799,6 +826,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -895,6 +924,8 @@ paths:
           $ref: '#/components/responses/PersonalAiConnectionUnavailable'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -945,6 +976,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: '#/components/responses/AiSignInNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1007,6 +1040,8 @@ paths:
           $ref: '#/components/responses/AiSignInNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1069,6 +1104,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1141,6 +1178,8 @@ paths:
           $ref: '#/components/responses/AiConnectionFixed'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1190,6 +1229,8 @@ paths:
           $ref: '#/components/responses/AiConnectionNotFound'
         '409':
           $ref: '#/components/responses/AiConnectionFixed'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1240,6 +1281,65 @@ paths:
           $ref: '#/components/responses/AiConnectionNotFound'
         '409':
           $ref: '#/components/responses/AiConnectionNotReady'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/ai-connections/{connectionId}/check:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AiConnectionId'
+    post:
+      tags: [Models]
+      operationId: checkAiConnection
+      summary: Check one of the organization's AI connections again
+      description: >-
+        Ask the provider again whether this AI connection works, with one
+        small model call on its own key and model, and answer the connection
+        as it stands after. A connection the provider's answers marked
+        (problem key-refused, out-of-credit or model-not-found) that now
+        works is cleared, and the next run on it starts (a refused message is
+        sent again by the person, never by the server): what a person does
+        once they have added credit, raised a limit or fixed the model with
+        the provider. One that still doesn't keeps its problem,
+        which may now say something else. A connection with no such problem
+        is answered as it is, with no call. OpenBot also asks by itself a
+        while after a mark, so a fixed connection runs again with nobody
+        checking. Any member of the organization may check one, and reads it
+        as listAiConnections answers a member.
+      security:
+        - webSession: []
+        - appOAuth: [ai-connection:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The connection after the check. Never a key.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiConnectionEntry'
+              examples:
+                default:
+                  $ref: '#/components/examples/AiConnectionEntryExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/AiConnectionNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1308,6 +1408,8 @@ paths:
           $ref: '#/components/responses/AiConnectionFixed'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1353,6 +1455,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/AiSignInNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1410,6 +1514,8 @@ paths:
           $ref: '#/components/responses/AiSignInNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1465,6 +1571,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: '#/components/responses/PersonalAiConnectionUnavailable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1528,6 +1636,8 @@ paths:
           $ref: '#/components/responses/PersonalAiConnectionUnavailable'
         '422':
           $ref: '#/components/responses/AiConnectionRefused'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1570,6 +1680,8 @@ paths:
           $ref: '#/components/responses/AiConnectionNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1619,6 +1731,56 @@ paths:
           $ref: '#/components/responses/AiConnectionNotFound'
         '409':
           $ref: '#/components/responses/AiConnectionNotReady'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/ai-connections/{connectionId}/check:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/AiConnectionId'
+    post:
+      tags: [Models]
+      operationId: checkPersonalAiConnection
+      summary: Check one of a person's own AI connections again
+      description: >-
+        Ask the provider again whether this connection of the person's own
+        works, as checkAiConnection does for the organization's, and answer it
+        as it stands after. Only the person themselves may check it.
+      security:
+        - webSession: []
+        - appOAuth: [personal-ai-connection:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The connection after the check. Never a key.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiConnectionEntry'
+              examples:
+                default:
+                  $ref: '#/components/examples/AiConnectionEntryExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/AiConnectionNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1825,10 +1987,33 @@ components:
         defaultEffort:
           type: string
           description: The effort it thinks at when none is sent, when its provider says.
+    ImageModelOption:
+      type: object
+      description: >-
+        One model a Bot can make pictures with (the generate_image tool). Never
+        one of the models a Bot runs on.
+      required: [id, label, vendor, edits]
+      properties:
+        id:
+          type: string
+          description: What a call sends upstream, such as gpt-image-2.
+        label:
+          type: string
+          description: What a person reads, such as GPT Image 2.
+        vendor:
+          type: string
+          description: >-
+            Who makes it, as a brand id such as openai or google, in the same
+            words as ModelOption's vendor.
+        edits:
+          type: boolean
+          description: >-
+            Whether it takes a picture in as well as a prompt, so it can change
+            an earlier picture or one the person attached.
     ModelCatalogue:
       type: object
       description: The models Bots can run on, and which one a run uses by default.
-      required: [provider, source, exposure, default, models, choosable, listed]
+      required: [provider, source, exposure, default, models, choosable, listed, imageModels, imageModel]
       properties:
         provider:
           type: string
@@ -1878,6 +2063,21 @@ components:
             connections; a client then offers the models above.
           items:
             $ref: '#/components/schemas/ModelCatalogueConnection'
+        imageModels:
+          type: array
+          description: >-
+            The models Bots can make pictures with now, across the
+            organization's AI connections: each one a connection lists, says it
+            outputs images, and is reached by a way of calling OpenBot has
+            proven. Newest first. Empty when none can, and then no Bot is
+            offered generate_image.
+          items:
+            $ref: '#/components/schemas/ImageModelOption'
+        imageModel:
+          type: [string, 'null']
+          description: >-
+            The id of the image model OpenBot uses when the person names none.
+            Always one of imageModels. Null when imageModels is empty.
     ModelCatalogueConnection:
       type: object
       description: >-
@@ -1939,11 +2139,24 @@ components:
       properties:
         code:
           type: string
-          x-extensible-enum: [sign-in-ended, key-refused, unreachable, no-key, no-default, sign-in-retired, provider-retired]
+          x-extensible-enum: [sign-in-ended, key-refused, unreachable, no-key, no-default, sign-in-retired, provider-retired, out-of-credit, model-not-found, not-connected]
           description: >-
             sign-in-ended: the provider stopped renewing the sign-in, so it
             has to be signed in to again. key-refused: the provider refuses
-            its key. unreachable: its address doesn't answer. no-key: its key
+            its key (a 401, or its code for a wrong key). out-of-credit: the
+            provider says the account is out of credit, over a spending limit
+            or at a daily quota; adding credit or raising the limit with the
+            provider fixes it. model-not-found: the provider can't find the
+            model the connection names, or there is nothing at the address it
+            calls. key-refused, out-of-credit and model-not-found come from
+            what the provider answered a run, and the next call that works
+            clears them (checkAiConnection asks at once). not-connected: no AI
+            is connected at all, so a run has nothing to use until one is
+            connected. A run of a Bot that runs on OpenBot, on a connection
+            with any problem but unreachable, is refused before it starts as
+            AI_CONNECTION_STOPPED, and a model call through OpenBot on it is
+            refused in the same words.
+            unreachable: its address doesn't answer. no-key: its key
             is no longer kept. no-default: several connections are connected
             and none is the default, so a run with no pick has nothing to use
             until one is made default. sign-in-retired: OpenBot no longer
@@ -2064,6 +2277,30 @@ components:
           oneOf:
             - $ref: '#/components/schemas/StoppedAiConnection'
             - type: 'null'
+        fallback:
+          $ref: '#/components/schemas/ModelFallback'
+    ModelFallback:
+      type: object
+      description: >-
+        The model this conversation moved to after the model it ran on
+        declined a message (a provider's safety classifier refused it), the
+        one the provider recommends for the refusal's category. Later messages
+        stay on it until the person picks a model, which puts the conversation
+        back on what they pick. Absent while the conversation runs on its
+        choice or its default.
+      required: [from, to]
+      properties:
+        from:
+          type: string
+          description: The model that declined, by id.
+        to:
+          type: string
+          description: The model the conversation runs on now, by id.
+        category:
+          type: string
+          description: >-
+            The provider's word for why it declined, such as `cyber` or
+            `bio`, where it named one.
     StoppedAiConnection:
       type: object
       description: >-
@@ -2127,34 +2364,43 @@ components:
       type: string
       description: >-
         The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic:
-        Anthropic. google: Google Gemini. xai: xAI. trustedrouter:
-        TrustedRouter. privatemode: Privatemode. openai-compatible: any server
-        that speaks OpenAI's API, at an address given.
-      enum: [openai, anthropic, google, xai, trustedrouter, privatemode, openai-compatible]
+        Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI
+        Gateway, billed to the person's Cloudflare credits. trustedrouter:
+        TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at
+        its own address. litellm: a LiteLLM proxy, at the address given.
+        bedrock: Amazon Bedrock, at its address in the AWS Region chosen.
+        openai-compatible: any server that speaks OpenAI's API, at an address
+        given.
+      enum: [openai, anthropic, google, xai, cloudflare, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible]
     AiConnectionProviderAnswer:
       type: string
-      x-extensible-enum: [openai, anthropic, google, xai, trustedrouter, privatemode, openai-compatible]
+      x-extensible-enum: [openai, anthropic, google, xai, cloudflare, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible]
       description: >-
         The AI provider OpenBot's Bots run on, as the server answers it.
         openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai:
-        xAI. trustedrouter: TrustedRouter. privatemode: Privatemode.
+        xAI. cloudflare: Cloudflare AI Gateway, billed to the person's
+        Cloudflare credits. trustedrouter: TrustedRouter. privatemode:
+        Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy.
+        bedrock: Amazon Bedrock.
         openai-compatible: any server that speaks OpenAI's API, at an address
-        given. The list can grow: a client shows a provider it doesn't know
-        by its id. A request still names one of AiConnectionProvider. A
-        connection saved for a provider OpenBot no longer offers is still
-        listed, under the id it was saved with, so it can be removed: it is
-        never ready, its problem is provider-retired, and it is never accepted
-        again.
+        given. The list can grow: a client shows a provider it
+        doesn't know by its id. A request still names one of
+        AiConnectionProvider. A connection saved for a provider OpenBot no
+        longer offers is still listed, under the id it was saved with, so it
+        can be removed: it is never ready, its problem is provider-retired,
+        and it is never accepted again.
     AiConnectionLogin:
       type: string
       description: >-
         How OpenBot signs in to the provider. plan: the person's Claude or
         ChatGPT plan (openai, anthropic). api-key: a key from the provider
         (openai, anthropic). endpoint: an address and, where it asks for one,
-        a key (google, xai, trustedrouter, privatemode, openai-compatible).
-        oauth: the person's xAI sign-in (xai). A Google sign-in (google,
-        oauth) saved before Gemini took an API key only is still listed,
-        with the problem sign-in-retired, and is never accepted again.
+        a key (google, xai, trustedrouter, privatemode, openrouter, litellm,
+        bedrock, openai-compatible).
+        oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A
+        Google sign-in (google, oauth) saved before Gemini took an API key
+        only is still listed, with the problem sign-in-retired, and is never
+        accepted again.
       enum: [plan, api-key, endpoint, oauth]
     AiConnectionSaved:
       type: object
@@ -2268,10 +2514,11 @@ components:
       additionalProperties: false
       description: >-
         The connection to switch to. openai and anthropic take plan or
-        api-key; xai takes endpoint or oauth; google, trustedrouter,
-        privatemode and openai-compatible take endpoint. Any other pair is
-        refused: google with oauth is refused with the words of the problem
-        sign-in-retired.
+        api-key; xai takes endpoint or oauth; cloudflare takes oauth; google,
+        trustedrouter, privatemode, openrouter, litellm, bedrock and
+        openai-compatible take endpoint. Any
+        other pair is refused: google with oauth is refused with the words of
+        the problem sign-in-retired.
       required: [provider, login]
       properties:
         provider:
@@ -2887,7 +3134,7 @@ components:
                 type: https://open.bot/errors/ai-connection-refused
                 title: OpenBot couldn't use that connection.
                 status: 422
-                detail: That key can't use gemini-3-pro. Pick another model.
+                detail: That key can't use gemini-3.1-pro-preview. Pick another model.
                 code: AI_CONNECTION_MODEL_UNAVAILABLE
                 category: validation
                 retryable: false
@@ -3064,7 +3311,7 @@ components:
       value:
         provider: google
         login: endpoint
-        model: gemini-3-pro
+        model: gemini-3.1-pro-preview
         endpointHost: generativelanguage.googleapis.com
         keySet: true
         ready: true
@@ -3202,6 +3449,16 @@ components:
             vendor: openai
         choosable: true
         listed: true
+        imageModels:
+          - id: gpt-image-2
+            label: GPT Image 2
+            vendor: openai
+            edits: true
+          - id: gemini-3.1-flash-image
+            label: Nano Banana 2
+            vendor: google
+            edits: true
+        imageModel: gpt-image-2
     ModelChoiceExample:
       summary: A model and effort chosen.
       value:
@@ -3275,6 +3532,8 @@ components:
                 label: Claude Sonnet 5.5
                 vendor: anthropic
             listed: true
+        imageModels: []
+        imageModel: null
     AiConnectionEntryExample:
       summary: An OpenAI key, connected beside the default.
       value:

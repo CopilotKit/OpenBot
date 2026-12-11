@@ -33,10 +33,34 @@
 import "./react-teardown";
 import { beforeEach, mock } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { onlineManager } from "@tanstack/react-query";
+import { forgetTranscripts } from "../src/lib/copilot/kept-transcripts";
+import { noteAnswer } from "../src/lib/desktop/reachability";
 import { setCurrentOrganization } from "../src/lib/organizations/current";
 
 setCurrentOrganization("default");
 beforeEach(() => setCurrentOrganization("default"));
+
+/*
+ * NOTHING KEPT OF A CONVERSATION FROM ONE TEST TO THE NEXT. What a conversation showed is kept in
+ * memory for the page (src/lib/copilot/kept-transcripts.ts), and every test file here is one page:
+ * a conversation one test opened would be drawn, from memory, in the next test that opens it, before
+ * that test's own history answered. Each test starts as a page just loaded, with nothing kept.
+ */
+beforeEach(() => forgetTranscripts());
+
+/*
+ * EVERY TEST STARTS WITH OPENBOT ANSWERING. Whether OpenBot answered the last request is one fact for
+ * the page (src/lib/desktop/reachability.ts), and in a browser a request that got no answer shows
+ * the connection line and holds every read until OpenBot answers again
+ * (src/lib/desktop/connection-lost.ts). A test that failed a request at the network would leave
+ * every later test's reads waiting. So before each test, the last request was answered and the
+ * client is online, as on a page just loaded.
+ */
+beforeEach(() => {
+  void noteAnswer(new Response(null, { status: 204 }));
+  onlineManager.setOnline(true);
+});
 
 /*
  * msw's `HttpResponse` extends its `FetchResponse`, and `setupServer().listen()` re-parents that
@@ -62,6 +86,34 @@ GlobalRegistrator.register();
 await import("@base-ui/react/dialog");
 printNodesShortly(globalThis.Node);
 GlobalRegistrator.unregister();
+
+/*
+ * EVERY TEST STARTS WITH THE PAGE'S PLACES IN FLIGHT FREE. The app has only so many requests in
+ * flight at once (`REQUESTS_AT_ONCE`, src/lib/client.ts), one count for the page, and a test whose
+ * fake server never answered would leave every later test's requests waiting their turn behind it.
+ * Imported after Base UI above, which the client's own imports must not evaluate first.
+ */
+const { freeEveryPlace } = await import("../src/lib/client");
+beforeEach(() => freeEveryPlace());
+
+/*
+ * EVERY TEST FILE STARTS WITH NOTHING READ. The app has one query client (src/query-client.ts), and
+ * bun runs the test files one after another in one process, so whatever one file left in it is
+ * what the next file's first test starts with. A deployment answer left by another file was read as
+ * this server's: app/tests/bot-change-only-what-changed.test.tsx passed on its own and failed after
+ * host-token-admin.test.tsx, whose deployment answer said nothing of partialBotChanges. A file is
+ * one page, so the first test of each file starts as a page just loaded. Within a file, each file
+ * keeps its own rule (most clear after each test). A preload's `beforeAll` runs once for the whole
+ * run, not once a file (bun 1.4, tried), so the file is told apart by `Bun.main`, the test file
+ * running. A file that seeds the client for all its tests does it in `beforeEach`.
+ */
+const { queryClient } = await import("../src/query-client");
+let lastFile: string | undefined;
+beforeEach(() => {
+  if (Bun.main === lastFile) return;
+  lastFile = Bun.main;
+  queryClient.clear();
+});
 
 /** The longest stretch of a node's markup a failed assertion prints. */
 const PRINTED_NODE_CHARS = 300;

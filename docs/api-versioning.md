@@ -2,7 +2,7 @@
 
 The rules for changing OpenBot's API and the apps that call it, what CI checks, and how to fix a
 failure. Read this before you change the spec (`api/`), an app's requests (the web app, OpenBot
-Desktop, the phone app, the Recorder), what OpenBot Desktop hands the OpenBot it starts, or a
+Desktop, OpenBot Mobile, the Recorder), what OpenBot Desktop hands the OpenBot it starts, or a
 release's `release-policy.json`.
 
 The short version, and the rules for the database, are in
@@ -108,7 +108,7 @@ change incompatibly becomes a new message beside the old one.
 | Add a value to an enum a request sends | Yes | Ship it. That loosens validation. |
 | Answer an existing "not found" with 410 instead of 404 | No | Keep 404. |
 | Change a problem's `code` for an existing refusal | No | Keep the code. A new situation may get a new code. |
-| Remove an operation added since the last release | Yes, with a line | List it in `accepted-breaking-changes.md` with "no release serves it". CI checks that against the last release. |
+| Remove an operation added since the last release | Yes, with a line | List it in `accepted-breaking-changes.md` with "no release serves it". CI checks that against every release whose apps are still served. |
 | Remove a deprecated operation once its sunset has passed and nothing uses it | Yes | Delete it from the spec (see [Deprecation](#deprecation)). |
 | The server starts needing a setting OpenBot Desktop must write | Only with a bump | Raise `launcherApi` (see [launcherApi](#launcherapi-and-extensionapi)). |
 
@@ -131,9 +131,10 @@ only once nothing uses it.
 - **Counted per app.** Each use is counted by the app that made it, from the `OpenBot-Client`
   header: each OpenBot app and release the header names, `unknown` with no header, `other` for a
   header that names no OpenBot app. The count that decides removal is OpenBot Cloud's.
-- **Announced in the changelog.** One line in the Deprecated list under `## Unreleased`'s "Before
-  upgrading" in [CHANGELOG.md](../CHANGELOG.md), naming it as the server counts it, with its
-  replacement and its sunset.
+- **Announced in the changelog.** One line in the release note of the pull request that deprecates
+  it, under `## Changelog` in its description and "Before upgrading" there, naming it as the server
+  counts it, with its replacement and its sunset. The release writes it into the Deprecated list of
+  its section of [CHANGELOG.md](../CHANGELOG.md).
 - **Removed when both are true:** its sunset has passed, and nothing has used it over the last 12
   months by that count. Otherwise it stays, and its sunset moves later, never earlier. A response
   property is the one exception: it gets no header and no count, and its sunset alone decides.
@@ -185,7 +186,7 @@ in `shared/client-version.ts`).
   comparing versions.
 
 `shared/client-version.ts` holds these rules and `shared/fixtures/client-version/cases.json` holds
-the cases. The web app and the Recorder read the module; OpenBot Desktop (Rust) and the phone app
+the cases. The web app and the Recorder read the module; OpenBot Desktop (Rust) and OpenBot Mobile
 carry their own copy, and their tests run every case.
 
 ### Where minimums come from
@@ -207,7 +208,7 @@ Each app's minimum is the highest of the three. Nothing lowers a minimum.
 | Web app | "Update OpenBot", "This page is from an older version of OpenBot.", with **Update**, which loads the new page. A tab left open across an upgrade gets it on its next request. Inside the OpenBot Desktop window, when the refusal names Desktop, **Update and restart**. | "This version of OpenBot has a security problem. Update to keep using it." |
 | OpenBot Desktop, its own OpenBot | "Update OpenBot" with **Update and restart**, before the window opens. | The same security sentence. |
 | OpenBot Desktop, connected | "The OpenBot at {host} needs a newer version of this app. Update OpenBot, then connect again.", with **Update and restart**, when the person connects and on every launch. | The same security sentence. |
-| Phone app | "Update OpenBot" with the server's sentence and **Try again**. | The same security sentence. |
+| OpenBot Mobile | "Update OpenBot" with the server's sentence and **Try again**. | The same security sentence. |
 | Recorder | The server's sentence on the popup, the Connect page and Connect with OpenBot Desktop. | The same security sentence. |
 
 When the server is older than the app can use (it serves only older API majors), the web app says
@@ -265,7 +266,7 @@ reads it yet.
 ## The security floor
 
 A forced update, for a release with a security problem and for nothing else. The floor names the
-lowest safe release of OpenBot Desktop, the OpenBot Desktop runs on the computer, the phone app and
+lowest safe release of OpenBot Desktop, the OpenBot Desktop runs on the computer, OpenBot Mobile and
 the Recorder. Below it an app shows one notice, "This version of OpenBot has a security problem.
 Update to keep using it.", and nothing else until it is updated.
 
@@ -275,7 +276,8 @@ Update to keep using it.", and nothing else until it is updated.
 - **Who signs it.** The Security floor workflow, run by hand on `main` after the fixed release is
   Latest. A required reviewer of the `security-floor` environment approves the signing job, the
   only place the key can be read.
-- **How apps enforce it.** At launch and every six hours. Each app keeps the floor with the highest
+- **How apps enforce it.** At launch, then every 12 to 18 minutes in OpenBot Desktop and every six
+  hours in the phone app and the Recorder. Each app keeps the floor with the highest
   serial it has verified and ignores a lower one. Offline, the kept floor
   holds; a first launch that never reached it runs. OpenBot Desktop also stops the OpenBot it runs
   on the computer (no Bot runs, routines pause, nothing is deleted), and the Recorder stops
@@ -308,7 +310,7 @@ gone.
 | The bundled spec matches its sources; the generated clients match the spec | `api/openapi.yaml` or a generated client isn't what the sources make | `bun run api:generate` and commit the result | Editing `api/openapi.yaml` or a generated file by hand |
 | Lint the spec | A path outside `/api/v2/organizations/{organizationId}/`, an error that isn't `application/problem+json`, a write without `Idempotency-Key`, a list without `cursor` and `limit`, and the other conventions in `redocly.yaml` | Follow the convention | Adding an exception to the rules |
 | No breaking change against the base branch | oasdiff (pinned by version and checksum, one release behind its newest) reports a breaking change, warnings included, that `api/accepted-breaking-changes.md` doesn't list; or a deprecation breaks the 365-day window: `api-deprecated-sunset-missing`, `api-sunset-date-too-small`, `api-sunset-date-changed-earlier`, `api-removed-before-sunset` | Ship the change beside the old one; give a deprecation an `x-sunset` 365 or more days out; put back what was removed early | Listing a change that does take something from a client; moving a sunset earlier |
-| No breaking change against the last release | The same comparison against the newest published release at or below this tree's version. Lines saying "no release serves it" are not applied, so a change let through on that reason fails if the release does serve it | Fix the change; or, if the reason was wrong, take the line out and ship beside the old | Rewording the line to avoid "no release serves it" |
+| No breaking change against any release whose apps are served | The same comparison against every published release of the last 12 months at or below this tree's version, and the last release even once it has aged out (`scripts/support-window.ts held-releases`). Lines saying "no release serves it" are not applied, so a change let through on that reason fails if a release does serve it | Fix the change; or, if the reason was wrong, take the line out and ship beside the old | Rewording the line to avoid "no release serves it" |
 | The 12-month support window holds (`scripts/support-window.ts`) | A minimum in `MINIMUM_CLIENTS` would turn away an app published in the last 12 months on the one API; or a deprecation has no valid `x-sunset`, or one less than 365 days after the release that first served it deprecated | Lower the minimum to the oldest release in the window (the message names it); move the sunset to the date the message gives | Moving `FIRST_ONE_API_RELEASES` later to make a minimum fit |
 | No breaking change to the live channels against the base branch (`api/asyncapi-diff.ts`) | Anything in `api/asyncapi.yaml` that isn't new things, a new optional member or wording, and isn't listed in `api/accepted-live-breaking-changes.md` | A new message or member beside the old one | Listing a change a client would notice |
 
@@ -318,11 +320,12 @@ The live channels are compared with the base branch only.
 
 | Test | Fails when |
 | --- | --- |
-| `shared/tests/api-deprecations.test.ts` | A deprecation mark is incomplete (a date missing or invalid, a sunset before the deprecation, a path parameter marked on its own), or `CHANGELOG.md` doesn't list a deprecation with its sunset. |
+| `shared/tests/api-deprecations.test.ts` | A deprecation mark is incomplete (a date missing or invalid, a sunset before the deprecation, a path parameter marked on its own). |
+| CI's `release note` (`scripts/release-note-check.ts`) | The pull request's release note doesn't name a deprecation it adds with its sunset. Preparing a release refuses the same for any deprecation its `CHANGELOG.md` would leave out. |
 | `api/openapi-extensible-enums.test.ts` | A parameter or request body reaches an open enum, or an open enum also has `enum`. |
 | `app/tests/tolerant-reader.test.ts`, `mobile/tests/tolerant-reader.test.ts` | A generated client throws on an unknown field or enum value. |
 | `app/tests/unknown-enum-values.test.tsx`, `mobile/tests/unknown-statuses.test.ts` | A screen crashes, says "undefined" or guesses a known value for a status, role or kind it doesn't know. |
-| `shared/tests/client-version.test.ts`, and Desktop's, the phone app's and the Recorder's client-version tests | An app decides differently from a case in `shared/fixtures/client-version/cases.json`, or drops its `OpenBot-Client` header. |
+| `shared/tests/client-version.test.ts`, and Desktop's, OpenBot Mobile's and the Recorder's client-version tests | An app decides differently from a case in `shared/fixtures/client-version/cases.json`, or drops its `OpenBot-Client` header. |
 | `desktop/src-tauri/src/deployment_release.rs` tests | OpenBot Desktop lays out or starts a release whose `launcherApi` is above its own. |
 | `tests/release-policy.test.ts` | `release-manifest.ts --validate-policy` accepts a policy whose `requiresDowntime` disagrees with the chart. |
 
@@ -332,8 +335,9 @@ Fix the code, not the test. A failing case in `cases.json` is a rule every app k
 
 Runs OpenBot Desktop's own upgrade code (stop, back the database up, set the previous version
 aside, lay out, pull, start, put everything back on failure) from real published releases to this
-tree. On a pull request that touches the app, `docker-compose.yml`, `backend-images.env` or
-`release-policy.json`, it upgrades from the previous release. Nightly and on demand, from every
+tree. On a pull request that touches OpenBot Desktop's own code (`desktop/src-tauri`),
+`docker-compose.yml`, `backend-images.env` or `release-policy.json`, it upgrades from the previous
+release. Nightly and on demand, from every
 release of the last 12 months an installation can still be on (`desktop/scripts/upgrade-legs.ts`).
 
 **Fails when** the upgrade doesn't move, what the old release wrote doesn't read back from the new
@@ -349,7 +353,8 @@ Never by dropping a release from the legs.
       place.
 - [ ] A new response enum that will grow is `x-extensible-enum`; a request enum stays `enum`.
 - [ ] Anything replaced is deprecated with `x-deprecation-date` and an `x-sunset` at least 365 days
-      out, says what to use instead, and is in the changelog's Deprecated list.
+      out, says what to use instead, and is named in the release note under `## Changelog` in the
+      pull request's description.
 - [ ] A line in `accepted-breaking-changes.md` only for a change that takes nothing from a client,
       with the reason; "no release serves it" only when that is true.
 - [ ] `bun run api:generate` run, and the sources, the bundle and the generated clients committed

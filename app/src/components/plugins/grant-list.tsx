@@ -2,7 +2,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -10,7 +9,9 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { consentCopy } from "@/lib/plugins/enablement-notes";
 import { finishOnReturn } from "@/lib/plugins/finish-on-return";
 import {
@@ -65,12 +66,18 @@ export function GrantList({
   const [choosing, setChoosing] = useState<string | null>(null);
   // The refusal itself, not its words: a hold is drawn calmly (`failureSaid`).
   const [notice, setNotice] = useState<Failure | null>(null);
+  // Embedded in another app's page, the consent opens in a tab of its own (lib/plugins/consent-tab.ts).
+  const consent = useConsentTab();
   const authorize = useMutation({
     ...authorizeActionMutationOptions(returnTo, shared),
-    onError: (thrown: Error) => setNotice(thrown),
+    onError: (thrown: Error) => {
+      consent.drop();
+      setNotice(thrown);
+    },
     /* A full page navigation: the consent screen is the vendor's own and shown in this browser. */
     onSuccess: (authorizationUrl) => {
       if (authorizationUrl === null) {
+        consent.drop();
         setNotice({
           message:
             "OpenBot answered without a consent link, so nothing was authorized. Try again, or ask an admin if it keeps happening.",
@@ -78,7 +85,7 @@ export function GrantList({
         return;
       }
       finishOnReturn();
-      window.location.href = authorizationUrl;
+      consent.go(authorizationUrl);
     },
   });
 
@@ -160,11 +167,10 @@ export function GrantList({
           {failureSaid(notice)}
         </p>
       ) : null}
-      <Input
+      <SearchInput
         aria-label="Search actions"
         onChange={(event) => setSearch(event.target.value)}
         placeholder="Search actions"
-        type="search"
         value={search}
       />
       {groups.map((group) => (
@@ -242,7 +248,10 @@ export function GrantList({
           action={choosing}
           busy={authorize.isPending}
           onCancel={() => setChoosing(null)}
-          onContinue={() => authorize.mutate({ serverId, action: choosing })}
+          onContinue={() => {
+            consent.claim();
+            authorize.mutate({ serverId, action: choosing });
+          }}
           sentence={consentCopy(choosing, consentActions).sentence}
         />
       ) : null}

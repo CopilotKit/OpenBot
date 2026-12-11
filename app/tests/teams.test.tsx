@@ -25,7 +25,9 @@ import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { OrganizationBoundary } from "@/components/organizations/organization-boundary";
+import { SettingsSidebar } from "@/components/settings/settings-sidebar";
 import { NewTeamPage } from "@/components/teams/new-team-page";
+import { SEARCH_FAILED } from "@/components/teams/people-typeahead";
 import { TeamDetailPage } from "@/components/teams/team-page";
 import { TeamsPage } from "@/components/teams/teams-page";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -64,17 +66,25 @@ import {
   setCurrentOrganization,
 } from "@/lib/organizations/current";
 import {
+  type OwnOrganizations,
+  organizationKeys,
+} from "@/lib/organizations/queries";
+import {
   possibleParents,
   teamKeys,
   teamListQueryOptions,
 } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
-import { Route as AppTeamsRoute } from "@/routes/_authed/_app/teams";
-import { Route as AppTeamRoute } from "@/routes/_authed/_app/teams_.$teamId";
-import { Route as AppNewTeamRoute } from "@/routes/_authed/_app/teams_.new";
+import { Route as OldTeamsRoute } from "@/routes/_authed/_app/teams";
+import { Route as OldTeamRoute } from "@/routes/_authed/_app/teams_.$teamId";
+import { Route as OldNewTeamRoute } from "@/routes/_authed/_app/teams_.new";
 import { Route as AdminTeamsRoute } from "@/routes/_authed/admin/teams";
 import { Route as AdminTeamRoute } from "@/routes/_authed/admin/teams_.$teamId";
 import { Route as AdminNewTeamRoute } from "@/routes/_authed/admin/teams_.new";
+import { Route as SettingsTeamsRoute } from "@/routes/_authed/settings/teams";
+import { Route as SettingsTeamRoute } from "@/routes/_authed/settings/teams_.$teamId";
+import { Route as SettingsNewTeamRoute } from "@/routes/_authed/settings/teams_.new";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -107,6 +117,12 @@ const INES: Person = {
 
 const ACME = "org_acme";
 const HARBOR = "org_harbor";
+/** The person's organizations as the app lists them, which is what lets Settings show Teams. */
+const OWN_ORGANIZATIONS = {
+  organizations: [{ id: ACME, name: "Acme", personal: false, role: "member" }],
+  canCreate: false,
+  currentId: ACME,
+} as unknown as OwnOrganizations;
 
 type StoredTeam = Omit<
   Team,
@@ -478,7 +494,7 @@ afterAll(async () => {
   await settleReactWork();
   globalThis.WebSocket = originalWebSocket;
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function Detail() {
   const { teamId } = useParams({ strict: false }) as { teamId: string };
@@ -486,17 +502,19 @@ function Detail() {
 }
 
 /**
- * The three team screens at their own addresses, opened at `start`. With `sidebar`, they sit in the
- * app's frame beside its real sidebar, whose menu under the person's name is how Teams is reached.
+ * The three team screens at their own addresses, opened at `start`. With `sidebar`, they sit beside
+ * Settings' real sidebar, where Teams is reached, next to Organization.
  */
-function open(start = "/teams", { sidebar = false } = {}) {
+function open(start = "/settings/teams", { sidebar = false } = {}) {
+  // Settings lists Organization and Teams only where the person's organizations are listed.
+  queryClient.setQueryData(organizationKeys.mine(), OWN_ORGANIZATIONS);
   const rootRoute = createRootRoute({
     // The app's own boundary: a switch builds every screen again for the new organization.
     component: () => (
       <OrganizationBoundary>
         {sidebar ? (
           <SidebarProvider>
-            <AppSidebar />
+            <SettingsSidebar />
             <main>
               <Outlet />
             </main>
@@ -513,9 +531,10 @@ function open(start = "/teams", { sidebar = false } = {}) {
     history: createMemoryHistory({ initialEntries: [start] }),
     routeTree: rootRoute.addChildren([
       page("/", () => null),
-      page("/teams", TeamsPage),
-      page("/teams/new", NewTeamPage),
-      page("/teams/$teamId", Detail),
+      page("/settings", () => null),
+      page("/settings/teams", TeamsPage),
+      page("/settings/teams/new", NewTeamPage),
+      page("/settings/teams/$teamId", Detail),
     ]),
   });
   const view = render(
@@ -528,11 +547,12 @@ function open(start = "/teams", { sidebar = false } = {}) {
 
 /**
  * The app's own team routes, in both frames, placed as `routeTree.gen.ts` places them: a pathless
- * `_authed`, the app's pathless `_app` with its sidebar, and `admin` with Admin's sidebar and inset
- * panel (`routes/_authed/admin/route.tsx`). The guards in front of them are left out: the test
- * answers what they read.
+ * `_authed`, the app's pathless `_app` with its sidebar, `settings` with Settings' sidebar, and
+ * `admin` with Admin's sidebar and inset panel (`routes/_authed/admin/route.tsx`). The guards in
+ * front of them are left out: the test answers what they read.
  */
 function openBothFrames(start: string) {
+  queryClient.setQueryData(organizationKeys.mine(), OWN_ORGANIZATIONS);
   const rootRoute = createRootRoute({
     component: () => (
       <OrganizationBoundary>
@@ -554,6 +574,18 @@ function openBothFrames(start: string) {
           <Outlet />
         </main>
       </SidebarProvider>
+    ),
+  });
+  const settings = createRoute({
+    getParentRoute: () => authed,
+    path: "settings",
+    component: () => (
+      <SidebarShell className="h-svh overflow-hidden">
+        <SettingsSidebar />
+        <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+          <Outlet />
+        </SidebarInset>
+      </SidebarShell>
     ),
   });
   const admin = createRoute({
@@ -589,9 +621,21 @@ function openBothFrames(start: string) {
             path: "/",
             component: () => null,
           }),
-          placed(AppTeamsRoute, () => app, "/teams", "/teams"),
-          placed(AppNewTeamRoute, () => app, "/teams_/new", "/teams/new"),
-          placed(AppTeamRoute, () => app, "/teams_/$teamId", "/teams/$teamId"),
+        ]),
+        settings.addChildren([
+          placed(SettingsTeamsRoute, () => settings, "/teams", "/teams"),
+          placed(
+            SettingsNewTeamRoute,
+            () => settings,
+            "/teams_/new",
+            "/teams/new",
+          ),
+          placed(
+            SettingsTeamRoute,
+            () => settings,
+            "/teams_/$teamId",
+            "/teams/$teamId",
+          ),
         ]),
         admin.addChildren([
           createRoute({
@@ -687,7 +731,7 @@ test("the list names each team, what it is for, how many people it has, where it
     "1 person · From your company's directory",
   );
   expect(view.getByRole("link", { name: /Finance/ }).getAttribute("href")).toBe(
-    "/teams/team_finance",
+    "/settings/teams/team_finance",
   );
   expect(requests).toContain(`GET ${teamsPath(ACME)}`);
 });
@@ -696,7 +740,7 @@ test("an admin creates a team on its own screen and lands on the new team's page
   const { view, router, person } = open();
   await person.click(await view.findByRole("button", { name: "New team" }));
   await view.findByRole("heading", { level: 1, name: "New team" });
-  expect(router.state.location.pathname).toBe("/teams/new");
+  expect(router.state.location.pathname).toBe("/settings/teams/new");
 
   // A team needs a name before anything is sent.
   await person.click(view.getByRole("button", { name: "Create team" }));
@@ -716,7 +760,7 @@ test("an admin creates a team on its own screen and lands on the new team's page
   await person.click(view.getByRole("button", { name: "Create team" }));
 
   await view.findByRole("heading", { level: 1, name: "Support" });
-  expect(router.state.location.pathname).toBe("/teams/team_4");
+  expect(router.state.location.pathname).toBe("/settings/teams/team_4");
   expect(writes).toEqual([
     {
       method: "POST",
@@ -767,18 +811,19 @@ test("somebody who may not create a team is not offered New team, and an empty l
   );
 });
 
-test("a member who isn't an admin opens Teams from the menu under their name, sees which teams they're in, reads one and can leave it", async () => {
+test("a member who isn't an admin opens Teams from Settings, next to Organization, sees which teams they're in, reads one and can leave it", async () => {
   me = SAM;
-  const { view, router, person } = open("/", { sidebar: true });
-  await person.click(await view.findByRole("button", { name: /Sam Ortiz/ }));
-  const menu = await view.findByRole("menu");
-  // No Admin for them, and Teams all the same.
-  expect(within(menu).queryByRole("menuitem", { name: "Admin" })).toBeNull();
-  const entry = within(menu).getByRole("menuitem", { name: "Teams" });
-  expect(entry.getAttribute("href")).toBe("/teams");
+  const { view, router, person } = open("/settings", { sidebar: true });
+  const entry = await view.findByRole("link", { name: "Teams" });
+  expect(entry.getAttribute("href")).toBe("/settings/teams");
+  // Right after Organization, in the same group.
+  const titles = [...(entry.closest("ul")?.querySelectorAll("a") ?? [])].map(
+    (link) => link.textContent,
+  );
+  expect(titles.indexOf("Teams")).toBe(titles.indexOf("Organization") + 1);
   await person.click(entry);
   await view.findByRole("heading", { level: 1, name: "Teams" });
-  expect(router.state.location.pathname).toBe("/teams");
+  expect(router.state.location.pathname).toBe("/settings/teams");
 
   // Every team of the organization, and their own role on the ones they are in.
   await view.findByRole("link", { name: /Finance/ });
@@ -789,7 +834,7 @@ test("a member who isn't an admin opens Teams from the menu under their name, se
 
   await person.click(view.getByRole("link", { name: /^Sales\b(?! EMEA)/ }));
   await view.findByRole("heading", { level: 1, name: "Sales" });
-  expect(router.state.location.pathname).toBe("/teams/team_sales");
+  expect(router.state.location.pathname).toBe("/settings/teams/team_sales");
   await view.findByText("Dana Whitfield");
   // Roles are read, not chosen; nobody is added or removed; the team is not renamed or deleted.
   expect(
@@ -834,7 +879,7 @@ test("a maintainer who isn't an admin renames their team, adds a person, makes t
   (organizations[ACME] as Organization).teams
     .find((team) => team.id === "team_emea")
     ?.members.push({ id: TOM.id, role: "member" });
-  const { view, person } = open("/teams/team_emea");
+  const { view, person } = open("/settings/teams/team_emea");
   await view.findByRole("heading", { level: 1, name: "Sales EMEA" });
   await view.findByText("Tom Becker");
   // The team's parent is read, not changed, and the team is not deleted: those are an admin's.
@@ -884,7 +929,8 @@ test("a maintainer who isn't an admin renames their team, adds a person, makes t
       method: "PATCH",
       path: team,
       key: KEY,
-      body: { name: "Sales Europe", description: null },
+      // Only the name changed, so only the name is sent.
+      body: { name: "Sales Europe" },
     },
     {
       method: "PUT",
@@ -930,7 +976,7 @@ test("what a team's page offers is the server's verdict on it, whoever the perso
       };
     }),
   );
-  const admin = open("/teams/team_emea");
+  const admin = open("/settings/teams/team_emea");
   await admin.view.findByText("Sam Ortiz");
   expect(
     admin.view.queryByRole("button", { name: /Name and description/ }),
@@ -969,7 +1015,7 @@ test("what a team's page offers is the server's verdict on it, whoever the perso
       nextCursor: null,
     })),
   );
-  const { view, person } = open("/teams/team_sales");
+  const { view, person } = open("/settings/teams/team_sales");
   await view.findByText("Tom Becker");
   expect(view.getByRole("button", { name: /Parent team/ })).toBeTruthy();
   expect(view.getByRole("button", { name: "Delete team" })).toBeTruthy();
@@ -991,20 +1037,15 @@ test("what a team's page offers is the server's verdict on it, whoever the perso
   });
 });
 
-test("an admin has Teams in the same menu, beside Admin, and is offered New team there", async () => {
-  const { view, router, person } = open("/", { sidebar: true });
-  await person.click(
-    await view.findByRole("button", { name: /Dana Whitfield/ }),
-  );
-  const menu = await view.findByRole("menu");
-  expect(within(menu).getByRole("menuitem", { name: "Admin" })).toBeTruthy();
-  await person.click(within(menu).getByRole("menuitem", { name: "Teams" }));
+test("an admin has Teams in the same place in Settings, and is offered New team there", async () => {
+  const { view, router, person } = open("/settings", { sidebar: true });
+  await person.click(await view.findByRole("link", { name: "Teams" }));
   await view.findByRole("link", { name: /Sales EMEA/ });
-  expect(router.state.location.pathname).toBe("/teams");
+  expect(router.state.location.pathname).toBe("/settings/teams");
   expect(view.getByRole("button", { name: "New team" })).toBeTruthy();
 });
 
-test("an admin who opens Teams from Admin's sidebar stays in Admin through the list, a team, New team and back, and the app's Teams stays in the app", async () => {
+test("an admin who opens Teams from Admin's sidebar stays in Admin through the list, a team, New team and back, and Settings' Teams stays in Settings", async () => {
   // Admin's sidebar reads whether Managed updates applies; here it does not.
   queryClient.setQueryData(managementKeys.status(), { applies: false });
   const { view, router, person } = openBothFrames("/admin");
@@ -1065,26 +1106,20 @@ test("an admin who opens Teams from Admin's sidebar stays in Admin through the l
   await view.findByRole("link", { name: /Finance/ });
   inAdmin("/admin/teams");
 
-  // The app's Teams, from the menu under the person's name, is still the app's page.
-  await person.click(view.getByRole("link", { name: "Back to app" }));
-  await person.click(
-    await view.findByRole("button", { name: /Dana Whitfield/ }),
-  );
-  const menu = await view.findByRole("menu");
-  const appEntry = within(menu).getByRole("menuitem", { name: "Teams" });
-  expect(appEntry.getAttribute("href")).toBe("/teams");
-  await person.click(appEntry);
+  // Settings' Teams is still Settings' page, in Settings' frame.
+  await router.navigate({ to: "/settings/teams" });
   await view.findByRole("link", { name: /Finance/ });
-  expect(router.state.location.pathname).toBe("/teams");
-  expect(backToApp()).toBeNull();
+  expect(router.state.location.pathname).toBe("/settings/teams");
+  expect(adminTeams()?.getAttribute("href")).toBe("/settings/teams");
+  expect(adminTeams()?.getAttribute("data-status")).toBe("active");
   expect(view.getByRole("link", { name: /Finance/ }).getAttribute("href")).toBe(
-    "/teams/team_finance",
+    "/settings/teams/team_finance",
   );
 });
 
 test("somebody who may not create a team and opens New team by its address is told an admin does", async () => {
   me = SAM;
-  const { view } = open("/teams/new");
+  const { view } = open("/settings/teams/new");
   await view.findByRole("heading", { level: 1, name: "New team" });
   expect(await view.findByText("Only an admin can create a team")).toBeTruthy();
   expect(view.queryByRole("button", { name: "Create team" })).toBeNull();
@@ -1092,7 +1127,7 @@ test("somebody who may not create a team and opens New team by its address is to
 });
 
 test("somebody who manages a team adds a person from the organization, makes them a maintainer and removes another", async () => {
-  const { view, person } = open("/teams/team_sales");
+  const { view, person } = open("/settings/teams/team_sales");
   await view.findByText("Sam Ortiz");
   await person.click(view.getByRole("button", { name: "Add person" }));
   const dialog = await view.findByRole("dialog", {
@@ -1146,8 +1181,141 @@ test("somebody who manages a team adds a person from the organization, makes the
   expect(new Set(writes.map((write) => write.key)).size).toBe(3);
 });
 
+/**
+ * The server held, for the tests below: every write, or every read, waits until the test lets it
+ * go, and a write may be refused with the server's sentence. Ahead of the other handlers, falling
+ * through to them once let go.
+ */
+function holding() {
+  const gate = () => {
+    let release = () => {};
+    const opened = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { opened, release };
+  };
+  const held = {
+    writes: null as ReturnType<typeof gate> | null,
+    reads: null as ReturnType<typeof gate> | null,
+    refuse: null as string | null,
+    gate,
+  };
+  server.use(
+    http.all("*", async ({ request }) => {
+      if (request.method === "GET") {
+        if (held.reads) await held.reads.opened;
+        return undefined;
+      }
+      if (held.writes) await held.writes.opened;
+      if (held.refuse)
+        return HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "Forbidden",
+            status: 403,
+            detail: held.refuse,
+          },
+          {
+            status: 403,
+            headers: { "content-type": "application/problem+json" },
+          },
+        );
+      return undefined;
+    }),
+  );
+  return held;
+}
+
+test("someone taken out of a team is off its list from the press, and the rest of the page stays usable", async () => {
+  organizations[ACME]?.teams[0]?.members.push({ id: PRIYA.id, role: "member" });
+  const held = holding();
+  const { view, person } = open("/settings/teams/team_sales");
+  await view.findByText("Priya Nair");
+  held.writes = held.gate();
+  await person.click(view.getByRole("button", { name: "Remove Sam Ortiz" }));
+  // Off the list before the server answers, and Priya's row and Dana's Leave are left as they were.
+  await waitFor(() => expect(view.queryByText("Sam Ortiz")).toBeNull());
+  expect(
+    (
+      view.getByRole("button", {
+        name: "Remove Priya Nair",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(false);
+  expect(
+    (view.getByRole("button", { name: "Leave team" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(false);
+  // The server takes him out; the reads after it are still held, and he stays off.
+  held.reads = held.gate();
+  held.writes.release();
+  await waitFor(() =>
+    expect(writes.map((write) => write.method)).toContain("DELETE"),
+  );
+  expect(view.queryByText("Sam Ortiz")).toBeNull();
+  held.reads.release();
+});
+
+test("someone the server won't take out of a team is back on its list, and the page says why", async () => {
+  const held = holding();
+  const { view, person } = open("/settings/teams/team_sales");
+  await view.findByText("Sam Ortiz");
+  held.writes = held.gate();
+  held.refuse = "Only a maintainer can take people out of Sales.";
+  await person.click(view.getByRole("button", { name: "Remove Sam Ortiz" }));
+  await waitFor(() => expect(view.queryByText("Sam Ortiz")).toBeNull());
+  held.writes.release();
+  expect(await view.findByText("Sam Ortiz")).toBeTruthy();
+  await waitFor(() =>
+    expect(
+      view
+        .getAllByRole("alert")
+        .some((alert) =>
+          alert.textContent?.includes(
+            "Only a maintainer can take people out of Sales.",
+          ),
+        ),
+    ).toBe(true),
+  );
+});
+
+test("a role picked shows at once and waits on its own row alone, and a refused one goes back with the reason", async () => {
+  const held = holding();
+  const { view, person } = open("/settings/teams/team_sales");
+  await view.findByText("Sam Ortiz");
+  held.writes = held.gate();
+  await person.click(view.getByRole("combobox", { name: "Role of Sam Ortiz" }));
+  await person.click(await view.findByRole("option", { name: "Maintainer" }));
+  await waitFor(() =>
+    expect(
+      view.getByRole("combobox", { name: "Role of Sam Ortiz" }).textContent,
+    ).toContain("Maintainer"),
+  );
+  // Only Sam's row waits: Dana's own row is free to change her role or leave.
+  expect(
+    (view.getByRole("button", { name: "Leave team" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(false);
+  held.refuse = "Sales needs a maintainer who is in it.";
+  held.writes.release();
+  await waitFor(() =>
+    expect(
+      view.getByRole("combobox", { name: "Role of Sam Ortiz" }).textContent,
+    ).toContain("Member"),
+  );
+  await waitFor(() =>
+    expect(
+      view
+        .getAllByRole("alert")
+        .some((alert) =>
+          alert.textContent?.includes("Sales needs a maintainer who is in it."),
+        ),
+    ).toBe(true),
+  );
+});
+
 test("a team from the company's directory says so, and an admin changes nothing about it but the team it is under", async () => {
-  const { view } = open("/teams/team_finance");
+  const { view } = open("/settings/teams/team_finance");
   await view.findByRole("heading", { level: 1, name: "Finance" });
   await view.findByText("Tom Becker");
   expect(view.getByText("From your company's directory")).toBeTruthy();
@@ -1171,14 +1339,14 @@ test("a team from the company's directory says so, and an admin changes nothing 
 
 test("somebody in a directory team can't leave it here: the directory decides", async () => {
   me = TOM;
-  const { view } = open("/teams/team_finance");
+  const { view } = open("/settings/teams/team_finance");
   await view.findByText("Tom Becker");
   expect(row(view, "Tom Becker").textContent).toContain("You");
   expect(view.queryByRole("button", { name: "Leave team" })).toBeNull();
 });
 
 test("an admin renames a team, moves it under another, and deletes it only after confirming", async () => {
-  const { view, router, person } = open("/teams/team_emea");
+  const { view, router, person } = open("/settings/teams/team_emea");
   await view.findByRole("heading", { level: 1, name: "Sales EMEA" });
 
   await person.click(
@@ -1217,7 +1385,9 @@ test("an admin renames a team, moves it under another, and deletes it only after
   await person.click(
     within(confirm).getByRole("button", { name: "Delete team" }),
   );
-  await waitFor(() => expect(router.state.location.pathname).toBe("/teams"));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/settings/teams"),
+  );
   await view.findByRole("link", { name: /^Sales\b/ });
   expect(view.queryByText("Sales Europe")).toBeNull();
 
@@ -1227,7 +1397,7 @@ test("an admin renames a team, moves it under another, and deletes it only after
       method: "PATCH",
       path: team,
       key: KEY,
-      body: { name: "Sales Europe", description: null },
+      body: { name: "Sales Europe" },
     },
     { method: "PATCH", path: team, key: KEY, body: { parentTeamId: null } },
     { method: "DELETE", path: team, key: KEY, body: undefined },
@@ -1235,7 +1405,7 @@ test("an admin renames a team, moves it under another, and deletes it only after
 });
 
 test("deleting a team goes to the list without ever saying the team can't be found", async () => {
-  const { view, router, person } = open("/teams/team_emea");
+  const { view, router, person } = open("/settings/teams/team_emea");
   await view.findByRole("heading", { level: 1, name: "Sales EMEA" });
   // Everything the page says from the moment Delete is pressed until the list is there.
   const said: string[] = [];
@@ -1255,7 +1425,9 @@ test("deleting a team goes to the list without ever saying the team can't be fou
     await person.click(
       within(confirm).getByRole("button", { name: "Delete team" }),
     );
-    await waitFor(() => expect(router.state.location.pathname).toBe("/teams"));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/settings/teams"),
+    );
     await view.findByRole("link", { name: /^Sales\b/ });
   } finally {
     watcher.disconnect();
@@ -1344,7 +1516,7 @@ test("switching organization drops the other organization's teams, and a team of
 
   // An Acme team opened by its address while working in Harbor Legal is not found, as one that
   // does not exist is.
-  const other = open("/teams/team_sales");
+  const other = open("/settings/teams/team_sales");
   // The app asks once more before it gives up, as it does for every read.
   const refused = { timeout: 5_000 };
   expect((await other.view.findByRole("alert", {}, refused)).textContent).toBe(
@@ -1352,7 +1524,7 @@ test("switching organization drops the other organization's teams, and a team of
   );
   expect(document.body.textContent).not.toContain("Everybody who sells.");
   cleanup();
-  const missing = open("/teams/team_nowhere");
+  const missing = open("/settings/teams/team_nowhere");
   expect(
     (await missing.view.findByRole("alert", {}, refused)).textContent,
   ).toBe("Couldn't find that team.");
@@ -1376,7 +1548,10 @@ async function openAddPeople(path: string, team: string) {
 }
 
 test("typing in Add people asks the server for this organization's members that match, from the first letter, best first, with what matched in bold", async () => {
-  const { dialog, person } = await openAddPeople("/teams/team_sales", "Sales");
+  const { dialog, person } = await openAddPeople(
+    "/settings/teams/team_sales",
+    "Sales",
+  );
   // Nothing is loaded before anything is typed: the box asks as it is typed into.
   expect(within(dialog).queryByRole("listbox")).toBeNull();
   expect(box(dialog).getAttribute("aria-expanded")).toBe("false");
@@ -1415,7 +1590,7 @@ test("typing in Add people asks the server for this organization's members that 
 
 test("Add people is driven from the keyboard: the best match completes in the box, Enter adds, Tab takes the completion, Escape closes then clears, and the box keeps focus throughout", async () => {
   const { dialog, person, view } = await openAddPeople(
-    "/teams/team_sales",
+    "/settings/teams/team_sales",
     "Sales",
   );
   const input = box(dialog);
@@ -1504,7 +1679,10 @@ test("Add people is driven from the keyboard: the best match completes in the bo
 });
 
 test("Add people lists who is in the team already as such, never highlights or adds them, and arrows move only between the people who can be added", async () => {
-  const { dialog, person } = await openAddPeople("/teams/team_sales", "Sales");
+  const { dialog, person } = await openAddPeople(
+    "/settings/teams/team_sales",
+    "Sales",
+  );
   const input = box(dialog);
   // "o": Sam is in Sales, Tom is not.
   await person.type(input, "o");
@@ -1542,7 +1720,7 @@ test("Add people lists who is in the team already as such, never highlights or a
 
 test("Add people never offers somebody from another organization: each organization's box searches its own members", async () => {
   // Acme's box: Ines is in Harbor Legal only, and is not found.
-  const acme = await openAddPeople("/teams/team_sales", "Sales");
+  const acme = await openAddPeople("/settings/teams/team_sales", "Sales");
   await acme.person.type(box(acme.dialog), "ines");
   expect(
     await within(acme.dialog).findByText(
@@ -1556,7 +1734,10 @@ test("Add people never offers somebody from another organization: each organizat
   // in both, is found here as Harbor's own.
   me = INES;
   setCurrentOrganization(HARBOR);
-  const harbor = await openAddPeople("/teams/team_litigation", "Litigation");
+  const harbor = await openAddPeople(
+    "/settings/teams/team_litigation",
+    "Litigation",
+  );
   await harbor.person.type(box(harbor.dialog), "sam");
   expect(
     await within(harbor.dialog).findByText(
@@ -1583,34 +1764,48 @@ test("Add people never offers somebody from another organization: each organizat
   ).toEqual(new Set([HARBOR]));
 });
 
-test("Add people says when the search fails, and in words", async () => {
-  server.use(
-    getListOrganizationMembersMockHandler(() => {
-      throw HttpResponse.json(
-        {
-          type: "about:blank",
-          title: "Service unavailable",
-          status: 503,
-          detail: "Couldn't search people. Try again in a moment.",
-        },
-        {
-          status: 503,
-          headers: { "content-type": "application/problem+json" },
-        },
-      );
-    }),
-  );
-  const { dialog, person } = await openAddPeople("/teams/team_sales", "Sales");
-  await person.type(box(dialog), "pr");
-  expect(
-    (await within(dialog).findByRole("alert", {}, { timeout: 5_000 }))
-      .textContent,
-  ).toBe("Couldn't search people. Try again in a moment.");
-  expect(writes).toEqual([]);
-}, 10_000);
+// FOUND ON CLOUD (1.2.16): on the artifacts host the search was refused 404 "Not found.", and the
+// box said just that, in red, which read as nobody matching. A failed search says the search failed.
+test.each([
+  [
+    503,
+    "Service unavailable",
+    "Couldn't search people. Try again in a moment.",
+  ],
+  [404, "Not found.", "Not found."],
+])(
+  "Add people says when the search fails (%i), in its own words, never the server's bare refusal",
+  async (status, title, detail) => {
+    server.use(
+      getListOrganizationMembersMockHandler(() => {
+        throw HttpResponse.json(
+          { type: "about:blank", title, status, detail },
+          {
+            status,
+            headers: { "content-type": "application/problem+json" },
+          },
+        );
+      }),
+    );
+    const { dialog, person } = await openAddPeople(
+      "/settings/teams/team_sales",
+      "Sales",
+    );
+    await person.type(box(dialog), "pr");
+    expect(
+      (await within(dialog).findByRole("alert", {}, { timeout: 5_000 }))
+        .textContent,
+    ).toBe(SEARCH_FAILED);
+    expect(writes).toEqual([]);
+  },
+  10_000,
+);
 
 test("Tab takes the completion as the person's own name and leaves the caret at its end, so typing on adds to it", async () => {
-  const { dialog, person } = await openAddPeople("/teams/team_sales", "Sales");
+  const { dialog, person } = await openAddPeople(
+    "/settings/teams/team_sales",
+    "Sales",
+  );
   const input = box(dialog);
   await person.type(input, "to");
   // Completed to Tom's name as he writes it, the part not typed selected.
@@ -1626,4 +1821,26 @@ test("Tab takes the completion as the person's own name and leaves the caret at 
   // A letter typed now goes after the name; it doesn't replace what was completed.
   await person.keyboard("x");
   expect(input.value).toBe("Tom Beckerx");
+});
+
+test("the old Teams addresses go to Settings, so links made before the move still land", () => {
+  const forwarded = (route: unknown, params: Record<string, string> = {}) => {
+    const beforeLoad = (
+      route as { options: { beforeLoad: (input: unknown) => void } }
+    ).options.beforeLoad;
+    try {
+      beforeLoad({ params });
+    } catch (thrown) {
+      return (thrown as { options: unknown }).options;
+    }
+    throw new Error("didn't forward");
+  };
+  expect(forwarded(OldTeamsRoute)).toMatchObject({ to: "/settings/teams" });
+  expect(forwarded(OldNewTeamRoute)).toMatchObject({
+    to: "/settings/teams/new",
+  });
+  expect(forwarded(OldTeamRoute, { teamId: "team_sales" })).toMatchObject({
+    to: "/settings/teams/$teamId",
+    params: { teamId: "team_sales" },
+  });
 });

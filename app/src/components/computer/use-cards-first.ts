@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { approvalInboxOptions } from "@/lib/approvals";
+import { approvalQueueOptions } from "@/lib/approvals";
 import { useComputerControl } from "@/lib/computers/use-control";
 import {
   FINAL_SIGN_IN,
@@ -11,13 +11,13 @@ import {
  * THE CARDS IN A CONVERSATION THAT WAIT ON THE PERSON COME BEFORE THE COMPUTER.
  *
  * Where the Computer has no room beside the conversation (a phone, or a narrow window) it is a sheet
- * over all of it. It opens itself while the Bot browses, which is worth seeing, but then the Bot
- * stopped to ask the person to take over its browser, to sign in, or to approve a step, and the
- * card asking sat in the conversation under the sheet. So, over the conversation:
+ * over all of it. A person watching the Bot there could miss the Bot stopping to ask them to take
+ * over its browser, to sign in, or to approve a step: the card asking sat in the conversation under
+ * the sheet. So, over the conversation:
  *
  * - a card that starts waiting closes the sheet, once, so the person sees what is asked of them;
  *   opened again by the person, the sheet stays, until another card starts waiting;
- * - while a card waits, the sheet does not open itself (`cardWaiting`, for the screen's self-open).
+ * - while a card waits, `cardWaiting` says so, for anything that would open the sheet by itself.
  *
  * Beside a wide conversation the cards are already in view, and nothing here does anything.
  *
@@ -48,7 +48,7 @@ export function useCardsFirst({
     botId ?? "",
     Boolean(botId) && computers,
   );
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   const signIns = useQuery({
     ...pendingSignInRequestsQueryOptions(),
     enabled: covers && Boolean(threadId),

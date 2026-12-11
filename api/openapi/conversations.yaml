@@ -56,6 +56,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -80,7 +82,9 @@ paths:
         realtime.clientUrl is on this server, open it with the same
         credential that made the token: the session, an app's access token,
         or an API key, as Authorization: Bearer or x-api-key. So a script
-        that holds only an API key can watch a conversation live.
+        that holds only an API key can watch a conversation live. The answer
+        also names the thread's last run and how it ended (lastRun), as a
+        thread's status says whether its last run failed.
       security:
         - webSession: []
         - appOAuth: [conversations:read]
@@ -112,6 +116,8 @@ paths:
           $ref: './common.yaml#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/ConversationNotJoinable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -166,6 +172,273 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ConversationRunNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}/stop:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/ConversationRunId'
+    post:
+      tags: [Conversations]
+      operationId: stopConversationRun
+      summary: Stop a Bot's run in a conversation
+      description: >-
+        Stop one of a Bot's runs in the conversation, as Stop beside the
+        message box does: the Bot stops writing, what it wrote so far stays,
+        and the run ends as cancelled, which its last event on the
+        threadStream channel of api/asyncapi.yaml says. The run is named by
+        the runId its events carry. A run that is going answers 202 with
+        outcome null, since it ends on the replica that runs it a moment
+        later. A run that has ended already answers 200, saying how it ended,
+        so asking twice is harmless. A run this server keeps no record of, or
+        one of another conversation, is not found. Only a person in the
+        conversation may stop a run in it. A client offers Stop only where
+        getDeployment says runStop.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The run had ended already, and how it ended.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunResponse'
+              examples:
+                finished:
+                  $ref: '#/components/examples/ConversationRunResponseExample'
+        '202':
+          description: The run is being stopped. Its outcome is null until it ends.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunResponse'
+              examples:
+                stopping:
+                  $ref: '#/components/examples/ConversationRunStoppingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationRunNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/mid-turn-messages:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    post:
+      tags: [Conversations]
+      operationId: sendMidTurnMessage
+      summary: Tell a working Bot something without stopping it
+      description: >-
+        Hand the Bot a message while it is working on a turn in the
+        conversation, as Claude Code and Codex take a message typed mid-turn.
+        The turn is not stopped. At the Bot's next step, once the calls it is
+        making have answered and before its model is asked again, the message
+        goes into the conversation as the caller's, after that step, and the
+        Bot reads it and carries on with it in front of it. The message's id in
+        the conversation is mid-turn- followed by the id given here, and its
+        state turns to read. A turn that ends before another step leaves the
+        message unread, and withdrawMidTurnMessage then answers returned: send
+        it as a message of its own. A Bot whose steps OpenBot cannot see (one
+        that calls none of OpenBot's tools) never reads one, so its messages
+        always come back that way. Only a person in the conversation may send
+        one, into their own thread there, and only while a run of theirs is
+        going there (409 otherwise, and in a group conversation). The same id
+        sent twice is the same message. A client sends one only where
+        getDeployment says midTurnMessages.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMidTurnMessageRequest'
+            examples:
+              correction:
+                $ref: '#/components/examples/SendMidTurnMessageRequestExample'
+      responses:
+        '202':
+          description: The message waits for the Bot's next step.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MidTurnMessageResponse'
+              examples:
+                waiting:
+                  $ref: '#/components/examples/MidTurnMessageWaitingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationNotWorking'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/mid-turn-messages/{midTurnMessageId}/withdraw:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/MidTurnMessageId'
+    post:
+      tags: [Conversations]
+      operationId: withdrawMidTurnMessage
+      summary: Take back a message a working Bot hasn't read yet
+      description: >-
+        Take back a message sent with sendMidTurnMessage, and say what became
+        of it. returned: no step of the Bot's read it, and it never will; it
+        is the caller's again, to send as a message of its own or to drop.
+        read: the Bot already read it at one of its steps, and it is in the
+        conversation; there is nothing to take back. A client asks this when
+        the turn ends, for every message still waiting, and when the person
+        removes one or sends it now. Asking twice is harmless. Only the person
+        who sent it may ask.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: What became of the message.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MidTurnMessageResponse'
+              examples:
+                returned:
+                  $ref: '#/components/examples/MidTurnMessageReturnedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/MidTurnMessageNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/carry-on:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    post:
+      tags: [Conversations]
+      operationId: carryOnConversation
+      summary: Carry a Bot on once the apps it stopped for are ready
+      description: >-
+        Carry the conversation on after a Bot stopped for apps that are now
+        ready for it, such as one the caller has just connected from the
+        Bot's card. Nothing is sent in the caller's name and nothing is added
+        to the conversation: the server starts the Bot's next turn itself and
+        tells the Bot, in that turn's own message, which is never stored,
+        that the apps are ready, so the Bot picks up the step it stopped on
+        and the conversation shows only what it then says. In a conversation
+        that is carrying a turn already, this one begins once that turn is
+        over. The Bot's
+        cards are named by the tool calls they were drawn for, and each is
+        carried on once: asked again for the same calls, started is false
+        and nothing more happens. A server older than this operation answers
+        not found, and the caller sends its message as before. Only a person
+        in the conversation may ask, for a Bot in it. In a group
+        conversation, only the Bot named is carried on, as the caller, and no
+        other Bot there answers.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarryOnConversationRequest'
+            examples:
+              slack:
+                $ref: '#/components/examples/CarryOnConversationRequestExample'
+      responses:
+        '202':
+          description: Whether the Bot's turn was started.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarriedOnConversation'
+              examples:
+                started:
+                  $ref: '#/components/examples/CarriedOnConversationExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -200,6 +473,22 @@ paths:
             type: string
             minLength: 2
             maxLength: 200
+        - name: match
+          in: query
+          description: 'What q is matched against. all, the default and what a
+            server older than it always does, is the conversation''s name from
+            its Bots, what it is called, the person''s first words in it and the
+            last thing said in it. words leaves its Bots'' names out, so a
+            conversation is found only by its own words: for a search that lists
+            Bots beside conversations, where a Bot''s name would otherwise bring
+            every conversation with it. Read only with q. A client sends words
+            only where getDeployment says conversationSearchWords.'
+          schema:
+            type: string
+            enum:
+              - all
+              - words
+            default: all
         - name: botId
           in: query
           description: Only the conversations this Bot takes part in, one-Bot
@@ -234,6 +523,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -243,12 +534,16 @@ paths:
         - Conversations
       operationId: createConversation
       summary: Start a conversation
-      description: 'Start a conversation between the caller and one or more Bots
-        they can use. A conversation with the same Bots that the caller already
-        has is returned rather than made twice. With group true it is a group
-        conversation: two or more Bots that answer in the order given, on one
-        transcript other people can be added to. A repeated request with the
-        same Idempotency-Key and body returns the first result.'
+      description: >-
+        Start a conversation between the caller and one or more Bots they can use.
+        A request with a new `Idempotency-Key` creates a new conversation even if
+        the caller already has one with the same Bots. A retry with the same
+        `Idempotency-Key` and body returns the first result. To resume an existing
+        conversation, call `listConversations` with `botId` and reuse the ID of
+        the conversation you want; that list also holds the Bot's group and task
+        conversations, so check each one's `botIds` and `task`. With `group` set
+        to `true`, two or more Bots answer in the order given on one transcript
+        other people can be added to.
       security:
         - webSession: []
         - appOAuth:
@@ -292,6 +587,8 @@ paths:
           $ref: './common.yaml#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -348,6 +645,8 @@ paths:
           $ref: './common.yaml#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/NoBotToAnswer'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -392,6 +691,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -400,12 +701,16 @@ paths:
       tags:
         - Conversations
       operationId: updateConversation
-      summary: Rename or pin a conversation
+      summary: Rename or pin a conversation, or change its Bot
       description: Change what the conversation is called, whether the caller has it
-        pinned, or both. Only the person who started a conversation may rename
-        it; title null, or blank, gives the name back to OpenBot to write. A pin
-        is the caller's own and moves nothing for anybody else. The answer holds
-        what was changed.
+        pinned, which Bot carries it on, or any of them. Only the person who
+        started a conversation may rename it or change its Bot; title null, or
+        blank, gives the name back to OpenBot to write. A pin is the caller's
+        own and moves nothing for anybody else. The answer holds what was
+        changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller
+        can't use, and 409 with CONFLICT for a group conversation, a task's own
+        conversation, or one a Bot is still answering in. A client offers it
+        only where getDeployment says conversationBotChange.
       security:
         - webSession: []
         - appOAuth:
@@ -444,6 +749,8 @@ paths:
           $ref: './common.yaml#/components/responses/ConversationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -487,6 +794,8 @@ paths:
           $ref: './common.yaml#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/ConversationConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -525,6 +834,8 @@ paths:
           $ref: './common.yaml#/components/responses/ConversationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -570,6 +881,8 @@ paths:
           $ref: './common.yaml#/components/responses/ConversationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -615,6 +928,8 @@ paths:
           $ref: './common.yaml#/components/responses/ConversationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -663,6 +978,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -713,6 +1030,8 @@ paths:
           $ref: './common.yaml#/components/responses/ConversationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -753,6 +1072,8 @@ paths:
           $ref: './common.yaml#/components/responses/ConversationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -772,7 +1093,14 @@ paths:
         caller's own exchange with one of its Bots, named by botId. A reply
         still being written is empty to everybody but the person whose Bot is
         writing it. A missing cursor starts at the newest page and nextCursor
-        null ends the list.
+        null ends the list, so a client reads a small newest page first and
+        older messages only when the person scrolls to them. Every message is
+        reachable this way, however long the conversation (a server from
+        before this stopped a group conversation's pages at its newest 200
+        messages). With after, only
+        what was said after that message, so a client that already holds the
+        conversation asks for what is new rather than reading it again. A
+        server from before after answers the newest page as if it were absent.
       security:
         - webSession: []
         - appOAuth:
@@ -787,6 +1115,19 @@ paths:
             type: string
             minLength: 1
             maxLength: 200
+        - name: after
+          in: query
+          description: >-
+            A message's id. Only the messages said after it come back, newest
+            first, and nextCursor pages back no further than it. Give the
+            newest message held whose status is completed or failed: a reply
+            still being written changes, so it is asked for again. An id that is
+            not in the conversation, or no longer is, is refused with 400, and
+            the client reads the conversation again without after.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 500
         - $ref: '#/components/parameters/ConversationLimit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -812,6 +1153,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -832,7 +1175,13 @@ paths:
         answers in turn, or only the ones the message names, or the one given as
         botId. In any other conversation botId says which of its Bots answers.
         The message's id is the caller's own, so the same id sent again is the
-        same message, not a second one.
+        same message, not a second one. Where getDeployment says
+        attachmentsSentWithMessage, the files the caller holds for their next
+        message in the conversation (uploadConversationAttachment, or an
+        upload in parts, sent with no uploadGroup) go with this message to
+        every Bot that answers it, up to 8, in the order they were uploaded.
+        A file sent with an uploadGroup belongs to the message that group
+        names and stays held.
       security:
         - webSession: []
         - appOAuth:
@@ -873,6 +1222,8 @@ paths:
           $ref: './common.yaml#/components/responses/ConversationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -942,6 +1293,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1001,6 +1354,242 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedFile'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachment-uploads:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: createAttachmentUpload
+      summary: Start uploading a file in parts
+      description: Start an upload of one file to send with the caller's next
+        message in the conversation, sent in parts so that no one request has
+        to carry the whole file. Send each part with uploadAttachmentPart, in
+        any order, then completeAttachmentUpload. The answer says how large
+        each part is (partBytes) and how many there are; every part is exactly
+        partBytes except the last, which holds what is left. An upload not
+        completed by expiresAt is removed with its parts. A file larger than
+        the largest the deployment takes (its attachmentLimits) is refused
+        here (422), before any part is sent. The file is checked when the upload is
+        completed, as uploadConversationAttachment checks it. Offered where
+        the deployment's attachmentUploadsInParts is true.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttachmentUploadStart'
+            examples:
+              example:
+                $ref: '#/components/examples/AttachmentUploadStartExample'
+      responses:
+        '201':
+          description: The upload is ready for its parts.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentUploadSession'
+              examples:
+                example:
+                  $ref: '#/components/examples/AttachmentUploadSessionExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/AttachmentConflict'
+        '422':
+          $ref: '#/components/responses/AttachmentTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AttachmentUploadId'
+    delete:
+      tags:
+        - Conversations
+      operationId: cancelAttachmentUpload
+      summary: Stop an upload
+      description: Stop an upload the caller started and has not completed, and
+        remove the parts already sent. Stopping one that is already stopped
+        answers 204 again. A completed upload is a file now; remove it with
+        deleteAttachment.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The upload is stopped and its parts are removed.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '409':
+          $ref: '#/components/responses/AttachmentUploadConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/parts/{partNumber}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AttachmentUploadId'
+      - $ref: '#/components/parameters/AttachmentPartNumber'
+    put:
+      tags:
+        - Conversations
+      operationId: uploadAttachmentPart
+      summary: Send one part of a file
+      description: Send one part of an upload started with
+        createAttachmentUpload, as its bytes. Every part is exactly the
+        upload's partBytes except the last, which holds what is left; a part
+        of any other size is refused. Parts go in any order. Sending a part
+        again replaces it, so after a dropped connection an app sends the
+        part again, with the same Idempotency-Key.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: The part arrived.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentUploadPart'
+              examples:
+                example:
+                  $ref: '#/components/examples/AttachmentUploadPartExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AttachmentUploadNotFound'
+        '409':
+          $ref: '#/components/responses/AttachmentUploadConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/complete:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AttachmentUploadId'
+    post:
+      tags:
+        - Conversations
+      operationId: completeAttachmentUpload
+      summary: Finish an upload
+      description: Put an upload's parts together into one file, held for the
+        caller's next message in the conversation exactly as
+        uploadConversationAttachment holds one, and refused for the same
+        reasons. A part that has not arrived is refused (409, naming it); send
+        it and complete again. Completing an upload that was already completed
+        answers the same file again. A refusal for the file itself (its type
+        or its size) ends the upload and removes its parts.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: The file is held for the next message.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+              examples:
+                example:
+                  $ref: '#/components/examples/AttachmentExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/AttachmentUploadNotFound'
+        '409':
+          $ref: '#/components/responses/AttachmentUploadConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedFile'
+        '422':
+          $ref: '#/components/responses/AttachmentTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1062,7 +1651,7 @@ paths:
         '409':
           $ref: '#/components/responses/ConversationConflict'
         '429':
-          $ref: '#/components/responses/TooManyRequests'
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -1117,6 +1706,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1172,7 +1763,7 @@ paths:
         '409':
           $ref: '#/components/responses/ConversationConflict'
         '429':
-          $ref: '#/components/responses/TooManyRequests'
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1219,6 +1810,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1237,8 +1830,10 @@ paths:
       description: Return the bytes of a file attached to a message, in the type
         OpenBot recognised it as. Only somebody in the conversation it was sent
         in, or the person still holding it to send, can read it. A picture is
-        served to open in place. Every other file, a PDF or a Word, Excel or
-        PowerPoint file among them, is served as a download.
+        served to open in place. Every other file, a PDF, an HTML page or a
+        Word, Excel or PowerPoint file among them, is served as a download,
+        with X-Content-Type-Options nosniff and a sandboxing
+        Content-Security-Policy, so a browser never shows it as a page.
       security:
         - webSession: []
         - appOAuth:
@@ -1271,6 +1866,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/AttachmentNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1307,6 +1904,8 @@ paths:
           $ref: '#/components/responses/AttachmentNotFound'
         '409':
           $ref: '#/components/responses/AttachmentConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1357,6 +1956,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1403,6 +2004,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -1418,15 +2021,35 @@ paths:
       operationId: listTasks
       summary: List tasks
       description: "Return one page of the caller's tasks: the open ones, and the
-        ones marked done in the last 7 days, newest first. Each says where it
-        stands and what it needs from the person. A missing cursor starts at the
-        first page and nextCursor null ends the list."
+        ones marked done in the last 7 days, newest first, every one a page at
+        a time however many there are. Each says where it
+        stands and what it needs from the person. With status, only the tasks
+        that stand at one of those, so a screen of what waits on the person
+        reads those and not every task. A server from before status reads every
+        task, so a client keeps its own check on each task's status. A missing
+        cursor starts at the first page and nextCursor null ends the list. How
+        many tasks of each Bot's wait on the person, with no list, is
+        listBotAttention."
       security:
         - webSession: []
         - appOAuth:
             - tasks:read
         - apiKey: []
       parameters:
+        - name: status
+          in: query
+          description: >-
+            Only the tasks that stand at one of these. Repeat it for several:
+            status=needs_input&status=ready_for_review&status=failed is what
+            waits on the person. Every task when absent.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            items:
+              $ref: '#/components/schemas/TaskStatusFilter'
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -1452,6 +2075,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1497,6 +2122,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TaskNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1551,6 +2178,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TaskNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1600,6 +2229,8 @@ paths:
           $ref: '#/components/responses/TaskNotFound'
         '409':
           $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1649,6 +2280,8 @@ paths:
           $ref: '#/components/responses/TaskNotFound'
         '409':
           $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1701,6 +2334,8 @@ paths:
           $ref: '#/components/responses/TaskNotFound'
         '409':
           $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1754,6 +2389,8 @@ paths:
           $ref: '#/components/responses/TaskNotFound'
         '409':
           $ref: '#/components/responses/TaskConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1814,7 +2451,7 @@ paths:
         '422':
           $ref: '#/components/responses/NoSpeech'
         '429':
-          $ref: '#/components/responses/TooManyRequests'
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -1875,6 +2512,8 @@ paths:
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
         '413':
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1930,6 +2569,56 @@ paths:
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
         '413':
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/app-errors:
+    post:
+      tags:
+        - Product events
+      operationId: recordSignedOutAppError
+      summary: Report an error the app hit before anyone signed in
+      description: >-
+        Tell OpenBot about an error the app hit and did not handle before
+        anyone is signed in to an organization: while signing in, or on the
+        sign-in page. A signed-in app keeps using recordAppError. Nobody is
+        signed in here, so the report names nobody: OpenBot attaches no
+        person and no organization to it. As with recordAppError, OpenBot
+        forwards it with the rest of its product telemetry and takes out of
+        its message and stack anything that could name a person, quote what
+        they wrote, or carry a secret before it leaves. It is best effort: a
+        client sends one per error, waits on nothing, and sends it with
+        keepalive. Where this OpenBot has product telemetry switched off, it
+        is accepted and dropped. OpenBot limits how many it takes from one
+        address and in all, and answers 429 past either. The Idempotency-Key
+        is required as on every write, and the answer is never kept.
+      security: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppError'
+            examples:
+              errorScreen:
+                $ref: '#/components/examples/AppErrorBoundary'
+      responses:
+        '204':
+          description: The error is accepted.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1987,6 +2676,135 @@ paths:
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
         '413':
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/people/me/desktop-installations:
+    post:
+      tags:
+        - Product events
+      operationId: recordDesktopInstallation
+      summary: Record the OpenBot Desktop installation the caller signed in from
+      description: >-
+        Tell OpenBot that the caller signed in from this OpenBot Desktop
+        installation, by the random id its usage data is sent under at the
+        sign-in, so usage data can join what the installation did before the
+        sign-in with what the caller does after it. OpenBot Cloud only:
+        Desktop's usage-data switch is consent to CopilotKit, not to a
+        company's own server, so Desktop hands the id over, or sends it
+        itself, only when the address it signed in to is OpenBot Cloud. A
+        self-hosted OpenBot never receives it from Desktop. One operation
+        serves every way Desktop signs in to OpenBot Cloud. Where Desktop's
+        window holds the sign-in, Desktop hands the window's page the id with
+        the sign-in's code, and the page sends it with its own session once
+        it has traded the code, with keepalive, so it still leaves when the
+        page goes on. Where Desktop signs in itself, as Move to Cloud's
+        sign-in does, Desktop sends it with that sign-in. Desktop hands the id
+        over only while the person shares usage data, and nothing is sent
+        without that. An installation is the person's, not an
+        organization's, and the page has just signed in and names none, so
+        the address names none either. The id is a random (version 4) UUID,
+        made by the installation, and names nothing about the person or the
+        computer; any other version, which could carry a time or a hardware
+        address, is refused. It is best effort: a client sends it once per
+        sign-in with a new Idempotency-Key, waits on nothing, and treats any
+        answer but 204 alike, never retrying, so a server without the
+        operation, which answers 404, changes nothing. Each accepted report
+        goes out with the rest of OpenBot's product telemetry, beside the
+        caller's pseudonym, never their email or account id. Its event id is
+        made from the deployment, the caller's pseudonym and the installation
+        id in lower case, so it repeats for the same caller and installation:
+        when the window and Move to Cloud both send it for one person,
+        distinct ids still count the link once. It joins the two; it merges
+        no one. Where this OpenBot has product telemetry switched off, a valid
+        report is accepted and dropped, whoever sends it.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DesktopInstallation'
+            examples:
+              signedIn:
+                $ref: '#/components/examples/DesktopInstallationSignedIn'
+      responses:
+        '204':
+          description: >-
+            The report is accepted, including where product telemetry is
+            switched off and it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/people/me/app-opens:
+    post:
+      tags:
+        - Product events
+      operationId: recordAppOpen
+      summary: Record that the caller opened the signed-in app
+      description: >-
+        Tell OpenBot that the caller opened the signed-in app: the web app
+        or the OpenBot Desktop window, each time it loads signed in, whether
+        they signed in just now or already had a session. OpenBot reads which
+        app it was from the `OpenBot-Client` header, as it does for a run, so
+        the request has no body. An app open is the person's, not an
+        organization's, so the address names none. It is best effort: a
+        client sends one per load with a new Idempotency-Key and keepalive,
+        waits on nothing, and treats any answer but 204 alike, never
+        retrying, so a server without the operation, which answers 404,
+        changes nothing. Each accepted report goes out with the rest of
+        OpenBot's product telemetry, beside the caller's pseudonym, never
+        their email or account id. Inside OpenBot Desktop, the window sends
+        it only while Desktop's Share usage data is on. Where this OpenBot
+        has product telemetry switched off, it is accepted and dropped.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: >-
+            The report is accepted, including where product telemetry is
+            switched off and it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -2024,6 +2842,27 @@ components:
         maxLength: 256
         pattern: \S
       example: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+    AttachmentUploadId:
+      name: uploadId
+      in: path
+      required: true
+      description: The upload's id, as createAttachmentUpload gave it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+        pattern: \S
+      example: 4e2a9c1b-6f0e-4c1e-9d55-2f4a8c1b6e21
+    AttachmentPartNumber:
+      name: partNumber
+      in: path
+      required: true
+      description: Which part of the file, counted from 1.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10000
+      example: 1
     ConversationThreadId:
       name: threadId
       in: path
@@ -2044,6 +2883,17 @@ components:
         maxLength: 256
         pattern: \S
       example: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+    MidTurnMessageId:
+      name: midTurnMessageId
+      in: path
+      required: true
+      description: The message's id, as sendMidTurnMessage was given it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: ^[A-Za-z0-9_-]+$
+      example: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
     TaskId:
       name: taskId
       in: path
@@ -2117,6 +2967,48 @@ components:
       properties:
         run:
           $ref: '#/components/schemas/ConversationRun'
+    SendMidTurnMessageRequest:
+      type: object
+      required: [id, text]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            The caller's own id for the message, so sending it again is the
+            same message. The conversation names the message mid-turn-
+            followed by this id once the Bot reads it.
+        text:
+          type: string
+          description: The message, in the caller's words.
+          minLength: 1
+          maxLength: 16000
+          pattern: \S
+    MidTurnMessage:
+      type: object
+      description: A message handed to a working Bot, and what became of it.
+      required: [id, state]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The id the message was sent with.
+        state:
+          type: string
+          x-extensible-enum: [waiting, read, returned]
+          description: >-
+            waiting: the Bot has not reached its next step yet. read: the Bot
+            read it at one of its steps, and the conversation holds it. returned:
+            nothing read it and nothing will; it is the caller's again.
+    MidTurnMessageResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          $ref: '#/components/schemas/MidTurnMessage'
     ConversationJoinToken:
       type: object
       description: >-
@@ -2151,6 +3043,19 @@ components:
             - string
             - 'null'
           description: The run in progress in the thread, or null when the Bot is not working.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationRun'
+            - type: 'null'
+          description: >-
+            The Bot's most recent run in the thread, and how it ended, as
+            getConversationRun says it: the run in progress, while one is (its
+            outcome null), and otherwise the last one. Null when this server
+            keeps no record of a run in the thread. Absent from a server
+            before it said this. A client that opens the conversation without
+            replaying its runs to the end reads here whether the last one
+            failed, so it can say so and offer to carry on, as it would had it
+            heard the run's RUN_ERROR.
         realtime:
           type: object
           description: Where to use the token.
@@ -2217,6 +3122,8 @@ components:
             when the conversation is read by its id.
           items:
             $ref: '#/components/schemas/ConversationWork'
+        importedFrom:
+          $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
@@ -2333,6 +3240,18 @@ components:
             - string
             - 'null'
           description: The Bot that said it, or null when a person did.
+        lastTurnInitiator:
+          type: [string, 'null']
+          x-extensible-enum: [person, routine, task]
+          description: >-
+            Who started the turn the last thing said in it belongs to: the
+            person (person), a routine, check-in or goal (routine), or a task a
+            Bot handed the work to (task). With a Bot's message last, routine
+            means a routine spoke last and nobody has written since. Null when
+            nothing has been said, or when the last message is older than the
+            server's keeping it. Absent from a server that predates it. An app
+            reads null, absence and a value it doesn't know alike: as nothing
+            known about who started it.
         createdAt:
           type: string
           format: date-time
@@ -2361,6 +3280,8 @@ components:
         busy:
           type: boolean
           description: Present and true while a Bot is working in it.
+        importedFrom:
+          $ref: './imports.yaml#/components/schemas/ConversationImportedFrom'
     ConversationPage:
       type: object
       required:
@@ -2423,6 +3344,16 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned.
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The Bot that carries the conversation on from here, for a
+            conversation with one Bot. The whole conversation so far becomes
+            that Bot's own history, so every Bot, a Bot connected over AG-UI
+            included, is sent everything said before as the messages of its
+            next run. Naming the Bot it already has changes nothing.
     UpdatedConversation:
       type: object
       description: What was changed, as it now stands.
@@ -2436,6 +3367,20 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned, when that was changed.
+        botIds:
+          type: array
+          description: The Bots in the conversation now, when its Bot was changed.
+          items:
+            type: string
+        name:
+          type: string
+          description: The name OpenBot gives it from its Bots now, when its Bot was
+            changed.
+        threadId:
+          type: string
+          description: The caller's own thread in the conversation now, when its Bot
+            was changed. The new Bot's history is on it, so its messages,
+            approvals and reactions name this one from here on.
     ConversationActivity:
       type: object
       additionalProperties: false
@@ -2552,10 +3497,33 @@ components:
             - web
             - desktop
           description: Where the caller saw or answered it.
+    DesktopInstallation:
+      type: object
+      description: >-
+        The OpenBot Desktop installation the caller signed in from, by the
+        random (version 4) UUID it keeps for its usage data. Names nothing
+        about the computer, or about the person, who is the caller.
+      additionalProperties: false
+      required:
+        - installationId
+      properties:
+        installationId:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+          description: >-
+            The random (version 4) UUID OpenBot Desktop sends its usage data
+            under at the sign-in; Desktop's own events carry it as their
+            `deployment_id`. Desktop makes a new one when usage data is turned
+            off and on again, or when the account it is tied to changes or
+            signs out. Any other UUID version is refused.
     AppError:
       type: object
       description: An error the app hit and did not handle, as the app saw it.
-        OpenBot scrubs and bounds it again before it is sent anywhere.
+        OpenBot scrubs and bounds it again before it is sent anywhere. Where it
+        happened is said only by the route's pattern, the page's and browser's
+        languages and the browser's and operating system's names and major
+        versions, never by an address, an ID or anything on the page.
       additionalProperties: false
       required:
         - source
@@ -2599,6 +3567,56 @@ components:
           minLength: 1
           maxLength: 32
           pattern: ^v?\d+(?:\.\d+){1,3}(?:-[a-z]+(?:\.\d{1,9})?)?$
+        route:
+          type: string
+          description: The pattern of the app's route the page was on, such as
+            /bots/$botId, never its address. No IDs, query or fragment.
+          minLength: 1
+          maxLength: 200
+          pattern: ^/[A-Za-z0-9_$./~{}*-]*$
+        pageLanguage:
+          type: string
+          description: The page's language, from the lang attribute of its html
+            element, such as en. A page translated in the browser often says the
+            language it was translated into.
+          minLength: 1
+          maxLength: 35
+          pattern: ^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8}){0,4}$
+        pageTranslated:
+          type: boolean
+          description: Whether the browser had translated the page when the error
+            happened, by the marks a page translator leaves on it.
+        browserLanguage:
+          type: string
+          description: The browser's preferred language, such as pt-BR.
+          minLength: 1
+          maxLength: 35
+          pattern: ^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8}){0,4}$
+        browserName:
+          type: string
+          description: The browser's name, such as Chrome or Safari.
+          minLength: 1
+          maxLength: 64
+          pattern: ^[A-Za-z0-9 ._()-]+$
+        browserVersion:
+          type: string
+          description: The browser's major version, such as 141.
+          minLength: 1
+          maxLength: 6
+          pattern: ^\d{1,6}$
+        osName:
+          type: string
+          description: The operating system's name, such as Windows or macOS.
+          minLength: 1
+          maxLength: 64
+          pattern: ^[A-Za-z0-9 ._()-]+$
+        osVersion:
+          type: string
+          description: The operating system's major version, such as 11, when the
+            browser says it.
+          minLength: 1
+          maxLength: 6
+          pattern: ^\d{1,6}$
     RouteMessageRequest:
       type: object
       additionalProperties: false
@@ -2802,6 +3820,20 @@ components:
           type: integer
           minimum: 0
           description: How many tools the Bot called in this message, when it called any.
+        components:
+          type: array
+          maxItems: 50
+          description: >-
+            The gallery components the Bot drew in this message (a chart, a
+            table, a card, a question), in the order it drew them. Each is one
+            of the Bot's tool calls, named as listComponents names a component,
+            with the arguments the Bot gave it, so a client draws it again with
+            its own renderer for that name. A client skips a name it does not
+            know, and draws a component's arguments only as far as it can read
+            them: they are the Bot's, and may be partial. Absent when the Bot
+            drew none, and from a server older than this field.
+          items:
+            $ref: '#/components/schemas/DrawnComponent'
         files:
           type: array
           maxItems: 20
@@ -2810,6 +3842,113 @@ components:
             conversation, read at its attachment address by anyone in it.
           items:
             $ref: '#/components/schemas/Attachment'
+        origin:
+          $ref: '#/components/schemas/TurnOrigin'
+    TurnOrigin:
+      type: object
+      description: >-
+        What started a turn nobody typed, on the line the app draws above it
+        (role system): Work on it on an item a Bot raised, a routine that
+        ran, a task a Bot handed off, another Bot's ask, a follow-up, a goal,
+        what a Bot passed on to its task, or a task carrying on once the
+        person acted. It is the app's own line, never something the person or a Bot
+        said. Absent on every other message, and from a server older than
+        this field.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - item
+            - routine
+            - task
+            - handoff
+            - follow-up
+            - goal
+            - passed-on
+            - carried-on
+          description: >-
+            item, the person pressed Work on it on an item; routine, one of
+            their routines ran; task, their Bot handed a piece of work out of
+            their conversation into a task; handoff, another Bot asked this one
+            for something on their behalf; follow-up, a follow-up the Bot
+            scheduled for itself came due; goal, one of their goals ran;
+            passed-on, their Bot passed something more on to a task it started;
+            carried-on, a task that stopped for the person carries on now they
+            have acted. A client draws nothing for a kind it does not know.
+        itemId:
+          type: string
+          description: For an item, the item's id.
+        title:
+          type: string
+          description: For an item, the item's title. For a task, the task's title.
+        taskId:
+          type: string
+          description: >-
+            For a task, or what a Bot passed on to one, the task's id, so the
+            line can name the Bot that sent it and lead back to the
+            conversation that asked for it. Absent from a server older than
+            this field.
+        message:
+          type: string
+          description: For passed-on, what the Bot passed on to the task.
+        why:
+          type: string
+          x-extensible-enum:
+            - app-ready
+            - handed-back
+            - declined
+            - typed-secret
+          description: >-
+            For carried-on, what the person did: app-ready, the app the task
+            stopped for is ready for its Bot; handed-back, they took over the
+            Bot's browser and handed it back; declined, they chose not to take
+            it over; typed-secret, they typed what it asked for into the page.
+            A client draws nothing for a value it does not know.
+        app:
+          type: string
+          description: For carried-on when the app is ready, the app's name.
+        instruction:
+          type: string
+          description: For a routine or a goal, what the person wrote for it.
+        from:
+          type: string
+          description: For a handoff, the name of the Bot that asked.
+        task:
+          type: string
+          description: For a handoff, what the Bot that asked wanted.
+        reason:
+          type: string
+          description: For a follow-up, the reason the Bot gave when it scheduled it.
+        goalId:
+          type: string
+          description: For a goal, the goal's id.
+        trigger:
+          type: string
+          description: For a goal, what set it off, as source/type (manual/requested,
+            gmail/message_received).
+    DrawnComponent:
+      type: object
+      description: One gallery component a Bot drew in a message.
+      required: [toolCallId, name, arguments]
+      properties:
+        toolCallId:
+          type: string
+          minLength: 1
+          description: The tool call that drew it, as the run's TOOL_CALL events name it.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: >-
+            The component, as listComponents names it: showBarChart,
+            showTable, askChoice and so on.
+        arguments:
+          type: object
+          additionalProperties: true
+          description: >-
+            What the Bot gave the component, as it sent it. An object the
+            Bot's arguments could not be read into is empty.
     ConversationMessagePage:
       type: object
       required:
@@ -2949,6 +4088,51 @@ components:
           description: The one Bot to answer. Needed in a conversation that is not a
             group; in a group, leave it out for every Bot or the ones the
             message names.
+    CarryOnConversationRequest:
+      type: object
+      required: [botId, apps, toolCallIds]
+      additionalProperties: false
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The Bot that stopped for the apps, and carries on.
+        apps:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: >-
+            The names of the apps that are ready now, as the Bot's cards
+            showed them, in the order the cards were drawn. The Bot is told
+            these, and the app's line names them.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 120
+            pattern: \S
+        toolCallIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: >-
+            The tool calls the Bot's cards for these apps were drawn for.
+            Each is carried on once.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+    CarriedOnConversation:
+      type: object
+      required: [started]
+      properties:
+        started:
+          type: boolean
+          description: >-
+            True when the Bot's turn was started, or will begin once the turn
+            the conversation is carrying is over. False when these tool calls
+            were carried on already, from here or from another device, or the
+            server could not start the turn; the caller sends nothing more.
     SentConversationMessage:
       type: object
       required:
@@ -2996,6 +4180,65 @@ components:
           description: Names the message being written, so the files of two windows
             are counted apart.
           maxLength: 200
+    AttachmentUploadStart:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - sizeBytes
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The file's name.
+        sizeBytes:
+          type: integer
+          minimum: 1
+          description: The file's size, in bytes. The parts must add up to it.
+        uploadGroup:
+          type: string
+          description: Names the message being written, so the files of two windows
+            are counted apart.
+          maxLength: 200
+    AttachmentUploadSession:
+      type: object
+      description: An upload waiting for its parts.
+      required:
+        - id
+        - partBytes
+        - partCount
+        - expiresAt
+      properties:
+        id:
+          type: string
+          description: The upload's id.
+        partBytes:
+          type: integer
+          minimum: 1
+          description: The size of every part but the last, in bytes. Chosen by
+            OpenBot so that a part reaches it even over a slow connection.
+        partCount:
+          type: integer
+          minimum: 1
+          description: How many parts the file is sent in.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When an upload not yet completed is removed with its parts.
+    AttachmentUploadPart:
+      type: object
+      description: A part that arrived.
+      required:
+        - partNumber
+        - sizeBytes
+      properties:
+        partNumber:
+          type: integer
+          minimum: 1
+        sizeBytes:
+          type: integer
+          minimum: 1
     ConversationThread:
       type: object
       required:
@@ -3035,8 +4278,23 @@ components:
         - resolved
         - failed
         - ready_for_review
+        - stopped
       description: 'Where a task stands: waiting on the person, being worked on,
-        marked done, failed, or finished and ready to read.'
+        marked done, failed, finished and ready to read, or stopped by OpenBot
+        before its Bot finished (`stopReason` says why; a reply in its
+        conversation carries it on). An app reads a value it doesn''t know as
+        nothing to say.'
+    TaskStatusFilter:
+      type: string
+      enum:
+        - needs_input
+        - working
+        - resolved
+        - failed
+        - ready_for_review
+        - stopped
+      description: A status listTasks is asked for, one of the values TaskStatus
+        answers.
     Task:
       type: object
       description: A piece of work a Bot does for a person in a conversation of its own.
@@ -3130,11 +4388,18 @@ components:
             result is said.
         status:
           $ref: '#/components/schemas/TaskStatus'
+        stopReason:
+          oneOf:
+            - $ref: './schedules.yaml#/components/schemas/RunStopReason'
+            - type: 'null'
+          description: Why OpenBot stopped its turn, while its status is stopped. Null
+            otherwise, and absent from a server that predates it.
         failure:
           type:
             - string
             - 'null'
-          description: Why its turn could not finish, while it is failed.
+          description: Why its turn could not finish, while it is failed, or why OpenBot
+            stopped it, in one sentence for the person, while it is stopped.
         failedAt:
           type:
             - string
@@ -3537,6 +4802,54 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ConversationNotWorking:
+      description: >-
+        No run of the caller's is going in the conversation, or it is a group
+        conversation, which has no single thread of theirs. Send the message as
+        a message of its own. Or the Idempotency-Key was already used for a
+        different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notWorking:
+              value:
+                type: https://open.bot/errors/conversation-not-working
+                title: The Bot isn't working on anything.
+                status: 409
+                detail: The Bot isn't working on anything here. Send it as a message.
+                code: CONVERSATION_NOT_WORKING
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    MidTurnMessageNotFound:
+      description: >-
+        The conversation does not exist, or the caller is not in it, or the
+        caller sent no message by that id there.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/mid-turn-message-not-found
+                title: Message not found.
+                status: 404
+                detail: Couldn't find that message in this conversation.
+                code: MID_TURN_MESSAGE_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     LiveChannelsUnavailable:
       description: The service that carries live runs did not answer. Try again.
       headers:
@@ -3696,6 +5009,101 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    AttachmentUploadNotFound:
+      description: The upload does not exist, is another person's, was stopped or
+        has expired, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: That upload isn't here anymore. Attach the file again.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    AttachmentTooLarge:
+      description: The file is larger than this OpenBot takes for a file of its
+        kind (the deployment's attachmentLimits). Nothing was kept.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            tooLarge:
+              value:
+                type: https://open.bot/errors/attachment-too-large
+                title: The file is larger than OpenBot takes.
+                status: 422
+                detail: "'budget.xlsx' is larger than the 8MB limit for spreadsheets."
+                code: ATTACHMENT_TOO_LARGE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    AttachmentUploadConflict:
+      description: 'The upload cannot take this: a part has not arrived yet
+        (code ATTACHMENT_PARTS_MISSING, with each missing part in problems, as
+        partNumber), the upload is already completed, the message already holds
+        as many files as it may, or the caller is holding too many unsent
+        files. Or the Idempotency-Key was already used for a different
+        request.'
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/attachment-parts-missing
+                title: Some parts of the file haven't arrived.
+                status: 409
+                detail: Part 3 of 'budget.xlsx' hasn't arrived yet. Send it, then finish the upload.
+                code: ATTACHMENT_PARTS_MISSING
+                category: conflict
+                retryable: false
+                problems:
+                  - partNumber: 3
+                    detail: Part 3 hasn't arrived yet.
+                requestId: req_example
+                traceId: trace_example
+            full:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: You can attach 8 files to a message, and 8 are already waiting to send.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     TaskNotFound:
       description: The task does not exist or is another person's, or the
         organization does not exist.
@@ -3793,33 +5201,6 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
-    TooManyRequests:
-      description: The caller already has one of these running, or asked too
-        often. Try again after the time Retry-After gives.
-      headers:
-        Retry-After:
-          description: Seconds to wait before trying again, when the server knows.
-          schema:
-            type: integer
-            minimum: 0
-        X-Request-Id:
-          $ref: './common.yaml#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: './common.yaml#/components/schemas/Problem'
-          examples:
-            busy:
-              value:
-                type: https://open.bot/errors/rate-limited
-                title: Too many requests.
-                status: 429
-                detail: Too many call attempts. Try again in a moment.
-                code: RATE_LIMITED
-                category: rate_limit
-                retryable: true
-                requestId: req_example
-                traceId: trace_example
     ServiceUnavailable:
       description: "Something this needs is not set up or did not answer: the
         service behind it, or OpenBot's own store. Try again."
@@ -3876,6 +5257,10 @@ components:
         expiresAt: '2026-11-14T12:00:30.000Z'
         threadId: 6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a
         runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        lastRun:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
         realtime:
           clientUrl: wss://realtime.example.com/client
           topic: thread:6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a
@@ -3886,6 +5271,30 @@ components:
           id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           outcome: succeeded
           endedAt: '2026-11-14T12:04:10.000Z'
+    ConversationRunStoppingExample:
+      summary: A run being stopped
+      value:
+        run:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
+    SendMidTurnMessageRequestExample:
+      summary: A correction typed while the Bot works
+      value:
+        id: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
+        text: Use the Q3 numbers, not Q2.
+    MidTurnMessageWaitingExample:
+      summary: Waiting for the Bot's next step
+      value:
+        message:
+          id: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
+          state: waiting
+    MidTurnMessageReturnedExample:
+      summary: The turn ended before the Bot read it
+      value:
+        message:
+          id: 3c9e1f2a-8b7d-4e6f-a1b2-c3d4e5f6a7b8
+          state: returned
     ConversationPageExample:
       summary: "One page of conversations, and the last."
       value: {"conversations": [{"id": "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10", "name": "General Assistant", "botIds": ["general-assistant"], "threadId": "6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a", "active": true, "lastMessageAt": "2026-11-14T12:00:00.000Z", "summary": "Quarterly forecast", "opening": "Can you draft the quarterly forecast?", "lastMessage": "Here is the first draft.", "lastMessageBotId": "general-assistant", "createdAt": "2026-11-13T09:00:00.000Z", "pinned": false, "lastReadAt": "2026-11-14T12:00:05.000Z", "canRename": true, "task": false, "work": []}], "nextCursor": null}
@@ -3910,9 +5319,24 @@ components:
     SentConversationMessageExample:
       summary: "A message waiting for its answer."
       value: {"id": "m1", "queued": true}
+    CarryOnConversationRequestExample:
+      summary: "Slack was connected from the Bot's card."
+      value: {"botId": "general-assistant", "apps": ["Slack"], "toolCallIds": ["call_7Qm2"]}
+    CarriedOnConversationExample:
+      summary: "The Bot carries on."
+      value: {"started": true}
     AttachmentExample:
       summary: "A spreadsheet held for the next message."
       value: {"id": "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21", "name": "budget.csv", "mimeType": "text/csv", "sizeBytes": 2048}
+    AttachmentUploadStartExample:
+      summary: "A 10MB workbook to send in parts."
+      value: {"name": "budget.xlsx", "sizeBytes": 10485760, "uploadGroup": "5d1f0a3e-2c4b-4e6f-8a9d-1b2c3d4e5f60"}
+    AttachmentUploadSessionExample:
+      summary: "Ten parts of 1MB."
+      value: {"id": "4e2a9c1b-6f0e-4c1e-9d55-2f4a8c1b6e21", "partBytes": 1048576, "partCount": 10, "expiresAt": "2026-12-05T12:00:00.000Z"}
+    AttachmentUploadPartExample:
+      summary: "The third part arrived."
+      value: {"partNumber": 3, "sizeBytes": 1048576}
     VoiceConnectionExample:
       summary: "A call over WebRTC."
       value: {"transport": "webrtc", "sdp": "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"}
@@ -3946,9 +5370,12 @@ components:
     ProductEventViewed:
       summary: "An answer the caller saw in the web app."
       value: {"kind": "result_viewed", "threadId": "6f3d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a", "messageId": "msg_0b1c6f0e", "surface": "web"}
+    DesktopInstallationSignedIn:
+      summary: "The caller signed in to OpenBot Cloud from OpenBot Desktop."
+      value: {"installationId": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88"}
     NudgeClicked:
       summary: "The caller opened OpenBot's repository from the star card, in OpenBot Desktop."
       value: {"nudge": "star-on-github", "action": "clicked", "place": "card", "surface": "desktop"}
     AppErrorBoundary:
       summary: "An error the web app's error screen caught."
-      value: {"source": "error_boundary", "type": "TypeError", "message": "Cannot read properties of undefined (reading 'title')", "stack": "TypeError: Cannot read properties of undefined (reading 'title')\n    at BotCard (/assets/route-app-secondary.js:12:345)", "surface": "web", "appVersion": "1.1.0-rc.2"}
+      value: {"source": "error_boundary", "type": "TypeError", "message": "Cannot read properties of undefined (reading 'title')", "stack": "TypeError: Cannot read properties of undefined (reading 'title')\n    at BotCard (/assets/route-app-secondary.js:12:345)", "surface": "web", "appVersion": "1.1.0-rc.2", "route": "/bots/$botId", "pageLanguage": "ja", "pageTranslated": true, "browserLanguage": "ja-JP", "browserName": "Chrome", "browserVersion": "141", "osName": "Windows", "osVersion": "11"}

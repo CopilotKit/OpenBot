@@ -74,6 +74,12 @@ export const ListGoalsResponse = zod.object({
             .string()
             .nullable()
             .describe("What its newest run said, or null."),
+          running: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+            ),
           subscriptions: zod.array(
             zod
               .object({
@@ -97,7 +103,9 @@ export const ListGoalsResponse = zod.object({
                     listGoalsResponseGoalsItemSubscriptionsItemEventTypeRegExp,
                   ),
               })
-              .describe("A kind of event that wakes the goal."),
+              .describe(
+                "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+              ),
           ),
           recurring: zod
             .boolean()
@@ -231,7 +239,9 @@ export const CreateGoalBody = zod.object({
             .max(createGoalBodySubscriptionsItemEventTypeMax)
             .regex(createGoalBodySubscriptionsItemEventTypeRegExp),
         })
-        .describe("A kind of event that wakes the goal."),
+        .describe(
+          "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+        ),
     )
     .max(createGoalBodySubscriptionsMax)
     .default(createGoalBodySubscriptionsDefault),
@@ -262,6 +272,12 @@ export const CreateGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -283,7 +299,9 @@ export const CreateGoalResponse = zod.object({
               .max(createGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(createGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -415,7 +433,9 @@ export const UpdateGoalBody = zod.object({
             .max(updateGoalBodySubscriptionsItemEventTypeMax)
             .regex(updateGoalBodySubscriptionsItemEventTypeRegExp),
         })
-        .describe("A kind of event that wakes the goal."),
+        .describe(
+          "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+        ),
     )
     .max(updateGoalBodySubscriptionsMax)
     .optional(),
@@ -446,6 +466,12 @@ export const UpdateGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -467,7 +493,9 @@ export const UpdateGoalResponse = zod.object({
               .max(updateGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(updateGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -606,6 +634,12 @@ export const PauseGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -627,7 +661,9 @@ export const PauseGoalResponse = zod.object({
               .max(pauseGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(pauseGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -727,6 +763,12 @@ export const ResumeGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -748,7 +790,9 @@ export const ResumeGoalResponse = zod.object({
               .max(resumeGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(resumeGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -848,6 +892,12 @@ export const CompleteGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -869,7 +919,9 @@ export const CompleteGoalResponse = zod.object({
               .max(completeGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(completeGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -957,7 +1009,7 @@ export const RunGoalResponse = zod.object({
 });
 
 /**
- * Return one page of the goal's newest runs, newest first, each with how it ended and what the Bot said. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the goal's runs, newest first, every run it ever had a page at a time, each with how it ended and what the Bot said. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a goal's runs
  */
 
@@ -1017,7 +1069,11 @@ export const ListGoalRunsResponse = zod.object({
       zod
         .object({
           id: zod.string().describe("The run's id."),
-          status: zod.string(),
+          status: zod
+            .string()
+            .describe(
+              "stopped is a run OpenBot ended before the Bot finished (`stopReason` says why, `error` in words); it is not a success. An app reads a value it doesn't know as nothing to say, and shows `error`.",
+            ),
           replyText: zod
             .string()
             .nullable()
@@ -1025,7 +1081,22 @@ export const ListGoalRunsResponse = zod.object({
           error: zod
             .string()
             .nullable()
-            .describe("Why it failed or was skipped, or null."),
+            .describe(
+              "Why it failed, was skipped or was stopped, in one sentence for the person, or null.",
+            ),
+          stopReason: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
+            ),
           waiting: zod.union([
             zod
               .looseObject({
@@ -1712,6 +1783,12 @@ export const ListGoalTriggersResponse = zod.object({
             .nullable()
             .describe(
               "The path on this server the sending service posts to, for webhook and provider kinds. Null for email and Slack.",
+            ),
+          url: zod
+            .url()
+            .nullish()
+            .describe(
+              "The whole address the sending service posts to, the one to show and copy. It is `path` on the address this server gives programs, which can differ from the one the app is open at (a deployment whose browser address checks for bots gives programs one that doesn't). Null where `path` is, or where the server doesn't know its own address. Absent from a server from before it. Where it is null or absent, a client shows `path` on the address it reached this server at.",
             ),
           address: zod
             .string()
@@ -2839,6 +2916,12 @@ export const CreateGoalTriggerResponse = zod.object({
         .nullable()
         .describe(
           "The path on this server the sending service posts to, for webhook and provider kinds. Null for email and Slack.",
+        ),
+      url: zod
+        .url()
+        .nullish()
+        .describe(
+          "The whole address the sending service posts to, the one to show and copy. It is `path` on the address this server gives programs, which can differ from the one the app is open at (a deployment whose browser address checks for bots gives programs one that doesn't). Null where `path` is, or where the server doesn't know its own address. Absent from a server from before it. Where it is null or absent, a client shows `path` on the address it reached this server at.",
         ),
       address: zod
         .string()
@@ -3982,6 +4065,12 @@ export const UpdateGoalTriggerResponse = zod.object({
         .describe(
           "The path on this server the sending service posts to, for webhook and provider kinds. Null for email and Slack.",
         ),
+      url: zod
+        .url()
+        .nullish()
+        .describe(
+          "The whole address the sending service posts to, the one to show and copy. It is `path` on the address this server gives programs, which can differ from the one the app is open at (a deployment whose browser address checks for bots gives programs one that doesn't). Null where `path` is, or where the server doesn't know its own address. Absent from a server from before it. Where it is null or absent, a client shows `path` on the address it reached this server at.",
+        ),
       address: zod
         .string()
         .nullable()
@@ -4694,6 +4783,12 @@ export const EnableGoalTriggerResponse = zod.object({
         .describe(
           "The path on this server the sending service posts to, for webhook and provider kinds. Null for email and Slack.",
         ),
+      url: zod
+        .url()
+        .nullish()
+        .describe(
+          "The whole address the sending service posts to, the one to show and copy. It is `path` on the address this server gives programs, which can differ from the one the app is open at (a deployment whose browser address checks for bots gives programs one that doesn't). Null where `path` is, or where the server doesn't know its own address. Absent from a server from before it. Where it is null or absent, a client shows `path` on the address it reached this server at.",
+        ),
       address: zod
         .string()
         .nullable()
@@ -5360,6 +5455,12 @@ export const DisableGoalTriggerResponse = zod.object({
         .nullable()
         .describe(
           "The path on this server the sending service posts to, for webhook and provider kinds. Null for email and Slack.",
+        ),
+      url: zod
+        .url()
+        .nullish()
+        .describe(
+          "The whole address the sending service posts to, the one to show and copy. It is `path` on the address this server gives programs, which can differ from the one the app is open at (a deployment whose browser address checks for bots gives programs one that doesn't). Null where `path` is, or where the server doesn't know its own address. Absent from a server from before it. Where it is null or absent, a client shows `path` on the address it reached this server at.",
         ),
       address: zod
         .string()
@@ -6095,6 +6196,12 @@ export const ReplaceGoalTriggerSecretResponse = zod.object({
         .describe(
           "The path on this server the sending service posts to, for webhook and provider kinds. Null for email and Slack.",
         ),
+      url: zod
+        .url()
+        .nullish()
+        .describe(
+          "The whole address the sending service posts to, the one to show and copy. It is `path` on the address this server gives programs, which can differ from the one the app is open at (a deployment whose browser address checks for bots gives programs one that doesn't). Null where `path` is, or where the server doesn't know its own address. Absent from a server from before it. Where it is null or absent, a client shows `path` on the address it reached this server at.",
+        ),
       address: zod
         .string()
         .nullable()
@@ -6207,6 +6314,12 @@ export const ListGithubEventSourcesResponse = zod.object({
             .describe(
               "The path on this server to give the repository's webhook, with the source's secret. A client shows it on this server's own address and never builds it.",
             ),
+          webhookUrl: zod
+            .url()
+            .nullish()
+            .describe(
+              "The whole address to give the repository's webhook, the one to show and copy. It is `webhookPath` on the address this server gives programs, which can differ from the one the app is open at. Null where the server doesn't know its own address. Absent from a server from before it. Where it is null or absent, a client shows `webhookPath` on the address it reached this server at.",
+            ),
         })
         .describe(
           "A GitHub repository whose webhook reaches the person's goals. Never its secret.",
@@ -6282,6 +6395,12 @@ export const CreateGithubEventSourceResponse = zod.object({
         .string()
         .describe(
           "The path on this server to give the repository's webhook, with the source's secret. A client shows it on this server's own address and never builds it.",
+        ),
+      webhookUrl: zod
+        .url()
+        .nullish()
+        .describe(
+          "The whole address to give the repository's webhook, the one to show and copy. It is `webhookPath` on the address this server gives programs, which can differ from the one the app is open at. Null where the server doesn't know its own address. Absent from a server from before it. Where it is null or absent, a client shows `webhookPath` on the address it reached this server at.",
         ),
     })
     .describe(

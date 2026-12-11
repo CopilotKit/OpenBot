@@ -4,18 +4,23 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { everyPage } from "@/lib/api/every-page";
 import {
   getConversation,
+  getGetAttachmentUrl,
   listConversations,
   listRefusedTurns,
 } from "@/lib/api/generated/conversations/conversations";
 import type {
   RefusedTurn as ApiRefusedTurn,
   Conversation,
+  ConversationImportedFrom,
   ConversationSummary,
+  ListConversationsMatch,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
+import { client } from "@/lib/client";
 import { keepHeldBusy } from "./held-busy";
 
 /**
@@ -50,6 +55,11 @@ export type AgentChannel = {
    * Kept so an older event arriving late does not put back a list that has moved on.
    */
   workAt?: string;
+  /**
+   * Where the conversation came from, when it was imported from another assistant ("Imported from
+   * ChatGPT"). Absent from one started in OpenBot, and from a server that predates imports.
+   */
+  importedFrom?: ConversationImportedFrom;
 };
 
 /**
@@ -95,6 +105,12 @@ export type ChannelSummary = AgentChannel & {
   opening?: string | null;
   lastMessage: string | null;
   lastMessageAgentId: string | null;
+  /**
+   * Who started the turn the last message belongs to: `person`, `routine` (a routine, check-in or
+   * goal) or `task`, or another the server adds later. Null or absent when the server can't say, or
+   * predates saying it (`routineSpokeLast`).
+   */
+  lastTurnInitiator?: string | null;
   /** ISO-8601. Ordering falls back to this, so a channel just created sorts to the top. */
   createdAt: string;
   /** Whether this member pinned the channel. Pinned channels sort first in the roster. */
@@ -131,10 +147,14 @@ export const channelKeys = {
   searches: () => ["channels", "search"] as const,
   /**
    * One search, by its normalised text (see `normalizeChannelSearch`) and page size. Its own key,
-   * so a search never writes into the roster's pages and the roster never into a search's.
+   * so a search never writes into the roster's pages and the roster never into a search's. A search
+   * by the conversations' own words (`match`, the Bots search) is a different answer from the same
+   * text matched against everything, so it is a key of its own too.
    */
-  search: (query: string, limit: number) =>
-    ["channels", "search", { query, limit }] as const,
+  search: (query: string, limit: number, match?: ListConversationsMatch) =>
+    match
+      ? (["channels", "search", { query, limit, match }] as const)
+      : (["channels", "search", { query, limit }] as const),
   /** Every channel read by id, to refetch them together. */
   details: () => ["channels", "detail"] as const,
   detail: (channelId: string) => ["channels", "detail", channelId] as const,
@@ -145,7 +165,38 @@ export const channelKeys = {
   /** The caller's turns in one conversation that were refused before they ran. */
   refusedTurns: (channelId: string) =>
     ["channels", "refused-turns", channelId] as const,
+  /** The text of one attached file, by the attachment's id. */
+  attachmentText: (attachmentId: string) =>
+    ["channels", "attachment-text", attachmentId] as const,
 };
+
+/**
+ * The text of a file the conversation holds, for drawing it in place: a diff a Bot sent, or one a
+ * person attached, drawn as a diff rather than only offered as a download.
+ *
+ * Read from the attachment's own address (`getAttachment`), with the session like every read, from
+ * the stored form a message keeps (`/api/attachments/<id>`). An attachment's bytes never change
+ * under its id, so the text is kept for as long as the page is open, and read again only when a
+ * reload asks; a file that is gone answers 404, which is the caller's to show as gone.
+ */
+export function attachmentTextQueryOptions(storedUrl: string) {
+  const id = decodeURIComponent(
+    storedUrl.slice(storedAttachmentUrl("").length).split("?", 1)[0] ?? "",
+  );
+  return queryOptions({
+    queryKey: channelKeys.attachmentText(id),
+    queryFn: async ({ signal }) =>
+      (
+        await client(getGetAttachmentUrl(organizationId(), id), {
+          signal,
+          fallback: "Couldn't load this file.",
+        })
+      ).text(),
+    enabled: storedUrl.startsWith(storedAttachmentUrl("")) && id !== "",
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+}
 
 /**
  * One of the caller's turns in a conversation that was refused before it ran: the API's
@@ -181,6 +232,115 @@ export type ChannelPage = {
 };
 
 /**
+ * Where one page of the roster starts: the cursor of every page before it, from the first, and how
+ * many conversations each of those pages started after. The first page is `{ cursors: [], offsets:
+ * [] }`.
+ *
+ * WHY THE WHOLE TRAIL AND NOT ONE CURSOR. The server's cursor only goes forwards (the roster is a
+ * keyset, newest first), and the sidebar keeps a bounded number of pages
+ * ({@link CONVERSATION_MAX_PAGES}): scrolled far enough, the first pages are let go of. Scrolled back
+ * up, the page before the first one kept is read again, and the only way to name it is the cursor
+ * that led to it, so each page carries the trail. The offsets say how many conversations come before
+ * a page, so the sidebar keeps the place of the pages it let go of and nothing on screen moves when
+ * one goes or comes back.
+ */
+export type RosterPageParam = { cursors: string[]; offsets: number[] };
+
+/** The first page of the roster. */
+export const FIRST_ROSTER_PAGE: RosterPageParam = { cursors: [], offsets: [] };
+
+/**
+ * A page param as the cache holds it. Older code, and a cache seeded by hand, wrote a bare cursor
+ * (`""` for the first page), so that is read as a trail of one.
+ */
+export function rosterPageParam(param: unknown): RosterPageParam {
+  if (
+    typeof param === "object" &&
+    param !== null &&
+    Array.isArray((param as RosterPageParam).cursors) &&
+    Array.isArray((param as RosterPageParam).offsets)
+  )
+    return param as RosterPageParam;
+  return typeof param === "string" && param
+    ? { cursors: [param], offsets: [0] }
+    : FIRST_ROSTER_PAGE;
+}
+
+/** How many conversations come before the page this param names. */
+export function rosterOffsetOf(param: unknown): number {
+  return rosterPageParam(param).offsets.at(-1) ?? 0;
+}
+
+/**
+ * How many pages of the roster the sidebar keeps at once: a thousand conversations at the server's
+ * fifty a page. Scrolled past that, the page furthest from the screen is let go of, and read again
+ * when scrolled back to. Without a bound, somebody with ten thousand conversations who scrolled to
+ * the bottom held every one of them, last messages and all, for as long as the tab was open.
+ */
+export const CONVERSATION_MAX_PAGES = 20;
+
+/** The roster as the cache holds it: pages, and where each one starts. */
+export type RosterCache = InfiniteData<ChannelPage, unknown>;
+
+/** Whether the pages held start at the top of the roster, rather than further down after scrolling. */
+export function holdsRosterTop(data: { pageParams: unknown[] }): boolean {
+  return rosterPageParam(data.pageParams[0]).cursors.length === 0;
+}
+
+/**
+ * Every conversation the pages hold, once each, in their order. A conversation can be on two pages
+ * for a moment: one read again after it moved (somebody spoke in it) still holds it where it was
+ * until the page it moved from is read too. The first is kept, which is the one read last.
+ */
+export function rosterRows(data: { pages: ChannelPage[] }): ChannelSummary[] {
+  if (data.pages.length === 1) return data.pages[0]?.channels ?? [];
+  const seen = new Set<string>();
+  const rows: ChannelSummary[] = [];
+  for (const page of data.pages)
+    for (const channel of page.channels) {
+      if (seen.has(channel.id)) continue;
+      seen.add(channel.id);
+      rows.push(channel);
+    }
+  return rows;
+}
+
+/**
+ * The newest conversations: the rows held, or none while the sidebar holds only pages further down
+ * (scrolled a thousand conversations deep, it let go of the top). For a list that offers "the most
+ * recent" (the command menu), which would otherwise offer the oldest the sidebar is showing.
+ */
+export function newestRosterRows(data: RosterCache): ChannelSummary[] {
+  return holdsRosterTop(data) ? rosterRows(data) : [];
+}
+
+/**
+ * What the sidebar's roster draws: the conversations held, how many come before them that are not
+ * held (pages let go of after scrolling far down), and whether the top of the roster is held.
+ */
+export type RosterWindow = {
+  channels: ChannelSummary[];
+  offset: number;
+  top: boolean;
+};
+
+export function rosterWindow(data: RosterCache): RosterWindow {
+  return {
+    channels: rosterRows(data),
+    offset: rosterOffsetOf(data.pageParams[0]),
+    top: holdsRosterTop(data),
+  };
+}
+
+/**
+ * How long a list of conversations is taken as current. The conversation socket keeps it so: each
+ * conversation's activity patches it as it happens, and a reconnect or a resync reads it again
+ * (`use-channel-events.ts`), as does every change made here. Within this, a screen, a reply or an
+ * avatar that mounts uses the list already read; past it, the next one to mount reads it again.
+ */
+export const CONVERSATION_LIST_FRESH_MS = 5 * 60_000;
+
+/**
  * The sidebar's channels, a page at a time.
  *
  * It used to ask for every channel this person has, one row per channel-agent pair, on every render.
@@ -189,23 +349,58 @@ export type ChannelPage = {
  *
  * The pages are flattened for the caller, so the sidebar and the socket that patches it both see one
  * array in recency order and neither has to know this is paged.
+ *
+ * NOT READ AGAIN ON EVERY MOUNT ({@link CONVERSATION_LIST_FRESH_MS}). Everything that names a
+ * conversation holds this list, and with no `staleTime` each one that mounted read every page of it
+ * again.
+ *
+ * Each page knows the trail that led to it ({@link RosterPageParam}), so a page before the first one
+ * held can be read again: the sidebar keeps {@link CONVERSATION_MAX_PAGES} pages and asks for this
+ * with `maxPages` (conversations-panel.tsx). Nothing else here sets it, so nothing else lets go of
+ * the top of the roster.
  */
 export function channelListQueryOptions() {
   return infiniteQueryOptions({
     queryKey: channelKeys.list(),
-    initialPageParam: "",
+    staleTime: CONVERSATION_LIST_FRESH_MS,
+    initialPageParam: FIRST_ROSTER_PAGE as unknown,
     queryFn: async ({ pageParam }): Promise<ChannelPage> =>
-      channelPageOf(
-        await listConversations(
-          organizationId(),
-          pageParam ? { cursor: pageParam as string } : undefined,
-          { fallback: "Couldn't load your conversations." },
-        ),
-      ),
-    getNextPageParam: (page: ChannelPage) => page.nextCursor ?? undefined,
-    select: (data): ChannelSummary[] =>
-      data.pages.flatMap((page) => page.channels),
+      readRosterPage(rosterPageParam(pageParam).cursors.at(-1)),
+    getNextPageParam: (
+      page: ChannelPage,
+      _pages: ChannelPage[],
+      param: unknown,
+    ): unknown => {
+      if (!page.nextCursor) return undefined;
+      const { cursors, offsets } = rosterPageParam(param);
+      return {
+        cursors: [...cursors, page.nextCursor],
+        offsets: [...offsets, rosterOffsetOf(param) + page.channels.length],
+      } satisfies RosterPageParam;
+    },
+    getPreviousPageParam: (
+      _page: ChannelPage,
+      _pages: ChannelPage[],
+      param: unknown,
+    ): unknown => {
+      const { cursors, offsets } = rosterPageParam(param);
+      if (cursors.length === 0) return undefined;
+      return {
+        cursors: cursors.slice(0, -1),
+        offsets: offsets.slice(0, -1),
+      } satisfies RosterPageParam;
+    },
+    select: (data): ChannelSummary[] => rosterRows(data),
   });
+}
+
+/** One page of the roster, from the top or after `cursor`. */
+export async function readRosterPage(cursor?: string): Promise<ChannelPage> {
+  return channelPageOf(
+    await listConversations(organizationId(), cursor ? { cursor } : undefined, {
+      fallback: "Couldn't load your conversations.",
+    }),
+  );
 }
 
 /**
@@ -219,6 +414,8 @@ export function botConversationsInfiniteQueryOptions(
 ) {
   return infiniteQueryOptions({
     queryKey: channelKeys.byBot(botId),
+    // Patched by the socket as the roster is, and read again with it on a reconnect.
+    staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: "",
     queryFn: async ({ pageParam }): Promise<ChannelPage> =>
       channelPageOf(
@@ -273,15 +470,20 @@ export function isChannelSearchable(text: string): boolean {
  * to an earlier search cannot land on a later one, because each search is its own cache entry.
  * Pages are flattened like the roster's.
  *
- * Shared by the sidebar and the command menu.
+ * `match: "words"` leaves the Bots' names out, so a conversation is found only by its own words: the
+ * Bots search, which lists the Bots that match beside it, asks so, and only where the server says
+ * `conversationSearchWords` (`useConversationSearchWords`). Left out, the server matches everything.
+ *
+ * Shared by the sidebar, the command menu and the Bots search.
  */
 export function channelSearchInfiniteQueryOptions(
   query: string,
   limit: number = CHANNEL_SEARCH_PAGE,
+  { match }: { match?: ListConversationsMatch } = {},
 ) {
   const normalized = normalizeChannelSearch(query);
   return infiniteQueryOptions({
-    queryKey: channelKeys.search(normalized, limit),
+    queryKey: channelKeys.search(normalized, limit, match),
     enabled: isChannelSearchable(normalized),
     initialPageParam: "",
     queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
@@ -290,6 +492,7 @@ export function channelSearchInfiniteQueryOptions(
           organizationId(),
           {
             q: normalized,
+            ...(match ? { match } : {}),
             limit,
             ...(pageParam ? { cursor: pageParam as string } : {}),
           },
@@ -317,6 +520,28 @@ export function channelQueryOptions(channelId: string) {
 }
 
 /**
+ * The conversation's work as the server says it now, read afresh, or null when it can't say. A
+ * verdict about this moment, not kept: the conversation's own read stays the socket's to keep, so a
+ * read that lands after a newer event never puts an older list back on the screen.
+ */
+export async function conversationWorkNow(
+  channelId: string,
+): Promise<ChannelWork[] | null> {
+  try {
+    const { conversation } = await getConversation(
+      organizationId(),
+      channelId,
+      {
+        fallback: "Couldn't load this conversation.",
+      },
+    );
+    return channelOf(conversation).work ?? [];
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A conversation as the sidebar's list already holds it, or undefined when the list has not read it.
  * Nothing is asked: for a screen to name a conversation while its own read is still on its way, as
  * it is for as long as OpenBot Desktop can't reach the OpenBot it is connected to.
@@ -329,6 +554,21 @@ export function listedChannel(
     .getQueryData<InfiniteData<ChannelPage>>(channelKeys.list())
     ?.pages.flatMap((page) => page.channels)
     .find((one) => one.id === channelId);
+}
+
+/**
+ * Whether a routine spoke last in a conversation and nobody has written since: the last message is a
+ * Bot's, in a turn a routine started. A person's message starts a turn of their own, so it ends
+ * this. Read only from what the server says; one that says nothing of who started the turn shows
+ * none.
+ */
+export function routineSpokeLast(
+  channel: Pick<ChannelSummary, "lastTurnInitiator" | "lastMessageAgentId">,
+): boolean {
+  return (
+    channel.lastTurnInitiator === "routine" &&
+    channel.lastMessageAgentId !== null
+  );
 }
 
 /**

@@ -1,9 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  addressIn,
+  bedrockRegionOf,
+  ENDPOINT_PRESETS,
+  PROVIDERS_SHOWN_FIRST,
+  shownFirst,
+} from "../../shared/ai-providers";
 import { EndpointMark } from "./EndpointMark";
 import { ExternalLink } from "./ExternalLink";
 import { isHttpEndpointUrl } from "./http-endpoint-url";
+import { IconEye, IconEyeOff } from "./icons";
 import { ButtonMark, Mark } from "./Mark";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import { Sections, SetupRail } from "./Sections";
@@ -50,6 +58,7 @@ export type SavedConfiguration = {
     | "compatible-endpoint"
     | "google-oauth"
     | "xai-oauth"
+    | "cloudflare-oauth"
     | null;
   intelligenceApiKey?: boolean | null;
   modelApiKeys?: Partial<
@@ -58,7 +67,10 @@ export type SavedConfiguration = {
   /** A ChatGPT sign-in an earlier version saved, which has to be done again. */
   chatgptSignInChanged?: boolean;
   modelSessions?: Partial<
-    Record<"openai" | "anthropic" | "google" | "xai", boolean | null>
+    Record<
+      "openai" | "anthropic" | "google" | "xai" | "cloudflare",
+      boolean | null
+    >
   >;
 };
 
@@ -74,45 +86,19 @@ export type HeldConfiguration = {
   saved?: SavedConfiguration;
 };
 
-const endpointPresets: Record<
-  string,
-  // `keyLink` is written out whole: the article goes by how the name sounds ("an xAI"), not by
-  // its first letter.
-  { baseUrl: string; model: string; keyUrl: string; keyLink: string }
-> = {
-  // https://ai.google.dev/gemini-api/docs/openai
-  google: {
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
-    model: "gemini-3.8-flash",
-    keyUrl: "https://aistudio.google.com/apikey",
-    keyLink: "Get a Google Gemini API key",
-  },
-  // https://docs.x.ai/developers/model-capabilities/legacy/chat-completions
-  xai: {
-    baseUrl: "https://api.x.ai/v1",
-    model: "grok-4.7",
-    keyUrl: "https://console.x.ai/",
-    keyLink: "Get an xAI API key",
-  },
-  trustedrouter: {
-    baseUrl: "https://api.trustedrouter.com/v1",
-    model: "anthropic/claude-sonnet-5.5",
-    keyUrl: "https://trustedrouter.com/console/api-keys",
-    keyLink: "Get a TrustedRouter API key",
-  },
-  // Privatemode's hosted, OpenAI-compatible address and recommended default model.
-  // https://docs.privatemode.ai/api/proxyless-api/
-  privatemode: {
-    baseUrl: "https://proxyless-api.privatemode.ai/v1",
-    model: "glm-latest",
-    keyUrl: "https://portal.privatemode.ai",
-    keyLink: "Get a Privatemode API key",
-  },
-};
+/** Whether a provider's row is one of those behind Show more. */
+function shownAfterMore(provider: string | null): boolean {
+  return (
+    provider !== null &&
+    !(PROVIDERS_SHOWN_FIRST as readonly string[]).includes(provider)
+  );
+}
 
 /** What approving in the browser does, for each provider that signs in that way. */
 const oauthExplanation: Record<string, string> = {
-  xai: "Authorize OpenBot to use models available to your xAI account.",
+  xai: "Authorize OpenBot to use models available to your Grok account.",
+  cloudflare:
+    "Choose one Cloudflare account in your browser and approve the request. Model calls go through that account's AI Gateway and are billed to its credits.",
   trustedrouter:
     "Sign in or create a TrustedRouter account in your browser and approve access. OpenBot receives an API key and keeps it on this computer.",
 };
@@ -129,6 +115,15 @@ function cancelPlanSignIn(provider: string) {
   );
 }
 
+/**
+ * The model a sign-in row starts with where the provider has no endpoint preset to take it from.
+ * Cloudflare's AI Gateway names a model by who serves it (`provider/model`), and this is the one
+ * new Bots run on (shared/model-providers.json).
+ */
+const signInModels: Record<string, string> = {
+  cloudflare: "openai/gpt-5.5",
+};
+
 function endpointIdentity(baseUrl: string | undefined): string {
   if (!baseUrl) return "";
   try {
@@ -138,10 +133,17 @@ function endpointIdentity(baseUrl: string | undefined): string {
   }
 }
 
+/**
+ * The named row an address was made from. A LiteLLM proxy's address is the person's own, so it, and
+ * any other address, comes back on the OpenAI-compatible endpoint's row.
+ */
 function endpointProvider(baseUrl: string | undefined): string {
+  // Amazon Bedrock's address is one per AWS Region: any region's comes back on its row.
+  if (bedrockRegionOf(baseUrl)) return "bedrock";
   return (
-    Object.entries(endpointPresets).find(
+    Object.entries(ENDPOINT_PRESETS).find(
       ([, preset]) =>
+        !preset.ownAddress &&
         endpointIdentity(preset.baseUrl) === endpointIdentity(baseUrl),
     )?.[0] ?? "openai-compatible"
   );
@@ -162,8 +164,9 @@ export function recordedModel(held: HeldConfiguration): ModelChoice | null {
         saved: held.saved.chatgptSignInChanged !== true,
       };
     case "xai-oauth":
+    case "cloudflare-oauth":
       return {
-        provider: "xai",
+        provider: held.saved.model.replace(/-oauth$/, ""),
         login: "oauth",
         saved: true,
         model: held.BOT_MODEL,
@@ -250,11 +253,35 @@ export function ProviderPicker({
       : null,
   );
   const [rows, setRows] = useState<Provider[]>([]);
-  const [open, setOpen] = useState<string | null>(
+  const initialOpen =
     initialChoice?.provider === "openai-compatible"
       ? endpointProvider(initialChoice.baseUrl)
-      : (initialChoice?.provider ?? null),
-  );
+      : (initialChoice?.provider ?? null);
+  const [open, setOpen] = useState<string | null>(initialOpen);
+  /*
+   * The rows after the first six show once Show more is pressed, and from the start where the row
+   * to open is one of them, so nothing the person chose before is behind it.
+   */
+  const [showMore, setShowMore] = useState(() => shownAfterMore(initialOpen));
+  /*
+   * Show more was just pressed: the rows it reveals come into view, down to Show less under them.
+   * Below the fold of a short window they appeared out of sight, and the press seemed to do
+   * nothing. Where the rows and Show less don't fit together, the first row revealed stays in view.
+   */
+  const revealMore = useRef(false);
+  useEffect(() => {
+    if (!showMore || !revealMore.current) return;
+    revealMore.current = false;
+    const revealed = document.getElementById("more-providers");
+    const body = revealed?.closest<HTMLElement>(".setup-body");
+    if (!revealed || !body) return;
+    revealed.parentElement
+      ?.querySelector(".show-more-providers")
+      ?.scrollIntoView?.({ block: "nearest" });
+    const above =
+      body.getBoundingClientRect().top - revealed.getBoundingClientRect().top;
+    if (above > 0) body.scrollTop -= above;
+  }, [showMore]);
   const [login, setLogin] = useState<Login | null>(
     initialChoice?.login ?? null,
   );
@@ -502,11 +529,13 @@ export function ProviderPicker({
     }
   }
 
+  // With the installation's folder, so Desktop can ask the OpenBot running there which sign-ins it
+  // serves: a sign-in it doesn't serve is not among the rows.
   useEffect(() => {
-    invoke<Provider[]>("providers")
+    invoke<Provider[]>("providers", { root: root.trim() })
       .then(setRows)
       .catch(() => undefined);
-  }, []);
+  }, [root]);
 
   // The same event the setup screen's step list is built from. Only the newest line is kept: this
   // is one sentence under a button, not a second copy of that list.
@@ -525,7 +554,13 @@ export function ProviderPicker({
 
   const row = rows.find((r) => r.id === open) ?? null;
   const googleRow = rows.find((r) => r.id === "google");
-  const preset = row ? endpointPresets[row.id] : undefined;
+  const preset = row ? ENDPOINT_PRESETS[row.id] : undefined;
+  /*
+   * A named provider at its own address (Google Gemini, xAI, OpenRouter, TrustedRouter, Privatemode
+   * AI) asks for its key alone. One at an address of the person's own (a LiteLLM proxy) asks for the
+   * address, the model and, if it needs one, a key, as the OpenAI-compatible row does.
+   */
+  const fixedPreset = preset && !preset.ownAddress ? preset : undefined;
   const token = row ? (tokens[row.id] ?? "") : "";
   const savedPlan =
     row?.id === "openai" || row?.id === "anthropic"
@@ -544,6 +579,17 @@ export function ProviderPicker({
     baseUrl.trim() === held.OPENAI_BASE_URL?.trim();
   const containerBaseUrlIsValid =
     containerBaseUrl.trim().length === 0 || isHttpEndpointUrl(containerBaseUrl);
+  /*
+   * A named provider's key asks for no model (Google Gemini, xAI, OpenRouter, TrustedRouter,
+   * Privatemode AI): the server reads the provider's listing at its address, and the conversation's
+   * picker offers every model in it. The model saved is the one this machine already runs on for
+   * that provider, so a new key changes nothing else, or otherwise the preset's. Only an endpoint of
+   * the person's own, a LiteLLM proxy's included, asks for a model by name.
+   */
+  const endpointModel =
+    login === "endpoint" && fixedPreset
+      ? model.trim() || fixedPreset.model
+      : model.trim();
 
   // What "done" means differs by the way in, and each is checked before Continue lights up rather
   // than after a run fails with something unreadable.
@@ -554,7 +600,7 @@ export function ProviderPicker({
     (login === "plan" && (token.trim().length > 0 || savedPlan)) ||
     (login === "api-key" && (apiKey.trim().length > 0 || savedApiKey)) ||
     /*
-     * An endpoint needs an address and a model name. NOT A KEY: this row's own summary names
+     * An endpoint needs an address and a model. NOT A KEY: this row's own summary names
      * Ollama and vLLM, and neither has one, so requiring a key refused the two examples the screen
      * offers. The Rust side already treats it as optional and writes `OPENAI_API_KEY` only when it
      * is given.
@@ -562,15 +608,15 @@ export function ProviderPicker({
     (login === "endpoint" &&
       isHttpEndpointUrl(baseUrl) &&
       containerBaseUrlIsValid &&
-      model.trim().length > 0 &&
-      (!preset || apiKey.trim().length > 0 || savedEndpointKey));
+      endpointModel.length > 0 &&
+      (!fixedPreset || apiKey.trim().length > 0 || savedEndpointKey));
 
   function continueWithChoice() {
     if (!row || !login || !ready) return;
     const trimmedApiKey = apiKey.trim();
     const trimmedToken = token.trim();
     const trimmedBaseUrl = baseUrl.trim();
-    const trimmedModel = model.trim();
+    const trimmedModel = login === "endpoint" ? endpointModel : model.trim();
     const trimmedContainerBaseUrl = containerBaseUrl.trim();
     /*
      * A sign-in that minted an API key for a named endpoint (TrustedRouter) is that endpoint's
@@ -644,6 +690,8 @@ export function ProviderPicker({
   /** Back to every provider: the chosen one's sign-in, if any, stops. */
   function chooseAnother() {
     restoreProviderFocus.current = open;
+    // The row going back to the list stays in it, to be focused, though it is one after Show more.
+    if (shownAfterMore(open)) setShowMore(true);
     if (oauthAttempt.current) void cancelOAuth();
     stopPlanSignIn();
     signInRunRef.current += 1;
@@ -701,7 +749,7 @@ export function ProviderPicker({
           ? held.ANTHROPIC_API_KEY
           : undefined;
     setApiKey(kept ?? "");
-    const nextPreset = endpointPresets[r.id];
+    const nextPreset = ENDPOINT_PRESETS[r.id];
     const restoreEndpoint =
       r.id === "openai-compatible" ||
       (nextPreset && endpointProvider(held.OPENAI_BASE_URL) === r.id);
@@ -715,38 +763,76 @@ export function ProviderPicker({
     } else {
       setBaseUrl(nextPreset?.baseUrl ?? "");
       setContainerBaseUrl("");
-      setModel(nextPreset?.model ?? "");
+      setModel(nextPreset?.model ?? signInModels[r.id] ?? "");
     }
   }
+
+  const providerTile = (r: Provider) => (
+    <label
+      key={r.id}
+      className={`tile wide${open === r.id ? " chosen" : ""}${row ? " beside-change" : ""}`}
+    >
+      <input
+        type="radio"
+        name="provider"
+        className="tile-input"
+        value={r.id}
+        checked={open === r.id}
+        onChange={(event) =>
+          openRow(r, document.activeElement === event.currentTarget)
+        }
+      />
+      {r.id === "openai-compatible" ? (
+        <EndpointMark />
+      ) : r.mark ? (
+        <Mark id={r.mark} name={r.name} />
+      ) : // Named alone (shared/ai-provider-brands.ts): its owner gives no mark we may use, so the
+      // mark column stays empty and the name is all, never a tile with the name set small in it.
+      null}
+      <span className="tile-name">{r.name}</span>
+      <span className="tile-summary">{r.summary}</span>
+    </label>
+  );
+  const { first: rowsFirst, more: rowsAfterMore } = shownFirst(rows);
 
   const providerPicker = (
     <fieldset ref={providerPickerRef} className="picker providers">
       <legend className="sr-only">Model provider</legend>
       {/* Once one is chosen it stands alone, with Change to see them all again. */}
-      {(row ? [row] : rows).map((r) => (
-        <label
-          key={r.id}
-          className={`tile wide${open === r.id ? " chosen" : ""}${row ? " beside-change" : ""}`}
-        >
-          <input
-            type="radio"
-            name="provider"
-            className="tile-input"
-            value={r.id}
-            checked={open === r.id}
-            onChange={(event) =>
-              openRow(r, document.activeElement === event.currentTarget)
-            }
-          />
-          {r.id === "openai-compatible" ? (
-            <EndpointMark />
-          ) : (
-            <Mark id={r.mark} name={r.name} />
+      {row ? (
+        providerTile(row)
+      ) : (
+        <>
+          {rowsFirst.map(providerTile)}
+          {rowsAfterMore.length > 0 && (
+            <>
+              <div
+                id="more-providers"
+                className="more-providers"
+                hidden={!showMore}
+              >
+                {showMore && rowsAfterMore.map(providerTile)}
+              </div>
+              {/*
+               * Stays as Show less once pressed, rather than going: the press leaves focus on it,
+               * and it is the way back to the short list.
+               */}
+              <button
+                type="button"
+                className="text-link show-more-providers"
+                aria-expanded={showMore}
+                aria-controls="more-providers"
+                onClick={() => {
+                  revealMore.current = !showMore;
+                  setShowMore(!showMore);
+                }}
+              >
+                {showMore ? "Show less" : "Show more"}
+              </button>
+            </>
           )}
-          <span className="tile-name">{r.name}</span>
-          <span className="tile-summary">{r.summary}</span>
-        </label>
-      ))}
+        </>
+      )}
       {row && (
         <button
           type="button"
@@ -1014,14 +1100,7 @@ export function ProviderPicker({
                     )}
                   <div className="field">
                     <label htmlFor="key">{row.name} API key</label>
-                    <input
-                      id="key"
-                      type="password"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
+                    <KeyInput id="key" value={apiKey} onChange={setApiKey} />
                   </div>
                 </>
               )}
@@ -1031,7 +1110,7 @@ export function ProviderPicker({
                   {savedEndpointKey && !apiKey && (
                     <p className="lede">
                       A saved API key for this endpoint will be used.{" "}
-                      {!preset && (
+                      {!fixedPreset && (
                         <button
                           type="button"
                           className="quiet"
@@ -1042,7 +1121,7 @@ export function ProviderPicker({
                       )}
                     </p>
                   )}
-                  {!preset && (
+                  {!fixedPreset && (
                     <>
                       <div className="field">
                         <label htmlFor="base">Base URL</label>
@@ -1074,7 +1153,11 @@ export function ProviderPicker({
                           id="container-base"
                           value={containerBaseUrl}
                           onChange={(e) => setContainerBaseUrl(e.target.value)}
-                          placeholder="http://ollama:11434/v1"
+                          placeholder={
+                            preset
+                              ? "http://litellm:4000/v1"
+                              : "http://ollama:11434/v1"
+                          }
                           spellCheck={false}
                         />
                         <p className="footnote">
@@ -1085,30 +1168,64 @@ export function ProviderPicker({
                       </details>
                     </>
                   )}
-                  <div className="field">
-                    <label htmlFor="model">Model name</label>
-                    <input
-                      id="model"
-                      value={model}
-                      onChange={(e) => setModel(e.target.value)}
-                      placeholder="the name the endpoint knows it by"
-                      spellCheck={false}
-                    />
-                  </div>
+                  {!fixedPreset && (
+                    <div className="field">
+                      <label htmlFor="model">Model name</label>
+                      <input
+                        id="model"
+                        value={model}
+                        onChange={(e) => setModel(e.target.value)}
+                        placeholder={
+                          preset
+                            ? "the name the proxy knows it by"
+                            : "the name the endpoint knows it by"
+                        }
+                        spellCheck={false}
+                      />
+                    </div>
+                  )}
+                  {fixedPreset?.regions && (
+                    <div className="field">
+                      <label htmlFor="region">Region</label>
+                      <select
+                        id="region"
+                        value={
+                          bedrockRegionOf(baseUrl) ??
+                          fixedPreset.regions[0]?.code ??
+                          ""
+                        }
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setBaseUrl(addressIn(fixedPreset, next));
+                          /*
+                           * Bedrock pairs a model with its region: a profile of one geography
+                           * isn't callable from another's. In the saved region the saved model
+                           * stays; in any other, the preset's global profile, callable from all.
+                           */
+                          setModel(
+                            bedrockRegionOf(held.OPENAI_BASE_URL) === next
+                              ? (held.BOT_MODEL ?? fixedPreset.model)
+                              : fixedPreset.model,
+                          );
+                        }}
+                      >
+                        {fixedPreset.regions.map((one) => (
+                          <option key={one.code} value={one.code}>
+                            {one.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div className="field">
                     <label htmlFor="ekey">
-                      {preset
+                      {fixedPreset
                         ? `${row.name} API key`
-                        : "API key, if the endpoint needs one"}
+                        : preset
+                          ? `${row.name} API key, if it needs one`
+                          : "API key, if the endpoint needs one"}
                     </label>
-                    <input
-                      id="ekey"
-                      type="password"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
+                    <KeyInput id="ekey" value={apiKey} onChange={setApiKey} />
                   </div>
                   {preset && (
                     <p className="footnote">
@@ -1123,9 +1240,9 @@ export function ProviderPicker({
               {/* Said before it happens rather than diagnosed after the Bots stop answering. */}
               {failure && <InlineFailure problem={failure} />}
 
-              {/* About a plan's own pool of use, so said only where the person signs in with one. On
-              Windows G it sat under "Anthropic API key", where it does not apply. */}
-              {row.caution && login === "plan" && (
+              {/* About what a plan or a sign-in draws on, so said only where the person signs in with
+              one. On Windows G it sat under "Anthropic API key", where it does not apply. */}
+              {row.caution && (login === "plan" || login === "oauth") && (
                 <p className="caution">
                   {row.caution.says}{" "}
                   <a
@@ -1170,6 +1287,55 @@ export function ProviderPicker({
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * An API key field: the app's `InputGroup`, an input with an inline-end addon holding a ghost
+ * `icon-xs` `InputGroupButton` that shows and hides the key. Mirrored in styles.css (`.input-group`).
+ *
+ * The key's text stops short of the button. On Windows, WebView2 drew Edge's own eye inside the
+ * bare password field, and the key's dots ran under it; that eye is hidden, so there is one eye on
+ * every platform, and it is this one.
+ */
+function KeyInput({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [shown, setShown] = useState(false);
+  const Eye = shown ? IconEyeOff : IconEye;
+  return (
+    <div className="input-group" data-slot="input-group">
+      <input
+        id={id}
+        data-slot="input-group-control"
+        type={shown ? "text" : "password"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      <div
+        className="input-group-addon"
+        data-slot="input-group-addon"
+        data-align="inline-end"
+      >
+        <button
+          type="button"
+          className="input-group-button"
+          data-size="icon-xs"
+          aria-label={shown ? "Hide API key" : "Show API key"}
+          onClick={() => setShown((now) => !now)}
+        >
+          <Eye aria-hidden="true" />
+        </button>
+      </div>
+    </div>
   );
 }
 

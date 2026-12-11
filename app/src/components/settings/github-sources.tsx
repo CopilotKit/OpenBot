@@ -1,12 +1,23 @@
-import { IconBrandGithub, IconPlus } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useId, useState } from "react";
+import {
+  IconBrandGithub,
+  IconCheck,
+  IconChevronDown,
+  IconPlus,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { copyText } from "@/components/settings/linked-accounts";
 import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogBody,
@@ -22,18 +33,18 @@ import {
   Item,
   ItemActions,
   ItemContent,
-  ItemDescription,
-  ItemMedia,
+  ItemFooter,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { failureSaid } from "@/lib/load-failure";
+import { addressForOutside, usePublicAppAddress } from "@/lib/public-address";
 import {
   createGithubBindingMutationOptions,
   githubBindingsQueryOptions,
   removeGithubBindingMutationOptions,
 } from "@/lib/responsibilities";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /**
  * The repositories whose GitHub events can start this person's responsibilities. One per person, not
@@ -44,6 +55,7 @@ import { failureSaid } from "@/lib/load-failure";
  */
 export function GithubSources() {
   const bindings = useQuery(githubBindingsQueryOptions());
+  const publicAddress = usePublicAppAddress();
   const remove = useMutation(removeGithubBindingMutationOptions(queryClient));
   const [adding, setAdding] = useState(false);
   const error = bindings.error ?? remove.error;
@@ -55,9 +67,10 @@ export function GithubSources() {
           Add a repository
         </Button>
       }
-      description="Add a repository here, then add a webhook in GitHub with the address below and the same secret. Its events, like issues.opened, can then start work on a goal."
+      description="Events from these repositories, like issues.opened, can start work on a goal."
       title="Repositories"
     >
+      <HowToSetUp />
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(error)}
@@ -82,34 +95,121 @@ export function GithubSources() {
           {bindings.data.map((binding, index) => (
             <Fragment key={binding.id}>
               {index > 0 ? <Separator /> : null}
-              <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBrandGithub />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>{binding.repository}</ItemTitle>
-                  <ItemDescription className="line-clamp-none break-all font-mono text-xs">
-                    {window.location.origin}
-                    {binding.webhookPath}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <Button
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate(binding.id)}
-                    size="sm"
-                    variant="outline"
-                  >
-                    Disconnect
-                  </Button>
-                </ItemActions>
-              </Item>
+              <RepositoryRow
+                // The server's whole address for it, on the address it gives programs; a
+                // server from before `webhookUrl` is reached on its own web address, never
+                // OpenBot Desktop's on this computer.
+                address={
+                  binding.webhookUrl ??
+                  addressForOutside(binding.webhookPath, publicAddress)
+                }
+                onRemove={() => remove.mutate(binding.id)}
+                removing={remove.isPending}
+                repository={binding.repository}
+              />
             </Fragment>
           ))}
         </PageRows>
       )}
       {adding ? <AddRepositoryDialog onClose={() => setAdding(false)} /> : null}
     </PageSection>
+  );
+}
+
+/**
+ * The steps to connect a repository's events, folded away: they are read once, when a repository
+ * is added, and then they only pushed the rows down.
+ */
+function HowToSetUp() {
+  return (
+    <Collapsible className="mt-2">
+      <CollapsibleTrigger
+        render={<Button className="-ml-2" size="sm" variant="ghost" />}
+      >
+        How to set up
+        <IconChevronDown
+          className="transition-transform in-data-[panel-open]:rotate-180"
+          data-icon="inline-end"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ol className="mt-2 mb-4 list-decimal space-y-1 pl-5 text-muted-foreground text-sm">
+          <li>Add a repository here, with a webhook secret.</li>
+          <li>Copy its webhook address.</li>
+          <li>
+            In GitHub, add a webhook to the repository with that address and the
+            same secret.
+          </li>
+        </ol>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/**
+ * One repository: Copy webhook address and Remove. The address used to be drawn in full on the row,
+ * a long raw address nobody reads, so one press copies it.
+ *
+ * Where the copy fails (OpenBot served over plain http has no clipboard), the row says so and shows
+ * the address on a line of its own, the row's full width, selected with one click. "Copied" is
+ * said to a screen reader too, since the button's own words change only on screen.
+ */
+function RepositoryRow({
+  address,
+  repository,
+  removing,
+  onRemove,
+}: {
+  address: string;
+  repository: string;
+  removing: boolean;
+  onRemove: () => void;
+}) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  return (
+    <Item size="sm">
+      <ItemContent>
+        <ItemTitle>{repository}</ItemTitle>
+      </ItemContent>
+      <ItemActions>
+        <Button
+          aria-label={
+            copied ? undefined : `Copy webhook address for ${repository}`
+          }
+          onClick={async () =>
+            setCopied(await copyText(address, navigator.clipboard))
+          }
+          size="sm"
+          variant="outline"
+        >
+          {copied ? <IconCheck data-icon="inline-start" /> : null}
+          {copied ? "Copied" : "Copy webhook address"}
+        </Button>
+        <span aria-live="polite" className="sr-only">
+          {copied ? "Copied" : ""}
+        </span>
+        {/* Remove, not Disconnect: Disconnect is the account's, above. */}
+        <Button
+          aria-label={`Remove ${repository}`}
+          disabled={removing}
+          onClick={onRemove}
+          size="sm"
+          variant="outline"
+        >
+          Remove
+        </Button>
+      </ItemActions>
+      {copied === false ? (
+        <ItemFooter className="flex-col items-start gap-1">
+          <p className="text-destructive text-xs" role="alert">
+            Couldn't copy. Select the address and copy it yourself.
+          </p>
+          <code className="w-full select-all break-all font-mono text-muted-foreground text-xs">
+            {address}
+          </code>
+        </ItemFooter>
+      ) : null}
+    </Item>
   );
 }
 

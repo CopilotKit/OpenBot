@@ -4,14 +4,23 @@ import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
+import { ActiveBotProvider, useActiveBot } from "@/lib/copilot/active-bot";
 import { CodingTools } from "@/lib/copilot/coding-tools";
+import { onComputerActivity } from "@/lib/copilot/computer-activity";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { recorded } from "./coding-tools.fixture";
+import { openWorkedFor } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -143,12 +152,18 @@ const PRINTED_RESULT = JSON.stringify({
   stderr: "",
 });
 
-/** The fold around a card, found by the card's own name. */
+/**
+ * The fold around a card, found by the card's own name, in the turn's "Worked for" line opened as a
+ * person opens it (a finished turn's rows are drawn once it is). The card's own fold is left as it is.
+ */
 async function foldOf(
   view: ReturnType<typeof render>,
   card: string,
 ): Promise<HTMLDetailsElement> {
-  const region = await view.findByRole("region", { name: card });
+  const region = await waitFor(() => {
+    openWorkedFor(view.container);
+    return view.getByRole("region", { name: card });
+  });
   const fold = region.closest("details");
   if (!fold) throw new Error(`"${card}" is drawn open in the conversation.`);
   return fold;
@@ -161,6 +176,82 @@ function lineOf(fold: HTMLDetailsElement): string {
     hidden.remove();
   return summary.textContent ?? "";
 }
+
+test("regular chat folds finished app calls with what was said on the way, and keeps the answer outside", async () => {
+  const [ask, ...steps] = conversation([
+    {
+      id: "notion-1",
+      name: "mcp__notion__search_pages",
+      args: { query: "Café sales" },
+      result: JSON.stringify({ results: [] }),
+    },
+    {
+      id: "notion-2",
+      name: "mcp__notion__get_page",
+      args: { page_id: "launch" },
+      result: JSON.stringify({ title: "Launch checklist" }),
+    },
+  ]);
+  if (!ask) throw new Error("Expected a user message");
+  const messages: Message[] = [
+    ask,
+    { id: "before", role: "assistant", content: "Here are the figures." },
+    ...steps,
+    { id: "after", role: "assistant", content: "The busiest day was Tuesday." },
+  ];
+  const view = render(transcript([ask, ...steps.slice(0, 1)], true));
+  // While the turn runs, its one line says what its steps are doing, closed, and a screen reader
+  // hears it as it changes.
+  expect(
+    view.container
+      .querySelector('[data-slot="worked-for"]')
+      ?.getAttribute("data-running"),
+  ).toBe("true");
+  expect(view.container.querySelector('img[src*="notion.svg"]')).not.toBeNull();
+  const label = view.getByText("Using Notion…");
+  // The app is its logo on the line, which says its name (to a screen reader, and on hover).
+  expect(
+    within(label.closest("summary") as HTMLElement).getByRole("img", {
+      name: "Notion",
+    }),
+  ).toBeTruthy();
+  expect(label.getAttribute("role")).toBe("status");
+  const line = label.closest("details");
+  expect(line?.open).toBe(false);
+
+  view.rerender(transcript([ask, ...steps.slice(0, 3)], true));
+  // Two calls on Notion while the turn runs: the same line, shimmering, which opens to its steps.
+  const using = await view.findByText("Using Notion…");
+  expect(using.closest("details")).toBe(line);
+  fireEvent.click(using);
+  const liveSteps = view.getByRole("list", { name: "Tool steps" });
+  expect(liveSteps.textContent).toContain("Get page");
+  expect(view.getAllByText("Get page")).toHaveLength(1);
+
+  view.rerender(transcript(messages));
+  const fold = view.container.querySelector<HTMLDetailsElement>(
+    '[data-slot="worked-for"] details',
+  );
+  expect(fold?.open).toBe(false);
+  // After the one app's name, so in lower case: "Notion  worked through 2 steps".
+  expect(fold?.querySelector("summary")?.textContent).toContain(
+    "Notionworked through 2 steps",
+  );
+  expect(fold?.querySelector('summary img[src*="notion.svg"]')).not.toBeNull();
+  fireEvent.click(fold?.querySelector("summary") as HTMLElement);
+  const completedSteps = view.getByRole("list", { name: "Tool steps" });
+  expect(completedSteps.textContent).toContain("Search pages");
+  expect(completedSteps.textContent).toContain("Get page");
+  // Said before the steps, it folds with them once the turn is over, in order; the answer stays out.
+  expect(
+    (await view.findByText("Here are the figures.")).closest(
+      '[data-slot="worked-for"]',
+    ),
+  ).not.toBeNull();
+  expect(
+    (await view.findByText("The busiest day was Tuesday.")).closest("details"),
+  ).toBeNull();
+});
 
 test("a command the Bot ran is one line saying what ran, and opens to its terminal", async () => {
   const view = render(
@@ -205,7 +296,8 @@ test("a command still running shimmers on its line, and goes still when it is do
   const view = render(transcript(conversation([ranCommand("run-3")]), true));
   const running = await foldOf(view, "Ran a command");
   expect(running.open).toBe(false);
-  expect(lineOf(running)).toBe(`Running a command${COMMAND}`);
+  // A screen reader, which hears no shimmer, is told it is under way.
+  expect(lineOf(running)).toBe(`Running a command${COMMAND}In progress`);
   expect(
     running.querySelector("summary .tool-line-running")?.textContent,
   ).toContain("Running a command");
@@ -313,4 +405,59 @@ test("a file the Bot sent the person stays in view beside its folded work", asyn
     name: "File from the Bot: articles.csv",
   });
   expect(file.closest("details")).toBeNull();
+});
+
+/** Declares the conversation's Bot, as a conversation's screen does (`useActiveBot`). */
+function DeclaresBot({ botId }: { botId: string }) {
+  useActiveBot(botId);
+  return null;
+}
+
+/*
+ * SEEN IN THE NIGHTLY SOAK, 6 to 9 December: a tab following a turn of 1,700 steps crashed part way
+ * through it. While the turn ran, its folded line drew every step beneath it, out of sight. A running
+ * turn now draws its steps once its line is opened, as a finished one does; the one thing its rows
+ * did while folded, opening the Computer on a step under way on the person's Windows computer, the
+ * line does for them.
+ */
+test("a running turn draws none of its steps until its line is opened, and a Windows computer step under way still opens the Computer", async () => {
+  const heard: string[] = [];
+  const stop = onComputerActivity((activity) => heard.push(activity.botId));
+  try {
+    const reads = Array.from(
+      { length: 40 },
+      (_, at): Call => ({
+        id: `read-${at}`,
+        name: "mcp__notion__notion_get_page",
+        args: { page: at },
+        result: JSON.stringify({ title: `Page ${at}` }),
+      }),
+    );
+    const view = render(
+      <ActiveBotProvider>
+        <DeclaresBot botId="desk-bot" />
+        {transcript(
+          conversation([
+            ...reads,
+            { id: "desk-1", name: "desktop_click", args: { x: 10, y: 20 } },
+          ]),
+          true,
+        )}
+      </ActiveBotProvider>,
+    );
+    await waitFor(() => expect(heard).toContain("desk-bot"));
+    const work = view.container.querySelector('[data-slot="worked-for"]');
+    expect(work?.getAttribute("data-running")).toBe("true");
+    const line = work?.querySelector("details");
+    expect(line?.open).toBe(false);
+    // Folded while it runs: none of its 41 steps is on the page.
+    expect(work?.querySelectorAll("li")).toHaveLength(0);
+    // Opened, every one of them.
+    fireEvent.click(line?.querySelector("summary") as HTMLElement);
+    await waitFor(() =>
+      expect(work?.querySelectorAll("li").length).toBeGreaterThanOrEqual(41),
+    );
+  } finally {
+    stop();
+  }
 });

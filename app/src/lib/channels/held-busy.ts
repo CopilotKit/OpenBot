@@ -47,6 +47,26 @@ export function forgetHeardBusy(): void {
   heard.clear();
 }
 
+/**
+ * An event as this tab's rows take it: "not working" said of a conversation whose turn this tab is
+ * still running is not taken, and the rest of the event is. Null when nothing is left to take.
+ *
+ * The server says a person's run has ended as each run ends, whoever is still looking, so a row in
+ * another tab, or on a phone, stops saying Working when the browser that sent is gone. A turn this
+ * tab runs can be several runs (a step the browser takes between two, a card the person answers),
+ * and between them its row went out while the conversation still worked. This tab knows when its own
+ * turn ends, and says so itself (`setChannelBusy`), so until then its row keeps working.
+ */
+export function withOwnTurnHeld<
+  T extends { channelId: string; busy?: boolean; work?: unknown },
+>(activity: T): T | null {
+  if (activity.busy !== false || !here.has(activity.channelId)) return activity;
+  // What it waits on, read afresh, is still taken; an event with nothing else has nothing to give.
+  if (activity.work === undefined) return null;
+  const { busy: _ended, ...rest } = activity;
+  return rest as T;
+}
+
 /** Whether a turn is known to be running in this conversation, from this tab or the socket. */
 export function heldBusy(channelId: string): boolean {
   return here.has(channelId) || heard.has(channelId);

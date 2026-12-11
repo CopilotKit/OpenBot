@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
@@ -19,8 +19,10 @@ import {
   SETTINGS_PATH,
   settingsBody,
 } from "./admin-settings-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A team's models, set by an admin and read by anybody, in a real browser.
@@ -80,6 +82,10 @@ const LISTING: ModelCatalogue = {
   default: "gpt-5.6-terra",
   listed: true,
   choosable: true,
+  imageModels: [
+    { id: "gpt-image-2", label: "GPT Image 2", vendor: "openai", edits: true },
+  ],
+  imageModel: "gpt-image-2",
   models: [
     { id: "gpt-6-sol", label: "GPT-6 Sol", vendor: "openai" },
     { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", vendor: "openai" },
@@ -87,11 +93,11 @@ const LISTING: ModelCatalogue = {
     // As many again as a provider lists, so the Allowed models dialog has to scroll on a phone.
     ...[
       "gpt-5.1",
-      "gpt-5-nano",
-      "gpt-5-mini",
-      "gpt-5",
-      "o3-pro",
-      "o3",
+      "gpt-5.4-nano",
+      "gpt-5.4-mini",
+      "gpt-5.2",
+      "gpt-5.5-pro",
+      "gpt-5.4",
       "gpt-4o-mini",
       "gpt-4.1",
       "gpt-4.1-mini",
@@ -452,7 +458,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** A page at `path`, served by `world`, once `ready` says it is there to look at. */
 async function open(
@@ -740,7 +746,7 @@ describe.skipIf(!asked)("a team's models", () => {
           });
           const page = await open(
             world,
-            "/teams/team_sales",
+            "/settings/teams/team_sales",
             engine,
             theme,
             window,
@@ -751,9 +757,7 @@ describe.skipIf(!asked)("a team's models", () => {
               await modelsRow(page).evaluate((row) => row.tagName),
             ).not.toBe("BUTTON");
             expect(
-              await modelsRow(page)
-                .locator("svg.tabler-icon-chevron-right")
-                .count(),
+              await modelsRow(page).locator("svg.icon-chevron-right").count(),
             ).toBe(0);
             await look(page, `team-page-member-${tag}`);
           } finally {

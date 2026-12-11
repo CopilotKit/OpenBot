@@ -21,9 +21,9 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import {
-  PendingDeletionGate,
-  pendingPageDeps,
-} from "@/components/auth/pending-deletion-page";
+  accountDeletionDeps,
+  BeingDeletedGate,
+} from "@/components/auth/being-deleted-page";
 import { PageShell } from "@/components/layout/page-shell";
 import {
   DeleteAccountSection,
@@ -31,23 +31,22 @@ import {
 } from "@/components/settings/delete-account";
 import { Toaster } from "@/components/ui/toast";
 import {
-  clearPendingDeletion,
+  forgetBeingDeleted,
   resumeDeletionAfterSignIn,
-  showPendingDeletion,
-} from "@/lib/account-deletion/pending";
-import { scheduledDeletion } from "@/lib/account-deletion/queries";
+  showBeingDeleted,
+} from "@/lib/account-deletion/being-deleted";
+import { deletionUnfinished } from "@/lib/account-deletion/queries";
 import { reauthenticationDeps } from "@/lib/account-deletion/reauthenticate";
 import type { AccountDeletionBlocker } from "@/lib/api/generated/model";
 import { getDeployment } from "@/lib/api/generated/organization-settings/organization-settings";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import {
-  CancelAccountDeletionHeader,
-  CancelAccountDeletionResponse,
   GetAccountDeletionResponse,
   RequestAccountDeletionBody,
   RequestAccountDeletionHeader,
   RequestAccountDeletionResponse,
 } from "@/lib/api/generated/people/people.zod";
+import { adminGate } from "@/lib/auth/admin-gate";
 import { signedInUser } from "@/lib/auth/queries";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import {
@@ -58,12 +57,15 @@ import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * Deleting your own account, from Settings, General (getAccountDeletion, requestAccountDeletion and
- * cancelAccountDeletion in api/openapi/accounts.yaml). The organizations that stop it are listed
- * first, each with what to do there; with none left, the dialog asks for the person's email address
- * and the phrase, and deletes in 14 days or now. A session too old to delete is sent through sign-in
- * and back to the dialog. Once a deletion is scheduled the app is only the page that says when and
- * offers Cancel deletion and Sign out, whether the person just asked or every request says so.
+ * Deleting your own account, from Settings, General (getAccountDeletion and requestAccountDeletion
+ * in api/openapi/accounts.yaml). It is deleted at once: no wait, nothing to cancel. The
+ * organizations that stop it are listed first, each with what to do there; with none left, Delete
+ * account opens a dialog (and sends nothing) that asks for the person's email address and the
+ * phrase, GitHub style, and its one Delete account waits for both. A session too old to delete is
+ * sent through sign-in and back to the dialog. A deletion that stopped partway, or one another
+ * request is making, is sent again by itself, then says so and the same button sends it again. While
+ * a deletion is unfinished the app is only the page that says the account is being deleted, with
+ * Finish deleting and Sign out. Once it is deleted, the app says so, and Done signs out. No receipt.
  *
  * The server answers at the API's addresses, in the API's shapes, each request and answer checked
  * against the schemas generated from the spec. The screens are the real ones, on the app's one
@@ -85,8 +87,8 @@ class OfflineWebSocket extends EventTarget {
 }
 
 const EMAIL = "dana@example.com";
+const PHRASE = "delete my account";
 const DELETION = "/api/v2/people/me/account-deletion";
-const CANCEL = `${DELETION}/cancel`;
 const ACME: AccountDeletionBlocker = {
   organizationId: "org_acme",
   organizationName: "Acme",
@@ -97,6 +99,11 @@ const GLOBEX: AccountDeletionBlocker = {
   organizationName: "Globex",
   reason: "owner_must_leave",
 };
+const WINDOWS: AccountDeletionBlocker = {
+  organizationId: "org_acme",
+  organizationName: "Acme",
+  reason: "windows_computer",
+};
 const ORGANIZATIONS = [
   { id: "org_dana", slug: "dana", name: "Dana's organization", personal: true },
   { id: "org_acme", slug: "acme", name: "Acme", personal: false },
@@ -106,13 +113,33 @@ const ORGANIZATIONS = [
 let server: {
   active: string;
   blockers: AccountDeletionBlocker[];
-  scheduled: { requestedAt: string; deleteAfter: string } | null;
+  /** A deletion stopped partway: the read says deleting, and every other request is refused. */
+  deleting: boolean;
+  /** The account is gone. */
+  deleted: boolean;
   /** What the next deletion request is refused with, when it is. */
-  refuse: "reauthenticate" | "blocked" | null;
-  /** Every request but the deletion's own is refused ACCOUNT_PENDING_DELETION. */
-  pendingEverywhere: boolean;
+  refuse:
+    | "reauthenticate"
+    | "blocked"
+    | "windowsComputer"
+    | "windowsComputerOlderServer"
+    | "incomplete"
+    | "underWay"
+    | null;
+  /** How many deletion requests in a row are refused that way. */
+  refuseTimes: number;
+  /**
+   * The server still speaks receipts, as one from 1.2.13 does: a deletion answers with its receipt,
+   * the 503 and 409 carry its id, getAccountDeletion names it while deleting, and it answers at its
+   * address. The app shows none of it and never asks for it. Off: an OpenBot from before receipts.
+   */
+  receipts: boolean;
+  /** Under way: the other request finishes the deletion while this one is being refused. */
+  otherRequestFinishes: boolean;
   /** The operation isn't served: an OpenBot older than it. */
   older: boolean;
+  /** Dana's role in each organization, where it isn't owner. */
+  roles: Record<string, "admin" | "member">;
   /** Which product the deployment says it is; the personal edition doesn't serve the operation. */
   edition: "team" | "personal";
   /** The sign-in providers the deployment offers, and the ones the person signed in through. */
@@ -121,12 +148,47 @@ let server: {
 };
 let requests: string[];
 let deletions: { body: unknown; key: string | null }[];
-let cancels: (string | null)[];
 let opened: string[];
+/** Each read of a receipt. The app makes none. */
+let receiptReads: string[];
+
+const RECEIPT_ID = "3q2-7wEXAMPLEreceipt0g";
+
+/** The receipt a server from 1.2.13 answers a deletion with, in the API's shape. */
+function receiptNow() {
+  return {
+    id: RECEIPT_ID,
+    status: "deleted",
+    startedAt: "2026-12-06T18:00:00Z",
+    finishedAt: "2026-12-06T18:00:04Z",
+    expiresAt: "2027-01-05T18:00:04Z",
+    systems: [
+      {
+        system: "account",
+        name: "Your OpenBot account",
+        outcome: "deleted",
+        detail: "Your account, sign-ins and API keys are deleted.",
+      },
+      {
+        system: "stripe",
+        name: "Stripe (payments)",
+        outcome: "kept",
+        detail:
+          "Customer deleted. Invoices and payments are kept for as long as tax law requires.",
+      },
+    ],
+  };
+}
 /** Each sign-in started again at the provider, as Better Auth would be asked to start it. */
 let started: Parameters<typeof reauthenticationDeps.start>[0][];
 
-function problem(status: number, code: string, detail: string, more = {}) {
+function problem(
+  status: number,
+  code: string,
+  detail: string,
+  more = {},
+  headers: Record<string, string> = {},
+) {
   return new Response(
     JSON.stringify({
       type: `https://open.bot/errors/${code.toLowerCase().replaceAll("_", "-")}`,
@@ -140,16 +202,16 @@ function problem(status: number, code: string, detail: string, more = {}) {
       traceId: "trace_example",
       ...more,
     }),
-    { status, headers: { "content-type": "application/problem+json" } },
+    {
+      status,
+      headers: { "content-type": "application/problem+json", ...headers },
+    },
   );
 }
 
 function checked(schema: { parse(value: unknown): unknown }, body: unknown) {
   return Response.json(schema.parse(body));
 }
-
-const PENDING_SAID =
-  "Your account is scheduled to be deleted. Cancel the deletion to use OpenBot again.";
 
 async function answer(
   input: Parameters<typeof fetch>[0],
@@ -164,30 +226,54 @@ async function answer(
 
   if (path === "/api/auth/sign-out" && method === "POST")
     return Response.json({ success: true });
+  // Nobody signs in to read a receipt: answered to anybody, the account gone or not.
+  if (path.startsWith("/api/v2/account-deletion-receipts/")) {
+    receiptReads.push(path);
+    if (!server.receipts)
+      return Response.json({ error: "not served" }, { status: 404 });
+    return Response.json(receiptNow());
+  }
   if (path.startsWith(DELETION) && (server.older || server.edition !== "team"))
     return Response.json({ error: "not served" }, { status: 404 });
+  if (server.deleted && init?.credentials !== "omit")
+    return problem(401, "UNAUTHENTICATED", "Sign in to OpenBot.");
   if (path === DELETION && method === "GET")
-    return checked(
-      GetAccountDeletionResponse,
-      server.scheduled
-        ? { status: "scheduled", ...server.scheduled, blockers: [] }
-        : { status: "none", blockers: server.blockers },
+    return checked(GetAccountDeletionResponse, {
+      status: server.deleting ? "deleting" : "none",
+      blockers: server.deleting ? [] : server.blockers,
+      ...(server.deleting && server.receipts ? { receiptId: RECEIPT_ID } : {}),
+    });
+  if (path === `${DELETION}/cancel` && method === "POST")
+    return problem(
+      409,
+      "ACCOUNT_DELETION_UNDER_WAY",
+      "Your account is already being deleted, so it can't be cancelled.",
     );
   if (path === DELETION && method === "POST") {
     const key = headers.get("idempotency-key");
     RequestAccountDeletionHeader.parse({ "Idempotency-Key": key });
+    // The spec's fields and nothing else.
     const sent = RequestAccountDeletionBody.strict().parse(body);
     deletions.push({ body, key });
-    if (server.refuse === "reauthenticate") {
-      server.refuse = null;
+    // As the server answers an app from before deleting was immediate (its Delete in 14 days sent
+    // no `immediate`): refused, and nothing deleted.
+    if ((sent as { immediate?: boolean }).immediate !== true)
+      return problem(
+        422,
+        "ACCOUNT_DELETION_NOT_CONFIRMED",
+        "Update OpenBot to delete your account. Deleting is now immediate.",
+      );
+    const refusal = server.refuse;
+    server.refuseTimes -= 1;
+    if (server.refuseTimes <= 0) server.refuse = null;
+    const receiptId = server.receipts ? { receiptId: RECEIPT_ID } : {};
+    if (refusal === "reauthenticate")
       return problem(
         403,
         "REAUTHENTICATE",
         "To delete your account, sign in again first.",
       );
-    }
-    if (server.refuse === "blocked") {
-      server.refuse = null;
+    if (refusal === "blocked") {
       server.blockers = [ACME];
       return problem(
         409,
@@ -196,51 +282,82 @@ async function answer(
         { blockers: [ACME] },
       );
     }
+    if (refusal === "windowsComputer") {
+      server.blockers = [WINDOWS];
+      return problem(
+        409,
+        "WINDOWS_COMPUTER_STILL_THERE",
+        "Your Windows computer in Acme is still there. An admin has to remove or forget it before your account can be deleted.",
+        { blockers: [WINDOWS] },
+      );
+    }
+    // A server from before the blockers listed a Windows computer: the sentence alone.
+    if (refusal === "windowsComputerOlderServer")
+      return problem(
+        409,
+        "WINDOWS_COMPUTER_STILL_THERE",
+        "Your Windows computer in Acme is still there. An admin has to remove or forget it before your account can be deleted.",
+      );
+    if (refusal === "underWay") {
+      // The other request finishes it: from now on this sign-in is gone with the account.
+      if (server.otherRequestFinishes) {
+        server.deleted = true;
+        server.deleting = false;
+      }
+      return problem(
+        409,
+        "ACCOUNT_DELETION_UNDER_WAY",
+        "Your account is already being deleted. Try again in a moment.",
+        { retryable: true, ...receiptId },
+        { "retry-after": "0" },
+      );
+    }
     if (server.blockers.length > 0)
       return problem(409, "ACCOUNT_DELETION_BLOCKED", "Blocked.", {
         blockers: server.blockers,
       });
     if (
-      sent.confirmEmail.toLowerCase() !== EMAIL ||
-      sent.confirmPhrase.toLowerCase() !== "delete my account"
+      sent.confirmEmail.trim().toLowerCase() !== EMAIL ||
+      sent.confirmPhrase.trim().toLowerCase() !== PHRASE
     )
       return problem(
         422,
         "ACCOUNT_DELETION_NOT_CONFIRMED",
         "That isn't the email address you sign in with.",
       );
-    const deleteAfter = sent.immediate
-      ? "2026-11-25T10:00:00.000Z"
-      : "2026-12-09T10:00:00.000Z";
-    server.scheduled = { requestedAt: "2026-11-25T10:00:00.000Z", deleteAfter };
-    return new Response(
-      JSON.stringify(
-        RequestAccountDeletionResponse.parse({
-          status: "scheduled",
-          ...server.scheduled,
-        }),
-      ),
-      { status: 202, headers: { "content-type": "application/json" } },
-    );
+    if (refusal === "incomplete") {
+      // Stopped partway: what was deleted stays deleted, and every other request is refused now.
+      server.deleting = true;
+      return problem(
+        503,
+        "ACCOUNT_DELETION_INCOMPLETE",
+        "Your account is partly deleted. Try again to finish deleting it.",
+        { retryable: true, category: "internal", ...receiptId },
+        // At once, so sending it again by itself doesn't hold the test up.
+        { "retry-after": "0" },
+      );
+    }
+    server.deleted = true;
+    server.deleting = false;
+    return checked(RequestAccountDeletionResponse, {
+      status: "deleted",
+      ...(server.receipts ? { receipt: receiptNow() } : {}),
+    });
   }
-  if (path === CANCEL && method === "POST") {
-    const key = headers.get("idempotency-key");
-    CancelAccountDeletionHeader.parse({ "Idempotency-Key": key });
-    cancels.push(key);
-    server.scheduled = null;
-    server.pendingEverywhere = false;
-    return checked(CancelAccountDeletionResponse, { status: "none" });
-  }
-  // While it waits, who the person is still answers (their organizations, their own record), as
-  // the server answers it; everything else is refused.
+  // While it is being deleted, who the person is still answers (their organizations, their own
+  // record), as the server answers it; everything else is refused.
   if (
-    server.pendingEverywhere &&
+    server.deleting &&
     // Asked as nobody (no cookies), a request is nobody's to refuse.
     init?.credentials !== "omit" &&
     path !== "/api/v2/people/me/organizations" &&
     !/^\/api\/v2\/organizations\/[^/]+\/people\/me$/.test(path)
   )
-    return problem(403, "ACCOUNT_PENDING_DELETION", PENDING_SAID);
+    return problem(
+      403,
+      "ACCOUNT_PENDING_DELETION",
+      "Your account is being deleted.",
+    );
   if (path === "/api/v2/organizations/default/deployment")
     return Response.json({
       generativeUi: true,
@@ -256,7 +373,7 @@ async function answer(
     return checked(ListOrganizationsResponse, {
       organizations: ORGANIZATIONS.map((one) => ({
         ...one,
-        role: "owner",
+        role: server.roles[one.id] ?? "owner",
         active: one.id === server.active,
       })),
       canCreate: true,
@@ -283,7 +400,8 @@ async function answer(
           name: "Dana Fresh",
           needsName: false,
           image: null,
-          role: "owner",
+          // As the server answers it: the role they have in the organization asked about.
+          role: server.roles[organization] ?? "owner",
           onboarding: null,
           providers: server.signedInWith,
           lastSignedInAt: null,
@@ -298,7 +416,7 @@ async function answer(
 
 const originalFetch = globalThis.fetch;
 const originalWebSocket = globalThis.WebSocket;
-const originalDeps = { ...pendingPageDeps };
+const originalDeps = { ...accountDeletionDeps };
 const originalReauthentication = { ...reauthenticationDeps };
 
 beforeAll(() => {
@@ -309,10 +427,14 @@ beforeEach(() => {
   server = {
     active: "org_dana",
     blockers: [],
-    scheduled: null,
+    deleting: false,
+    deleted: false,
     refuse: null,
-    pendingEverywhere: false,
+    refuseTimes: 1,
+    receipts: false,
+    otherRequestFinishes: false,
     older: false,
+    roles: {},
     edition: "team",
     providers: [],
     signedInWith: [],
@@ -325,12 +447,11 @@ beforeEach(() => {
   reauthenticationDeps.origin = () => "http://openbot.invalid";
   requests = [];
   deletions = [];
-  cancels = [];
   opened = [];
-  pendingPageDeps.openHome = () => opened.push("/");
-  pendingPageDeps.openSignIn = () => opened.push("/sign");
+  receiptReads = [];
+  accountDeletionDeps.openSignIn = () => opened.push("/sign");
   window.sessionStorage.clear();
-  clearPendingDeletion();
+  forgetBeingDeleted();
   setCurrentOrganization(undefined);
   queryClient.clear();
   globalThis.fetch = Object.assign(answer, {
@@ -338,11 +459,15 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  // The deprecated cancelAccountDeletion is never called: there is nothing to cancel.
+  expect(requests.filter((one) => one.endsWith(`${DELETION}/cancel`))).toEqual(
+    [],
+  );
   cleanup();
-  clearPendingDeletion();
+  forgetBeingDeleted();
   queryClient.clear();
   globalThis.fetch = originalFetch;
-  Object.assign(pendingPageDeps, originalDeps);
+  Object.assign(accountDeletionDeps, originalDeps);
   Object.assign(reauthenticationDeps, originalReauthentication);
 });
 afterAll(async () => {
@@ -353,36 +478,59 @@ afterAll(async () => {
 });
 
 /**
- * General settings' Delete account section, inside the gates the signed-in app has: the pending
- * page in place of everything, the hand-on from sign-in, and the router's error page.
+ * General settings' Delete account section, inside the gates the signed-in app has: the
+ * being-deleted page in place of everything, the hand-on from sign-in, and the router's error page.
  */
 async function open(start = "/settings") {
   await signedInUser(queryClient);
   const rootRoute = createRootRoute({
     component: () => (
-      <PendingDeletionGate>
+      <>
+        <Outlet />
+        <Toaster />
+      </>
+    ),
+  });
+  // The signed-in app's gates, as routes/_authed.tsx has them.
+  const authedRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    id: "authed",
+    component: () => (
+      <BeingDeletedGate>
         <ResumeAccountDeletion />
         <main>
           <Outlet />
         </main>
-        <Toaster />
-      </PendingDeletionGate>
+      </BeingDeletedGate>
     ),
   });
   const at = (path: string, component: () => ReactNode) =>
-    createRoute({ getParentRoute: () => rootRoute, path, component });
+    createRoute({ getParentRoute: () => authedRoute, path, component });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [start] }),
     defaultErrorComponent: ReportedErrorComponent,
     routeTree: rootRoute.addChildren([
-      at("/", () => <p>Home</p>),
-      at("/sign", () => <p>Sign in</p>),
-      at("/settings/organization", () => <p>Organization settings</p>),
-      at("/settings", () => (
-        <PageShell title="General">
-          <DeleteAccountSection />
-        </PageShell>
-      )),
+      authedRoute.addChildren([
+        at("/", () => <p>Home</p>),
+        at("/settings/organization", () => <p>Organization settings</p>),
+        createRoute({
+          getParentRoute: () => authedRoute,
+          path: "/admin/computers",
+          // Admin's own gate, which sends anybody who isn't an admin where they work home.
+          beforeLoad: () => adminGate(queryClient),
+          component: () => <p>Computers</p>,
+        }),
+        at("/settings", () => (
+          <PageShell title="General">
+            <DeleteAccountSection />
+          </PageShell>
+        )),
+      ]),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/sign",
+        component: () => <p>Sign in</p>,
+      }),
     ]),
   });
   const view = render(
@@ -396,35 +544,53 @@ async function open(start = "/settings") {
 
 type App = Awaited<ReturnType<typeof open>>;
 
-/** Opens the dialog and confirms with what is typed. */
-async function confirmIn(
-  app: App,
-  email = EMAIL,
-  phrase = "delete my account",
-) {
+/**
+ * The account is deleted: in place of the app, the page that says so, signed out only once the
+ * person presses Done there, which goes to sign-in.
+ */
+async function doneAfterDeleted(app: App) {
+  const heading = await app.view.findByRole(
+    "heading",
+    { level: 1, name: "Your account is deleted." },
+    { timeout: 4000 },
+  );
+  expect(app.view.queryByRole("main")).toBeNull();
+  expect(app.view.queryByRole("dialog")).toBeNull();
+  expect(opened).toEqual([]);
+  await app.person.click(app.view.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(opened).toEqual(["/sign"]));
+  expect(requests).toContain("POST /api/auth/sign-out");
+  return heading;
+}
+
+/** Presses Settings' Delete account, which only opens the dialog. */
+async function openDialog(app: App) {
+  const section = (
+    await app.view.findByRole("heading", { name: "Delete account" })
+  ).closest("section") as HTMLElement;
   await app.person.click(
-    await app.view.findByRole("button", { name: "Delete account" }),
+    within(section).getByRole("button", { name: "Delete account" }),
   );
   const dialog = await app.view.findByRole("dialog", {
     name: "Delete your account?",
   });
-  const later = within(dialog).getByRole("button", {
-    name: "Delete in 14 days",
-  });
-  const now = within(dialog).getByRole("button", { name: "Delete now" });
-  // Nothing to press until both are typed.
-  expect(later.hasAttribute("disabled")).toBe(true);
-  expect(now.hasAttribute("disabled")).toBe(true);
-  await app.person.type(
-    within(dialog).getByLabelText("Type your email address"),
-    email,
+  return {
+    dialog,
+    remove: within(dialog).getByRole("button", { name: "Delete account" }),
+    email: within(dialog).getByLabelText("Type your email address"),
+    phrase: within(dialog).getByLabelText("Type delete my account"),
+  };
+}
+
+/** Opens the dialog and types the email address and the phrase. */
+async function confirmIn(app: App, email = EMAIL, phrase = PHRASE) {
+  const opened = await openDialog(app);
+  await app.person.type(opened.email, email);
+  await app.person.type(opened.phrase, phrase);
+  await waitFor(() =>
+    expect(opened.remove.hasAttribute("disabled")).toBe(false),
   );
-  expect(later.hasAttribute("disabled")).toBe(true);
-  await app.person.type(
-    within(dialog).getByLabelText("Type delete my account"),
-    phrase,
-  );
-  return { dialog, later, now };
+  return opened;
 }
 
 describe("deleting your account", () => {
@@ -501,51 +667,287 @@ describe("deleting your account", () => {
     );
   });
 
-  test("in 14 days: confirmed with the email and the phrase, then only the page that says when, and Cancel deletion gives it back", async () => {
+  test("a Windows computer OpenBot made is listed with who settles it, offers no Leave, which wouldn't, and opens Computers for an admin there", async () => {
+    server.blockers = [WINDOWS];
     const app = await open();
-    // Typed as a person might: other case, spaces around.
-    const { later } = await confirmIn(
-      app,
-      " Dana@Example.com ",
-      "Delete my account",
+    const acme = (await app.view.findByText("Acme")).closest(
+      "[data-slot=item]",
+    ) as HTMLElement;
+    expect(acme.textContent).toContain(
+      "OpenBot made a Windows computer here. An admin removes or forgets it under Computers first.",
     );
-    await waitFor(() => expect(later.hasAttribute("disabled")).toBe(false));
-    await app.person.click(later);
+    expect(
+      within(acme).queryByRole("button", { name: "Leave organization" }),
+    ).toBeNull();
+    expect(
+      within(acme).queryByRole("button", { name: "Open its settings" }),
+    ).toBeNull();
+    expect(
+      app.view
+        .getByRole("button", { name: "Delete account" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    // Computers is the organization's own: it is switched to first.
+    await app.person.click(
+      await within(acme).findByRole("button", { name: "Open Computers" }),
+    );
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe("/admin/computers"),
+    );
+    expect(server.active).toBe("org_acme");
+    expect(currentOrganizationId()).toBe("org_acme");
+  });
 
-    const heading = await app.view.findByRole("heading", { level: 1 });
-    expect(heading.textContent).toBe(
-      `Your account will be deleted on ${new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(new Date("2026-12-09T10:00:00.000Z"))}.`,
+  test("Open Computers takes an admin of the computer's organization who is only a member where she works there, not home", async () => {
+    server.blockers = [WINDOWS];
+    server.roles = { org_dana: "member", org_acme: "admin" };
+    const app = await open();
+    const acme = (await app.view.findByText("Acme")).closest(
+      "[data-slot=item]",
+    ) as HTMLElement;
+    await app.person.click(
+      await within(acme).findByRole("button", { name: "Open Computers" }),
     );
-    // Nothing of the app is left on screen.
-    expect(app.view.queryByRole("main")).toBeNull();
+    // Admin's gate reads her as she is in Acme, after the switch, never as a member where she was.
+    await waitFor(() => expect(currentOrganizationId()).toBe("org_acme"));
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe("/admin/computers"),
+    );
+    expect(await app.view.findByText("Computers")).toBeTruthy();
+  });
+
+  test("a Windows computer where the person isn't an admin offers nothing to open, which would send them home", async () => {
+    // Beside it, one where she is an admin, so the list of her organizations has been read.
+    server.blockers = [
+      WINDOWS,
+      { ...WINDOWS, organizationId: "org_globex", organizationName: "Globex" },
+    ];
+    server.roles = { org_acme: "member", org_globex: "admin" };
+    const app = await open();
+    const row = async (name: string) =>
+      (await app.view.findByText(name)).closest(
+        "[data-slot=item]",
+      ) as HTMLElement;
+    const acme = await row("Acme");
+    await within(await row("Globex")).findByRole("button", {
+      name: "Open Computers",
+    });
+    expect(acme.textContent).toContain(
+      "An admin removes or forgets it under Computers first.",
+    );
+    expect(within(acme).queryByRole("button")).toBeNull();
+    // No empty actions area: on a phone it would wrap onto a line of its own under the words.
+    expect(acme.querySelector("[data-slot=item-actions]")).toBeNull();
+  });
+
+  test("the dialog's Delete account waits for both the email address and the phrase, GitHub style", async () => {
+    const app = await open();
+    /** Whether Delete account can be pressed with this typed, in a dialog opened afresh. */
+    const enabledWith = async (email: string, phrase: string) => {
+      const opened = await openDialog(app);
+      // One way to delete, beside Cancel.
+      expect(
+        within(opened.dialog)
+          .getAllByRole("button")
+          .map((button) => button.textContent?.trim())
+          .filter((name) => name !== "Close"),
+      ).toEqual(["Cancel", "Delete account"]);
+      if (email) await app.person.type(opened.email, email);
+      if (phrase) await app.person.type(opened.phrase, phrase);
+      // What was typed is drawn, so the button is as it stands now, not as it was. (An email field
+      // drops the spaces around what is typed.)
+      await waitFor(() => {
+        expect((opened.email as HTMLInputElement).value).toBe(email.trim());
+        expect((opened.phrase as HTMLInputElement).value).toBe(phrase);
+      });
+      const enabled = !opened.remove.hasAttribute("disabled");
+      await app.person.click(
+        within(opened.dialog).getByRole("button", { name: "Cancel" }),
+      );
+      await waitFor(() => expect(app.view.queryByRole("dialog")).toBeNull());
+      return enabled;
+    };
+
+    // Nothing typed.
+    expect(await enabledWith("", "")).toBe(false);
+    // Only the email address right.
+    expect(await enabledWith(EMAIL, "")).toBe(false);
+    // Only the phrase right.
+    expect(await enabledWith("", PHRASE)).toBe(false);
+    // A wrong email address with the right phrase.
+    expect(await enabledWith("dana@example.org", PHRASE)).toBe(false);
+    // The right email address with a wrong phrase.
+    expect(await enabledWith(EMAIL, "delete my acount")).toBe(false);
+    // Both right: the one case it is enabled, typed as a person might (other case, spaces around).
+    expect(await enabledWith(EMAIL, PHRASE)).toBe(true);
+    expect(await enabledWith(" Dana@Example.com ", "Delete my account")).toBe(
+      true,
+    );
+    // Opening, typing and cancelling sent nothing.
+    expect(deletions).toEqual([]);
+  });
+
+  test("Settings' Delete account opens the dialog and sends nothing; confirming deletes at once with the email, the phrase and immediate, says it is deleted, then signs out to sign-in", async () => {
+    const app = await open();
+    const { dialog, remove, email, phrase } = await openDialog(app);
+    expect(deletions).toEqual([]);
+    expect(requests).not.toContain(`POST ${DELETION}`);
+    expect(dialog.textContent).toContain(
+      "Your account is deleted right away. You can't undo this.",
+    );
+    expect(dialog.textContent).not.toContain("14 days");
+
+    await app.person.type(email, " Dana@Example.com ");
+    await app.person.type(phrase, "Delete my account");
+    await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+    await app.person.click(remove);
+
+    await doneAfterDeleted(app);
     expect(deletions).toHaveLength(1);
     expect(deletions[0]?.body).toEqual({
       confirmEmail: "Dana@Example.com",
       confirmPhrase: "Delete my account",
-    });
-    expect(deletions[0]?.key).toMatch(/^[0-9a-f]{32}$/);
-
-    await app.person.click(
-      app.view.getByRole("button", { name: "Cancel deletion" }),
-    );
-    await waitFor(() => expect(opened).toEqual(["/"]));
-    expect(cancels).toHaveLength(1);
-    expect(cancels[0]).toMatch(/^[0-9a-f]{32}$/);
-    expect(server.scheduled).toBeNull();
-  });
-
-  test("now: deleted at once, then signed out and sent to sign-in", async () => {
-    const app = await open();
-    const { now } = await confirmIn(app);
-    await waitFor(() => expect(now.hasAttribute("disabled")).toBe(false));
-    await app.person.click(now);
-    await waitFor(() => expect(opened).toEqual(["/sign"]));
-    expect(deletions[0]?.body).toEqual({
-      confirmEmail: EMAIL,
-      confirmPhrase: "delete my account",
       immediate: true,
     });
-    expect(requests).toContain("POST /api/auth/sign-out");
+    expect(deletions[0]?.key).toMatch(/^[0-9a-f]{32}$/);
+    // No page about a deletion still finishing: the account is gone, and sign-in is next.
+    expect(app.view.queryByText("Your account is being deleted.")).toBeNull();
+  });
+
+  test("deleting your account says it is deleted and signs you out, with no receipt, though the server sends one", async () => {
+    server.receipts = true;
+    const app = await open();
+    const { remove } = await confirmIn(app);
+    await app.person.click(remove);
+
+    const heading = await app.view.findByRole("heading", {
+      level: 1,
+      name: "Your account is deleted.",
+    });
+    // One sentence and Done: no receipt, its lines, its link or its Copy.
+    expect(heading).toBeTruthy();
+    expect(
+      app.view.getAllByRole("heading").map((one) => one.textContent),
+    ).toEqual(["Your account is deleted."]);
+    expect(
+      app.view.getAllByRole("button").map((one) => one.textContent?.trim()),
+    ).toEqual(["Done"]);
+    expect(app.view.queryByRole("link")).toBeNull();
+    expect(app.view.queryByText(/receipt/i)).toBeNull();
+    expect(app.view.queryByText("Your OpenBot account")).toBeNull();
+    expect(app.view.queryByRole("button", { name: /copy/i })).toBeNull();
+    // In place of the app where it was deleted, with no receipt's address to go to.
+    expect(app.router.state.location.pathname).toBe("/settings");
+
+    await doneAfterDeleted(app);
+    // Never asked for: not after deleting, not on the way to sign-in.
+    expect(receiptReads).toEqual([]);
+    // And the app has no receipt page at all.
+    const routes = await Bun.file(
+      new URL("../src/routeTree.gen.ts", import.meta.url),
+    ).text();
+    expect(routes).not.toContain("account-deletion-receipts");
+  });
+
+  test("a deletion that stops partway is sent again by itself, each time its own request, and finishes", async () => {
+    server.refuse = "incomplete";
+    const app = await open();
+    const { remove } = await confirmIn(app);
+    await app.person.click(remove);
+    // One press: the app sends it again by itself, as the API says to, and nothing asks the person.
+    await doneAfterDeleted(app);
+    expect(deletions).toHaveLength(2);
+    expect(deletions[1]?.key).not.toBe(deletions[0]?.key);
+    expect(deletions[1]?.body).toEqual(deletions[0]?.body);
+  });
+
+  test("a deletion that still stops partway after being sent again 3 times says so, and the same Delete account finishes it", async () => {
+    server.refuse = "incomplete";
+    server.refuseTimes = 4;
+    const app = await open();
+    const { dialog, remove } = await confirmIn(app);
+    await app.person.click(remove);
+    expect(
+      (await within(dialog).findByRole("alert", {}, { timeout: 4000 }))
+        .textContent,
+    ).toBe(
+      "Your account isn't fully deleted yet. Press Delete account again to finish.",
+    );
+    // The press, and the 3 times it was sent again by itself.
+    expect(deletions).toHaveLength(4);
+    // Still the dialog, as typed, though every other request is refused now: the being-deleted
+    // page waits for it.
+    await waitFor(() => expect(requests).toContain(`GET ${DELETION}`));
+    await settleReactWork();
+    expect(app.view.getByRole("dialog")).toBe(dialog);
+    expect(app.view.queryByText("Your account is being deleted.")).toBeNull();
+    expect(remove.hasAttribute("disabled")).toBe(false);
+
+    await app.person.click(remove);
+    await doneAfterDeleted(app);
+    expect(deletions).toHaveLength(5);
+    // Each request is its own.
+    expect(new Set(deletions.map((one) => one.key)).size).toBe(5);
+    expect(deletions[4]?.body).toEqual({
+      confirmEmail: EMAIL,
+      confirmPhrase: PHRASE,
+      immediate: true,
+    });
+  });
+
+  test("stopped partway and then cancelled, the app gives way to the being-deleted page", async () => {
+    server.refuse = "incomplete";
+    server.refuseTimes = 4;
+    const app = await open();
+    const { dialog, remove } = await confirmIn(app);
+    await app.person.click(remove);
+    await within(dialog).findByRole("alert", {}, { timeout: 4000 });
+    await app.person.click(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    );
+    expect(
+      await app.view.findByRole("heading", {
+        level: 1,
+        name: "Your account is being deleted.",
+      }),
+    ).toBeTruthy();
+    expect(app.view.queryByRole("main")).toBeNull();
+  });
+
+  test("while another request is deleting it, it is sent again by itself until it goes through", async () => {
+    server.refuse = "underWay";
+    const app = await open();
+    const { remove } = await confirmIn(app);
+    await app.person.click(remove);
+    await doneAfterDeleted(app);
+    expect(deletions).toHaveLength(2);
+  });
+
+  test("while another request keeps deleting it, after 3 tries the dialog says so and Delete account tries again", async () => {
+    server.refuse = "underWay";
+    server.refuseTimes = 4;
+    const app = await open();
+    const { dialog, remove } = await confirmIn(app);
+    await app.person.click(remove);
+    expect(
+      (await within(dialog).findByRole("alert", {}, { timeout: 4000 }))
+        .textContent,
+    ).toBe("Your account is already being deleted. Try again in a moment.");
+    await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+    await app.person.click(remove);
+    await doneAfterDeleted(app);
+    expect(deletions).toHaveLength(5);
+  });
+
+  test("another request finished deleting it, ending this sign-in: sent to sign-in, never to a receipt", async () => {
+    server.receipts = true;
+    server.refuse = "underWay";
+    server.otherRequestFinishes = true;
+    const app = await open();
+    const { remove } = await confirmIn(app);
+    await app.person.click(remove);
+    await waitFor(() => expect(opened).toEqual(["/sign"]), { timeout: 4000 });
+    expect(receiptReads).toEqual([]);
   });
 
   test("a sign-in that is too old signs in again at its provider, never signed out, and comes back to the dialog", async () => {
@@ -553,8 +955,8 @@ describe("deleting your account", () => {
     server.providers = ["google", "okta"];
     server.signedInWith = ["okta"];
     const app = await open();
-    const { dialog, later } = await confirmIn(app);
-    await app.person.click(later);
+    const { dialog, remove } = await confirmIn(app);
+    await app.person.click(remove);
     expect((await within(dialog).findByRole("alert")).textContent).toBe(
       "To delete your account, sign in again first.",
     );
@@ -592,8 +994,8 @@ describe("deleting your account", () => {
     server.providers = ["google"];
     server.signedInWith = ["google"];
     const app = await open();
-    const { dialog, later } = await confirmIn(app);
-    await app.person.click(later);
+    const { dialog, remove } = await confirmIn(app);
+    await app.person.click(remove);
     await app.person.click(
       await within(dialog).findByRole("button", { name: "Sign in again" }),
     );
@@ -604,11 +1006,29 @@ describe("deleting your account", () => {
     });
   });
 
+  test("Apple is asked for nothing it doesn't document, so signing in again with Apple can't be refused for it", async () => {
+    server.refuse = "reauthenticate";
+    server.providers = ["apple"];
+    server.signedInWith = ["apple"];
+    const app = await open();
+    const { dialog, remove } = await confirmIn(app);
+    await app.person.click(remove);
+    await app.person.click(
+      await within(dialog).findByRole("button", { name: "Sign in again" }),
+    );
+    await waitFor(() => expect(started).toHaveLength(1));
+    expect(started[0]?.provider).toBe("apple");
+    // No prompt=login or max_age=0: Apple's authorization request documents neither. Any finished
+    // Apple sign-in makes a new session, which is what the ten-minute check counts.
+    expect(started[0]?.additionalParams).toEqual({});
+    expect(requests).not.toContain("POST /api/auth/sign-out");
+  });
+
   test("a sign-in that is too old, with no provider to sign in again at, is signed out to sign in again, and back in the dialog", async () => {
     server.refuse = "reauthenticate";
     const app = await open();
-    const { dialog, later } = await confirmIn(app);
-    await app.person.click(later);
+    const { dialog, remove } = await confirmIn(app);
+    await app.person.click(remove);
     expect((await within(dialog).findByRole("alert")).textContent).toBe(
       "To delete your account, sign in again first.",
     );
@@ -654,19 +1074,45 @@ describe("deleting your account", () => {
   test("an organization that blocks it on the way closes the dialog, and the section lists it", async () => {
     server.refuse = "blocked";
     const app = await open();
-    const { later } = await confirmIn(app);
-    await app.person.click(later);
+    const { remove } = await confirmIn(app);
+    await app.person.click(remove);
     await waitFor(() => expect(app.view.queryByRole("dialog")).toBeNull());
     expect(await app.view.findByText("Acme")).toBeTruthy();
-    expect(server.scheduled).toBeNull();
+    expect(server.deleted).toBe(false);
+    expect(opened).toEqual([]);
   });
 
-  test("an account scheduled to be deleted is refused everywhere: the router's page says when, and cancels", async () => {
-    server.scheduled = {
-      requestedAt: "2026-11-25T10:00:00.000Z",
-      deleteAfter: "2026-12-09T10:00:00.000Z",
-    };
-    server.pendingEverywhere = true;
+  test("a Windows computer that blocks it on the way closes the dialog, and the section lists it", async () => {
+    server.refuse = "windowsComputer";
+    const app = await open();
+    const { remove } = await confirmIn(app);
+    await app.person.click(remove);
+    await waitFor(() => expect(app.view.queryByRole("dialog")).toBeNull());
+    const acme = (await app.view.findByText("Acme")).closest(
+      "[data-slot=item]",
+    ) as HTMLElement;
+    expect(acme.textContent).toContain(
+      "An admin removes or forgets it under Computers first.",
+    );
+    expect(server.deleted).toBe(false);
+  });
+
+  test("a server that doesn't list the Windows computer keeps the dialog open on its sentence", async () => {
+    server.refuse = "windowsComputerOlderServer";
+    const app = await open();
+    const { dialog, remove } = await confirmIn(app);
+    await app.person.click(remove);
+    expect(
+      await within(dialog).findByText(
+        "Your Windows computer in Acme is still there. An admin has to remove or forget it before your account can be deleted.",
+      ),
+    ).toBeTruthy();
+    expect(app.view.queryByRole("dialog")).not.toBeNull();
+    expect(server.deleted).toBe(false);
+  });
+
+  test("an account being deleted is refused everywhere: the router's page says so, with Finish deleting and Sign out, and nothing to cancel", async () => {
+    server.deleting = true;
     const rootRoute = createRootRoute({
       // Who they are answers; the first screen's own read is refused.
       beforeLoad: async () => {
@@ -686,79 +1132,82 @@ describe("deleting your account", () => {
       </QueryClientProvider>,
     );
     const heading = await view.findByRole("heading", { level: 1 });
-    await waitFor(() => expect(heading.textContent).toContain("December"));
+    expect(heading.textContent).toBe("Your account is being deleted.");
     expect(view.queryByText("The app")).toBeNull();
-    expect(view.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(
+      view.getAllByRole("button").map((button) => button.textContent?.trim()),
+    ).toEqual(["Finish deleting", "Sign out"]);
+    expect(view.queryByRole("button", { name: /cancel/i })).toBeNull();
     // Refused for it is an answer: asked once, never again.
     expect(
       requests.filter(
         (one) => one === "GET /api/v2/organizations/org_dana/deployment",
       ),
     ).toHaveLength(1);
-    await userEvent
-      .setup({ document })
-      .click(view.getByRole("button", { name: "Cancel deletion" }));
-    await waitFor(() => expect(opened).toEqual(["/"]));
   });
 
-  test("waiting out the 14 days, Delete now on the pending page: confirmed as in Settings, deleted at once, then sent to sign-in", async () => {
-    server.scheduled = {
-      requestedAt: "2026-11-25T10:00:00.000Z",
-      deleteAfter: "2026-12-09T10:00:00.000Z",
-    };
-    server.pendingEverywhere = true;
+  test("Settings finding a deletion still finishing gives way to the being-deleted page", async () => {
+    server.deleting = true;
+    const app = await open();
+    expect(
+      await app.view.findByRole("heading", {
+        level: 1,
+        name: "Your account is being deleted.",
+      }),
+    ).toBeTruthy();
+    expect(app.view.queryByRole("main")).toBeNull();
+  });
+
+  test("Finish deleting on the being-deleted page: the same typed confirmation, deleted at once, says it is deleted, then sent to sign-in", async () => {
+    server.deleting = true;
     const app = await open("/");
-    showPendingDeletion({ deleteAfter: "2026-12-09T10:00:00.000Z" });
+    showBeingDeleted();
     await app.person.click(
-      await app.view.findByRole("button", { name: "Delete now" }),
+      await app.view.findByRole("button", { name: "Finish deleting" }),
     );
     const dialog = await app.view.findByRole("dialog", {
-      name: "Delete your account now?",
+      name: "Delete your account?",
     });
     expect(dialog.textContent).toContain(
-      "Your account is deleted straight away, and you can't undo it.",
+      "Your account is deleted right away. You can't undo this.",
     );
-    // Now, and nothing else: no Delete in 14 days for somebody already waiting.
-    expect(
-      within(dialog).queryByRole("button", { name: "Delete in 14 days" }),
-    ).toBeNull();
-    const now = within(dialog).getByRole("button", { name: "Delete now" });
-    expect(now.hasAttribute("disabled")).toBe(true);
+    const remove = within(dialog).getByRole("button", {
+      name: "Delete account",
+    });
+    expect(remove.hasAttribute("disabled")).toBe(true);
     await app.person.type(
       within(dialog).getByLabelText("Type your email address"),
       EMAIL,
     );
+    expect(remove.hasAttribute("disabled")).toBe(true);
     await app.person.type(
       within(dialog).getByLabelText("Type delete my account"),
-      "delete my account",
+      PHRASE,
     );
-    await waitFor(() => expect(now.hasAttribute("disabled")).toBe(false));
-    await app.person.click(now);
-    await waitFor(() => expect(opened).toEqual(["/sign"]));
+    await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+    await app.person.click(remove);
+    await doneAfterDeleted(app);
+    expect(app.view.queryByText("Your account is being deleted.")).toBeNull();
+    expect(deletions).toHaveLength(1);
     expect(deletions[0]?.body).toEqual({
       confirmEmail: EMAIL,
-      confirmPhrase: "delete my account",
+      confirmPhrase: PHRASE,
       immediate: true,
     });
-    expect(requests).toContain("POST /api/auth/sign-out");
   });
 
-  test("a sign-in too old to delete now from the pending page signs in again at its provider, and comes back to it with the dialog open", async () => {
-    server.scheduled = {
-      requestedAt: "2026-11-25T10:00:00.000Z",
-      deleteAfter: "2026-12-09T10:00:00.000Z",
-    };
-    server.pendingEverywhere = true;
+  test("a sign-in too old to finish deleting from the being-deleted page signs in again at its provider, and comes back to it with the dialog open", async () => {
+    server.deleting = true;
     server.refuse = "reauthenticate";
     server.providers = ["okta"];
     server.signedInWith = ["okta"];
     const app = await open("/");
-    showPendingDeletion({ deleteAfter: "2026-12-09T10:00:00.000Z" });
+    showBeingDeleted();
     await app.person.click(
-      await app.view.findByRole("button", { name: "Delete now" }),
+      await app.view.findByRole("button", { name: "Finish deleting" }),
     );
     const dialog = await app.view.findByRole("dialog", {
-      name: "Delete your account now?",
+      name: "Delete your account?",
     });
     await app.person.type(
       within(dialog).getByLabelText("Type your email address"),
@@ -766,10 +1215,10 @@ describe("deleting your account", () => {
     );
     await app.person.type(
       within(dialog).getByLabelText("Type delete my account"),
-      "delete my account",
+      PHRASE,
     );
     await app.person.click(
-      within(dialog).getByRole("button", { name: "Delete now" }),
+      within(dialog).getByRole("button", { name: "Delete account" }),
     );
     expect((await within(dialog).findByRole("alert")).textContent).toBe(
       "To delete your account, sign in again first.",
@@ -785,19 +1234,19 @@ describe("deleting your account", () => {
     });
     expect(requests).not.toContain("POST /api/auth/sign-out");
     cleanup();
-    clearPendingDeletion();
+    forgetBeingDeleted();
 
-    // Back from the provider: still waiting, so the pending page, with the dialog open again.
+    // Back from the provider: still being deleted, so the page, with the dialog open again.
     queryClient.clear();
     setCurrentOrganization(undefined);
     // As the signed-in gate finds it, before anything of the app draws (routes/_authed.tsx).
-    showPendingDeletion({ deleteAfter: "2026-12-09T10:00:00.000Z" });
+    expect(await deletionUnfinished(queryClient)).toBe(true);
+    showBeingDeleted();
     const back = await open("/settings");
     expect(
-      await back.view.findByRole("dialog", {
-        name: "Delete your account now?",
-      }),
+      await back.view.findByRole("dialog", { name: "Delete your account?" }),
     ).toBeTruthy();
+    expect(back.view.getByText("Your account is being deleted.")).toBeTruthy();
   });
 
   test("an OpenBot older than deleting an account shows nothing for it", async () => {
@@ -811,7 +1260,7 @@ describe("deleting your account", () => {
   test("the personal edition, with no account to delete, never asks: not on the way in, not in Settings", async () => {
     server.edition = "personal";
     // The signed-in gate (routes/_authed.tsx), as every page is opened.
-    expect(await scheduledDeletion(queryClient)).toBeUndefined();
+    expect(await deletionUnfinished(queryClient)).toBe(false);
     const app = await open();
     await waitFor(() =>
       expect(requests).toContain(

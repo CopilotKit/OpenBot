@@ -53,3 +53,76 @@ export function oklchToHex(color: string) {
   const rgb = `#${hex(r)}${hex(g)}${hex(b)}`;
   return alpha === 1 ? rgb : `${rgb}${hex(Math.round(alpha * 255))}`;
 }
+
+/** `#rrggbb` or `#rrggbbaa`, back to channels of 0–255. */
+export function hexToRgb(value: string): Rgb {
+  const channel = (at: number) => Number.parseInt(value.slice(at, at + 2), 16);
+  return {
+    r: channel(1),
+    g: channel(3),
+    b: channel(5),
+    alpha: value.length === 9 ? channel(7) / 255 : 1,
+  };
+}
+
+/*
+ * WCAG 2's contrast, for the tests that hold the scheme and the skins to it
+ * (tokens/tests/contrast.test.ts, app/tests/skins-opendots-a11y.test.ts). One copy, so the two
+ * cannot measure differently.
+ */
+
+/** `top` laid over an opaque `under`, as the browser draws a translucent color. */
+export function over(top: Rgb, under: Rgb): Rgb {
+  const mix = (a: number, b: number) => a * top.alpha + b * (1 - top.alpha);
+  return {
+    r: mix(top.r, under.r),
+    g: mix(top.g, under.g),
+    b: mix(top.b, under.b),
+    alpha: 1,
+  };
+}
+
+/**
+ * An opaque color back to OKLCH: its lightness, its chroma (how colorful it is) and its hue in
+ * degrees. For the tests that ask what color a tint comes out as once the browser has laid it
+ * over a surface (tokens/tests/status-fill.test.ts).
+ */
+export function rgbToOklch({ r, g, b }: Rgb) {
+  const linear = (v: number) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const [R, G, B] = [linear(r), linear(g), linear(b)];
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  const h = (Math.atan2(bb, a) * 180) / Math.PI;
+  return {
+    l: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    c: Math.hypot(a, bb),
+    h: h < 0 ? h + 360 : h,
+  };
+}
+
+/** How far apart two hues are, in degrees round the wheel: 0 to 180. */
+export function hueDistance(a: number, b: number) {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+/** Relative luminance, from channels of 0–255. */
+export function luminance({ r, g, b }: Rgb) {
+  const channel = (v: number) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+/** The contrast ratio of two opaque colors, 1 to 21. */
+export function contrast(a: Rgb, b: Rgb) {
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}

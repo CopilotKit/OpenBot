@@ -8,12 +8,13 @@ here, which is the rule.
 import hmac
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
 
 from agno.agent import Agent
@@ -25,8 +26,35 @@ from fastapi.responses import JSONResponse
 
 from .conversation import PausedRunsDb, add_run_context
 from .conversation import install as answer_from_the_whole_thread
+from .said_once import install as say_each_line_once
+from .sent import as_sent
 
 TOKEN_HEADER = "x-openbot-agent-token"
+# Agno-internal metadata serialized into every `Function.to_dict()` (`agno.tools.function.SERIALIZED_FIELDS`).
+# Agno's `OpenAIChat` strips these only for a fixed allowlist of providers, and `LiteLLM` never
+# strips them at all. Strict OpenAI-compatible endpoints (including Google's Gemini endpoint)
+# reject any unknown key under `tools[i].function` with HTTP 400.
+_AGNO_INTERNAL_TOOL_KEYS = ("requires_confirmation", "external_execution", "approval_type")
+
+
+@dataclass
+class _CleanToolsLiteLLM(LiteLLM):
+    """LiteLLM model that strips Agno-internal metadata from outgoing tool schemas, sends each step
+    with only the words the model said, and reminds the model to say a line after five silent tool
+    steps in a row (`sent.py`). Both are only in the messages each call sends; Agno's own run
+    messages never hold them."""
+
+    def _format_messages(self, messages, compress_tool_results=False):
+        return as_sent(super()._format_messages(messages, compress_tool_results), self.id)
+
+    def _format_tools(self, tools):
+        formatted = super()._format_tools(tools)
+        for tool in formatted:
+            fn = tool.get("function") if isinstance(tool, dict) else None
+            if isinstance(fn, dict):
+                for key in _AGNO_INTERNAL_TOOL_KEYS:
+                    fn.pop(key, None)
+        return formatted
 
 
 def _model_id() -> str:
@@ -43,7 +71,7 @@ def _model_id() -> str:
     settings = bot_settings("agent-agno")
     provider = settings.provider
     model = settings.model
-    return f"{provider}/{model}"
+    return litellm_model_id(provider, model)
 
 
 def _sampling() -> dict:
@@ -63,6 +91,8 @@ def _sampling() -> dict:
 
 # Before the app is built: Agno's AG-UI router would otherwise send the model only the newest line.
 answer_from_the_whole_thread(_model_id())
+# And a line said alongside a tool call streams once, not again with the paused call.
+say_each_line_once()
 
 agent = Agent(
     # In memory, because a Bot's history lives in OpenBot's database and not in the harness. Two
@@ -75,7 +105,7 @@ agent = Agent(
     # refuses both for a reasoning model, the default `gpt-5.5` among them: every run on an OpenAI
     # key failed before it reached OpenAI. A parameter a model does not take is dropped instead,
     # for this one client, as the LlamaIndex Bot does.
-    model=LiteLLM(id=_model_id(), request_params={"drop_params": True}, **_sampling()),
+    model=_CleanToolsLiteLLM(id=_model_id(), request_params={"drop_params": True}, **_sampling()),
     # No role, goal or backstory invented on somebody's behalf. A Bot answers the question it is
     # asked, and anybody who wants a persona sets one in OpenBot where the rest of them live.
     instructions="Answer the question you are asked, briefly and correctly.",

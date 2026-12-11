@@ -1,8 +1,5 @@
 import type { Attachment, AttachmentsConfig } from "@copilotkit/react-core/v2";
-import {
-  deleteAttachment,
-  uploadConversationAttachment,
-} from "@/lib/api/generated/conversations/conversations";
+import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   ACCEPTED_FILE_TYPES,
@@ -11,8 +8,12 @@ import {
   classifyAttachment,
   largestAttachmentBytes,
 } from "@/lib/channels/attachments";
+import { mayPass } from "@/lib/api/may-pass";
+import { uploadAttachment } from "@/lib/channels/upload";
+import { wasCancelled } from "@/lib/channels/upload-progress";
 import { ClientError } from "@/lib/client";
 import { newId } from "@/lib/new-id";
+import { pastedTextOfFile } from "./pasted-text";
 
 /**
  * Uploads a picked file to this deployment and hands the composer a link to it, never the bytes.
@@ -41,8 +42,11 @@ type UploadedAttachment = {
 /**
  * The SDK's `onUpload`, scoped to one channel.
  *
- * `fetch` directly rather than `client()` from `@/lib/client`: `client()` JSON-stringifies its
- * body and sets a JSON content type, neither of which can carry a multipart upload.
+ * The file goes through `uploadAttachment` (`lib/channels/upload.ts`): in parts where this OpenBot
+ * takes them (the deployment's `attachmentUploadsInParts`, read when the file is sent) and the file
+ * is larger than one part, so a slow connection can still send it; in one request otherwise. Each
+ * request is tried
+ * again by itself while its failure may pass, so nobody is asked to try again.
  *
  * Supplying this is what keeps the bytes out of browser state: with `onUpload` set, the SDK never
  * calls its own `readFileAsBase64` and never retains the `File` it was handed, so no copy of the
@@ -57,20 +61,31 @@ export function uploadToChannel(
   return async (file: File): Promise<AttachmentUploadResult> => {
     // Named after the file rather than left empty, for every way this can go wrong. It is the only
     // sentence anybody gets: the composer keeps the string verbatim and shows it as the reason.
+    // Starts with the name in quotes, as the server's refusals do, so a list of refusals that puts
+    // the name first shows it once (`refusalAfterName`).
     const couldNotUpload = new Error(
-      `Couldn't upload "${file.name}". Try again.`,
+      `'${file.name}' couldn't be uploaded. Try again.`,
     );
     let body: unknown;
     try {
-      body = await uploadConversationAttachment(
-        organizationId(),
+      body = await uploadAttachment({
         channelId,
-        { file, uploadGroup },
-        { "Idempotency-Key": idempotencyKey() },
+        file,
+        uploadGroup,
         // What is said when the server sent no sentence of its own, a proxy's error page included.
-        { fallback: couldNotUpload.message },
-      );
+        fallback: couldNotUpload.message,
+      });
     } catch (error) {
+      // Taken off the composer by the person: the composer says nothing for it (`wasCancelled`).
+      if (wasCancelled(file)) throw error;
+      /*
+       * Tried again until it was no use: the connection, or OpenBot, never let it through. Trying
+       * once more by hand would only do the same, so the sentence doesn't ask for that.
+       */
+      if (mayPass(error))
+        throw new Error(
+          `'${file.name}' couldn't be uploaded. Check your connection, then attach it again.`,
+        );
       // The server phrases refusals in the product's voice — naming the mime type or the limit
       // that was actually hit — so its sentence is preferred whenever it has really sent one.
       throw (
@@ -217,8 +232,12 @@ export function attachmentsConfigFor(
    * about. Reporting the row and reconciling afterwards needs no such correlation.
    */
   onUploaded: (attachmentId: string) => void,
-  /** The limits `screenPickedFiles` screened against, so the two agree. */
-  limits: AttachmentLimits,
+  /**
+   * The limits `screenPickedFiles` screened against, so the two agree: as they are, or read each
+   * time a pick reaches the SDK (the composer's, which can change between renders; see
+   * `screeningLimits` in `composer.tsx`).
+   */
+  limits: AttachmentLimits | (() => AttachmentLimits),
   /**
    * Each object URL made for a picture's chip, so the composer can revoke it once the chip has
    * gone. See {@link previewUrlOf}.
@@ -226,10 +245,14 @@ export function attachmentsConfigFor(
   onPreview: (previewUrl: string) => void = () => {},
 ): AttachmentsConfig {
   const upload = uploadToChannel(channelId, uploadGroup);
+  const limitsNow = typeof limits === "function" ? limits : () => limits;
   return {
     enabled: true,
     accept: "*/*",
-    maxSize: largestAttachmentBytes(limits),
+    // Read when the SDK checks a pick, not when this was made: see `limits`.
+    get maxSize() {
+      return largestAttachmentBytes(limitsNow());
+    },
     onUpload: async (file) => {
       /*
        * A file a saved draft is putting back was uploaded before, so it is not uploaded again: the
@@ -255,6 +278,14 @@ export function attachmentsConfigFor(
         uploaded = {
           ...answer,
           metadata: { ...answer.metadata, previewUrl },
+        };
+      }
+      // A paste keeps its words on its tile, so pressing the tile puts them back without a download.
+      const pastedText = pastedTextOfFile(file);
+      if (pastedText !== undefined) {
+        uploaded = {
+          ...uploaded,
+          metadata: { ...uploaded.metadata, pastedText },
         };
       }
       const rowId = stagedRowId(uploaded);
@@ -297,13 +328,16 @@ export function attachmentsConfigFor(
 export function heldAttachmentsConfig(
   onUploadFailed: (error: AttachmentUploadError) => void,
   onHeld: (previewUrl: string) => void,
-  /** The limits `screenPickedFiles` screened against, so the two agree. */
-  limits: AttachmentLimits,
+  /** The limits `screenPickedFiles` screened against, so the two agree; see `attachmentsConfigFor`. */
+  limits: AttachmentLimits | (() => AttachmentLimits),
 ): AttachmentsConfig {
+  const limitsNow = typeof limits === "function" ? limits : () => limits;
   return {
     enabled: true,
     accept: "*/*",
-    maxSize: largestAttachmentBytes(limits),
+    get maxSize() {
+      return largestAttachmentBytes(limitsNow());
+    },
     onUpload: async (file) => {
       const previewUrl = URL.createObjectURL(file);
       onHeld(previewUrl);
@@ -334,6 +368,7 @@ export function restoringFile(saved: {
   mimeType?: string;
   filename?: string;
   size?: number;
+  pastedText?: string;
 }): File {
   const name = saved.filename ?? "Attachment";
   const stand = new File([], name, { type: saved.mimeType ?? "" });
@@ -345,7 +380,14 @@ export function restoringFile(saved: {
     type: "url",
     value: saved.url,
     ...(saved.mimeType ? { mimeType: saved.mimeType } : {}),
-    metadata: { attachmentId: saved.attachmentId, filename: name },
+    metadata: {
+      attachmentId: saved.attachmentId,
+      filename: name,
+      // A long paste keeps its words, so its tile can still put them back in the box.
+      ...(typeof saved.pastedText === "string"
+        ? { pastedText: saved.pastedText }
+        : {}),
+    },
   });
   return stand;
 }

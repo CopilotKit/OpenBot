@@ -1,18 +1,17 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconChevronRight,
   IconDeviceMobile,
   IconUsersGroup,
-} from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
+} from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -24,19 +23,21 @@ import {
   sharingSummary,
 } from "@/lib/agents/bot-summaries";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { approvalInboxOptions, ruleCoversBot } from "@/lib/approvals";
+import { approvalSettingsOptions, ruleCoversBot } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { botBrowserSignInsQueryOptions } from "@/lib/bot-browser/queries";
+import { hostAccessQueryOptions } from "@/lib/computers/host-access";
 import { destinationsQueryOptions } from "@/lib/delivery";
 import {
   deploymentCapabilitiesQueryOptions,
+  useOffersBotBrowserSignIns,
   useOffersMemory,
 } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { memorySourcesQueryOptions } from "@/lib/memory";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
 import { primitive, SETUP } from "@/lib/primitives";
-import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { mergeRoutines } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
@@ -61,15 +62,15 @@ type Row = {
 };
 
 /**
- * Settings for this Bot: the things a Bot has, in the fixed order (`lib/primitives.ts`), then its
+ * A Bot's Settings tab: the things a Bot has, in the fixed order (`lib/primitives.ts`), then its
  * Setup, then in the team edition Sharing and Reaching you. Each row states its current answer and
- * opens the page that changes it.
+ * opens the page that changes it. Proactivity is a tab of its own (`bot-tabs.tsx`), not a row.
  *
  * Both editions draw the same rows. A row shows only where it has something to set
  * (`docs/how-openbot-works.md`): Conversations and Activity are never rows, Memory only where
  * OpenBot offers it, and Computer only where this Bot has something of its own there (folders on
- * this computer inside OpenBot Desktop, its browser in the personal edition, or a computer of its
- * own for someone who may list computers).
+ * this computer inside OpenBot Desktop, its browser in the personal edition, a computer of its
+ * own for someone who may list computers, or the sites the person signed its browser in to).
  */
 export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   const me = useQuery(currentUserQueryOptions()).data;
@@ -78,10 +79,9 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   const memory = useOffersMemory();
   const routines = useQuery(routinesQueryOptions());
   const goals = useQuery(responsibilitiesQueryOptions());
-  const checkIns = useQuery(proactiveSettingsQueryOptions());
   const sources = useQuery({ ...memorySourcesQueryOptions(), enabled: memory });
   const plugins = useBotPlugins(agent.id);
-  const approvals = useQuery(approvalInboxOptions());
+  const approvals = useQuery(approvalSettingsOptions());
   const teamBots = useQuery({ ...teamBotsQueryOptions(), enabled: !personal });
   const reach = useQuery({
     ...destinationsQueryOptions(),
@@ -93,8 +93,32 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   // Its owner and admins change it there; anyone it is published to finds its link there.
   const canShare =
     !personal && (agent.mine || admin || published !== undefined);
-  const desktop = desktopShell() !== null;
-  const hasComputer = desktop || personal || (agent.isolated && admin);
+  /*
+   * Folders on this computer: only where OpenBot Desktop runs this OpenBot, which the server says
+   * (`desktop` in its folder access). FOUND IN DOGFOODING (8 Dec 2026): OpenBot Desktop connected to
+   * OpenBot Cloud drew this row as "Folders on this computer, and its browser", and the page it
+   * opened had no folders, because only an OpenBot that Desktop runs on the computer can reach it.
+   * Connected, the row is the web's. Read once: it doesn't change while OpenBot runs.
+   */
+  const inDesktop = desktopShell() !== null;
+  const folderAccess = useQuery({
+    ...hostAccessQueryOptions(),
+    enabled: inDesktop,
+    refetchInterval: false,
+  });
+  const desktop = inDesktop && folderAccess.data?.desktop !== false;
+  const ownComputer = desktop || personal || (agent.isolated && admin);
+  /*
+   * Anyone who may use the Bot signs its browser in to sites, and sees and signs out of them on its
+   * Computer page, so the row is there for them too where the server lists sign-ins. Its summary is
+   * then the count, read only where no other reason for the row already says what it holds.
+   */
+  const signInsOffered = useOffersBotBrowserSignIns();
+  const signIns = useQuery({
+    ...botBrowserSignInsQueryOptions(agent.id),
+    enabled: signInsOffered && !ownComputer,
+  });
+  const hasComputer = ownComputer || signInsOffered;
 
   const row = (
     id: "routines" | "memory" | "skills" | "apps" | "computer" | "approvals",
@@ -111,13 +135,16 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
     row(
       "routines",
       "/bots/$agentId/routines",
-      // Its routines, goals and check-ins, counted as the Routines list draws them.
-      routines.data && goals.data && checkIns.data
+      /*
+       * Its routines and goals, counted as the Routines list draws them. Its proactive checks are on
+       * its Proactivity tab, which is everything that tells you; Routines is everything that works.
+       */
+      routines.data && goals.data
         ? countLabel(
             mergeRoutines({
               routines: routines.data.routines,
               goals: goals.data,
-              checkIns: checkIns.data,
+              checkIns: [],
               agentId: agent.id,
             }).length,
             "routine",
@@ -159,13 +186,22 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
           row(
             "computer",
             "/bots/$agentId/computer",
-            agent.isolated
-              ? agent.isolationActive
-                ? "A computer of its own"
-                : "Shares a computer for now"
-              : desktop
-                ? "Folders on this computer, and its browser"
-                : "Its browser on your computer",
+            !ownComputer
+              ? signIns.data
+                ? countLabel(
+                    signIns.data.length,
+                    "site signed in",
+                    "sites signed in",
+                    "No sites signed in",
+                  )
+                : ""
+              : agent.isolated
+                ? agent.isolationActive
+                  ? "A computer of its own"
+                  : "Shares a computer for now"
+                : desktop
+                  ? "Folders on this computer, and its browser"
+                  : "Its browser on your computer",
           ),
         ]
       : []),
@@ -225,18 +261,16 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   ];
 
   return (
-    <PageSection title="Settings for this Bot">
+    // The Settings tab's one section: the tab names it, so it has no title of its own.
+    <PageSection>
       <PageRows>
-        {rows.map(({ to, title, icon: Icon, summary }, index) => (
+        {rows.map(({ to, title, summary }, index) => (
           <Fragment key={to}>
             {index > 0 ? <Separator /> : null}
             <Item
               render={<Link params={{ agentId: agent.id }} to={to} />}
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <Icon />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>{title}</ItemTitle>
                 <ItemDescription>{summary}</ItemDescription>

@@ -25,7 +25,7 @@ import type {
   BoundaryReplayReport,
   BoundaryReplayRequest,
   BoundaryTranslation,
-  ChangeDescription,
+  BoundaryTranslationRequest,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
   ModelFailedResponse,
@@ -35,6 +35,7 @@ import type {
   ReplaceBoundariesHeaders,
   ReplayBoundariesHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   TranslateBoundaryHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -94,6 +95,7 @@ export const getGetBoundariesQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -133,6 +135,7 @@ export type GetBoundariesQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -142,6 +145,7 @@ export function useGetBoundaries<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -170,6 +174,7 @@ export function useGetBoundaries<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -198,6 +203,7 @@ export function useGetBoundaries<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -222,6 +228,7 @@ export function useGetBoundaries<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -303,6 +310,7 @@ export const getReplaceBoundariesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | BoundariesNotSavedResponse
     | UnexpectedErrorResponse,
@@ -352,6 +360,7 @@ export type ReplaceBoundariesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | BoundariesNotSavedResponse
   | UnexpectedErrorResponse;
@@ -371,6 +380,7 @@ export const useReplaceBoundaries = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | BoundariesNotSavedResponse
     | UnexpectedErrorResponse,
@@ -404,7 +414,7 @@ export const getTranslateBoundaryUrl = (organizationId: string) => {
  */
 export const translateBoundary = async (
   organizationId: string,
-  changeDescription: ChangeDescription,
+  boundaryTranslationRequest: BoundaryTranslationRequest,
   headers: TranslateBoundaryHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BoundaryTranslation> => {
@@ -439,7 +449,7 @@ export const translateBoundary = async (
         ...headers,
         ...getHeaders(options?.headers),
       },
-      body: JSON.stringify(changeDescription),
+      body: JSON.stringify(boundaryTranslationRequest),
     },
   );
 };
@@ -454,6 +464,7 @@ export const getTranslateBoundaryMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -497,20 +508,21 @@ export const getTranslateBoundaryMutationOptions = <
 export type TranslateBoundaryMutationResult = NonNullable<
   Awaited<ReturnType<typeof translateBoundary>>
 >;
-export type TranslateBoundaryMutationBody = ChangeDescription;
+export type TranslateBoundaryMutationBody = BoundaryTranslationRequest;
 export type TranslateBoundaryMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ModelFailedResponse
   | ModelNotConfiguredResponse
   | UnexpectedErrorResponse;
 export type TranslateBoundaryMutationVariables = {
   organizationId: string;
-  data: ChangeDescription;
+  data: BoundaryTranslationRequest;
   headers: TranslateBoundaryHeaders;
 };
 
@@ -524,6 +536,7 @@ export const useTranslateBoundary = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ModelFailedResponse
     | ModelNotConfiguredResponse
@@ -608,6 +621,7 @@ export const getReplayBoundariesMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,
@@ -657,6 +671,7 @@ export type ReplayBoundariesMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | NoTrailToReplayResponse
   | UnexpectedErrorResponse;
@@ -676,6 +691,7 @@ export const useReplayBoundaries = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | NoTrailToReplayResponse
     | UnexpectedErrorResponse,

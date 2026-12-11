@@ -1,17 +1,20 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { BeingDeletedPage } from "@/components/auth/being-deleted-page";
 import { CompanySignInPage } from "@/components/auth/company-sign-in-page";
-import { PendingDeletionPage } from "@/components/auth/pending-deletion-page";
 import { RouteError } from "@/components/layout/route-error";
 import { UnavailablePage } from "@/components/layout/unavailable-page";
 import { NoOrganizationPage } from "@/components/organizations/no-organization-page";
-import { pendingDeletionRefusal } from "@/lib/account-deletion/queries";
-import type { AppErrorSource } from "@/lib/api/generated/model";
-import { recordAppError } from "@/lib/api/generated/product-events/product-events";
+import { beingDeletedRefusal } from "@/lib/account-deletion/queries";
+import type { AppError, AppErrorSource } from "@/lib/api/generated/model";
+import {
+  recordAppError,
+  recordSignedOutAppError,
+} from "@/lib/api/generated/product-events/product-events";
 import { idempotencyKey } from "@/lib/api/request";
 import { heldOutBySso } from "@/lib/auth/held-out";
 import { recordProblem } from "@/lib/desktop/problems";
 import { desktopShell } from "@/lib/desktop/shell";
+import { deviceContext, pageContext } from "@/lib/error-context";
 import { appVersion } from "@/lib/error-details";
 import { askAgainAfterMs, unavailableSaid } from "@/lib/load-failure";
 import { currentOrganizationId } from "@/lib/organizations/current";
@@ -29,7 +32,13 @@ import { inNoOrganization } from "@/lib/organizations/in-no-organization";
  * Best effort and bounded: a report is sent with keepalive and waited on by nobody, the same error
  * is sent once however many times it surfaces (React's development mode draws an error screen
  * twice, and a caught render error can also reach `window`), and a page sends at most ten. Before
- * the person's organization is known (signing in) there is nobody to send it for, so nothing is.
+ * the person's organization is known (signing in, the sign-in page) the report goes to the address
+ * that names no organization (recordSignedOutAppError), under the same bounds: signing in can break
+ * too, and the server attaches nobody to it.
+ *
+ * Each report also says where it happened, without saying who or what was on the page: the route's
+ * pattern, the page's and the browser's languages, whether a translator had rewritten the page, and
+ * the browser's and operating system's names and major versions (`lib/error-context.ts`).
  */
 
 const MAX_REPORTS = 10;
@@ -51,17 +60,57 @@ export function resetAppErrorReports(): void {
   uninstall = null;
 }
 
+const objectToString = Object.prototype.toString;
+
+/**
+ * Whether `value` is an error, made in this window or in another one.
+ *
+ * Each frame has its own `Error`, so an error a same-origin frame made (the browser refusing
+ * something inside the frame, or code here handed one of the frame's errors) is not `instanceof`
+ * this window's. It was sent as "A object was thrown", with nothing to go on. So, as Sentry,
+ * PostHog's own SDK and Bugsnag read it, an error is what the engine says it is by its built-in tag
+ * (`[object Error]`, a DOMException's, and the like), whichever window made it, and `instanceof`
+ * only after that; the browser's own `Error.isError` first where it has one.
+ */
+function isAnError(value: unknown): boolean {
+  const isError = (Error as { isError?: (value: unknown) => boolean }).isError;
+  if (typeof isError === "function" && isError(value)) return true;
+  switch (objectToString.call(value)) {
+    case "[object Error]":
+    case "[object Exception]":
+    case "[object DOMException]":
+    case "[object DOMError]":
+    case "[object WebAssembly.Exception]":
+      return true;
+    default:
+      try {
+        return value instanceof Error;
+      } catch {
+        return false;
+      }
+  }
+}
+
 function described(error: unknown): {
   type: string;
   message: string;
   stack?: string;
 } {
-  if (error instanceof Error) {
+  if (isAnError(error)) {
+    // Read by field, not through this window's `Error`: it may be another window's.
+    const { name, message, stack } = error as {
+      name?: unknown;
+      message?: unknown;
+      stack?: unknown;
+    };
     return {
-      type: (error.name || "Error").slice(0, 128),
-      message: String(error.message ?? "").slice(0, MAX_MESSAGE),
-      ...(typeof error.stack === "string" && error.stack
-        ? { stack: error.stack.slice(0, MAX_STACK) }
+      type: ((typeof name === "string" && name) || "Error").slice(0, 128),
+      message: (typeof message === "string" ? message : "").slice(
+        0,
+        MAX_MESSAGE,
+      ),
+      ...(typeof stack === "string" && stack
+        ? { stack: stack.slice(0, MAX_STACK) }
         : {}),
     };
   }
@@ -124,18 +173,272 @@ export function thrownAt(event: ErrorEvent): string | undefined {
   return event.lineno ? `${file}:${event.lineno}:${event.colno ?? 0}` : file;
 }
 
+/*
+ * CLOUDFLARE'S OWN ERRORS ARE NOT OPENBOT'S, AND ARE NOT TOLD TO IT.
+ *
+ * Where OpenBot is served through Cloudflare with its JavaScript detections on (OpenBot Cloud),
+ * Cloudflare writes a script into every page: a hidden frame on the page's own address, and its
+ * loader (`/cdn-cgi/challenge-platform/…`) written into the frame with `innerHTML`. The frame keeps
+ * the page's Trusted Types rule but not OpenBot's policies (`trusted-types.ts`), so the browser
+ * refuses the write, in Chromium, in WebKit and in Firefox, and the refusal reaches this window as an
+ * error nobody caught: from nearly every page load on OpenBot Cloud from 3 December 2026, and from
+ * Firefox 161 from 6 December. Nothing in OpenBot can act on it, and OpenBot doesn't loosen Trusted
+ * Types for it.
+ *
+ * Two kinds are left out, as Sentry's `denyUrls` and its third-party error filter leave out errors
+ * from code that isn't the app's:
+ *
+ * - an error thrown in one of Cloudflare's files, which it serves under `/cdn-cgi/` on the page's
+ *   address (where the browser says it was thrown, else the top of its stack);
+ * - that refusal: a Trusted Types refusal made in another frame, every line of whose stack is in
+ *   the page's own markup rather than one of OpenBot's files, on a page Cloudflare wrote its
+ *   loader into. Chromium reads it as `at HTMLDocument.c (https://…/sign:291:154)`, WebKit and
+ *   Firefox as `c@https://…/sign:291:145`.
+ *
+ * Chromium and WebKit name the type the write needed ("requires 'TrustedHTML' assignment"). Firefox
+ * names none: every Trusted Types sink, whether it wants TrustedHTML, TrustedScript or
+ * TrustedScriptURL, refuses with the one message "Sink type mismatch violation blocked by CSP",
+ * after the sink's name ("Element.innerHTML setter: …"; `dom/security/trusted-types/
+ * TrustedTypeUtils.cpp` in Firefox's source). Firefox calls a frame's setter in the frame's realm,
+ * so its refusal is the frame's TypeError too.
+ *
+ * Narrow on purpose: OpenBot's own Trusted Types refusals are thrown from its own files, in this
+ * window or in a frame of its own, and are reported as before.
+ */
+const CLOUDFLARE_FILES = /^\/cdn-cgi\//;
+const TRUSTED_TYPES_REFUSAL =
+  /\bTrusted(?:HTML|Script|ScriptURL)\b|\bSink type mismatch violation blocked by CSP\b/;
+/** Cloudflare's loader, as its script in the page names it. */
+const CLOUDFLARE_LOADER = "/cdn-cgi/challenge-platform/";
+
+/**
+ * The addresses a stack's lines are in, from its top: Chromium writes `at f (url:1:2)` or
+ * `at url:1:2`, WebKit and Firefox `f@url:1:2`.
+ */
+export function stackFiles(stack: string | undefined): string[] {
+  return (stack ?? "").split("\n").flatMap((line) => {
+    const found = /([a-z][\w+.-]*:\/\/[^\s()]+?):\d+(?::\d+)?\)?\s*$/i.exec(
+      line,
+    );
+    return found?.[1] ? [found[1]] : [];
+  });
+}
+
+function pathOf(address: string): string {
+  try {
+    return new URL(address, window.location.href).pathname;
+  } catch {
+    return "";
+  }
+}
+
+const withoutQuery = (address: string) => address.split(/[?#]/, 1)[0] ?? "";
+
+/**
+ * The page's own addresses: the one it was loaded from, which a script in its markup is named by,
+ * and the one it shows now, which the app's router may have changed since.
+ */
+function pageAddresses(): string[] {
+  const loaded = performance.getEntriesByType?.("navigation")[0]?.name;
+  return [loaded, window.location.href]
+    .filter((address): address is string => Boolean(address))
+    .map(withoutQuery);
+}
+
+function cloudflareLoaderInPage(): boolean {
+  return [...document.scripts].some(
+    (script) => !script.src && script.text.includes(CLOUDFLARE_LOADER),
+  );
+}
+
+/** Whether this error is Cloudflare's own, and not OpenBot's to report. */
+function fromCloudflare(
+  error: unknown,
+  report: { message: string; stack?: string },
+  where: string | undefined,
+): boolean {
+  if (typeof window === "undefined" || typeof document === "undefined")
+    return false;
+  const thrownIn = where?.replace(/:\d+(?::\d+)?$/, "");
+  const files = stackFiles(report.stack);
+  const top = thrownIn ?? files[0];
+  if (top && CLOUDFLARE_FILES.test(pathOf(top))) return true;
+  if (!TRUSTED_TYPES_REFUSAL.test(report.message)) return false;
+  // Made in another frame: not this window's own error.
+  if (error instanceof Error) return false;
+  const lines = thrownIn ? [thrownIn, ...files] : files;
+  if (lines.length === 0) return false;
+  const page = pageAddresses();
+  if (!lines.every((line) => page.includes(withoutQuery(line)))) return false;
+  return cloudflareLoaderInPage();
+}
+
+/*
+ * A BROWSER EXTENSION'S OWN ERRORS, AND SCRIPTS THE BROWSER PUTS IN THE PAGE, ARE NOT OPENBOT'S.
+ *
+ * An extension runs its scripts in the page (a "main world" content script), and some browsers add
+ * their own: Firefox on iOS for its reader view (`window.__firefox__`), Chrome on iOS (`_gCrWeb`), a
+ * Safari web extension calling its app (`runtime.sendNativeMessage`). Whatever they throw reached
+ * this window as an error nobody caught and was told to OpenBot as the app's own, which set off the
+ * alert for a new kind of error (OpenBot Cloud, 11 December 2026: a Chrome extension's
+ * `/scripts/main-world.js` making lit-html's Trusted Types policy, Firefox on iOS's reader view, and
+ * a Safari extension's `sendNativeMessage`).
+ *
+ * Left out as Sentry's inbound filter for browser extensions leaves them out (its `browser_extensions`
+ * filter in Relay): by where the error was thrown, an extension's address or a third party's, and by
+ * the words extensions and injected scripts are known to throw. Narrowed so that no error of
+ * OpenBot's own is lost:
+ *
+ * - an error with a line in one of OpenBot's own files (this page's origin, not the page itself) is
+ *   always told, whatever its words;
+ * - an error with no line in one: left out when its words are a known injected script's, or when a
+ *   line is in a file of another origin (an extension's, a third party's). A line in the page itself
+ *   could be OpenBot's own markup or a script the browser put there, so on its own it decides nothing.
+ * - an error with no lines at all is told, unless its words are a known injected script's.
+ */
+
+/** Addresses no OpenBot file has: an extension's, and WebKit's for a script it hides the address of. */
+const EXTENSION_SOURCES =
+  /^(?:chrome(?:-extension)?|moz-extension|safari(?:-web)?-extension|webkit-masked-url):/i;
+
+/**
+ * Words extensions and scripts the browser injects are known to throw. Sentry's list (Relay,
+ * `relay-filter/src/browser_extensions.rs`, read 11 December 2026), and those found on OpenBot Cloud.
+ */
+const INJECTED_SCRIPT_WORDS = new RegExp(
+  [
+    // Sentry's.
+    "top\\.GLOBALS",
+    "originalCreateNotification",
+    "canvas\\.contentDocument",
+    "MyApp_RemoveAllHighlights",
+    "http://tt\\.epicplay\\.com",
+    "Can't find variable: ZiteReader",
+    "jigsaw is not defined",
+    "ComboSearch is not defined",
+    "http://loading\\.retry\\.widdit\\.com/",
+    "atomicFindClose",
+    "fb_xd_fragment",
+    "bmi_SafeAddOnload",
+    "EBCallBackMessageReceived",
+    "_gCrWeb",
+    "conduitPage",
+    "null is not an object \\(evaluating 'elt\\.parentNode'\\)",
+    "plugin\\.setSuspendState is not a function",
+    "Extension context invalidated",
+    "webkit-masked-url:",
+    "can't access dead object",
+    "Cannot redefine property: (?:solana|ethereum|googletag)",
+    "undefined is not an object \\(evaluating 'a\\..'\\)",
+    "Permission denied to access property ",
+    "Can't find variable: gmo",
+    // Found on OpenBot Cloud: Firefox on iOS's reader view, and a Safari web extension calling its app.
+    "__firefox__",
+    "runtime\\.sendNativeMessage",
+  ].join("|"),
+  "i",
+);
+
+/** Whether an address is one of OpenBot's own files: this page's origin, and not the page itself. */
+function ownFile(address: string, page: string[]): boolean {
+  if (EXTENSION_SOURCES.test(address)) return false;
+  try {
+    const url = new URL(address, window.location.href);
+    return (
+      url.origin === window.location.origin &&
+      !page.includes(withoutQuery(url.href))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Whether an address is the page itself, where its own markup and an injected script both run. */
+function inPage(address: string, page: string[]): boolean {
+  try {
+    return page.includes(
+      withoutQuery(new URL(address, window.location.href).href),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this error is a browser extension's, or a script's the browser put in the page. */
+export function fromExtension(
+  report: { message: string; stack?: string },
+  where: string | undefined,
+): boolean {
+  if (typeof window === "undefined") return false;
+  const thrownIn = where?.replace(/:\d+(?::\d+)?$/, "");
+  const lines = [...(thrownIn ? [thrownIn] : []), ...stackFiles(report.stack)];
+  const page = pageAddresses();
+  if (lines.some((line) => ownFile(line, page))) return false;
+  if (INJECTED_SCRIPT_WORDS.test(report.message)) return true;
+  return lines.some((line) => !inPage(line, page));
+}
+
+/*
+ * THE BROWSER'S OWN NOISE IS NOT AN ERROR OF OPENBOT'S.
+ *
+ * Some messages say nothing OpenBot can act on, wherever they come from: "ResizeObserver loop
+ * completed with undelivered notifications" is the browser saying a resize took more than one frame
+ * to settle (the page is drawn right, and nothing threw), and "Script error." is all a browser tells
+ * of an error in a script from another origin. Both reached OpenBot as errors of its own on 1.2.18,
+ * from Chrome, Edge and Safari, with no stack to tell them by.
+ *
+ * Left out by their words, as Sentry's JavaScript SDK leaves them out of every app by default: its
+ * `DEFAULT_IGNORE_ERRORS` (packages/core/src/integrations/eventFilters.ts, read 11 December 2026),
+ * taken whole, so the next one it adds is one line here.
+ */
+const BROWSER_NOISE = [
+  /^Script error\.?$/,
+  /^Javascript error: Script error\.? on line 0$/,
+  /^ResizeObserver loop completed with undelivered notifications.$/,
+  /^Cannot redefine property: googletag$/,
+  /^Can't find variable: gmo$/,
+  /^undefined is not an object \(evaluating 'a\.[A-Z]'\)$/,
+  /can't redefine non-configurable property "solana"/,
+  /vv\(\)\.getRestrictions is not a function/,
+  /Can't find variable: _AutofillCallbackHandler/,
+  /Object Not Found Matching Id:\d+, MethodName:simulateEvent/,
+  /Java exception was raised during method invocation$/,
+  /Java object is gone$/,
+];
+
+/** Whether this error is one of the browser's own messages that no app can act on. */
+export function browserNoise(report: {
+  type: string;
+  message: string;
+}): boolean {
+  // Sentry reads both the message and "Type: message"; so does this.
+  const said = [report.message, `${report.type}: ${report.message}`];
+  return BROWSER_NOISE.some((noise) => said.some((words) => noise.test(words)));
+}
+
 /**
  * Tell OpenBot about an error the app did not handle. Never throws, never waits. `where` is where it
- * was thrown, when known (`thrownAt`).
+ * was thrown, when known (`thrownAt`). Cloudflare's own errors are left out (`fromCloudflare`), and
+ * so are browser extensions' and injected scripts' (`fromExtension`), and the browser's own noise
+ * (`browserNoise`).
  */
 export function reportAppError(
   source: AppErrorSource,
   error: unknown,
   where?: string,
 ): void {
+  try {
+    const report = described(error);
+    if (
+      fromCloudflare(error, report, where) ||
+      fromExtension(report, where) ||
+      browserNoise(report)
+    )
+      return;
+  } catch {
+    // Reading the page went wrong: the error is told, as any other.
+  }
   recordForTroubleshooting(source, error, where);
-  const organization = currentOrganizationId();
-  if (organization === undefined) return;
   if (typeof error === "object" && error !== null) {
     if (seenErrors.has(error)) return;
     seenErrors.add(error);
@@ -146,19 +449,33 @@ export function reportAppError(
   seenKinds.add(kind);
   sentCount += 1;
   const version = appVersion();
-  recordAppError(
-    organization,
-    {
-      source,
-      ...report,
-      surface: desktopShell() ? "desktop" : "web",
-      ...(version ? { appVersion: version } : {}),
-    },
-    { "Idempotency-Key": idempotencyKey() },
-    { keepalive: true },
-  ).catch(() => {
-    // A report that could not be delivered is not the person's problem, and is not retried.
-  });
+  // The page as it is now, and where the report goes now: both can change while the browser is read.
+  let page: ReturnType<typeof pageContext> = {};
+  try {
+    page = pageContext();
+  } catch {
+    // Reading the page went wrong: the error is told without it.
+  }
+  const appError: AppError = {
+    source,
+    ...report,
+    surface: desktopShell() ? "desktop" : "web",
+    ...(version ? { appVersion: version } : {}),
+    ...page,
+  };
+  const headers = { "Idempotency-Key": idempotencyKey() };
+  const organization = currentOrganizationId();
+  void deviceContext()
+    .then((device) => {
+      const told = { ...appError, ...device };
+      // Before an organization is known (signing in), to the address that names none.
+      return organization === undefined
+        ? recordSignedOutAppError(told, headers, { keepalive: true })
+        : recordAppError(organization, told, headers, { keepalive: true });
+    })
+    .catch(() => {
+      // A report that could not be delivered is not the person's problem, and is not retried.
+    });
 }
 
 /** Stops the listening `installAppErrorReporting` started, or null while it has not. */
@@ -167,6 +484,8 @@ let uninstall: (() => void) | null = null;
 /** Listens, once per page, for errors the page threw and promises nobody handled. */
 export function installAppErrorReporting(): void {
   if (uninstall || typeof window === "undefined") return;
+  // The browser is read once, ahead of any error, so a report waits on nothing.
+  void deviceContext();
   const onError = (event: ErrorEvent) =>
     reportAppError(
       "window_error",
@@ -192,19 +511,18 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
   const { error } = props;
   const none = inNoOrganization(error);
   const heldOut = heldOutBySso(error);
-  // The person's account is scheduled to be deleted: every request but reading and cancelling it says so.
-  const pending = pendingDeletionRefusal(error);
+  // The person's account is being deleted: every request but reading and finishing it says so.
+  const beingDeleted = beingDeletedRefusal(error);
   // OpenBot holding off for now (an organization being moved, its database out of reach), in its own words.
   const unavailable = unavailableSaid(error);
-  const answer = none || heldOut || pending || unavailable !== undefined;
-  useEffect(() => {
-    // Somebody in no organization, or held out until they sign in through their company, or whose account is to be
-    // deleted, or an organization that is briefly unavailable, is an answer, not a fault: there is nothing to tell
-    // OpenBot.
-    if (!answer) reportAppError("error_boundary", error);
-  }, [error, answer]);
+  /*
+   * Somebody in no organization, or held out until they sign in through their company, or whose account is being
+   * deleted, or an organization that is briefly unavailable, is an answer, not a fault: there is nothing to tell
+   * OpenBot. Anything else is told once the error screen is up (`onShown`), not before: a part of the app that
+   * didn't load loads again by itself first, and a page that did was told as an error screen nobody saw.
+   */
   // Wherever it was found, it is answered with its own page, never the router's error screen.
-  if (pending) return <PendingDeletionPage />;
+  if (beingDeleted) return <BeingDeletedPage />;
   if (heldOut) return <CompanySignInPage refusal={error.message} />;
   if (none) return <NoOrganizationPage />;
   if (unavailable !== undefined)
@@ -215,5 +533,10 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
         said={unavailable}
       />
     );
-  return <RouteError {...props} />;
+  return (
+    <RouteError
+      {...props}
+      onShown={() => reportAppError("error_boundary", error)}
+    />
+  );
 }

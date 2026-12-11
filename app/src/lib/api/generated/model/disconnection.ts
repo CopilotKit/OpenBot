@@ -3,6 +3,6 @@
  */
 
 export interface Disconnection {
-  /** Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for. */
+  /** Whether the app was asked to end the access. False where the app had nothing to end, such as a connection already gone or a key the app never kept a sign-in for, and where the app couldn't be asked: it offers no way to end a sign-in, or didn't answer. */
   revocationRequested: boolean;
 }

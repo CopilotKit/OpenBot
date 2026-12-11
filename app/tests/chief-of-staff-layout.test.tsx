@@ -1,0 +1,761 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import {
+  CHIEF_OF_STAFF_SCHEDULES,
+  scheduleChoiceLabel,
+} from "@openbot/shared/chief-of-staff-schedule";
+import type { Browser, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { launchBrowserEngines, selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { cutRowWords } from "./row-words";
+import { addStyle } from "./page-style";
+
+/**
+ * The Chief of Staff's screens and the card `suggest_next_step` draws, laid out in a real browser:
+ * the card beside the Needs you row it matches, in a conversation column at its narrowest (340px)
+ * and wider (640px), and the screens (its page's Tasks and Made tabs, filled and empty; its Settings
+ * screen, and the same while an admin has Proactivity off; Schedule, Activity and Instructions; the
+ * Notifications row that opens Settings; a covered Bot's proactive check, which looks on the Chief of
+ * Staff's schedule, beside the same check while its Bot reaches the person directly; and New
+ * routine's Only tell you for each of those Bots) on a phone (390px) and a desktop window (1440px).
+ * Nothing runs past its column, its card or the window, the page's tabs, Look now and Settings are
+ * there by role and name, and each screen's control for how often is there: the Select, or the
+ * Change link in its place.
+ *
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/chief-of-staff-layout.test.tsx
+ *
+ * Chromium alone unless OPENBOT_APP_ENGINES names WebKit too, as CI's WebKit job has it. With
+ * OPENBOT_APP_SHOTS=<dir> it also saves every screen, light and dark, at each width, as
+ * <engine>-<theme>-<width>-<screen>.png (the column as <engine>-<theme>-<width>-column.png), and the
+ * Schedule screen with its picker open as `schedule-picker`.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+// CI's cross-browser list runs this file once per engine (browser-engines.ts).
+// Not asked, the tests are still listed, as skipped.
+const engines = asked
+  ? [...selectedEngines(process.env.OPENBOT_APP_ENGINES)]
+  : ["chromium"];
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+const COLUMN_WIDTHS = [340, 640] as const;
+/** A phone and a desktop window. */
+const PAGE_WIDTHS = [390, 1440] as const;
+const THEMES = ["light", "dark"] as const;
+
+type Screen = {
+  /** What says the screen has loaded. */
+  ready: string;
+  /** What must be on it, by role and name, at every width. */
+  check: (page: Page) => Promise<void>;
+};
+
+const visible = async (page: Page, role: "combobox" | "button", name: string) =>
+  expect(await page.getByRole(role, { name, exact: true }).isVisible()).toBe(
+    true,
+  );
+const absent = async (page: Page, role: "combobox" | "button", name: string) =>
+  expect(await page.getByRole(role, { name, exact: true }).count()).toBe(0);
+
+/**
+ * Every row of a section that is out of place, by its title.
+ *
+ * A list (`PageRows`) is a card whose edge is where the section's title starts, and it pads each row
+ * 16px in from its border, finding its rows by `data-slot="item"`. A row that names itself with its
+ * own `data-slot` drops out of that and sits apart from every other row (the Morning brief, Usage and
+ * Held back rows did). A row outside a list starts where the title does. Measured here, on
+ * every screen, so any row that falls out of its list goes red, whatever made it. So does a row whose
+ * words run under its own actions on a phone (the Bots rows' did, before their actions wrapped).
+ */
+const rowsOffTheColumn = (page: Page) =>
+  page.evaluate(() => {
+    const off: string[] = [];
+    for (const section of document.querySelectorAll("section")) {
+      const title = section.querySelector('[data-slot="page-section-title"]');
+      if (!title) continue;
+      const left = title.getBoundingClientRect().left;
+      for (const content of section.querySelectorAll(
+        '[data-slot="item-content"]',
+      )) {
+        const row = content.parentElement;
+        // A row with a picture or an icon first lines that up instead of its words.
+        const first = row?.firstElementChild ?? content;
+        if (content.closest("section") !== section) continue;
+        const at = first.getBoundingClientRect().left;
+        const name =
+          content.querySelector('[data-slot="item-title"]')?.textContent ?? "?";
+        const list = content.closest('[data-slot="page-rows"]');
+        if (list) {
+          const edge = list.getBoundingClientRect().left;
+          if (Math.abs(edge - left) > 1)
+            off.push(`${name}: its list ${Math.round(edge - left)}px`);
+          // 16px of padding inside the card's border, which is 1px, or half a pixel on a 2x screen.
+          if (at - edge < 16 || at - edge > 18)
+            off.push(`${name}: ${Math.round(at - edge)}px inside its list`);
+        } else if (Math.abs(at - left) > 1)
+          off.push(`${name}: ${Math.round(at - left)}px`);
+        // Its words never run under its actions: on a line of their own, or beside them.
+        const actions = content
+          .closest('[data-slot="item"]')
+          ?.querySelector('[data-slot="item-actions"]');
+        if (actions) {
+          const words = content.getBoundingClientRect();
+          const controls = actions.getBoundingClientRect();
+          const sameLine =
+            words.top < controls.bottom && controls.top < words.bottom;
+          if (sameLine && words.right > controls.left + 1)
+            off.push(`${name}: under its actions`);
+        }
+      }
+    }
+    return off;
+  });
+
+/** The Chief of Staff's own screens, whose rows are its settings and what it reports: said whole. */
+const WHOLE = new Set([
+  "tasks",
+  "tasks-empty",
+  "made",
+  "made-empty",
+  "settings",
+  "apps",
+  "settings-off",
+  "schedule",
+  "activity",
+  "instructions",
+]);
+
+/** The page's header: its three tabs, Look now, and Settings, there by role and name. */
+const header = async (page: Page) => {
+  const tabs = await page.getByRole("tab").allTextContents();
+  expect(tabs.map((tab) => tab.replace(/\d+$/, "").trim())).toEqual([
+    "Chat",
+    "Tasks",
+    "Made",
+  ]);
+  // What the tab shows starts 32px under the tabs, as under the Bots page's tabs: its first
+  // section's own 48px top never stacks on that.
+  const below = await page.evaluate(() => {
+    const nav = document.querySelector(
+      'nav[aria-label="Chief of Staff pages"]',
+    );
+    const first = nav?.parentElement?.querySelector(
+      ':scope > nav[aria-label="Chief of Staff pages"] ~ *:not(:empty)',
+    );
+    const words = first?.querySelector("h2, p, [data-slot]") ?? first;
+    if (!nav || !words) return null;
+    return Math.round(
+      words.getBoundingClientRect().top - nav.getBoundingClientRect().bottom,
+    );
+  });
+  expect(below).not.toBeNull();
+  expect(below ?? 0).toBeLessThanOrEqual(40);
+  // The header's own Look now (an empty Tasks tab offers a second one).
+  expect(
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Look now", exact: true })
+      .isVisible(),
+  ).toBe(true);
+  expect(
+    await page
+      .getByRole("button", { name: "Chief of Staff settings" })
+      .getAttribute("href"),
+  ).toBe("/chief-of-staff/settings");
+};
+
+const SCREENS: Record<string, Screen> = {
+  tasks: {
+    ready: "Draft the Q4 renewal forecast",
+    check: async (page) => {
+      await header(page);
+      expect(
+        await page.getByRole("button", { name: "Work on it" }).count(),
+      ).toBeGreaterThan(0);
+      // Cards a run is stopped on open where they are answered: Review for an approval card,
+      // Answer for any other.
+      expect(
+        await page
+          .getByRole("button", {
+            name: "Review: Post the launch note to #general",
+          })
+          .getAttribute("href"),
+      ).toBe("/channel/c-launch");
+      expect(
+        await page
+          .getByRole("button", {
+            name: "Answer: Keep going with the competitor pricing scan?",
+          })
+          .getAttribute("href"),
+      ).toBe("/channel/c-scan");
+      expect(
+        await page
+          .getByRole("button", { name: /^Show done/ })
+          .getAttribute("aria-expanded"),
+      ).toBe("false");
+    },
+  },
+  "tasks-empty": {
+    ready: "Nothing needs you",
+    check: header,
+  },
+  made: {
+    ready: "Q4 pipeline review",
+    check: async (page) => {
+      await header(page);
+      expect(
+        await page
+          .getByRole("link", { name: /Monday brief/ })
+          .getAttribute("href"),
+      ).toBe("/artifacts/a1");
+    },
+  },
+  "made-empty": {
+    ready: "Nothing made yet",
+    check: header,
+  },
+  settings: {
+    ready: "Bots you start using join switched on.",
+    check: async (page) => {
+      expect(
+        await page
+          .getByRole("link", { name: "Sales proactivity" })
+          .getAttribute("href"),
+      ).toBe("/bots/sales/proactivity");
+      expect(
+        await page.locator('[data-proactivity-setting="proactivity"]').count(),
+      ).toBe(1);
+      // Pause and its Bot, there by name, and Your apps naming the apps it reads.
+      await visible(page, "combobox", "Which Bot is your Chief of Staff");
+      expect(
+        await page
+          .getByRole("switch", {
+            name: "Pause your Chief of Staff",
+            exact: true,
+          })
+          .isVisible(),
+      ).toBe(true);
+      const apps = page.locator('[data-settings-row="your-apps"]');
+      expect(await apps.getAttribute("href")).toBe(
+        "/chief-of-staff/settings/apps",
+      );
+      expect(await apps.textContent()).toContain("Gmail, Google Drive, Slack");
+      // Each Bot's row says whether it looks, as its own Proactivity tab does, beside its covered
+      // switch: Support is covered with its own switch off, Recruiting paused (the fixture's server).
+      const looking = async (bot: string) => {
+        const badge = page.locator(
+          `[data-row="coverage-row"][data-bot-id="${bot}"] [data-looking]`,
+        );
+        await badge.waitFor();
+        return badge.getAttribute("data-looking");
+      };
+      expect(await looking("sales")).toBe("on");
+      expect(await looking("support")).toBe("off");
+      expect(await looking("recruiting")).toBe("paused");
+    },
+  },
+  apps: {
+    ready: "Notion",
+    check: async (page) => {
+      // A switch for each app it reads, each there by name.
+      for (const name of [
+        "Read Gmail",
+        "Read Google Drive",
+        "Read Notion",
+        "Read Slack",
+      ])
+        expect(
+          await page.getByRole("switch", { name, exact: true }).isVisible(),
+        ).toBe(true);
+    },
+  },
+  "settings-off": {
+    ready: "Bots you start using join switched on.",
+    check: async (page) => {
+      expect(
+        await page.locator('[data-off-by="admin"]').count(),
+      ).toBeGreaterThan(0);
+    },
+  },
+  schedule: {
+    ready: "Next look",
+    check: async (page) => {
+      await visible(page, "combobox", "How often it looks");
+      expect(
+        await page
+          .getByRole("combobox", { name: "How often it looks" })
+          .textContent(),
+      ).toBe("Every 4 hours");
+    },
+  },
+  activity: {
+    ready: "Held back",
+    check: async () => {},
+  },
+  instructions: {
+    ready: "History",
+    check: async () => {},
+  },
+  notifications: {
+    ready: "Proactivity and your Chief of Staff",
+    check: async (page) => {
+      const row = page.locator("[data-chief-of-staff-row]");
+      expect(await row.getAttribute("href")).toBe("/chief-of-staff/settings");
+      // A row of the list: its card starts where the section's title does, and its words sit 16px
+      // inside the card's edge, as every row's do.
+      const lefts = await page.evaluate(() =>
+        [
+          document.querySelector('[data-slot="page-section-title"]'),
+          document.querySelector('[data-slot="page-rows"]'),
+          document.querySelector(
+            '[data-chief-of-staff-row] [data-slot="item-title"]',
+          ),
+        ].map((element) =>
+          element ? element.getBoundingClientRect().left : null,
+        ),
+      );
+      expect(lefts.every((left) => left !== null)).toBe(true);
+      const [title = 0, card = 0, words = 0] = lefts as number[];
+      expect(Math.abs(card - title)).toBeLessThanOrEqual(1);
+      expect(words - card).toBeGreaterThanOrEqual(16);
+      expect(words - card).toBeLessThanOrEqual(18);
+    },
+  },
+  "check-in-follows": {
+    ready: "Remove proactive check",
+    check: async (page) => {
+      await visible(page, "button", "Change");
+      expect(
+        await page.getByRole("button", { name: "Change" }).getAttribute("href"),
+      ).toBe("/chief-of-staff/settings/schedule");
+      await absent(page, "combobox", "How often");
+      /*
+       * Its row is one of the page's rows: its words start where Run now's do. It once took a
+       * data-slot of its own, lost the row's place in the list and sat indented under the others.
+       */
+      const left = (text: string) =>
+        page.evaluate((said) => {
+          const title = [
+            ...document.querySelectorAll<HTMLElement>(
+              '[data-slot="item-title"]',
+            ),
+          ].find((element) => element.textContent?.trim() === said);
+          return title ? Math.round(title.getBoundingClientRect().left) : null;
+        }, text);
+      expect(await left("How often")).toBe(await left("Run now"));
+    },
+  },
+  "new-routine-follows": {
+    ready: "Create routine",
+    check: async (page) => {
+      await page.getByRole("button", { name: "Change" }).waitFor();
+      expect(
+        await page.getByRole("button", { name: "Change" }).getAttribute("href"),
+      ).toBe("/chief-of-staff/settings/schedule");
+      await absent(page, "combobox", "How often");
+    },
+  },
+  "new-routine-own": {
+    ready: "Create routine",
+    check: async (page) => {
+      await visible(page, "combobox", "How often");
+      await absent(page, "button", "Change");
+    },
+  },
+  "check-in-own": {
+    ready: "Remove proactive check",
+    check: async (page) => {
+      await visible(page, "combobox", "How often");
+      await absent(page, "button", "Change");
+    },
+  },
+};
+
+async function bundle(): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, "chief-of-staff-layout.fixture.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+const browsers = new Map<string, Browser>();
+let script: string;
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  const { chromium, webkit } = await import("playwright-core");
+  const opened: [string, Browser][] = [];
+  try {
+    await launchBrowserEngines(
+      { chromium, webkit },
+      process.env.OPENBOT_APP_ENGINES,
+      opened,
+    );
+  } finally {
+    for (const [engine, browser] of opened) browsers.set(engine, browser);
+  }
+});
+
+afterAll(async () => {
+  for (const browser of browsers.values()) await browser.close();
+}, BROWSER_TEARDOWN_MS);
+
+/** `view` drawn and styled, in a window `windowWidth` wide; `ready` is text that says it has loaded. */
+async function open(
+  engine: string,
+  view: string,
+  windowWidth: number,
+  ready: string,
+  theme: "light" | "dark" = "light",
+  columnWidth = 420,
+): Promise<Page> {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: { width: windowWidth, height: 1200 },
+    deviceScaleFactor: 2,
+  });
+  page.on("pageerror", (error) => console.error(error));
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/")
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html lang="en" class="${theme}"><head><meta charset="utf-8"></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+      });
+    if (path === "/screens.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    const font = join(inter, path.split("/").pop() ?? "");
+    if (path.startsWith("/files/") && existsSync(font))
+      return route.fulfill({ path: font });
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto(`${ORIGIN}/?view=${view}&width=${columnWidth}`);
+  await page.getByText(ready).first().waitFor();
+  // Let every read land and the page settle before the classes are gathered.
+  await still(page);
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  const primitives = [
+    "button.tsx",
+    "badge.tsx",
+    "switch.tsx",
+    "select.tsx",
+    "alert.tsx",
+    // A toast is drawn after the stylesheet is gathered: Look now's answer.
+    "toast.tsx",
+  ].flatMap((file) =>
+    readFileSync(join(APP, "src", "components", "ui", file), "utf8").split(
+      /[\s"'`]+/,
+    ),
+  );
+  await addStyle(
+    page,
+    await stylesheet([...new Set([...classes, ...primitives])]),
+  );
+  await page.evaluate(() => document.fonts.ready);
+  /*
+   * The stylesheet lands after the page drew, so every control with a transition (a switch's
+   * knob, a button's color) moves from the browser's own look to the app's. WebKit's screenshot
+   * caught them halfway, a blue link-colored Change and a grey switch, so they are let finish.
+   */
+  await still(page);
+  return page;
+}
+
+/** Whether anything in `selector` runs past its own box or the window. */
+async function overflowing(page: Page, selector: string) {
+  return page.evaluate((within) => {
+    const box = document.querySelector(within) as HTMLElement | null;
+    if (!box) return ["missing"];
+    const edge = box.getBoundingClientRect();
+    return [...box.querySelectorAll<HTMLElement>("*")]
+      .filter((element) => {
+        const own = element.getBoundingClientRect();
+        if (own.width === 0 || own.height === 0) return false;
+        return own.right > edge.right + 1 || own.left < edge.left - 1;
+      })
+      .map(
+        (element) =>
+          `${element.tagName} ${element.getAttribute("data-slot") ?? ""} ${element.textContent?.slice(0, 40) ?? ""}`,
+      );
+  }, selector);
+}
+
+/**
+ * Anything drawn past the window's right or left edge. The shapes inside an SVG are left to the SVG,
+ * which clips them to its own box: a Bot's avatar paints blurred shapes larger than it.
+ */
+async function pastTheWindow(page: Page) {
+  return page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const out = [...document.querySelectorAll<HTMLElement>("body *")]
+      .filter((element) => {
+        if ((element as unknown as SVGElement).ownerSVGElement) return false;
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) return false;
+        return box.right > width + 1 || box.left < -1;
+      })
+      .map(
+        (element) =>
+          `${element.tagName} ${element.getAttribute("data-slot") ?? ""} ${element.textContent?.slice(0, 40) ?? ""}`,
+      );
+    return {
+      scrolls: document.documentElement.scrollWidth > width,
+      out,
+    };
+  });
+}
+
+const shot = (engine: string, theme: string, width: number, screen: string) =>
+  shots ? join(shots, `${engine}-${theme}-${width}-${screen}.png`) : undefined;
+
+for (const engine of engines)
+  describe.concurrent.skipIf(!asked)(
+    `the Chief of Staff, laid out in ${engine}`,
+    () => {
+      for (const width of COLUMN_WIDTHS)
+        test(`at ${width}px, the card and the row it matches stay in the column`, async () => {
+          for (const theme of shots ? THEMES : (["light"] as const)) {
+            const page = await open(
+              engine,
+              "column",
+              width + 40,
+              "Work on it",
+              theme,
+              width,
+            );
+            try {
+              expect(
+                await overflowing(page, '[data-slot="cos-column"]'),
+              ).toEqual([]);
+              // Every state, each in place of the buttons it replaced.
+              for (const said of [
+                "Started. Any change asks you first.",
+                "Hidden. It won't be raised again for 30 days.",
+                "Cleared. This no longer needs you.",
+                "You asked it to work on",
+              ])
+                await page.getByText(said).waitFor();
+              /*
+               * NOTHING IN THE PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08): the first look is
+               * the Bot's own message and its cards, and Work on it opens with the item as the app's
+               * chip.
+               */
+              expect(
+                await page.locator('[data-slot="live-check-in"]').count(),
+              ).toBe(0);
+              expect(
+                await page
+                  .locator('[data-slot="turn-origin"][data-kind="item"]')
+                  .count(),
+              ).toBe(1);
+              // The row, and the two cards raised from the same two Bots.
+              expect(await page.getByText("From Sales, Support").count()).toBe(
+                3,
+              );
+              const path = shot(engine, theme, width, "column");
+              if (path) {
+                mkdirSync(dirname(path), { recursive: true });
+                await page.locator('[data-slot="cos-column"]').screenshot({
+                  path,
+                  animations: "disabled",
+                });
+              }
+            } finally {
+              await page.close();
+            }
+          }
+        }, 120_000);
+
+      /*
+       * FOUND ON THE TEST BOX (Proactivity 2): Look now, refused, wrote red text under the header's
+       * buttons and pushed the whole page down. What it answers is a toast now: the header and the
+       * page under it stay exactly where they were, and a look already running opens in Chat.
+       */
+      test("Look now's answer moves nothing on the page, at a phone's width and a desktop's", async () => {
+        for (const width of PAGE_WIDTHS)
+          for (const theme of shots ? THEMES : (["light"] as const)) {
+            const page = await open(
+              engine,
+              "look-recent",
+              width,
+              "Look now",
+              theme,
+            );
+            try {
+              const boxes = () =>
+                page.evaluate(() =>
+                  [
+                    "[data-look-now]",
+                    '[data-slot="page-header"]',
+                    '[role="tablist"], nav',
+                  ]
+                    .map((selector) => document.querySelector(selector))
+                    .map((element) => {
+                      const box = element?.getBoundingClientRect();
+                      return box
+                        ? [Math.round(box.top), Math.round(box.height)]
+                        : null;
+                    }),
+                );
+              const before = await boxes();
+              await page.locator("[data-look-now]").click();
+              await page
+                .getByText(
+                  "Looked 3 minutes ago. You can look again in 7 minutes.",
+                )
+                .waitFor();
+              await page.getByRole("button", { name: "Open" }).waitFor();
+              await still(page);
+              expect({ width, theme, boxes: await boxes() }).toEqual({
+                width,
+                theme,
+                boxes: before,
+              });
+              expect((await pastTheWindow(page)).out).toEqual([]);
+              const path = shot(engine, theme, width, "look-now-toast");
+              if (path) {
+                mkdirSync(dirname(path), { recursive: true });
+                await page.screenshot({ path, animations: "disabled" });
+              }
+            } finally {
+              await page.close();
+            }
+            const running = await open(
+              engine,
+              "look-running",
+              width,
+              "Look now",
+              theme,
+            );
+            try {
+              await running.locator("[data-look-now]").click();
+              await running.locator('[data-slot="cos-chat"]').waitFor();
+              await running
+                .getByText("Already looking, started 1 minute ago.")
+                .waitFor();
+              await still(running);
+              const path = shot(engine, theme, width, "look-now-running");
+              if (path)
+                await running.screenshot({ path, animations: "disabled" });
+            } finally {
+              await running.close();
+            }
+          }
+      }, 240_000);
+
+      for (const [name, screen] of Object.entries(SCREENS))
+        test(`the ${name} screen fits a phone and a desktop window, its controls there by name`, async () => {
+          for (const width of PAGE_WIDTHS)
+            for (const theme of shots ? THEMES : (["light"] as const)) {
+              const page = await open(engine, name, width, screen.ready, theme);
+              try {
+                const drawn = await pastTheWindow(page);
+                expect({ width, theme, ...drawn }).toEqual({
+                  width,
+                  theme,
+                  scrolls: false,
+                  out: [],
+                });
+                await screen.check(page);
+                expect(await rowsOffTheColumn(page)).toEqual([]);
+                if (WHOLE.has(name))
+                  expect({ width, cut: await cutRowWords(page) }).toEqual({
+                    width,
+                    cut: [],
+                  });
+                const path = shot(engine, theme, width, name);
+                if (path) {
+                  mkdirSync(dirname(path), { recursive: true });
+                  await page.screenshot({
+                    path,
+                    fullPage: true,
+                    animations: "disabled",
+                  });
+                }
+                // The schedule picker, opened once: its four choices, inside the window.
+                if (name === "schedule") {
+                  await page
+                    .getByRole("combobox", { name: "How often it looks" })
+                    .click();
+                  // Waited for: the list opens with a short animation. The default is marked in the list.
+                  for (const choice of CHIEF_OF_STAFF_SCHEDULES.map(
+                    (schedule) => scheduleChoiceLabel(schedule.minutes),
+                  ))
+                    await page
+                      .getByRole("option", { name: choice, exact: true })
+                      .waitFor({ state: "visible", timeout: 5_000 });
+                  await still(page);
+                  expect((await pastTheWindow(page)).out).toEqual([]);
+                  const picker = shot(engine, theme, width, "schedule-picker");
+                  if (picker)
+                    await page.screenshot({
+                      path: picker,
+                      animations: "disabled",
+                    });
+                }
+              } finally {
+                await page.close();
+              }
+            }
+        }, 240_000);
+    },
+  );

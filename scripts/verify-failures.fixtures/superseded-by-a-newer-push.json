@@ -1,0 +1,149 @@
+{
+  "jobs": [
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "changes",
+      "started_at": "2026-12-02T02:43:52Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "typescript langgraph engine",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "python harness (${{ matrix.harness }})",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "build",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "compose config",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "app (real browser, desktop setup window)",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "component list",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "tests (changed files)",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "format, lint, types",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "app (real browser, WebKit)",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "API spec",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "native types",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "app (real browser)",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "startup (${{ matrix.os }})",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "component dockerfile (${{ matrix.image }})",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "release note",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-02T02:44:18Z",
+      "conclusion": "cancelled",
+      "name": "tests",
+      "started_at": "2026-12-02T02:44:18Z",
+      "status": "completed",
+      "steps": []
+    }
+  ],
+  "total_count": 18
+}

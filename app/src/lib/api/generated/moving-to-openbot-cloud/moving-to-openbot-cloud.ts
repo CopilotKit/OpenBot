@@ -44,6 +44,7 @@ import type {
   RangeNotSatisfiableResponse,
   ServerErrorResponse,
   TooManyMovesResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UploadImportPartHeaders,
@@ -102,6 +103,7 @@ export const getGetExportEstimateQueryOptions = <
   TError =
     | UnauthenticatedResponse
     | MoveUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -145,6 +147,7 @@ export type GetExportEstimateQueryResult = NonNullable<
 export type GetExportEstimateQueryError =
   | UnauthenticatedResponse
   | MoveUnavailableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -153,6 +156,7 @@ export function useGetExportEstimate<
   TError =
     | UnauthenticatedResponse
     | MoveUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -184,6 +188,7 @@ export function useGetExportEstimate<
   TError =
     | UnauthenticatedResponse
     | MoveUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -215,6 +220,7 @@ export function useGetExportEstimate<
   TError =
     | UnauthenticatedResponse
     | MoveUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -242,6 +248,7 @@ export function useGetExportEstimate<
   TError =
     | UnauthenticatedResponse
     | MoveUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -452,6 +459,7 @@ export const getGetExportQueryOptions = <
   TError =
     | UnauthenticatedResponse
     | ExportNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -493,6 +501,7 @@ export type GetExportQueryResult = NonNullable<
 export type GetExportQueryError =
   | UnauthenticatedResponse
   | ExportNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -501,6 +510,7 @@ export function useGetExport<
   TError =
     | UnauthenticatedResponse
     | ExportNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -529,6 +539,7 @@ export function useGetExport<
   TError =
     | UnauthenticatedResponse
     | ExportNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -557,6 +568,7 @@ export function useGetExport<
   TError =
     | UnauthenticatedResponse
     | ExportNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -581,6 +593,7 @@ export function useGetExport<
   TError =
     | UnauthenticatedResponse
     | ExportNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -662,6 +675,7 @@ export const getDeleteExportMutationOptions = <
     | UnauthenticatedResponse
     | MoveUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -708,6 +722,7 @@ export type DeleteExportMutationError =
   | UnauthenticatedResponse
   | MoveUnavailableResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteExportMutationVariables = {
@@ -724,6 +739,7 @@ export const useDeleteExport = <
     | UnauthenticatedResponse
     | MoveUnavailableResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -813,6 +829,7 @@ export const getDownloadExportPartQueryOptions = <
     | ExportNotFoundResponse
     | ExportNotReadyResponse
     | RangeNotSatisfiableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -871,6 +888,7 @@ export type DownloadExportPartQueryError =
   | ExportNotFoundResponse
   | ExportNotReadyResponse
   | RangeNotSatisfiableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -881,6 +899,7 @@ export function useDownloadExportPart<
     | ExportNotFoundResponse
     | ExportNotReadyResponse
     | RangeNotSatisfiableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -917,6 +936,7 @@ export function useDownloadExportPart<
     | ExportNotFoundResponse
     | ExportNotReadyResponse
     | RangeNotSatisfiableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -953,6 +973,7 @@ export function useDownloadExportPart<
     | ExportNotFoundResponse
     | ExportNotReadyResponse
     | RangeNotSatisfiableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -985,6 +1006,7 @@ export function useDownloadExportPart<
     | ExportNotFoundResponse
     | ExportNotReadyResponse
     | RangeNotSatisfiableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1225,6 +1247,7 @@ export const getListImportsQueryOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | MoveUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1265,6 +1288,7 @@ export type ListImportsQueryError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | MoveUnavailableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1274,6 +1298,7 @@ export function useListImports<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | MoveUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1303,6 +1328,7 @@ export function useListImports<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | MoveUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1332,6 +1358,7 @@ export function useListImports<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | MoveUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1357,6 +1384,7 @@ export function useListImports<
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | MoveUnavailableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1419,6 +1447,7 @@ export const getGetImportQueryOptions = <
   TError =
     | UnauthenticatedResponse
     | ImportNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1460,6 +1489,7 @@ export type GetImportQueryResult = NonNullable<
 export type GetImportQueryError =
   | UnauthenticatedResponse
   | ImportNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1468,6 +1498,7 @@ export function useGetImport<
   TError =
     | UnauthenticatedResponse
     | ImportNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1496,6 +1527,7 @@ export function useGetImport<
   TError =
     | UnauthenticatedResponse
     | ImportNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1524,6 +1556,7 @@ export function useGetImport<
   TError =
     | UnauthenticatedResponse
     | ImportNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1548,6 +1581,7 @@ export function useGetImport<
   TError =
     | UnauthenticatedResponse
     | ImportNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1799,6 +1833,7 @@ export const getApplyImportMutationOptions = <
     | UnauthenticatedResponse
     | ImportNotFoundResponse
     | ImportConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1845,6 +1880,7 @@ export type ApplyImportMutationError =
   | UnauthenticatedResponse
   | ImportNotFoundResponse
   | ImportConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ApplyImportMutationVariables = {
@@ -1861,6 +1897,7 @@ export const useApplyImport = <
     | UnauthenticatedResponse
     | ImportNotFoundResponse
     | ImportConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1923,6 +1960,7 @@ export const getGetImportVerificationQueryOptions = <
     | UnauthenticatedResponse
     | ImportNotFoundResponse
     | ImportConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1976,6 +2014,7 @@ export type GetImportVerificationQueryError =
   | UnauthenticatedResponse
   | ImportNotFoundResponse
   | ImportConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1985,6 +2024,7 @@ export function useGetImportVerification<
     | UnauthenticatedResponse
     | ImportNotFoundResponse
     | ImportConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2018,6 +2058,7 @@ export function useGetImportVerification<
     | UnauthenticatedResponse
     | ImportNotFoundResponse
     | ImportConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2051,6 +2092,7 @@ export function useGetImportVerification<
     | UnauthenticatedResponse
     | ImportNotFoundResponse
     | ImportConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2080,6 +2122,7 @@ export function useGetImportVerification<
     | UnauthenticatedResponse
     | ImportNotFoundResponse
     | ImportConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

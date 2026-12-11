@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -18,6 +18,9 @@ import {
   readReleasePolicy,
 } from "../scripts/release-manifest";
 import { parseReleaseManifest } from "../shared/release-manifest";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (455 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const directories: string[] = [];
 afterEach(() => {
@@ -364,9 +367,10 @@ describe("release workflow invariants", () => {
         "utf8",
       );
       expect(() => Bun.YAML.parse(source)).not.toThrow();
+      // `$/...` is this repository at the workflow's own commit, so it is pinned too.
       for (const match of source.matchAll(/^\s+(?:- )?uses: (\S+)/gm))
         expect(match[1]).toMatch(
-          /^(?:\$\/\.github\/workflows\/[A-Za-z0-9_.-]+\.yml|[A-Za-z0-9_./-]+@[0-9a-f]{40})$/,
+          /^(?:\$\/\.github\/workflows\/[A-Za-z0-9_.-]+\.yml|\$\/\.github\/actions\/[A-Za-z0-9_.-]+|[A-Za-z0-9_./-]+@[0-9a-f]{40})$/,
         );
     },
   );

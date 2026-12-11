@@ -17,6 +17,9 @@
  * `gh api --paginate repos/<repo>/releases?per_page=100` serves it in the REST API's shape and
  * applies `--jq`, and `gh release delete-asset <tag> <name>` removes one, failing when that release
  * has no such asset.
+ *
+ * Branches live in a fourth: `gh api repos/<repo>/git/matching-refs/heads/<prefix>` lists those that
+ * start with the prefix, one ref a line, as its `--jq '.[].ref'` would.
  */
 import {
   chmodSync,
@@ -43,6 +46,15 @@ if [ "$1" = api ] && [[ "$2" == repos/*/releases/latest ]]; then
     exit 1
   fi
   echo "$latest"
+  exit 0
+fi
+if [ "$1" = api ] && [[ "$2" == repos/*/git/matching-refs/heads/* ]]; then
+  if [ -f "$FAKE_STATE/fail-refs" ]; then
+    echo 'gh: Server Error (HTTP 502)' >&2
+    exit 1
+  fi
+  prefix="refs/heads/\${2#repos/*/git/matching-refs/heads/}"
+  grep -F "$prefix" "$FAKE_STATE/refs" || true
   exit 0
 fi
 if [ "$1" = api ] && [ "$2" = --paginate ] && [[ "$3" == "repos/"*"/releases?per_page=100" ]]; then
@@ -184,6 +196,10 @@ export type FakeRepo = {
   setLatest(tag: string): void;
   /** Every `gh release delete-asset` fails, as a server error would fail it. */
   failDeletes(): void;
+  /** A branch in the repository, such as release-hold-latest/v0.4.0, that `git/matching-refs` lists. */
+  branch(name: string): void;
+  /** Every `git/matching-refs` read fails, as a server error would fail it. */
+  failRefs(): void;
   cleanup(): void;
 };
 
@@ -203,6 +219,7 @@ export function fakeRepo(latest: string): FakeRepo {
   writeFileSync(join(state, "latest"), latest);
   writeFileSync(join(state, "assets"), "");
   writeFileSync(join(state, "releases.json"), "[]");
+  writeFileSync(join(state, "refs"), "");
   const log = join(dir, "calls.log");
   writeFileSync(log, "");
   return {
@@ -213,6 +230,10 @@ export function fakeRepo(latest: string): FakeRepo {
       FAKE_STATE: state,
       GITHUB_REPOSITORY: "CopilotKit/OpenBot",
       GH_TOKEN: "fake",
+      // A fake answers the same every time, so scripts/retry.sh tries once here; its retries are
+      // held to scripts/ci-downloads.test.ts. The same holds for scripts/gh.sh.
+      RETRY_ATTEMPTS: "1",
+      GH_ATTEMPTS: "1",
     },
     calls: () => readFileSync(log, "utf8").split("\n").filter(Boolean),
     latest: () => readFileSync(join(state, "latest"), "utf8"),
@@ -248,6 +269,12 @@ export function fakeRepo(latest: string): FakeRepo {
       JSON.parse(readFileSync(join(state, "releases.json"), "utf8")),
     setLatest: (tag) => writeFileSync(join(state, "latest"), tag),
     failDeletes: () => writeFileSync(join(state, "fail-deletes"), ""),
+    branch: (name) =>
+      writeFileSync(
+        join(state, "refs"),
+        `${readFileSync(join(state, "refs"), "utf8")}refs/heads/${name}\n`,
+      ),
+    failRefs: () => writeFileSync(join(state, "fail-refs"), ""),
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };
 }

@@ -1,6 +1,6 @@
 # LangGraph in TypeScript, as a Bot. Node 22, because LangGraph JS 1.x requires it, running the
 # TypeScript sources directly (Node strips the types), so the image holds no build step.
-FROM node:22.23.5-bookworm-slim
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 
 WORKDIR /app
 
@@ -8,7 +8,7 @@ WORKDIR /app
 COPY agent-langgraph-ts/package.json agent-langgraph-ts/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
-COPY shared/listen-port.ts shared/model-providers.ts shared/model-providers.json shared/recall-earlier-results.ts shared/tool-search.ts /shared/
+COPY shared/context-overflow.ts shared/context-summary.ts shared/context-window.ts shared/learned-window.ts shared/listen-port.ts shared/model-pass.ts shared/model-providers.ts shared/model-providers.json shared/model-retry.ts shared/model-retry.json shared/plan-reminder.ts shared/reasoning-tags.ts shared/reasoning-tags.json shared/recall-earlier-results.ts shared/tool-search.ts /shared/
 COPY agent-langgraph-ts/src ./src
 
 ENV NODE_ENV=production PORT=4215

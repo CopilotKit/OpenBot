@@ -33,6 +33,7 @@ import type {
   OrganizationNotFoundResponse,
   ServerErrorResponse,
   StopHostAccessHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -101,6 +102,7 @@ export const getGetHostAccessQueryOptions = <
     | UnauthenticatedResponse
     | HostAccessOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -147,6 +149,7 @@ export type GetHostAccessQueryError =
   | UnauthenticatedResponse
   | HostAccessOwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -157,6 +160,7 @@ export function useGetHostAccess<
     | UnauthenticatedResponse
     | HostAccessOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -187,6 +191,7 @@ export function useGetHostAccess<
     | UnauthenticatedResponse
     | HostAccessOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -217,6 +222,7 @@ export function useGetHostAccess<
     | UnauthenticatedResponse
     | HostAccessOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -243,6 +249,7 @@ export function useGetHostAccess<
     | UnauthenticatedResponse
     | HostAccessOwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -336,6 +343,7 @@ export const getCreateHostAccessGrantMutationOptions = <
     | HostAccessForbiddenResponse
     | BotNotFoundResponse
     | HostAccessConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -390,6 +398,7 @@ export type CreateHostAccessGrantMutationError =
   | HostAccessForbiddenResponse
   | BotNotFoundResponse
   | HostAccessConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateHostAccessGrantMutationVariables = {
@@ -409,6 +418,7 @@ export const useCreateHostAccessGrant = <
     | HostAccessForbiddenResponse
     | BotNotFoundResponse
     | HostAccessConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -494,6 +504,7 @@ export const getDeleteHostAccessGrantMutationOptions = <
     | HostAccessOwnOnlyResponse
     | HostAccessGrantNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -549,6 +560,7 @@ export type DeleteHostAccessGrantMutationError =
   | HostAccessOwnOnlyResponse
   | HostAccessGrantNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteHostAccessGrantMutationVariables = {
@@ -568,6 +580,7 @@ export const useDeleteHostAccessGrant = <
     | HostAccessOwnOnlyResponse
     | HostAccessGrantNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -647,6 +660,7 @@ export const getStopHostAccessMutationOptions = <
     | HostAccessOwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -695,6 +709,7 @@ export type StopHostAccessMutationError =
   | HostAccessOwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StopHostAccessMutationVariables = {
@@ -713,6 +728,7 @@ export const useStopHostAccess = <
     | HostAccessOwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

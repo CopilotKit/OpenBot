@@ -52,7 +52,21 @@ While the engine has less than that, nothing downloads, and the update pulls the
 
 KEPT FOR THE UPDATE. A container engine never removes an image by itself. The back end's kubelet
 does, from 85% used, so the node's images are pinned (`local_images::download_ahead`).
+
+HOW OFTEN. Each try looks the release's images up in their registries, and may start a container
+to measure the disk, so a try comes only when it can change something (`Pacer`). Once a release is
+ready, nothing is tried for it again until the feed names another; one that is short of room or
+would not download is tried again after a wait that doubles to an hour; and the disk measured is
+kept until what the engine holds changes (`DiskMeasure`). In 1.2.7 an idle OpenBot tried every
+five minutes, ready or not, and every minute while behind, about 400 registry lookups an hour.
+
+NOT NOW. A version this person said Not now to is not downloaded in the background either, until
+the feed names a newer one or they check for updates and are told of it again
+(`app_update::Known::to_get_ready`).
 */
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use semver::Version;
 use serde::Deserialize;
@@ -441,6 +455,174 @@ pub fn get_ready(
     Outcome::Ready
 }
 
+/// The longest wait between tries at getting a release ready that did not get it ready.
+pub const RETRY_CAP: Duration = Duration::from_secs(60 * 60);
+
+/// How soon the next try at getting this app's own release ready comes while it is due and its
+/// engine does not answer yet, or is busy: it may answer at any moment of sign-in or the back
+/// end's setup. Asking whether it answers looks nothing up and starts no container.
+pub const BEHIND_TICK: Duration = Duration::from_secs(15);
+
+/// The first wait after a try at getting this app's own release ready that measured the engine
+/// short of room, or could not download.
+pub const BEHIND_RETRY: Duration = Duration::from_secs(60);
+
+/**
+When the thread that gets releases ready tries again, for one release (`target`: a version and the
+installation it is for). Every try looks the release's images up in their registries, and may
+start a container to measure the engine's disk, so a try comes only when one can change something.
+
+- READY: nothing is tried again for it. What `get_ready` put in the engine and the node stays
+  there; the update pulls anything that went missing since, as it always did. The next try is for
+  another target: the feed names another version, or OpenBot runs from another folder.
+- SKIPPED OR NOT YET (no room, or something would not download): tried again after a wait that
+  doubles from `first` up to `RETRY_CAP`, with jitter (`Backoff`), so computers that failed together
+  do not ask again together. Another target, a try that gets it ready, or somebody asking about
+  updates (`hurry`) starts again from `first`.
+- STOPPED (something the person started needed the engine): tried again `stopped` later, the wait
+  unchanged, since the try itself changed nothing.
+
+The time is given (`now`), so a test runs hours of it in no time.
+*/
+pub struct Pacer<T> {
+    target: Option<T>,
+    ready: bool,
+    due: Option<Instant>,
+    backoff: crate::backoff::Backoff,
+    stopped: Duration,
+}
+
+impl<T: PartialEq + Clone> Pacer<T> {
+    pub fn new(first: Duration, stopped: Duration) -> Self {
+        Self {
+            target: None,
+            ready: false,
+            due: None,
+            backoff: crate::backoff::Backoff::new(first, RETRY_CAP),
+            stopped,
+        }
+    }
+
+    /// Whether a try at `target` is due at `now`. A target other than the last one starts over.
+    pub fn due(&mut self, target: &T, now: Instant) -> bool {
+        if self.target.as_ref() != Some(target) {
+            self.target = Some(target.clone());
+            self.ready = false;
+            self.due = None;
+            self.backoff.reset();
+        }
+        !self.ready && self.due.is_none_or(|due| now >= due)
+    }
+
+    /// What the try at `now` came to.
+    pub fn tried(&mut self, outcome: &Outcome, now: Instant) {
+        match outcome {
+            Outcome::Ready => {
+                self.ready = true;
+                self.due = None;
+                self.backoff.reset();
+            }
+            Outcome::Stopped => self.due = Some(now + self.stopped),
+            Outcome::Skipped(_) | Outcome::NotYet(_) => {
+                self.due = Some(now + self.backoff.next_wait());
+            }
+        }
+    }
+
+    /// Somebody asked about updates: the next try comes at once, from the first step again.
+    pub fn hurry(&mut self) {
+        self.due = None;
+        self.backoff.reset();
+    }
+
+    /// How long until the next try is due. None when nothing is due.
+    pub fn wait(&self, now: Instant) -> Option<Duration> {
+        if self.ready {
+            return None;
+        }
+        self.due.map(|due| due.saturating_duration_since(now))
+    }
+}
+
+/**
+One wake of the thread for one release: a try at `target` (`try_`), when there is one and `pacer`
+says it is due. `try_` gives the try's outcome, or how soon to wake again when it could not try now.
+How soon the thread should wake again for it; None when nothing is due.
+*/
+pub fn wake<T: PartialEq + Clone>(
+    pacer: &mut Pacer<T>,
+    target: Option<T>,
+    now: Instant,
+    try_: impl FnOnce(&T) -> Result<Outcome, Duration>,
+) -> Option<Duration> {
+    let target = target?;
+    if !pacer.due(&target, now) {
+        return pacer.wait(now);
+    }
+    match try_(&target) {
+        Ok(outcome) => {
+            pacer.tried(&outcome, now);
+            pacer.wait(now)
+        }
+        Err(wait) => Some(wait),
+    }
+}
+
+/**
+The engine's disk as last measured, kept while what the engine holds stays the same. Measuring
+starts a container (`local_eval::engine_disk`), and a try that finds the disk short of room
+measured it again every time, though nothing on it had changed. What fills or frees an engine's disk
+is an image pulled or removed, or a container started or stopped (OpenBot's Start, Stop and update,
+the back end's setup), and each of those changes what it holds (`engine_contents`). An engine that
+does not say what it holds is measured every time, as before.
+*/
+#[derive(Default)]
+pub struct DiskMeasure {
+    kept: Mutex<Option<(String, Disk)>>,
+}
+
+impl DiskMeasure {
+    /// The disk of an engine that holds `contents` now: the one measured last, when it held the
+    /// same then, or one `measure` measures now.
+    pub fn of(
+        &self,
+        contents: impl FnOnce() -> Option<String>,
+        measure: impl FnOnce() -> Option<Disk>,
+    ) -> Option<Disk> {
+        let contents = contents();
+        let mut kept = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        if let (Some(now), Some((then, disk))) = (&contents, kept.as_ref()) {
+            if now == then {
+                return Some(*disk);
+            }
+        }
+        let disk = measure();
+        *kept = contents.zip(disk);
+        disk
+    }
+}
+
+/// What an engine holds, as far as its disk goes: its images and its running containers, by id.
+/// Two listings, neither of which starts a container. None when the engine does not say.
+pub fn engine_contents(address: &Address) -> Option<String> {
+    let list = |args: &[&str]| -> Option<String> {
+        let mut command = address.command();
+        command.args(args);
+        let (ok, out) = crate::local_images::run_within(command, Duration::from_secs(15), 4 << 20)?;
+        let mut ids: Vec<String> = String::from_utf8_lossy(&out)
+            .lines()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .collect();
+        ids.sort();
+        ok.then(|| ids.join("\n"))
+    };
+    let images = list(&["image", "ls", "--quiet", "--no-trunc"])?;
+    let running = list(&["ps", "--quiet", "--no-trunc"])?;
+    Some(format!("{images}\n--\n{running}"))
+}
+
 /// A wake-up for the thread that gets releases ready: the feed named one just now.
 #[derive(Default)]
 pub struct Nudge {
@@ -684,6 +866,505 @@ mod tests {
         let started = std::time::Instant::now();
         nudge.wait(std::time::Duration::from_millis(100));
         assert!(started.elapsed() >= std::time::Duration::from_millis(100));
+    }
+
+    const HOUR: Duration = Duration::from_secs(60 * 60);
+    const GB: u64 = 1_000_000_000;
+
+    /// A release and the installation it is got ready for, as the thread tells them apart.
+    type Target = (Version, std::path::PathBuf);
+
+    /**
+    The thread's loop (`get_updates_ready` in main.rs) for one release, over `span` of a fake
+    clock: woken when the release's next try is due, and at least every `app_update::TICK`, as the
+    thread is. Each wake, `target` says what to get ready then, and `try_` is the try. The times,
+    from the start, at which it tried.
+    */
+    fn run_for(
+        start: &mut Instant,
+        span: Duration,
+        pacer: &mut Pacer<Target>,
+        target: &dyn Fn() -> Option<Target>,
+        try_: &mut dyn FnMut() -> Outcome,
+    ) -> Vec<Duration> {
+        let from = *start;
+        let mut tried = Vec::new();
+        while *start < from + span {
+            let now = *start;
+            let wait = wake(pacer, target(), now, |_| {
+                tried.push(now - from);
+                Ok(try_())
+            });
+            let wait = wait
+                .unwrap_or(crate::app_update::TICK)
+                .min(crate::app_update::TICK)
+                .max(Duration::from_secs(1));
+            *start += wait;
+        }
+        tried
+    }
+
+    /**
+    An engine standing in for the one the back end's k3d node runs on, for `local_images::Node`:
+    the node is running and is the stack's, its containerd already lists every image whose name is
+    in `names`, and every manifest lookup through it (`ctr content fetch-object`, a round trip to
+    the registry) answers with `index` and leaves a `lookup-<n>` file beside it, to be counted.
+    */
+    const FAKE_NODE_ENGINE: &str = r#"
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
+    let stack = String::from_utf8(read("stack")).unwrap().trim().to_owned();
+    let out = |bytes: &[u8]| { use std::io::Write; std::io::stdout().write_all(bytes).unwrap(); };
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    match a.as_slice() {
+        ["inspect", ..] => out(format!("true {stack}\n").as_bytes()),
+        ["exec", _, rest @ ..] => match rest {
+            ["ctr", "images", "ls", "-q"] => out(&read("names")),
+            ["ctr", "images", "ls", "-q", _] => {}
+            ["ctr", "images", "label", ..] => {}
+            ["uname", "-m"] => out(b"aarch64\n"),
+            ["ctr", "content", "fetch-object", "--hosts-dir", _, _] => {
+                let claim = |n: usize| std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(format!("lookup-{n}"))).is_ok();
+                let _ = (1..).find(|n| claim(*n));
+                out(&read("index"));
+            }
+            ["sh", ..] => out(b"-----\n"),
+            _ => std::process::exit(2),
+        },
+        _ => std::process::exit(2),
+    }
+}
+"#;
+
+    /// The back end's node behind `FAKE_NODE_ENGINE`, holding every image of `release` already.
+    struct FakeNode {
+        root: std::path::PathBuf,
+        binary: std::path::PathBuf,
+        stack: String,
+        current: CliImages,
+        list: Announced,
+    }
+
+    impl FakeNode {
+        fn new(label: &str) -> Self {
+            let root = crate::test_support::temp_root(label);
+            std::fs::create_dir_all(&root).unwrap();
+            let source = root.join("engine.rs");
+            std::fs::write(&source, FAKE_NODE_ENGINE).unwrap();
+            let binary = root.join(format!("engine{}", std::env::consts::EXE_SUFFIX));
+            crate::test_support::compile_fixture(&source, &binary);
+            let index =
+                include_bytes!("../test-fixtures/local-images/app-api-0.16.0-rc.9-index.raw");
+            std::fs::write(root.join("index"), index).unwrap();
+            let stack = "local-ready".to_owned();
+            std::fs::write(root.join("stack"), &stack).unwrap();
+            // The back end the running app installs, and the five runtime images of the next
+            // release's back end, already in the node: got ready before.
+            let tagged: Vec<String> = (0..5)
+                .map(|n| format!("ghcr.io/copilotkit/intelligence/service-{n}"))
+                .collect();
+            let digest = {
+                use sha2::Digest as _;
+                format!("sha256:{:x}", sha2::Sha256::digest(index))
+            };
+            let names: String = tagged
+                .iter()
+                .map(|repository| format!("{repository}@{digest}\n"))
+                .collect();
+            std::fs::write(root.join("names"), names).unwrap();
+            let current = CliImages {
+                release: "1.0.0".into(),
+                fixed: Vec::new(),
+                tagged: tagged.clone(),
+            };
+            let list = Announced {
+                openbot: "v9.9.2".into(),
+                intelligence: "1.1.0".into(),
+                images: tagged
+                    .iter()
+                    .map(|repository| format!("{repository}:1.1.0"))
+                    .collect(),
+            };
+            Self {
+                root,
+                binary,
+                stack,
+                current,
+                list,
+            }
+        }
+
+        /// Lookups through the node so far.
+        fn lookups(&self) -> usize {
+            std::fs::read_dir(&self.root)
+                .unwrap()
+                .filter(|entry| {
+                    entry.as_ref().is_ok_and(|entry| {
+                        entry.file_name().to_string_lossy().starts_with("lookup-")
+                    })
+                })
+                .count()
+        }
+    }
+
+    impl Drop for FakeNode {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    /**
+    Once the feed's release is ready, nothing is looked up for it again, however long OpenBot runs:
+    the thread woke every five minutes and looked the back end's images up in the registry each time
+    to see that they were still there, about 400 lookups an hour. A release the feed names next is
+    got ready, once.
+    */
+    #[test]
+    fn once_ready_a_release_is_not_looked_up_again_until_the_feed_names_another() {
+        let fake = FakeNode::new("ready-once");
+        let binary = fake.binary.clone();
+        let engine = move || crate::quiet::command(&binary);
+        let node = Node::for_stack(&engine, &fake.stack);
+        // OpenBot's own images are here already; the back end's are in the node.
+        let address = Address::new(
+            crate::engine::Engine::Podman,
+            Some("openbot-test-none".into()),
+        );
+        let limits = Limits {
+            stall: Duration::from_secs(60),
+            image: Duration::from_secs(60),
+            poll: Duration::from_millis(100),
+            call: Duration::from_secs(60),
+        };
+        let get_ready_at = |version: &Version, list: &Announced| {
+            let ahead = Ahead {
+                version,
+                list,
+                engine: &address,
+                installed: &[],
+                back_end: Some((&node, &fake.current)),
+                disk: &|| None,
+                computer_free: &|| None,
+                limits,
+                keep_free: 0,
+            };
+            get_ready(&ahead, &|| false, &mut |_, _| {})
+        };
+        let root = std::path::PathBuf::from("/openbot");
+        let mut pacer = Pacer::new(crate::app_update::TICK, crate::app_update::TICK);
+        let mut now = Instant::now();
+
+        let named = std::cell::RefCell::new(v("9.9.2"));
+        let target = || Some((named.borrow().clone(), root.clone()));
+        let mut list = fake.list.clone();
+        let tried = run_for(
+            &mut now,
+            Duration::from_secs(1),
+            &mut pacer,
+            &target,
+            &mut || get_ready_at(&named.borrow(), &list),
+        );
+        assert_eq!(tried.len(), 1);
+        let one_try = fake.lookups();
+        assert!(one_try >= fake.current.tagged.len(), "{one_try}");
+
+        // Six hours of OpenBot running with the release ready.
+        let tried = run_for(&mut now, 6 * HOUR, &mut pacer, &target, &mut || {
+            get_ready_at(&named.borrow(), &list)
+        });
+        assert_eq!(tried, Vec::<Duration>::new(), "tried again while ready");
+        assert_eq!(fake.lookups(), one_try, "looked up again while ready");
+
+        // The feed names the next release: it is got ready, once.
+        *named.borrow_mut() = v("9.9.3");
+        list.openbot = "v9.9.3".into();
+        let tried = run_for(&mut now, 6 * HOUR, &mut pacer, &target, &mut || {
+            get_ready_at(&named.borrow(), &list)
+        });
+        assert_eq!(tried, vec![Duration::ZERO]);
+        assert_eq!(fake.lookups(), 2 * one_try);
+    }
+
+    /// A registry on 127.0.0.1 that answers every manifest asked for with one image of a 400 MB
+    /// layer, and counts the requests.
+    struct FakeRegistry {
+        port: u16,
+        asked: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl FakeRegistry {
+        fn start() -> Self {
+            use std::io::{Read as _, Write as _};
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (counting, ending) = (asked.clone(), done.clone());
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    if ending.load(std::sync::atomic::Ordering::SeqCst) {
+                        return;
+                    }
+                    let Ok(mut stream) = stream else { continue };
+                    let mut request = Vec::new();
+                    let mut buffer = [0u8; 4096];
+                    while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match stream.read(&mut buffer) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => request.extend_from_slice(&buffer[..n]),
+                        }
+                    }
+                    counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let body = serde_json::json!({
+                        "schemaVersion": 2,
+                        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                        "config": {"digest": format!("sha256:{}", "c".repeat(64)), "size": 1000},
+                        "layers": [{"digest": format!("sha256:{}", "d".repeat(64)), "size": 400_000_000}],
+                    })
+                    .to_string();
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/vnd.oci.image.manifest.v1+json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                }
+            });
+            Self { port, asked, done }
+        }
+
+        fn image(&self, digit: char) -> String {
+            format!(
+                "127.0.0.1:{}/copilotkit/openbot-server@sha256:{}",
+                self.port,
+                digit.to_string().repeat(64)
+            )
+        }
+
+        fn asked(&self) -> usize {
+            self.asked.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl Drop for FakeRegistry {
+        fn drop(&mut self) {
+            self.done.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = std::net::TcpStream::connect(("127.0.0.1", self.port));
+        }
+    }
+
+    /// What six hours of an installation behind the app came to, on an engine too full for its
+    /// release's download: the times it tried, registry lookups, and disk measures (each a
+    /// container started).
+    struct ShortOfRoom {
+        tried: Vec<Duration>,
+        lookups: usize,
+        measured: usize,
+        /// After the engine's images changed, as when the person removes some to make room.
+        measured_after_a_change: usize,
+        /// The times it tried in the hour after the feed named a newer release.
+        tried_after_another_release: Vec<Duration>,
+    }
+
+    fn six_hours_short_of_room() -> ShortOfRoom {
+        let registry = FakeRegistry::start();
+        // The engine does not have the release's server image: it never answers.
+        let address = Address::new(
+            crate::engine::Engine::Podman,
+            Some("openbot-test-none".into()),
+        );
+        let installed = vec![registry.image('a')];
+        let list = Announced {
+            openbot: "v9.9.2".into(),
+            intelligence: "1.0.0".into(),
+            images: vec![registry.image('b')],
+        };
+        // 15 GB free of 100: a 1.6 GB download on disk takes it under the kubelet's line.
+        let full = Disk {
+            size: 100 * GB,
+            free: 15 * GB,
+        };
+        let measures = std::cell::Cell::new(0);
+        let contents = std::cell::RefCell::new("image-1\nimage-2".to_owned());
+        let disk = DiskMeasure::default();
+        let measure = || {
+            disk.of(
+                || Some(contents.borrow().clone()),
+                || {
+                    measures.set(measures.get() + 1);
+                    Some(full)
+                },
+            )
+        };
+        let try_once = || {
+            let ahead = Ahead {
+                version: &v("9.9.2"),
+                list: &list,
+                engine: &address,
+                installed: &installed,
+                back_end: None,
+                disk: &measure,
+                computer_free: &|| None,
+                limits: Limits::standard(),
+                keep_free: 0,
+            };
+            let outcome = get_ready(&ahead, &|| false, &mut |_, _| {});
+            assert!(matches!(outcome, Outcome::Skipped(_)), "{outcome:?}");
+            outcome
+        };
+        let root = std::path::PathBuf::from("/openbot");
+        let named = std::cell::RefCell::new(v("9.9.2"));
+        let target = || Some((named.borrow().clone(), root.clone()));
+        let mut pacer = Pacer::new(BEHIND_RETRY, BEHIND_TICK);
+        let mut now = Instant::now();
+        let tried = run_for(&mut now, 6 * HOUR, &mut pacer, &target, &mut || try_once());
+        let lookups = registry.asked();
+        let measured = measures.get();
+        // The person removes an image to make room.
+        *contents.borrow_mut() = "image-1".into();
+        run_for(&mut now, 2 * HOUR, &mut pacer, &target, &mut || try_once());
+        let measured_after_a_change = measures.get();
+        *named.borrow_mut() = v("9.9.3");
+        let tried_after_another_release =
+            run_for(&mut now, HOUR, &mut pacer, &target, &mut || try_once());
+        ShortOfRoom {
+            tried,
+            lookups,
+            measured,
+            measured_after_a_change,
+            tried_after_another_release,
+        }
+    }
+
+    /**
+    A release that cannot be got ready (no room, or something would not download) is tried again
+    later each time, up to an hour apart, not every minute: 360 tries in six hours, each looking the
+    release's images up in their registry and starting a container to measure the disk. With
+    jitter, each wait is between half and all of its step, the steps doubling from a minute to the
+    hour. A newer release starts again from the first step.
+    */
+    #[test]
+    fn a_release_that_cannot_be_got_ready_is_tried_less_and_less_up_to_an_hour_apart() {
+        let six = six_hours_short_of_room();
+        // Steps of 1, 2, 4, 8, 16, 32 minutes, then the hour: 11 tries if every wait is the whole
+        // step, 17 if every one is half of it.
+        assert!(
+            (11..=17).contains(&six.tried.len()),
+            "{} tries: {:?}",
+            six.tried.len(),
+            six.tried
+        );
+        // One lookup of the release's server image per try.
+        assert_eq!(six.lookups, six.tried.len());
+        let gaps: Vec<Duration> = six.tried.windows(2).map(|t| t[1] - t[0]).collect();
+        assert!(gaps.iter().all(|gap| *gap <= RETRY_CAP), "{gaps:?}");
+        assert!(
+            gaps.last().is_some_and(|gap| *gap >= RETRY_CAP / 2),
+            "{gaps:?}"
+        );
+        assert!(gaps.windows(2).take(5).all(|g| g[1] > g[0]), "{gaps:?}");
+        // The next release is tried at once, then a minute or less later.
+        let after = &six.tried_after_another_release;
+        assert_eq!(after.first(), Some(&Duration::ZERO), "{after:?}");
+        assert!(
+            after.get(1).is_some_and(|t| *t <= BEHIND_RETRY),
+            "{after:?}"
+        );
+    }
+
+    /**
+    The engine's disk is measured with a container (`local_eval::engine_disk`). Measured once, it is
+    kept until what the engine holds changes, instead of a container every try.
+    */
+    #[test]
+    fn the_engines_disk_is_measured_again_only_when_what_it_holds_changes() {
+        let six = six_hours_short_of_room();
+        assert!(six.tried.len() > 1, "{:?}", six.tried);
+        assert_eq!(six.measured, 1, "a container per try");
+        assert_eq!(six.measured_after_a_change, 2);
+    }
+
+    /// The person said Not now to the release the feed names: six hours of OpenBot running look
+    /// nothing up for it. A newer release is got ready.
+    #[test]
+    fn a_release_closed_with_not_now_is_not_looked_up_in_the_background() {
+        let registry = FakeRegistry::start();
+        let config = crate::test_support::temp_root("ready-not-now");
+        let known = crate::app_update::Known::default();
+        known.record(&Ok(Some(v("9.9.2"))));
+        known.close(&config, &v("9.9.2")).unwrap();
+        let address = Address::new(
+            crate::engine::Engine::Podman,
+            Some("openbot-test-none".into()),
+        );
+        let installed = vec![registry.image('a')];
+        let try_once = || {
+            let version = known.newer().unwrap();
+            let list = Announced {
+                openbot: format!("v{version}"),
+                intelligence: "1.0.0".into(),
+                images: vec![registry.image('b')],
+            };
+            let ahead = Ahead {
+                version: &version,
+                list: &list,
+                engine: &address,
+                installed: &installed,
+                back_end: None,
+                disk: &|| None,
+                computer_free: &|| None,
+                limits: Limits::standard(),
+                keep_free: 0,
+            };
+            get_ready(&ahead, &|| false, &mut |_, _| {})
+        };
+        let root = std::path::PathBuf::from("/openbot");
+        let target = || {
+            known
+                .to_get_ready(Some(&config))
+                .map(|version| (version, root.clone()))
+        };
+        let mut pacer = Pacer::new(crate::app_update::TICK, crate::app_update::TICK);
+        let mut now = Instant::now();
+        let tried = run_for(&mut now, 6 * HOUR, &mut pacer, &target, &mut || try_once());
+        assert_eq!(tried, Vec::<Duration>::new());
+        assert_eq!(registry.asked(), 0);
+
+        known.record(&Ok(Some(v("9.9.3"))));
+        let tried = run_for(&mut now, HOUR, &mut pacer, &target, &mut || try_once());
+        assert_eq!(tried.first(), Some(&Duration::ZERO));
+        assert!(registry.asked() > 0);
+        let _ = std::fs::remove_dir_all(&config);
+    }
+
+    /// Somebody checking for updates gets a try at once, whatever the wait had grown to; something
+    /// the person started that stopped a try brings the next one back soon, without growing it.
+    #[test]
+    fn a_check_somebody_asks_for_tries_at_once_and_a_stopped_try_soon() {
+        let target = (v("9.9.2"), std::path::PathBuf::from("/openbot"));
+        let mut pacer = Pacer::new(BEHIND_RETRY, BEHIND_TICK);
+        let start = Instant::now();
+        let mut now = start;
+        for _ in 0..10 {
+            assert!(pacer.due(&target, now));
+            pacer.tried(&Outcome::NotYet("down".into()), now);
+            now += pacer.wait(now).unwrap();
+        }
+        pacer.tried(&Outcome::NotYet("down".into()), now);
+        assert!(pacer.wait(now).unwrap() >= RETRY_CAP / 2);
+        pacer.hurry();
+        assert!(pacer.due(&target, now));
+        pacer.tried(&Outcome::NotYet("down".into()), now);
+        assert!(pacer.wait(now).unwrap() <= BEHIND_RETRY);
+        pacer.tried(&Outcome::Stopped, now);
+        assert_eq!(pacer.wait(now), Some(BEHIND_TICK));
+        now += BEHIND_TICK;
+        assert!(pacer.due(&target, now));
+        pacer.tried(&Outcome::NotYet("down".into()), now);
+        // The stop did not count as a try that changed nothing: the next step is still the second.
+        assert!(pacer.wait(now).unwrap() <= 2 * BEHIND_RETRY);
     }
 }
 

@@ -1,14 +1,11 @@
-import {
-  IconChevronRight,
-  IconSparkles,
-  IconToggleRight,
-  IconUsersGroup,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
+import { TeamCombobox } from "@/components/teams/team-combobox";
+import { useTeamsNamed } from "@/components/teams/use-teams";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,7 +20,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
@@ -44,11 +40,11 @@ import type {
   CapabilitySetting,
   EnterpriseOverview,
 } from "@/lib/enterprise/queries";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM } from "@/lib/teams/names";
-import { teamListQueryOptions } from "@/lib/teams/queries";
+import type { TeamSummary } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
-import { ControlsSection } from "./controls-section";
+import { ControlsSection, useEnterpriseWrites } from "./controls-section";
 import { PurgeSavedLogins } from "./purge-saved-logins";
 
 /**
@@ -68,7 +64,7 @@ export function CapabilitiesSection() {
   const cloud = deployment?.hostedSignIn === true;
   return (
     <ControlsSection>
-      {({ data, setCapability, saving }) => {
+      {({ data, setCapability, savingCapability }) => {
         const overrideCount = data.capabilities.reduce(
           (count, capability) =>
             count +
@@ -87,9 +83,6 @@ export function CapabilitiesSection() {
                 return (
                   <div key={capability.capability}>
                     <Item size="sm">
-                      <ItemMedia variant="icon">
-                        <IconToggleRight />
-                      </ItemMedia>
                       <ItemContent>
                         <ItemTitle>{capability.title}</ItemTitle>
                         <ItemDescription>
@@ -107,7 +100,10 @@ export function CapabilitiesSection() {
                         <Switch
                           aria-label={capability.title}
                           checked={effective && !unavailable}
-                          disabled={saving || unavailable}
+                          disabled={
+                            savingCapability(capability.capability) ||
+                            unavailable
+                          }
                           onCheckedChange={(checked) =>
                             setCapability(capability.capability, checked)
                           }
@@ -134,9 +130,6 @@ export function CapabilitiesSection() {
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconUsersGroup />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Role and team overrides</ItemTitle>
                   <ItemDescription>
@@ -154,9 +147,6 @@ export function CapabilitiesSection() {
                 render={<Link to="/admin/permissions/describe" />}
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconSparkles />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Describe it in words</ItemTitle>
                   <ItemDescription>
@@ -209,8 +199,9 @@ const SCOPE_HINTS: Record<Scope["kind"], string> = {
 /**
  * The switches a role or a team sets over the organization's.
  *
- * A team is picked by name from the organization's teams, and its id is what a switch is saved
- * under. Two kinds of rule are listed only because they are already there, so that nothing is lost
+ * The teams with rules are listed by name; any other team is found by typing part of its name in the
+ * search under the list (the server's search, so an organization with thousands of teams is never
+ * read whole), and its id is what a switch is saved under. Two kinds of rule are listed only because they are already there, so that nothing is lost
  * and each can be removed: a directory group's, from before there were teams, and one for a team
  * that has since been deleted. Neither can be given a new permission here.
  */
@@ -224,24 +215,40 @@ function OverridesDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const setCapability = useMutation(setCapabilityMutationOptions(queryClient));
-  const teams = useQuery({ ...teamListQueryOptions(), enabled: open });
-  const known = teams.data?.teams ?? [];
+  const { savingCapability } = useEnterpriseWrites();
   const named = (level: "teams" | "groups") => [
     ...new Set(
       data.capabilities.flatMap((capability) => Object.keys(capability[level])),
     ),
   ];
+  // A team chosen from the search to set rules for, before it has any.
+  const [picked, setPicked] = useState<TeamSummary | null>(null);
+  const withRules = named("teams");
+  /*
+   * The teams listed are the ones with rules, each read on its own to name it, and the one picked:
+   * never the whole organization. Any other team is found by searching for it below.
+   */
+  const teams = useTeamsNamed([...withRules, ...(picked ? [picked.id] : [])], {
+    known: picked ? [picked] : [],
+    enabled: open,
+  });
+  const known = teams.teams ?? [];
+  const listed = [
+    ...withRules,
+    ...(picked && !withRules.includes(picked.id) ? [picked.id] : []),
+  ];
   const scopes: Scope[] = [
     { kind: "role", id: "admin", label: "Admins" },
     { kind: "role", id: "member", label: "Members" },
-    ...known.map((team) => ({
-      kind: "team" as const,
-      id: team.id,
-      label: `Team: ${team.name}`,
-    })),
+    ...listed.flatMap((id) => {
+      const team = known.find((one) => one.id === id);
+      return team
+        ? [{ kind: "team" as const, id: team.id, label: `Team: ${team.name}` }]
+        : [];
+    }),
     // Only once the teams are known: until then a team with a rule can't be told from a deleted one.
-    ...(teams.data
-      ? named("teams")
+    ...(teams.teams
+      ? withRules
           .filter((id) => !known.some((team) => team.id === id))
           .map((id) => ({ kind: "team" as const, id, label: MISSING_TEAM }))
       : []),
@@ -292,6 +299,18 @@ function OverridesDialog({
               </SelectGroup>
             </SelectContent>
           </Select>
+          {/* Any other team, found by searching: chosen, its switches are the ones shown below. */}
+          <TeamCombobox
+            className="w-full"
+            label="Choose another team"
+            onChange={(team) => {
+              if (!team) return;
+              setPicked(team);
+              setChosen(`team:${team.id}`);
+            }}
+            placeholder="Choose another team"
+            value={null}
+          />
           {teams.error ? (
             <p className="text-destructive text-sm" role="alert">
               {loadFailure(
@@ -318,6 +337,8 @@ function OverridesDialog({
                   >
                     <Label>{capability.title}</Label>
                     <Select
+                      // Its new value shows at once, and it waits for the server before another.
+                      disabled={savingCapability(capability.capability)}
                       onValueChange={(next) =>
                         setCapability.mutate({
                           scopeKind: scope.kind,

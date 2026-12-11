@@ -10,11 +10,14 @@ import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import {
+  CARD_DESCRIPTION,
   generativeUiProviderOptions,
   OMITTED_STANDARD_COMPONENTS,
   OPENBOT_UI,
   OPENBOT_UI_THEME,
 } from "@/lib/copilot/a2ui";
+import { CHART_DESCRIPTION } from "@/lib/copilot/a2ui-chart";
+import { NATIVE_UI_GUIDANCE } from "@/lib/copilot/a2ui-guidance";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -97,14 +100,14 @@ test("disabled and unresolved deployments do not send the catalog", () => {
   });
 });
 
-test("the catalog is the standard one, less the omitted components, plus Breakdown and without the gallery", () => {
+test("the catalog is the standard one, less the omitted components, plus Breakdown and the BI components, and without the gallery", () => {
   expect(OPENBOT_UI.id).toBe("openbot/ui@1");
   const expected = Object.keys(standardUI.manifestComponents).filter(
     (name) =>
       !(OMITTED_STANDARD_COMPONENTS as readonly string[]).includes(name),
   );
   expect([...OPENBOT_UI.components.keys()].sort()).toEqual(
-    [...expected, "Breakdown"].sort(),
+    [...expected, "Breakdown", "KpiCard", "FilterBar", "SourceNote"].sort(),
   );
   expect(expected).toHaveLength(65);
   // The A2UI 1.0 basic components, under their A2UI names.
@@ -137,6 +140,58 @@ test("the catalog is the standard one, less the omitted components, plus Breakdo
   // The gallery components keep their separate per-Bot tool and grant path.
   expect(OPENBOT_UI.components.has("showTable")).toBe(false);
   expect(OPENBOT_UI.components.has("askForm")).toBe(false);
+});
+
+/*
+ * ONE FRAME, NOT A FRAME INSIDE A FRAME. The conversation draws every interface inside a card of its
+ * own, and the standard Card is "only for an interactive panel", so a Bot wrapped an interactive
+ * answer in a Card: two borders, one inset in the other. Measured on the trip budget, GPT-5.6 Terra
+ * did 10 times in 10 and Claude Sonnet 5.5 5 in 5. The Card a Bot is offered now says the
+ * conversation frames the interface already, and draws exactly as the standard one does.
+ */
+test("a Card is the standard one but for its words, which say the conversation already frames an interface", () => {
+  const theirs = standardUI.manifestComponents.Card;
+  const ours = OPENBOT_UI.manifestComponents.Card;
+  if (!theirs || !ours) throw new Error("No Card in the catalog.");
+  expect({ ...ours, description: undefined }).toEqual({
+    ...theirs,
+    description: undefined,
+  });
+  expect(OPENBOT_UI.components.get("Card")?.component).toBe(
+    standardUI.components.get("Card")?.component,
+  );
+  expect(ours.description).toBe(CARD_DESCRIPTION);
+  expect(CARD_DESCRIPTION).toContain(
+    "The conversation already draws every interface inside a card of its own",
+  );
+  expect(CARD_DESCRIPTION).toContain("such as cards in a Grid");
+  // And every Bot is told the same in its context, beside the catalog.
+  expect(NATIVE_UI_GUIDANCE).toContain(
+    "The conversation already shows every interface you draw inside a card of its own, so the top level of a surface needs no Card",
+  );
+});
+
+/*
+ * OpenBot draws the Chart itself, to fix the standard one's display bugs, but a Bot asks for it in
+ * exactly the standard words: the same props, the same events, so an answer written for the
+ * standard catalog draws unchanged.
+ */
+test("a Chart takes the standard props and events, and its words add how to chart a figure", () => {
+  const theirs = standardUI.manifestComponents.Chart;
+  const ours = OPENBOT_UI.manifestComponents.Chart;
+  if (!theirs || !ours) throw new Error("No Chart in the catalog.");
+  expect({ ...ours, description: undefined }).toEqual({
+    ...theirs,
+    description: undefined,
+  });
+  expect(OPENBOT_UI.components.get("Chart")?.component).not.toBe(
+    standardUI.components.get("Chart")?.component,
+  );
+  expect(ours.description).toBe(CHART_DESCRIPTION);
+  expect(CHART_DESCRIPTION).toContain(theirs.description ?? "");
+  // And every Bot is told, beside the catalog, how the BI components make up an answer.
+  for (const name of ["KpiCard", "FilterBar", "SourceNote", "horizontal bar"])
+    expect(NATIVE_UI_GUIDANCE).toContain(name);
 });
 
 /** The trip budget a starter task asks for: three number fields and a total the Bot computes. */

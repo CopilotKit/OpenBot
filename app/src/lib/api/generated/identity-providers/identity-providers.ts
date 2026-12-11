@@ -34,6 +34,7 @@ import type {
   ServerErrorResponse,
   SignInUnavailableResponse,
   SignedInAdminOnlyResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -118,6 +119,7 @@ export const getListIdentityProvidersQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -168,6 +170,7 @@ export type ListIdentityProvidersQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -178,6 +181,7 @@ export function useListIdentityProviders<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -212,6 +216,7 @@ export function useListIdentityProviders<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -246,6 +251,7 @@ export function useListIdentityProviders<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -276,6 +282,7 @@ export function useListIdentityProviders<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -369,6 +376,7 @@ export const getCreateIdentityProviderMutationOptions = <
     | SignedInAdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdentityProviderConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -423,6 +431,7 @@ export type CreateIdentityProviderMutationError =
   | SignedInAdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdentityProviderConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignInUnavailableResponse
   | UnexpectedErrorResponse;
@@ -442,6 +451,7 @@ export const useCreateIdentityProvider = <
     | SignedInAdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdentityProviderConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignInUnavailableResponse
     | UnexpectedErrorResponse,
@@ -526,6 +536,7 @@ export const getDeleteIdentityProviderMutationOptions = <
     | IdentityProviderNotRemovableResponse
     | IdentityProviderNotFoundResponse
     | IdentityProviderRemovalConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -579,6 +590,7 @@ export type DeleteIdentityProviderMutationError =
   | IdentityProviderNotRemovableResponse
   | IdentityProviderNotFoundResponse
   | IdentityProviderRemovalConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteIdentityProviderMutationVariables = {
@@ -597,6 +609,7 @@ export const useDeleteIdentityProvider = <
     | IdentityProviderNotRemovableResponse
     | IdentityProviderNotFoundResponse
     | IdentityProviderRemovalConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

@@ -9,6 +9,7 @@ import { ClientVersionGate } from "@/components/layout/client-version-gate";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useDesktopDownloads } from "@/lib/desktop/downloads";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
 import { useServiceWorkerOpenRequests } from "@/lib/web-push/open-requests";
 import type { RouterContext } from "../router-context";
@@ -125,6 +126,8 @@ function RootComponent() {
   useUnclaimedDropGuard();
   // OpenBot Desktop opens a notice's page here, as a route change. See `lib/desktop/open-requests.ts`.
   useDesktopOpenRequests();
+  // And says where a file downloaded in OpenBot Desktop went. See `lib/desktop/downloads.ts`.
+  useDesktopDownloads();
   // And a click on a push notification, sent by the service worker. See `lib/web-push/open-requests.ts`.
   useServiceWorkerOpenRequests();
   return (

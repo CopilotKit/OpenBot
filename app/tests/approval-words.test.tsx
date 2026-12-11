@@ -98,6 +98,39 @@ function serving() {
             { path: "notes.txt" },
             { pageUrl: "", filePath: "notes.txt" },
           ),
+          // The person's own signed-in browser, through OpenBot Recorder, as the server asks it.
+          request(
+            "own-open",
+            "own-browser/open",
+            "copilotkit.ai",
+            { url: "https://admin.bot.copilotkit.ai/organizations" },
+            {
+              site: "copilotkit.ai",
+              pageUrl: "https://admin.bot.copilotkit.ai/organizations",
+            },
+          ),
+          request(
+            "own-click",
+            "own-browser/click",
+            "copilotkit.ai",
+            { tabId: 7, ref: "e4" },
+            {
+              site: "copilotkit.ai",
+              pageUrl: "https://admin.bot.copilotkit.ai/organizations",
+              element: { role: "button", name: "Invite people" },
+            },
+          ),
+          request(
+            "own-type",
+            "own-browser/type",
+            "copilotkit.ai",
+            { tabId: 7, ref: "e9", text: "sam@example.test" },
+            {
+              site: "copilotkit.ai",
+              pageUrl: "https://admin.bot.copilotkit.ai/organizations",
+              element: { role: "textbox", name: "Email address" },
+            },
+          ),
           // Named the way Gmail's page names it, not "settings get imap".
           request(
             "settings",
@@ -142,7 +175,7 @@ test("in the conversation, an app's approval names the action in words and the a
     name: "Waiting for your approval",
   });
   expect(cards.map((card) => card.querySelector("p")?.textContent)).toEqual([
-    "Get request on Requests",
+    "Get request on requests",
     "Send email on Gmail",
     "Click on example.com",
   ]);
@@ -171,12 +204,38 @@ test("a file save's card names it as its step and its Activity row do", async ()
   expect(view.container.textContent).not.toMatch(/write file|workspace/i);
 });
 
+/*
+ * A Bot asking to use the person's own signed-in browser says so, with the site and the control by
+ * the name the page gave it, so the card never reads as the Bot's own browser.
+ */
+test("a step in the person's own browser says it is their browser, the site, and the control", async () => {
+  serving();
+  const view = draw(
+    <>
+      <InlineApproval toolCallId="call-own-open" fallback={null} />
+      <InlineApproval toolCallId="call-own-click" fallback={null} />
+      <InlineApproval toolCallId="call-own-type" fallback={null} />
+    </>,
+  );
+  const cards = await view.findAllByRole("region", {
+    name: "Waiting for your approval",
+  });
+  expect(cards.map((card) => card.querySelector("p")?.textContent)).toEqual([
+    "Use your browser on copilotkit.ai",
+    "Click the button “Invite people” in your browser on copilotkit.ai",
+    "Fill in “Email address” in your browser on copilotkit.ai",
+  ]);
+  expect(view.container.textContent).not.toContain("own-browser");
+});
+
 test("on the Bot's page, the row says what the Bot wants to do, over the app's name", async () => {
   serving();
   const view = draw(<WaitingForYou agentId="assistant" />);
   const row = (await view.findByText("General Assistant wants to get request"))
     .parentElement as HTMLElement;
-  expect(row.textContent).toContain("Requests");
+  // The server the admin named "requests", as they named it.
+  expect(row.textContent).toContain("requests");
+  expect(row.textContent).not.toContain("Requests");
   expect(row.textContent).not.toContain("requests/");
   expect(
     view.getByText("General Assistant wants to send email").parentElement

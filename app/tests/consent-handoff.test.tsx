@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
@@ -11,6 +11,7 @@ import {
   appBody,
   type TodayServer,
 } from "./apps-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   confirmationResponse,
   connectionBody,
@@ -18,6 +19,7 @@ import {
   connectionsCall,
   startResponse,
 } from "./connections-api";
+import { test } from "./renderer-crash";
 
 /**
  * A sign-in through Composio is introduced by OpenBot before it leaves, and the screens on either
@@ -189,7 +191,7 @@ const browsers: Browser[] = [];
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * OPENBOT DESKTOP'S WINDOW, AS THE PAGE FINDS IT. The shell serves OpenBot from this computer
@@ -436,9 +438,7 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
       expect(text).toContain(
         "Next, Google will ask you to allow Composio to access your Google Account.",
       );
-      expect(text).toContain(
-        "You can disconnect Gmail any time in Connections.",
-      );
+      expect(text).toContain("You can disconnect Gmail any time in Apps.");
       expect(await countdown(page)).toBe(`Taking you to Google in ${SECONDS}`);
       expect(server.connects).toEqual(["composio-gmail"]);
 

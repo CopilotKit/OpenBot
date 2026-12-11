@@ -8,6 +8,31 @@
   if (window.__openbotOutsideLinks) return;
   window.__openbotOutsideLinks = true;
 
+  // A frame of this page loads only what the window keeps as a frame (`frame_sources` in
+  // outside_links.rs). One that sends itself anywhere else, such as an artifact's page setting its
+  // own `location`, is refused by the web view in place, before the window's guard is asked: on
+  // macOS and Linux the guard can't tell a frame's navigation from the window's, and handed the
+  // address to the person's browser. The frame fires `load` as if it had left, which is how the
+  // artifact viewer knows to stop the page and say so. The window's own navigation is no frame's,
+  // so a link still goes out. The policy holds for the page from when it is in the head.
+  const frames = window.__openbotFrameSources;
+  if (typeof frames === "string" && frames) {
+    const policy = document.createElement("meta");
+    policy.httpEquiv = "Content-Security-Policy";
+    policy.content = `frame-src ${frames}`;
+    const keep = () => {
+      if (!document.head) return false;
+      document.head.prepend(policy);
+      return true;
+    };
+    if (!keep()) {
+      const waiting = new MutationObserver(() => {
+        if (keep()) waiting.disconnect();
+      });
+      waiting.observe(document, { childList: true, subtree: true });
+    }
+  }
+
   const loopback = (host) =>
     host === "127.0.0.1" ||
     host === "localhost" ||
@@ -79,16 +104,66 @@
     };
   };
 
-  // A link meant for a new tab, to a site outside OpenBot.
-  document.addEventListener(
+  // The person's browser or mail app, for an address that isn't the window's to load: a `mailto:` or
+  // `tel:` link, or another address on this computer (the window's guard keeps those in the window).
+  const openOutside = (href) =>
+    window.__TAURI_INTERNALS__?.invoke("plugin:opener|open_url", { url: href });
+
+  // The platform's keys (Apple, "Right-click on Mac"; Safari's Command-click opens a new tab). On a
+  // Mac, Control-click is the secondary click: the shortcut menu and nothing else, and WKWebView
+  // still sends a click with it. Command-click, or Shift-click, asks for a new tab or window. On
+  // Windows and Linux, Control-click or Shift-click does. Option or Alt is a download in a browser.
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+
+  // A click on a link, read by those keys. Tauri's opener plugin used to read them with its own
+  // script, the Windows rule everywhere and OpenBot's own pages included, so a Control-click on a
+  // conversation's row on a Mac opened the person's browser at the relay's address
+  // (`opener_without_link_script` in main.rs). Now:
+  // - a Mac's Control-click follows nothing;
+  // - a link meant for a new tab, to a site outside OpenBot, is a navigation for the window's guard
+  //   to hand to the browser;
+  // - a `mailto:` or `tel:` link, or another address on this computer, opens outside;
+  // - OpenBot's own pages stay in this window: the click is left to the page and the window, whose
+  //   new-window handler opens nothing for them.
+  // The Mac's Control-click is caught first, before the page's own handlers or its router see it.
+  // The rest is read last, once the page has had its say: a link the app opens itself (a Bot's link
+  // to one of the person's artifacts, opened beside the conversation) is already taken.
+  const linkOf = (event) =>
+    event.button === 0 && event.target instanceof Element
+      ? event.target.closest("a[href]")
+      : null;
+  window.addEventListener(
     "click",
     (event) => {
-      if (event.defaultPrevented || !(event.target instanceof Element)) return;
-      const link = event.target.closest("a[href]");
-      if (link?.target !== "_blank" || !leaves(link.href)) return;
-      event.preventDefault();
-      go(link.href);
+      if (mac && event.ctrlKey && !event.metaKey && linkOf(event))
+        event.preventDefault();
     },
     true,
   );
+  window.addEventListener("click", (event) => {
+    if (event.defaultPrevented) return;
+    const link = linkOf(event);
+    if (!link || event.altKey) return;
+    const elsewhere =
+      link.target === "_blank" ||
+      event.shiftKey ||
+      (mac ? event.metaKey : event.ctrlKey);
+    if (!elsewhere) return;
+    let url;
+    try {
+      url = new URL(link.href, window.location.href);
+    } catch {
+      return;
+    }
+    if (url.protocol === "mailto:" || url.protocol === "tel:") {
+      event.preventDefault();
+      openOutside(url.href);
+      return;
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") return;
+    if (url.origin === window.location.origin) return;
+    event.preventDefault();
+    if (leaves(url.href)) go(url.href);
+    else openOutside(url.href);
+  });
 })();

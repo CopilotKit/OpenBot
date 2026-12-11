@@ -22,6 +22,12 @@ pub const STATE_SCHEMA_VERSION: u8 = 1;
 const STATE_FILE: &str = "telemetry-state.json";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 const FLUSH_BUDGET: Duration = Duration::from_secs(6);
+/// After the sink fails or asks for time (429, 408, 5xx, no answer), the first wait before the
+/// queue is sent again, doubling to `RETRY_CAP`.
+const RETRY_FIRST: Duration = Duration::from_secs(10);
+const RETRY_CAP: Duration = Duration::from_secs(30 * 60);
+/// The longest `Retry-After` honoured: a day. Past it the queue is tried again at the next launch.
+const RETRY_AFTER_MOST: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub type Result<T> = std::result::Result<T, TelemetryError>;
 
@@ -99,10 +105,103 @@ pub struct Telemetry {
     config: Config,
     state: Mutex<Option<PersistedState>>,
     session_last_step_viewed: Mutex<Option<Step>>,
+    /// The last setup screen shown, whether or not it started a setup session: where a setup
+    /// failure happened (`last_step_shown` says when it is cleared).
+    last_step_shown: Mutex<Option<Step>>,
     flush_lock: Mutex<()>,
     client: Client,
     /// What this launch found about the version that ran before it, for `observe_launch` once.
     launch: Mutex<Option<LaunchSeen>>,
+    /// When the queue may be sent again after the sink failed or asked for time.
+    retry: Mutex<Retry>,
+    /// The time the sink's wait is read against.
+    clock: Clock,
+}
+
+/// The time the sink's wait is read against: the system's, unless a test stopped it
+/// (`stop_clock`). Stopped, it moves only by `pass_time`, so a wait reads the same however long
+/// the test's own work takes on a busy computer.
+#[derive(Debug, Default)]
+struct Clock {
+    #[cfg(test)]
+    stopped: Mutex<Option<Instant>>,
+}
+
+impl Clock {
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(at) = *self
+            .stopped
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        {
+            return at;
+        }
+        Instant::now()
+    }
+}
+
+/// The wait before the queue is sent again: none until the sink fails or asks for time, then a
+/// backoff that the sink's own `Retry-After` can only lengthen. Ends at the next success.
+#[derive(Debug)]
+struct Retry {
+    not_before: Option<Instant>,
+    backoff: crate::backoff::Backoff,
+}
+
+impl Default for Retry {
+    fn default() -> Self {
+        Self {
+            not_before: None,
+            backoff: crate::backoff::Backoff::new(RETRY_FIRST, RETRY_CAP),
+        }
+    }
+}
+
+/// What the sink's answer to one event means for the queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    /// Taken: the event leaves the queue.
+    Sent,
+    /// Refused for what it is (a 4xx other than 408 and 429): sending it again cannot help, so it
+    /// leaves the queue unsent and the events behind it go on.
+    Refused,
+    /// The sink is down, overloaded or asked for time: the queue waits.
+    Later,
+}
+
+fn delivery(status: reqwest::StatusCode) -> Delivery {
+    if status.is_success() {
+        Delivery::Sent
+    } else if status.is_client_error()
+        && status != reqwest::StatusCode::TOO_MANY_REQUESTS
+        && status != reqwest::StatusCode::REQUEST_TIMEOUT
+    {
+        Delivery::Refused
+    } else {
+        Delivery::Later
+    }
+}
+
+/// The wait an answer's `Retry-After` asks for: whole seconds or an HTTP date, at most a day.
+fn retry_after(headers: &reqwest::header::HeaderMap, now: SystemTime) -> Option<Duration> {
+    let value = headers
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim();
+    let wait = match value.parse::<u64>() {
+        Ok(seconds) => Duration::from_secs(seconds),
+        Err(_) => {
+            let at =
+                time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc2822)
+                    .ok()?;
+            SystemTime::from(at)
+                .duration_since(now)
+                .unwrap_or(Duration::ZERO)
+        }
+    };
+    Some(wait.min(RETRY_AFTER_MOST))
 }
 
 /// The version that last ran, as this launch found it in the saved state.
@@ -127,6 +226,22 @@ impl Telemetry {
         context: Context,
         config: Config,
         env_override: EnvOverride,
+    ) -> Result<Arc<Self>> {
+        Self::open_with_setup(data_dir, context, config, env_override, false)
+    }
+
+    /**
+    `open_with_env`, knowing whether setup already ended before this launch (a connection to an
+    OpenBot that runs elsewhere is kept). A setup session the last run left open (a crash, or an
+    earlier version, which started one at every launch) is then closed without a
+    `setup_abandoned`, in the same write that opens the state, so nothing false is ever queued.
+    */
+    pub fn open_with_setup(
+        data_dir: impl AsRef<Path>,
+        context: Context,
+        config: Config,
+        env_override: EnvOverride,
+        setup_ended: bool,
     ) -> Result<Arc<Self>> {
         let state_path = state_path(data_dir.as_ref());
         if telemetry_disabled(env_override) || !config.enabled {
@@ -161,10 +276,12 @@ impl Telemetry {
 
         if !state.activated {
             if let Some(step) = state.last_step.take() {
-                state.push_bounded(
-                    Event::new(EventData::SetupAbandoned { step }, context.clone()),
-                    normalized_max_queue(config.max_queue),
-                );
+                if !setup_ended {
+                    state.push_bounded(
+                        Event::new(EventData::SetupAbandoned { step }, context.clone()),
+                        normalized_max_queue(config.max_queue),
+                    );
+                }
             }
         }
         // An update the last launch started ends here: this launch is the version it was moving to,
@@ -186,6 +303,7 @@ impl Telemetry {
             config,
             state: Mutex::new(Some(state)),
             session_last_step_viewed: Mutex::new(None),
+            last_step_shown: Mutex::new(None),
             flush_lock: Mutex::new(()),
             client: client()?,
             launch: Mutex::new(Some(LaunchSeen {
@@ -193,6 +311,8 @@ impl Telemetry {
                 legacy,
                 update_ended,
             })),
+            retry: Mutex::default(),
+            clock: Clock::default(),
         }))
     }
 
@@ -278,9 +398,12 @@ impl Telemetry {
             config,
             state: Mutex::new(None),
             session_last_step_viewed: Mutex::new(None),
+            last_step_shown: Mutex::new(None),
             flush_lock: Mutex::new(()),
             client: client()?,
             launch: Mutex::new(None),
+            retry: Mutex::default(),
+            clock: Clock::default(),
         })
     }
 
@@ -321,6 +444,14 @@ impl Telemetry {
     pub fn stop_sharing(&self) -> Result<()> {
         let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
         *guard = None;
+        // Nothing from before the opt-out names a step for what is said after it. A poisoned lock
+        // never stops the state file being deleted.
+        if let Ok(mut shown) = self.last_step_shown.lock() {
+            *shown = None;
+        }
+        if let Ok(mut viewed) = self.session_last_step_viewed.lock() {
+            *viewed = None;
+        }
         match fs::remove_file(&self.state_path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -413,6 +544,22 @@ impl Telemetry {
     }
 
     pub fn record(&self, data: EventData) -> Result<()> {
+        self.record_in_setup(data, true)
+    }
+
+    /**
+    A setup screen shown once setup has already ended on this computer, with a connection to an
+    OpenBot that runs elsewhere on record: each launch's first screen, a sign-in that ended (Sign in
+    again), or the choice of where OpenBot runs asked for again from Settings. `step_viewed` as any
+    other, but it starts no setup session, so a quit there is not `setup_abandoned`, on quit or at
+    the next launch.
+    */
+    pub fn record_step_after_setup(&self, step: Step) -> Result<()> {
+        self.record_in_setup(EventData::StepViewed { step }, false)
+    }
+
+    /// `starts_setup`: a `step_viewed` is the step a quit before activation abandons.
+    fn record_in_setup(&self, data: EventData, starts_setup: bool) -> Result<()> {
         let context = self
             .context
             .lock()
@@ -451,15 +598,29 @@ impl Telemetry {
 
         match &data {
             EventData::StepViewed { step } => {
+                *self
+                    .last_step_shown
+                    .lock()
+                    .map_err(|_| TelemetryError::Poisoned)? = Some(*step);
+                // A screen shown after setup ended, then the same screen starting a setup
+                // (defensive: no current window flow puts these two side by side): the setup
+                // starts even though the view is not said twice.
+                let starts = starts_setup && state.last_step != Some(*step);
+                if starts {
+                    state.last_step = Some(*step);
+                }
                 let mut last_step = self
                     .session_last_step_viewed
                     .lock()
                     .map_err(|_| TelemetryError::Poisoned)?;
                 if *last_step == Some(*step) {
-                    return Ok(());
+                    return if starts {
+                        write_state(&self.state_path, state)
+                    } else {
+                        Ok(())
+                    };
                 }
                 *last_step = Some(*step);
-                state.last_step = Some(*step);
             }
             EventData::Activated => {
                 if state.activated {
@@ -467,6 +628,10 @@ impl Telemetry {
                 }
                 state.activated = true;
                 state.last_step = None;
+                *self
+                    .last_step_shown
+                    .lock()
+                    .map_err(|_| TelemetryError::Poisoned)? = None;
                 *self
                     .session_last_step_viewed
                     .lock()
@@ -479,6 +644,26 @@ impl Telemetry {
                     return Ok(());
                 }
                 state.last_step = None;
+                *self
+                    .last_step_shown
+                    .lock()
+                    .map_err(|_| TelemetryError::Poisoned)? = None;
+                *self
+                    .session_last_step_viewed
+                    .lock()
+                    .map_err(|_| TelemetryError::Poisoned)? = None;
+            }
+            // A connection to an OpenBot that runs elsewhere ends setup on this computer: a quit
+            // afterwards is not `setup_abandoned`. Not `activated`, since nothing started here.
+            EventData::OpenbotConnect {
+                outcome: ConnectOutcome::Completed,
+                ..
+            } => {
+                state.last_step = None;
+                *self
+                    .last_step_shown
+                    .lock()
+                    .map_err(|_| TelemetryError::Poisoned)? = None;
                 *self
                     .session_last_step_viewed
                     .lock()
@@ -522,6 +707,18 @@ impl Telemetry {
             if started.elapsed() >= FLUSH_BUDGET {
                 return Ok(());
             }
+            // The sink failed or asked for time: nothing is sent before the wait is over, however
+            // many events are recorded meanwhile. They stay queued.
+            if let Some(not_before) = self
+                .retry
+                .lock()
+                .map_err(|_| TelemetryError::Poisoned)?
+                .not_before
+            {
+                if self.clock.now() < not_before {
+                    return Ok(());
+                }
+            }
             let (install_id, event) = {
                 let guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
                 let Some(state) = guard.as_ref() else {
@@ -545,24 +742,81 @@ impl Telemetry {
                 .header("X-CopilotKit-Telemetry-Id", &install_id)
                 .json(&event.to_sink_payload(&install_id))
                 .send();
-            match response {
-                Ok(response) if response.status().is_success() => {
-                    let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
-                    if let Some(state) = guard.as_mut() {
-                        if let Some(index) = state
-                            .queue
-                            .iter()
-                            .position(|queued| queued.event_id == event.event_id)
-                        {
-                            state.queue.remove(index);
-                            write_state(&self.state_path, state)?;
+            let outcome = match &response {
+                Ok(response) => delivery(response.status()),
+                Err(_) => Delivery::Later,
+            };
+            match outcome {
+                Delivery::Sent | Delivery::Refused => {
+                    if outcome == Delivery::Refused {
+                        if let Ok(response) = &response {
+                            log::warn!(
+                                "[telemetry] the sink refused an event ({}); dropped",
+                                response.status().as_u16()
+                            );
                         }
+                    } else {
+                        *self.retry.lock().map_err(|_| TelemetryError::Poisoned)? =
+                            Retry::default();
                     }
+                    self.forget(&event.event_id)?;
                 }
-                Ok(_) => return Ok(()),
-                Err(error) => return Err(TelemetryError::Http(error)),
+                Delivery::Later => {
+                    let asked = response
+                        .as_ref()
+                        .ok()
+                        .and_then(|response| retry_after(response.headers(), SystemTime::now()));
+                    let mut retry = self.retry.lock().map_err(|_| TelemetryError::Poisoned)?;
+                    let wait = crate::backoff::at_least(asked, retry.backoff.next_wait());
+                    retry.not_before = Some(self.clock.now() + wait);
+                    return match response {
+                        Ok(_) => Ok(()),
+                        Err(error) => Err(TelemetryError::Http(error)),
+                    };
+                }
             }
         }
+    }
+
+    /// Takes the event out of the queue, sent or refused.
+    fn forget(&self, event_id: &str) -> Result<()> {
+        let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
+        if let Some(state) = guard.as_mut() {
+            if let Some(index) = state
+                .queue
+                .iter()
+                .position(|queued| queued.event_id == event_id)
+            {
+                state.queue.remove(index);
+                write_state(&self.state_path, state)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves the end of the sink's wait `by` earlier, as if that much time had passed.
+    #[cfg(test)]
+    fn pass_time(&self, by: Duration) {
+        let mut retry = self.retry.lock().unwrap();
+        retry.not_before = retry
+            .not_before
+            .map(|at| at.checked_sub(by).unwrap_or_else(|| self.clock.now()));
+    }
+
+    /// Stops the sink's clock where it is: from now on time passes only by `pass_time`.
+    #[cfg(test)]
+    fn stop_clock(&self) {
+        *self.clock.stopped.lock().unwrap() = Some(Instant::now());
+    }
+
+    /// How long until the queue may be sent again, if it is waiting.
+    #[cfg(test)]
+    fn waiting_for(&self) -> Option<Duration> {
+        self.retry
+            .lock()
+            .unwrap()
+            .not_before
+            .map(|at| at.saturating_duration_since(self.clock.now()))
     }
 
     /// The setup step this launch is on, while setup has not yet activated.
@@ -571,6 +825,41 @@ impl Telemetry {
         Ok(guard
             .as_ref()
             .and_then(|state| (!state.activated).then_some(state.last_step).flatten()))
+    }
+
+    /**
+    Setup ended with a connection to an OpenBot that runs elsewhere, kept by the app, whether or not
+    that connection was counted (`openbot_connect` `completed`): the setup session open now closes
+    without a `setup_abandoned`, and nothing is sent for it. With none open it changes nothing, and
+    the last screen shown stays (`last_step_shown`).
+    */
+    pub fn end_setup_session(&self) -> Result<()> {
+        let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let Some(state) = guard.as_mut() else {
+            return Ok(());
+        };
+        if state.activated || state.last_step.take().is_none() {
+            return Ok(());
+        }
+        *self
+            .last_step_shown
+            .lock()
+            .map_err(|_| TelemetryError::Poisoned)? = None;
+        *self
+            .session_last_step_viewed
+            .lock()
+            .map_err(|_| TelemetryError::Poisoned)? = None;
+        write_state(&self.state_path, state)
+    }
+
+    /// The last setup screen shown, whether or not it started a setup session: where a setup
+    /// failure is said to have happened. Setup ending clears it, and a kept connection only when
+    /// it closes an open setup session (`end_setup_session`).
+    pub fn last_step_shown(&self) -> Result<Option<Step>> {
+        Ok(*self
+            .last_step_shown
+            .lock()
+            .map_err(|_| TelemetryError::Poisoned)?)
     }
 
     pub fn shutdown(&self) -> Result<()> {
@@ -1212,8 +1501,8 @@ pub enum EventData {
         to_version: AppVersion,
     },
     /// OpenBot for Business, with its booking calendar, came on screen because the person picked
-    /// it (`BusinessBooker`): on the first screen or in Move to Cloud. Said once for each each time
-    /// the setup window's page loads.
+    /// it (`BusinessBooker`): on the first screen or in Move to Cloud. Said once for each place each
+    /// time the setup window's page loads.
     BusinessOpened {
         place: BusinessPlace,
     },
@@ -1222,6 +1511,44 @@ pub enum EventData {
     BusinessBooked {
         place: BusinessPlace,
     },
+    /// The first screen's connection to an OpenBot that runs elsewhere (`useConnectToOpenBot`), on
+    /// a first setup or when a later launch shows that screen again (a sign-in that ended, or a
+    /// choice made again from Settings): `started` when the person presses Sign in or Connect, then `completed`, `failed` or
+    /// `cancelled` with how long it took. Never the address or what went wrong.
+    OpenbotConnect {
+        screen: ConnectScreen,
+        outcome: ConnectOutcome,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
+    },
+    /// What the Account step's check measured of the engine local setup runs on, against what
+    /// setup needs (`desktop_telemetry::engine_measured`): once a launch, and again only when its
+    /// CPUs or memory change. Numbers and booleans only, never the engine's name or a drive.
+    EngineMeasured {
+        resources: Resources,
+    },
+}
+
+/// Which of the first screen's ways to an OpenBot that runs elsewhere a connection was made on.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectScreen {
+    /// OpenBot Cloud's sign-in.
+    Cloud,
+    /// A company's OpenBot, by its address: the `connect_openbot` step.
+    ConnectOpenbot,
+}
+
+/// How a connection from the first screen went.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectOutcome {
+    Started,
+    /// Signed in: that OpenBot is shown in this window.
+    Completed,
+    Failed,
+    /// The person pressed Cancel while the browser was waited on.
+    Cancelled,
 }
 
 /// Where the setup window drew OpenBot for Business's booker, by the name its calendar is tagged
@@ -1259,6 +1586,8 @@ impl EventData {
             Self::UpdateRestored { .. } => "oss.desktop.update_restored",
             Self::BusinessOpened { .. } => "oss.desktop.business_opened",
             Self::BusinessBooked { .. } => "oss.desktop.business_booked",
+            Self::OpenbotConnect { .. } => "oss.desktop.openbot_connect",
+            Self::EngineMeasured { .. } => "oss.desktop.engine_measured",
         }
     }
 }
@@ -1462,6 +1791,7 @@ pub enum Provider {
     Anthropic,
     Google,
     Xai,
+    Cloudflare,
     Compatible,
     None,
 }
@@ -1839,6 +2169,13 @@ pub fn schema_json() -> serde_json::Value {
         "ask",
         "connect_openbot",
     ];
+    // `Resources`, the same in `setup_failed` and `engine_measured`.
+    let resources = serde_json::json!({
+        "cpu_short": "bool", "memory_short": "bool", "disk_short": "bool", "disk_nearly_full": "bool",
+        "cpu_needed_millis": "u64", "cpu_available_millis": "option_u64",
+        "memory_needed_mib": "u64", "memory_available_mib": "option_u64",
+        "disk_needed_mib": "u64", "disk_available_mib": "option_u64"
+    });
     serde_json::json!({
         "schema_version": STATE_SCHEMA_VERSION,
         "event_name_prefix": "oss.desktop.",
@@ -1855,7 +2192,7 @@ pub fn schema_json() -> serde_json::Value {
         "events": {
             "step_viewed": { "step": steps },
             "harness_chosen": { "harness": ["crewai", "llamaindex", "agno", "langgraph", "langgraph_ts", "google_adk", "pydantic_ai", "microsoft_agent_framework", "claude_agent_sdk", "strands", "ag2", "langroid", "mastra", "byo_url"] },
-            "model_chosen": { "provider": ["openai", "anthropic", "google", "xai", "compatible", "none"], "credential_path": ["subscription", "api_key", "oauth", "none"], "custom_base_url": "bool" },
+            "model_chosen": { "provider": ["openai", "anthropic", "google", "xai", "cloudflare", "compatible", "none"], "credential_path": ["subscription", "api_key", "oauth", "none"], "custom_base_url": "bool" },
             "engine_detected": { "engine": ["docker", "podman", "none"], "responding": "bool" },
             "engine_installed": { "engine": ["docker", "podman", "none"], "outcome": ["success", "failure"] },
             "windows_stage": { "outcome": ["ready", "wsl_absent", "wsl_no_kernel", "virtual_machine_platform_disabled", "virtualization_disabled", "nested_virtualization_unavailable", "not_administrator", "check_failed"] },
@@ -1871,12 +2208,7 @@ pub fn schema_json() -> serde_json::Value {
                 "failing_step": FAILING_STEPS,
                 "cli_reason": CLI_REASONS,
                 "cli_failure": CLI_FAILURES,
-                "resources": {
-                    "cpu_short": "bool", "memory_short": "bool", "disk_short": "bool", "disk_nearly_full": "bool",
-                    "cpu_needed_millis": "u64", "cpu_available_millis": "option_u64",
-                    "memory_needed_mib": "u64", "memory_available_mib": "option_u64",
-                    "disk_needed_mib": "u64", "disk_available_mib": "option_u64"
-                }
+                "resources": resources.clone()
             },
             "activated": {},
             "setup_abandoned": { "step": steps },
@@ -1917,7 +2249,13 @@ pub fn schema_json() -> serde_json::Value {
                 "to_version": { "pattern": APP_VERSION_PATTERN }
             },
             "business_opened": { "place": ["welcome", "move_to_cloud"] },
-            "business_booked": { "place": ["welcome", "move_to_cloud"] }
+            "business_booked": { "place": ["welcome", "move_to_cloud"] },
+            "openbot_connect": {
+                "screen": ["cloud", "connect_openbot"],
+                "outcome": ["started", "completed", "failed", "cancelled"],
+                "duration_ms": "option_u64"
+            },
+            "engine_measured": { "resources": resources }
         },
         // Sent beside the context on every event: the install id the event is sent under, which
         // the server's events carry as their own `deployment_id`.
@@ -2320,6 +2658,161 @@ mod tests {
         );
     }
 
+    /// The first screen's connection to an OpenBot elsewhere: a closed screen, a closed outcome and
+    /// how long it took, so no address, host or sentence about what went wrong can ride along.
+    #[test]
+    fn openbot_connect_carries_only_its_screen_outcome_and_time() {
+        for screen in ["cloud", "connect_openbot"] {
+            for outcome in ["started", "completed", "failed", "cancelled"] {
+                let sent = serde_json::json!({
+                    "kind": "openbot_connect",
+                    "screen": screen,
+                    "outcome": outcome
+                });
+                let event = serde_json::from_value::<EventData>(sent.clone())
+                    .expect("a connection event is refused");
+                assert_eq!(event.event_name(), "oss.desktop.openbot_connect");
+                assert_eq!(serde_json::to_value(&event).unwrap(), sent);
+            }
+        }
+        let timed = serde_json::json!({
+            "kind": "openbot_connect",
+            "screen": "cloud",
+            "outcome": "completed",
+            "duration_ms": 18_400
+        });
+        assert_eq!(
+            serde_json::to_value(serde_json::from_value::<EventData>(timed.clone()).unwrap())
+                .unwrap(),
+            timed
+        );
+        for refused in [
+            serde_json::json!({ "kind": "openbot_connect", "screen": "account_menu", "outcome": "started" }),
+            serde_json::json!({ "kind": "openbot_connect", "screen": "cloud", "outcome": "connected" }),
+            serde_json::json!({ "kind": "openbot_connect", "screen": "cloud" }),
+            serde_json::json!({
+                "kind": "openbot_connect",
+                "screen": "connect_openbot",
+                "outcome": "failed",
+                "address": "https://openbot.example.com"
+            }),
+            serde_json::json!({
+                "kind": "openbot_connect",
+                "screen": "cloud",
+                "outcome": "completed",
+                "email": "someone@example.invalid"
+            }),
+            serde_json::json!({
+                "kind": "openbot_connect",
+                "screen": "cloud",
+                "outcome": "completed",
+                "connected_at": "2026-11-30T22:00:00Z"
+            }),
+            serde_json::json!({
+                "kind": "openbot_connect",
+                "screen": "cloud",
+                "outcome": "failed",
+                "duration_ms": "18 seconds"
+            }),
+        ] {
+            assert!(serde_json::from_value::<EventData>(refused).is_err());
+        }
+        assert_eq!(
+            schema_json()["events"]["openbot_connect"],
+            serde_json::json!({
+                "screen": ["cloud", "connect_openbot"],
+                "outcome": ["started", "completed", "failed", "cancelled"],
+                "duration_ms": "option_u64"
+            })
+        );
+    }
+
+    /// The engine as measured, against what setup needs: the closed `Resources` and nothing else,
+    /// so no engine name, drive, path or hostname can ride along.
+    #[test]
+    fn engine_measured_carries_only_resources() {
+        let sent = serde_json::json!({
+            "kind": "engine_measured",
+            "resources": {
+                "cpu_short": false,
+                "memory_short": true,
+                "disk_short": false,
+                "cpu_needed_millis": 4000,
+                "cpu_available_millis": 8000,
+                "memory_needed_mib": 8192,
+                "memory_available_mib": 4096,
+                "disk_needed_mib": 40960,
+                "disk_available_mib": 120000
+            }
+        });
+        let event = serde_json::from_value::<EventData>(sent.clone()).unwrap();
+        assert_eq!(event.event_name(), "oss.desktop.engine_measured");
+        assert_eq!(serde_json::to_value(&event).unwrap(), sent);
+        for (field, value) in [
+            ("drive", serde_json::json!("C:\\Users\\someone")),
+            ("hostname", serde_json::json!("someones-macbook")),
+            ("engine", serde_json::json!("podman")),
+        ] {
+            let mut private = sent.clone();
+            private["resources"][field] = value.clone();
+            assert!(serde_json::from_value::<EventData>(private).is_err());
+            let mut beside = sent.clone();
+            beside[field] = value;
+            assert!(serde_json::from_value::<EventData>(beside).is_err());
+        }
+        let mut worded = sent.clone();
+        worded["resources"]["memory_available_mib"] = serde_json::json!("4 GB");
+        assert!(serde_json::from_value::<EventData>(worded).is_err());
+        assert!(serde_json::from_value::<EventData>(
+            serde_json::json!({ "kind": "engine_measured" })
+        )
+        .is_err());
+        // One `Resources` schema, the same in both events.
+        assert_eq!(
+            schema_json()["events"]["engine_measured"]["resources"],
+            schema_json()["events"]["setup_failed"]["resources"]
+        );
+    }
+
+    /// With usage data off, neither new event is kept or sent.
+    #[test]
+    fn opt_out_keeps_no_connection_or_engine_event() {
+        let dir = temp_dir("connect-engine-opt-out");
+        let telemetry = Telemetry::open_with_env(
+            &dir,
+            context("1.2.3", Engine::None),
+            enabled("http://127.0.0.1:9/ingest".to_string()),
+            EnvOverride::Disabled,
+        )
+        .unwrap();
+        telemetry
+            .record(EventData::OpenbotConnect {
+                screen: ConnectScreen::Cloud,
+                outcome: ConnectOutcome::Completed,
+                duration_ms: Some(1),
+            })
+            .unwrap();
+        telemetry
+            .record(EventData::EngineMeasured {
+                resources: Resources {
+                    cpu_short: false,
+                    memory_short: false,
+                    disk_short: false,
+                    disk_nearly_full: false,
+                    cpu_needed_millis: 4000,
+                    cpu_available_millis: Some(8000),
+                    memory_needed_mib: 8192,
+                    memory_available_mib: Some(16384),
+                    disk_needed_mib: 40960,
+                    disk_available_mib: None,
+                },
+            })
+            .unwrap();
+        telemetry.flush().unwrap();
+        assert!(telemetry.install_id().is_none());
+        assert!(!state_path(&dir).exists());
+    }
+
     #[test]
     fn event_schema_is_tagged_closed_and_exposes_centralized_name() {
         let event = Event::new(
@@ -2435,7 +2928,15 @@ mod tests {
         let schema = schema_json();
         assert_eq!(
             schema["events"]["model_chosen"]["provider"],
-            serde_json::json!(["openai", "anthropic", "google", "xai", "compatible", "none"])
+            serde_json::json!([
+                "openai",
+                "anthropic",
+                "google",
+                "xai",
+                "cloudflare",
+                "compatible",
+                "none"
+            ])
         );
         assert_eq!(
             schema["events"]["model_chosen"]["credential_path"],
@@ -2448,6 +2949,7 @@ mod tests {
             ("anthropic", "api_key"),
             ("google", "oauth"),
             ("xai", "oauth"),
+            ("cloudflare", "oauth"),
             ("compatible", "api_key"),
             ("compatible", "none"),
             ("none", "none"),
@@ -3114,6 +3616,487 @@ mod tests {
             .any(|event| matches!(event.data, EventData::SetupAbandoned { .. })));
     }
 
+    /// Signed in to OpenBot Cloud from the first screen, then quit: setup ended with the
+    /// connection, so the quit is not an abandonment. A go that only started still is.
+    #[test]
+    fn a_completed_connection_ends_setup_so_a_quit_is_not_abandonment() {
+        for (outcomes, abandoned) in [
+            (
+                vec![ConnectOutcome::Started, ConnectOutcome::Completed],
+                false,
+            ),
+            (vec![ConnectOutcome::Started], true),
+            (vec![ConnectOutcome::Started, ConnectOutcome::Failed], true),
+        ] {
+            let dir = temp_dir("connect-then-quit");
+            let telemetry = Telemetry::open_with_env(
+                &dir,
+                context("1.2.3", Engine::None),
+                Config::disabled_for_tests(),
+                EnvOverride::Enabled,
+            )
+            .unwrap();
+            telemetry
+                .record(EventData::StepViewed {
+                    step: Step::Welcome,
+                })
+                .unwrap();
+            for outcome in &outcomes {
+                telemetry
+                    .record(EventData::OpenbotConnect {
+                        screen: ConnectScreen::Cloud,
+                        outcome: *outcome,
+                        duration_ms: None,
+                    })
+                    .unwrap();
+            }
+            telemetry.shutdown().unwrap();
+            let state = telemetry.snapshot().unwrap();
+            assert_eq!(
+                state.queue.iter().any(|event| matches!(
+                    event.data,
+                    EventData::SetupAbandoned {
+                        step: Step::Welcome
+                    }
+                )),
+                abandoned,
+                "{outcomes:?}"
+            );
+            assert!(!state
+                .queue
+                .iter()
+                .any(|event| matches!(event.data, EventData::Activated)));
+        }
+    }
+
+    /// The first screen shown again once setup ended with a connection (`record_step_after_setup`):
+    /// a later launch's Sign in again, or the choice asked for again from Settings. It is counted
+    /// as `step_viewed`, and a quit there is not `setup_abandoned`, after a Sign in again that only
+    /// started and failed or was cancelled too, neither on quit nor at the next launch. The same
+    /// screens in a first setup still are. Never `activated`.
+    #[test]
+    fn a_step_shown_again_after_setup_is_counted_and_a_quit_there_is_not_abandonment() {
+        let connect = |outcome| EventData::OpenbotConnect {
+            screen: ConnectScreen::ConnectOpenbot,
+            outcome,
+            duration_ms: None,
+        };
+        for (after_setup, step, then, abandoned) in [
+            (true, Step::ConnectOpenbot, vec![], vec![]),
+            (
+                true,
+                Step::ConnectOpenbot,
+                vec![connect(ConnectOutcome::Started)],
+                vec![],
+            ),
+            (
+                true,
+                Step::ConnectOpenbot,
+                vec![
+                    connect(ConnectOutcome::Started),
+                    connect(ConnectOutcome::Failed),
+                ],
+                vec![],
+            ),
+            (
+                true,
+                Step::ConnectOpenbot,
+                vec![
+                    connect(ConnectOutcome::Started),
+                    connect(ConnectOutcome::Cancelled),
+                ],
+                vec![],
+            ),
+            (true, Step::Welcome, vec![], vec![]),
+            (false, Step::Welcome, vec![], vec![Step::Welcome]),
+            (
+                false,
+                Step::ConnectOpenbot,
+                vec![],
+                vec![Step::ConnectOpenbot],
+            ),
+            (
+                false,
+                Step::ConnectOpenbot,
+                vec![
+                    connect(ConnectOutcome::Started),
+                    connect(ConnectOutcome::Failed),
+                ],
+                vec![Step::ConnectOpenbot],
+            ),
+            (
+                false,
+                Step::ConnectOpenbot,
+                vec![
+                    connect(ConnectOutcome::Started),
+                    connect(ConnectOutcome::Cancelled),
+                ],
+                vec![Step::ConnectOpenbot],
+            ),
+        ] {
+            let dir = temp_dir("shown-again-then-quit");
+            let open = || {
+                Telemetry::open_with_env(
+                    &dir,
+                    context("1.2.3", Engine::None),
+                    Config::disabled_for_tests(),
+                    EnvOverride::Enabled,
+                )
+                .unwrap()
+            };
+            let telemetry = open();
+            if after_setup {
+                telemetry.record_step_after_setup(step).unwrap();
+            } else {
+                telemetry.record(EventData::StepViewed { step }).unwrap();
+            }
+            for event in &then {
+                telemetry.record(event.clone()).unwrap();
+            }
+            let case = format!("after setup {after_setup}, {step:?}, then {then:?}");
+            assert_eq!(
+                telemetry.snapshot().unwrap().queue[0].data,
+                EventData::StepViewed { step },
+                "{case}: counted"
+            );
+            telemetry.shutdown().unwrap();
+            drop(telemetry);
+            // The next launch reads what the quit left: it says nothing more.
+            let queue = open().snapshot().unwrap().queue;
+            let abandoned_at: Vec<Step> = queue
+                .iter()
+                .filter_map(|event| match event.data {
+                    EventData::SetupAbandoned { step } => Some(step),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(abandoned_at, abandoned, "{case}");
+            assert!(
+                !queue
+                    .iter()
+                    .any(|event| matches!(event.data, EventData::Activated)),
+                "{case}"
+            );
+        }
+    }
+
+    /// A screen shown after setup ended, then the same screen starting a setup on this computer:
+    /// counted once, as any view said twice in a row, and the setup it starts is still abandoned by
+    /// a quit, or by the next launch after a crash. Where a setup failure happened is the last
+    /// screen shown either way, until setup ends. With usage data off, nothing is recorded or kept.
+    #[test]
+    fn a_step_shown_after_setup_then_starting_one_is_counted_once_and_abandoned() {
+        let dir = temp_dir("shown-after-then-starting");
+        let telemetry = Telemetry::open_with_env(
+            &dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        telemetry.record_step_after_setup(Step::Welcome).unwrap();
+        assert_eq!(telemetry.last_step_shown().unwrap(), Some(Step::Welcome));
+        assert_eq!(telemetry.snapshot().unwrap().last_step, None);
+        telemetry
+            .record(EventData::StepViewed {
+                step: Step::Welcome,
+            })
+            .unwrap();
+        assert_eq!(
+            telemetry.snapshot().unwrap().last_step,
+            Some(Step::Welcome),
+            "the setup started"
+        );
+        telemetry.shutdown().unwrap();
+        let queue: Vec<EventData> = telemetry
+            .snapshot()
+            .unwrap()
+            .queue
+            .into_iter()
+            .map(|event| event.data)
+            .collect();
+        assert_eq!(
+            queue,
+            vec![
+                EventData::StepViewed {
+                    step: Step::Welcome
+                },
+                EventData::SetupAbandoned {
+                    step: Step::Welcome
+                },
+            ]
+        );
+        assert_eq!(telemetry.last_step_shown().unwrap(), None, "setup ended");
+
+        // The same two views, then a crash: the setup they started is saved, so the next launch
+        // says it abandoned.
+        let crash_dir = temp_dir("shown-after-then-starting-crash");
+        let crashed = Telemetry::open_with_env(
+            &crash_dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        crashed.record_step_after_setup(Step::Welcome).unwrap();
+        crashed
+            .record(EventData::StepViewed {
+                step: Step::Welcome,
+            })
+            .unwrap();
+        drop(crashed);
+        let next_launch = Telemetry::open_with_env(
+            &crash_dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        let queue: Vec<EventData> = next_launch
+            .snapshot()
+            .unwrap()
+            .queue
+            .into_iter()
+            .map(|event| event.data)
+            .collect();
+        assert_eq!(
+            queue,
+            vec![
+                EventData::StepViewed {
+                    step: Step::Welcome
+                },
+                EventData::SetupAbandoned {
+                    step: Step::Welcome
+                },
+            ]
+        );
+
+        let shown = Telemetry::open_with_env(
+            temp_dir("shown-after-then-connected"),
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        shown.record_step_after_setup(Step::ConnectOpenbot).unwrap();
+        assert_eq!(shown.last_step_shown().unwrap(), Some(Step::ConnectOpenbot));
+        shown
+            .record(EventData::OpenbotConnect {
+                screen: ConnectScreen::ConnectOpenbot,
+                outcome: ConnectOutcome::Completed,
+                duration_ms: None,
+            })
+            .unwrap();
+        assert_eq!(shown.last_step_shown().unwrap(), None, "setup ended");
+
+        let off_dir = temp_dir("shown-after-off");
+        let off = Telemetry::open_with_env(
+            &off_dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Disabled,
+        )
+        .unwrap();
+        off.record_step_after_setup(Step::ConnectOpenbot).unwrap();
+        off.shutdown().unwrap();
+        assert!(off.snapshot().is_err(), "nothing kept");
+        assert!(!state_path(&off_dir).exists());
+    }
+
+    /// Usage data turned off then on in the same run: no step from before names a setup failure
+    /// after it, and the first view after it is said.
+    #[test]
+    fn a_step_shown_before_an_opt_out_names_nothing_after_it() {
+        let telemetry = Telemetry::open_with_env(
+            temp_dir("shown-then-opt-out"),
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        telemetry.record_step_after_setup(Step::Welcome).unwrap();
+        telemetry.stop_sharing().unwrap();
+        telemetry.resume_sharing().unwrap();
+        assert_eq!(telemetry.last_step_shown().unwrap(), None);
+        telemetry.record_step_after_setup(Step::Welcome).unwrap();
+        assert_eq!(
+            telemetry.snapshot().unwrap().queue[0].data,
+            EventData::StepViewed {
+                step: Step::Welcome
+            }
+        );
+    }
+
+    /// Usage data turned off deletes the saved state even when a panic poisoned the locks on the
+    /// last screen shown: the opt-out never leaves the file behind.
+    #[test]
+    fn an_opt_out_deletes_the_saved_state_even_with_the_step_locks_poisoned() {
+        let dir = temp_dir("opt-out-poisoned-steps");
+        let telemetry = Telemetry::open_with_env(
+            &dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        telemetry.record_step_after_setup(Step::Welcome).unwrap();
+        assert!(state_path(&dir).exists());
+        let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _shown = telemetry.last_step_shown.lock().unwrap();
+            let _viewed = telemetry.session_last_step_viewed.lock().unwrap();
+            panic!("a panic while the step locks are held");
+        }));
+        assert!(poisoned.is_err());
+        assert!(telemetry.last_step_shown.is_poisoned());
+        assert!(telemetry.session_last_step_viewed.is_poisoned());
+        telemetry.stop_sharing().unwrap();
+        assert!(!state_path(&dir).exists(), "the opt-out deleted the state");
+    }
+
+    /// A launch that knows setup already ended (a connection kept) closes the setup session the
+    /// last run left open (a crash) without a `setup_abandoned`, in the write that opens the state:
+    /// nothing is queued for it, so nothing is pushed out of a full queue, and what was queued
+    /// before, an abandonment an earlier quit said included, stays as it was. A launch that does
+    /// not know it still says the crash's abandonment, once.
+    #[test]
+    fn a_launch_after_setup_ended_closes_the_last_runs_session_without_abandoning_it() {
+        for setup_ended in [true, false] {
+            let dir = temp_dir("open-after-setup-ended");
+            let config = Config {
+                enabled: true,
+                endpoint: None,
+                max_queue: 3,
+            };
+            let open = |setup_ended| {
+                Telemetry::open_with_setup(
+                    &dir,
+                    context("1.2.3", Engine::None),
+                    config.clone(),
+                    EnvOverride::Enabled,
+                    setup_ended,
+                )
+                .unwrap()
+            };
+            let earlier = open(false);
+            earlier
+                .record(EventData::StepViewed {
+                    step: Step::Install,
+                })
+                .unwrap();
+            earlier.shutdown().unwrap();
+            earlier
+                .record(EventData::StepViewed {
+                    step: Step::Welcome,
+                })
+                .unwrap();
+            drop(earlier);
+            let kept: Vec<EventData> = open(setup_ended)
+                .snapshot()
+                .unwrap()
+                .queue
+                .into_iter()
+                .map(|event| event.data)
+                .collect();
+            let mut expected = vec![
+                EventData::StepViewed {
+                    step: Step::Install,
+                },
+                EventData::SetupAbandoned {
+                    step: Step::Install,
+                },
+                EventData::StepViewed {
+                    step: Step::Welcome,
+                },
+            ];
+            if !setup_ended {
+                expected.remove(0);
+                expected.push(EventData::SetupAbandoned {
+                    step: Step::Welcome,
+                });
+            }
+            assert_eq!(kept, expected, "setup ended {setup_ended}");
+        }
+    }
+
+    /// A connection kept ends the setup session open now, whether or not the connection was
+    /// counted: no `setup_abandoned` on quit or at the next launch, and nothing sent for it. With
+    /// no session open, or once activated, it changes nothing, the last screen shown included.
+    #[test]
+    fn a_connection_kept_ends_the_open_setup_session_and_sends_nothing() {
+        let dir = temp_dir("connection-kept-ends-setup");
+        let telemetry = Telemetry::open_with_env(
+            &dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        telemetry
+            .record(EventData::StepViewed {
+                step: Step::ConnectOpenbot,
+            })
+            .unwrap();
+        telemetry.end_setup_session().unwrap();
+        assert_eq!(telemetry.last_step_shown().unwrap(), None);
+        telemetry.end_setup_session().unwrap();
+        telemetry.shutdown().unwrap();
+        drop(telemetry);
+        let queue: Vec<EventData> = Telemetry::open_with_env(
+            &dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .queue
+        .into_iter()
+        .map(|event| event.data)
+        .collect();
+        assert_eq!(
+            queue,
+            vec![EventData::StepViewed {
+                step: Step::ConnectOpenbot
+            }]
+        );
+
+        // Once activated, the step it keeps stays as it was.
+        let activated = Telemetry::open_with_env(
+            temp_dir("connection-kept-after-activation"),
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        activated.record(EventData::Activated).unwrap();
+        activated
+            .record(EventData::StepViewed { step: Step::Model })
+            .unwrap();
+        activated.end_setup_session().unwrap();
+        assert_eq!(activated.snapshot().unwrap().last_step, Some(Step::Model));
+        assert_eq!(activated.last_step_shown().unwrap(), Some(Step::Model));
+
+        // With no session open (a screen shown once setup ended, then an organization switch),
+        // the last screen shown stays, so a setup failure after it is placed there.
+        let after_setup = Telemetry::open_with_env(
+            temp_dir("connection-kept-with-no-session"),
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        after_setup
+            .record_step_after_setup(Step::ConnectOpenbot)
+            .unwrap();
+        after_setup.end_setup_session().unwrap();
+        assert_eq!(after_setup.snapshot().unwrap().last_step, None);
+        assert_eq!(
+            after_setup.last_step_shown().unwrap(),
+            Some(Step::ConnectOpenbot)
+        );
+    }
+
     #[test]
     fn quit_abandonment_is_not_duplicated_on_next_launch() {
         let dir = temp_dir("quit-reopen");
@@ -3757,6 +4740,235 @@ mod tests {
             let mut open = failed.clone();
             open[path] = value;
             assert!(serde_json::from_value::<EventData>(open).is_err(), "{path}");
+        }
+    }
+
+    /// A sink on a real socket that answers each request it takes with the next scripted answer
+    /// (the head of an HTTP response, without its body), then 202 once the script runs out, and
+    /// counts what it took.
+    struct ScriptedSink {
+        endpoint: String,
+        taken: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl ScriptedSink {
+        fn start(script: &[&str]) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let endpoint = format!("http://{}/ingest", listener.local_addr().unwrap());
+            let taken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let counted = Arc::clone(&taken);
+            let mut script: std::collections::VecDeque<String> =
+                script.iter().map(|answer| answer.to_string()).collect();
+            thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { return };
+                    let mut received = Vec::new();
+                    let mut buffer = [0u8; 8192];
+                    while let Ok(read) = stream.read(&mut buffer) {
+                        received.extend_from_slice(&buffer[..read]);
+                        let text = String::from_utf8_lossy(&received).into_owned();
+                        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                            let length = header(head, "content-length")
+                                .and_then(|length| length.parse::<usize>().ok())
+                                .unwrap_or(0);
+                            if body.len() >= length {
+                                break;
+                            }
+                        }
+                        if read == 0 {
+                            break;
+                        }
+                    }
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let head = script
+                        .pop_front()
+                        .unwrap_or_else(|| "HTTP/1.1 202 Accepted".to_owned());
+                    let _ = stream.write_all(
+                        format!("{head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                            .as_bytes(),
+                    );
+                }
+            });
+            Self { endpoint, taken }
+        }
+
+        fn taken(&self) -> usize {
+            self.taken.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    fn sending_to(name: &str, sink: &ScriptedSink) -> Arc<Telemetry> {
+        Telemetry::open_with_env(
+            temp_dir(name),
+            context("1.2.3", Engine::None),
+            enabled(sink.endpoint.clone()),
+            EnvOverride::Enabled,
+        )
+        .unwrap()
+    }
+
+    fn harness_chosen() -> EventData {
+        EventData::HarnessChosen {
+            harness: Harness::ByoUrl,
+        }
+    }
+
+    /// One event the sink refuses for what it is (400) was the head of the queue for good: every
+    /// later flush sent it again, and nothing behind it was ever sent.
+    #[test]
+    fn an_event_the_sink_refuses_is_dropped_and_the_queue_behind_it_goes_on() {
+        let _ports = crate::test_support::hold_ports();
+        let sink = ScriptedSink::start(&["HTTP/1.1 400 Bad Request"]);
+        let telemetry = sending_to("refused", &sink);
+        telemetry.record(EventData::Activated).unwrap();
+        telemetry.record(harness_chosen()).unwrap();
+
+        telemetry.flush().unwrap();
+        assert!(telemetry.snapshot().unwrap().queue.is_empty());
+        assert_eq!(
+            sink.taken(),
+            2,
+            "the refused event once, the one behind it once"
+        );
+
+        for _ in 0..50 {
+            telemetry.flush().unwrap();
+        }
+        assert_eq!(sink.taken(), 2, "nothing is sent again");
+        assert_eq!(telemetry.waiting_for(), None);
+    }
+
+    /// A 429 says how long to wait. Every event recorded meanwhile flushed the queue at once, so
+    /// the sink was asked again on every one.
+    ///
+    /// The clock is stopped: the hundred events are each written to disk, which took over five
+    /// seconds on a busy Windows runner and ate into the wait being measured.
+    #[test]
+    fn a_429_is_not_asked_again_before_its_retry_after_however_many_events_come() {
+        let _ports = crate::test_support::hold_ports();
+        let sink = ScriptedSink::start(&["HTTP/1.1 429 Too Many Requests\r\nRetry-After: 120"]);
+        let telemetry = sending_to("rate-limited", &sink);
+        telemetry.stop_clock();
+        telemetry.record(EventData::Activated).unwrap();
+        telemetry.flush().unwrap();
+        assert_eq!(sink.taken(), 1);
+
+        for _ in 0..100 {
+            telemetry.record(harness_chosen()).unwrap();
+            telemetry.flush().unwrap();
+        }
+        assert_eq!(sink.taken(), 1, "nothing is sent inside the wait");
+        assert!(
+            !telemetry.snapshot().unwrap().queue.is_empty(),
+            "and nothing is lost"
+        );
+        let waiting = telemetry.waiting_for().expect("the queue waits");
+        assert!(waiting > Duration::from_secs(115) && waiting <= Duration::from_secs(120));
+
+        telemetry.pass_time(Duration::from_secs(121));
+        telemetry.flush().unwrap();
+        assert!(telemetry.snapshot().unwrap().queue.is_empty());
+        assert_eq!(telemetry.waiting_for(), None, "a success ends the wait");
+    }
+
+    /// A sink that answers 503 all day, with an event recorded every minute: the queue is sent
+    /// again after longer and longer waits, up to half an hour, not once a minute.
+    #[test]
+    fn a_failing_sink_is_asked_less_and_less_often_over_a_day() {
+        let _ports = crate::test_support::hold_ports();
+        let unavailable = ["HTTP/1.1 503 Service Unavailable"; 2000];
+        let sink = ScriptedSink::start(&unavailable);
+        let telemetry = sending_to("unavailable", &sink);
+        let mut waits = Vec::new();
+        for _minute in 0..(24 * 60) {
+            telemetry.record(harness_chosen()).unwrap();
+            let before = sink.taken();
+            telemetry.flush().unwrap();
+            if sink.taken() > before {
+                waits.push(telemetry.waiting_for().unwrap());
+            }
+            telemetry.pass_time(Duration::from_secs(60));
+        }
+        assert!(
+            sink.taken() < 110,
+            "{} requests in a simulated day",
+            sink.taken()
+        );
+        assert!(waits[0] <= RETRY_FIRST);
+        assert!(waits
+            .iter()
+            .rev()
+            .take(10)
+            .all(|wait| *wait >= RETRY_CAP / 2 - Duration::from_secs(1)));
+        assert!(!telemetry.snapshot().unwrap().queue.is_empty());
+    }
+
+    /// No sink at all (nothing listening) waits the same way: a flush right after one that could
+    /// not connect does not try again.
+    #[test]
+    fn an_unreachable_sink_is_not_tried_again_at_once() {
+        let _ports = crate::test_support::hold_ports();
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/ingest", closed.local_addr().unwrap());
+        drop(closed);
+        let telemetry = Telemetry::open_with_env(
+            temp_dir("unreachable"),
+            context("1.2.3", Engine::None),
+            enabled(endpoint),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        telemetry.record(EventData::Activated).unwrap();
+        assert!(telemetry.flush().is_err());
+        assert!(telemetry.waiting_for().is_some());
+        assert!(
+            telemetry.flush().is_ok(),
+            "inside the wait, nothing is tried"
+        );
+    }
+
+    #[test]
+    fn retry_after_reads_seconds_and_http_dates_and_caps_at_a_day() {
+        use reqwest::header::{HeaderMap, HeaderValue, RETRY_AFTER};
+        let now = UNIX_EPOCH + Duration::from_secs(784_111_687); // Sun, 06 Nov 1994 08:48:07 GMT
+        let with = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(RETRY_AFTER, HeaderValue::from_str(value).unwrap());
+            retry_after(&headers, now)
+        };
+        assert_eq!(with("120"), Some(Duration::from_secs(120)));
+        assert_eq!(
+            with("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(Duration::from_secs(90))
+        );
+        assert_eq!(with("Sun, 06 Nov 1994 08:00:00 GMT"), Some(Duration::ZERO));
+        assert_eq!(with("9999999"), Some(RETRY_AFTER_MOST));
+        assert_eq!(with("soon"), None);
+        assert_eq!(retry_after(&HeaderMap::new(), now), None);
+    }
+
+    #[test]
+    fn only_a_refusal_for_what_the_event_is_drops_it() {
+        use reqwest::StatusCode;
+        for (status, expected) in [
+            (200, Delivery::Sent),
+            (202, Delivery::Sent),
+            (400, Delivery::Refused),
+            (401, Delivery::Refused),
+            (404, Delivery::Refused),
+            (413, Delivery::Refused),
+            (422, Delivery::Refused),
+            (408, Delivery::Later),
+            (429, Delivery::Later),
+            (500, Delivery::Later),
+            (502, Delivery::Later),
+            (503, Delivery::Later),
+        ] {
+            assert_eq!(
+                delivery(StatusCode::from_u16(status).unwrap()),
+                expected,
+                "{status}"
+            );
         }
     }
 }

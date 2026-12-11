@@ -42,7 +42,7 @@
     "app/tests/accept-invite.test.tsx": 262,
     "app/tests/access-requests.test.tsx": 345,
     "app/tests/account-mode-dialog.test.tsx": 88,
-    "app/tests/account-version-layout.test.tsx": 2,
+    "app/tests/account-row-layout.test.tsx": 2,
     "app/tests/activity-allowed-line.test.tsx": 9,
     "app/tests/activity-older-events.test.tsx": 299,
     "app/tests/activity-page-name.test.tsx": 41,

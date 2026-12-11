@@ -5,7 +5,9 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { APPS_PATH } from "./apps-api";
 import { APP_ACCESS_REQUESTS_PATH } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -35,6 +37,8 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** Who a member's request went to: the fixture's admins, owners first. */
+const SENT_TO = "Sent to Priya Raman and Ines Duarte.";
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
@@ -129,7 +133,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -139,7 +143,7 @@ async function style(page: Page) {
     ]),
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
+  await still(page);
 }
 
 /**
@@ -152,11 +156,18 @@ async function open(
   role: "admin" | "member",
   path: string,
   apps: "open" | "locked" = "locked",
+  /** More of the fixture's query, such as `&asked=linear`. */
+  more = "",
+  /** The window's width: a desktop app's unless a test asks for another (1440, a phone's 390). */
+  width = 1000,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
-    viewport: { width: 1000, height: 760 },
+    viewport: {
+      width,
+      height: width === 1000 ? 760 : width < 600 ? 844 : 900,
+    },
     colorScheme: theme,
     reducedMotion: "reduce",
   });
@@ -176,7 +187,9 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/connections.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}${path}?theme=${theme}&role=${role}&apps=${apps}`);
+  await page.goto(
+    `${ORIGIN}${path}?theme=${theme}&role=${role}&apps=${apps}${more}`,
+  );
   return page;
 }
 
@@ -213,8 +226,21 @@ function fits(page: Page) {
 const events = (page: Page) =>
   page.evaluate(() => (window as unknown as { __events: string[] }).__events);
 
+/**
+ * Searches Browse apps for `term`, and waits for the search to land. The directory reads the box
+ * 250ms after the last key, and lists the popular apps until then: Slack and Linear among them, so
+ * their tiles were on the page before the search was. A test that found one and pressed it raced
+ * the swap: on a loaded runner the results replaced the list after the press, and the tile pressed
+ * was off the page by the time its opacity was read. A detached element's opacity reads "", and
+ * Number("") is 0.
+ */
 async function search(page: Page, term: string) {
-  await page.getByRole("textbox", { name: "Search connections" }).fill(term);
+  if (new URL(page.url()).pathname === "/connections")
+    await page.getByTestId("account-browse").click();
+  await page.getByRole("searchbox", { name: "Search apps" }).fill(term);
+  await page
+    .getByRole("heading", { name: "Search results" })
+    .waitFor({ timeout: 15_000 });
 }
 
 describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
@@ -242,7 +268,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           expect(await slack.innerText()).toContain("Connect");
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
 
-          await slack.click();
+          await slack.getByRole("button", { name: "Connect Slack" }).click();
           await page
             .getByText("Finish signing in to Slack in the tab that opened.")
             .waitFor({ timeout: 15_000 });
@@ -276,6 +302,16 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
             "Turning this off removes it for everyone, along with every Bot's access to its tools.",
           );
           await row.getByRole("switch").click();
+          // Off asks first: on again doesn't bring back the connections and Bots' tools it ends.
+          const asked = page.getByRole("dialog");
+          await asked.waitFor({ timeout: 15_000 });
+          expect(
+            (await events(page)).filter((event) => event.startsWith("DELETE")),
+          ).toEqual([]);
+          // The dialog's own classes, which the page's stylesheet was built before.
+          await style(page);
+          await shoot(page, "admin-turn-off-asked", name);
+          await asked.getByRole("button", { name: "Turn it off" }).click();
           await page.waitForURL(`${ORIGIN}/connections`, { timeout: 15_000 });
           // The one write the switch makes (the page's own account check aside).
           expect(
@@ -291,6 +327,228 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
         }
       }, 90_000);
 
+      /*
+       * The OpenBot Cloud report of 2026-12-09: servers added by their address were on neither tab
+       * until you signed in, and turning one's switch off just after adding it deleted it. The
+       * switch is gone: a server added by its address has who it's for, and Delete, which asks.
+       */
+      test(`servers added by their address are under Your apps, with no switch on their page, in ${engine}, ${theme}`, async () => {
+        const page = await open(
+          engine,
+          theme,
+          "admin",
+          "/connections",
+          "locked",
+          "&added=address",
+        );
+        try {
+          const clay = page.getByTestId("account-clay-mcp");
+          await clay.waitFor({ timeout: 15_000 });
+          const revops = page.getByTestId("account-sample-revops-data");
+          await style(page);
+          await shoot(page, "added-your-apps", name);
+          expect(await clay.innerText()).toContain("api.clay.com");
+          expect(await clay.getByTestId("tile-not-connected").count()).toBe(1);
+          expect(await clay.innerText()).toContain("Connect");
+          expect(await revops.innerText()).toContain("On");
+          expect(await fits(page)).toEqual({ sideways: false, inside: true });
+
+          await revops.click();
+          await page
+            .getByTestId("added-server-audience")
+            .waitFor({ timeout: 15_000 });
+          expect(await page.getByRole("switch").count()).toBe(0);
+          expect(
+            await page.getByTestId("organization-app-switch").count(),
+          ).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
+      /*
+       * Sam's report (Deerfield, on 1.2.9): an app an admin added for everybody was on a member's
+       * Your apps only once they connected it. Rootly, from the directory, isn't connected here.
+       */
+      test(`an app an admin added is on a member's Your apps before they connect it, in ${engine}, ${theme}`, async () => {
+        const page = await open(engine, theme, "member", "/connections");
+        try {
+          // Notion is connected, so it is on Your apps either way: the page has drawn.
+          await page
+            .getByTestId("account-composio-notion")
+            .waitFor({ timeout: 15_000 });
+          await style(page);
+          await shoot(page, "member-your-apps", name);
+          const rootly = page.getByTestId("account-composio-rootly");
+          expect(await rootly.count()).toBe(1);
+          expect(await rootly.getByTestId("tile-not-connected").count()).toBe(
+            1,
+          );
+          expect(await rootly.innerText()).toContain("Connect");
+          expect(
+            await page
+              .getByTestId("account-composio-notion")
+              .getByTestId("tile-not-connected")
+              .count(),
+          ).toBe(0);
+          expect(await fits(page)).toEqual({ sideways: false, inside: true });
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
+      /*
+       * David's decision of 2026-12-09: Add custom MCP asks who the server is for (Just me unless an
+       * admin chooses everyone), its page says who it's for and lets the right people change it,
+       * which never deletes it, and Delete asks first, saying who loses it. At a desktop window's
+       * width and a phone's.
+       */
+      for (const width of [1440, 390])
+        test(`Add custom MCP asks who it's for, and the server's page has who it's for and Delete, at ${width}, in ${engine}, ${theme}`, async () => {
+          const at = `${name}-${width}`;
+          const page = await open(
+            engine,
+            theme,
+            "admin",
+            "/connections/new",
+            "locked",
+            "&added=address",
+            width,
+          );
+          try {
+            const justMe = page.getByRole("radio", { name: /^Just me/ });
+            // Unstyled until `style`, a radio has no size of its own to be seen by.
+            await justMe.waitFor({ state: "attached", timeout: 15_000 });
+            await style(page);
+            await shoot(page, "add-custom-mcp", at);
+            expect(await justMe.getAttribute("aria-checked")).toBe("true");
+            expect(
+              await page
+                .getByRole("radio", { name: /^Everyone in Northwind/ })
+                .getAttribute("aria-checked"),
+            ).toBe("false");
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+
+            // Added just for the admin, as nothing else was chosen, and its page says so.
+            await page.getByLabel("Name", { exact: true }).fill("Figma");
+            await page
+              .getByLabel("Server address", { exact: true })
+              .fill("https://mcp.figma.com/mcp");
+            await page
+              .getByRole("button", { name: "Add custom MCP", exact: true })
+              .click();
+            const audience = page.getByTestId("added-server-audience");
+            await audience.waitFor({ timeout: 15_000 });
+            expect(
+              await page.evaluate(
+                () => (window as unknown as { __bodies: unknown[] }).__bodies,
+              ),
+            ).toEqual([
+              {
+                from: "address",
+                title: "Figma",
+                url: "https://mcp.figma.com/mcp",
+                visibility: "private",
+              },
+            ]);
+            expect(
+              await audience
+                .getByRole("combobox", { name: "Who Figma is for" })
+                .innerText(),
+            ).toContain("Just me");
+            await style(page);
+            await shoot(page, "added-server-just-me", at);
+
+            // A server for everyone: making it just yours asks first.
+            await page.goto(
+              `${ORIGIN}/connections/sample-revops-data?theme=${theme}&role=admin&apps=locked&added=address`,
+            );
+            const choice = page
+              .getByTestId("added-server-audience")
+              .getByRole("combobox", { name: "Who Sample RevOps data is for" });
+            await choice.waitFor({ timeout: 15_000 });
+            expect(await choice.innerText()).toContain("Everyone in Northwind");
+            await style(page);
+            await shoot(page, "server-page-everyone", at);
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+            await choice.click();
+            await page.getByRole("option", { name: "Just me" }).click();
+            const asked = page.getByRole("dialog");
+            await asked
+              .getByRole("heading", {
+                name: "Make Sample RevOps data just yours?",
+              })
+              .waitFor({ timeout: 15_000 });
+            await style(page);
+            await shoot(page, "just-me-asked", at);
+            await asked.getByRole("button", { name: "Cancel" }).click();
+            await asked.waitFor({ state: "detached", timeout: 15_000 });
+
+            // Delete asks, and says everyone loses it.
+            await page
+              .getByTestId("added-server-delete")
+              .getByRole("button", { name: "Delete" })
+              .click();
+            const deleting = page.getByRole("dialog");
+            await deleting
+              .getByRole("heading", {
+                name: "Delete Sample RevOps data for everyone?",
+              })
+              .waitFor({ timeout: 15_000 });
+            expect(
+              await deleting.getByTestId("added-server-delete-who").innerText(),
+            ).toContain("everyone in Northwind");
+            await style(page);
+            await shoot(page, "delete-asked", at);
+            await deleting.getByRole("button", { name: "Cancel" }).click();
+            await deleting.waitFor({ state: "detached", timeout: 15_000 });
+            // Nothing was changed or deleted by looking.
+            expect(
+              (await events(page)).filter(
+                (event) =>
+                  event.startsWith("DELETE") || event.startsWith("PATCH"),
+              ),
+            ).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+      for (const width of [1440, 390])
+        test(`a member's Add custom MCP says it's just for them, with no choice, at ${width}, in ${engine}, ${theme}`, async () => {
+          const page = await open(
+            engine,
+            theme,
+            "member",
+            "/connections/new",
+            "open",
+            "",
+            width,
+          );
+          try {
+            const line = page.getByTestId("add-server-just-you");
+            await line.waitFor({ timeout: 15_000 });
+            expect(await page.getByRole("radio").count()).toBe(0);
+            await style(page);
+            await shoot(page, "member-add-custom-mcp", `${name}-${width}`);
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
       test(`apps open, a member finds an app nobody added and adds and connects it in one press, in ${engine}, ${theme}`, async () => {
         const page = await open(
           engine,
@@ -303,7 +561,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           const browse = page.getByTestId("account-browse");
           await browse.waitFor({ timeout: 15_000 });
           await page
-            .getByRole("button", { name: "Add custom MCP" })
+            .getByRole("button", { name: "Add custom MCP", exact: true })
             .waitFor({ timeout: 15_000 });
           expect(await browse.innerText()).not.toContain("admin");
           await style(page);
@@ -316,7 +574,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await style(page);
           await shoot(page, "member-open-search", name);
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
-          await slack.click();
+          await slack.getByRole("button", { name: "Connect Slack" }).click();
           await page
             .getByText("Finish signing in to Slack in the tab that opened.")
             .waitFor({ timeout: 15_000 });
@@ -332,17 +590,94 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
         }
       }, 90_000);
 
+      test(`apps locked down, an app a member asked for names the admins it went to, on its tile and in Browse apps, in ${engine}, ${theme}`, async () => {
+        const page = await open(
+          engine,
+          theme,
+          "member",
+          "/connections",
+          "locked",
+          "&asked=linear",
+        );
+        try {
+          await page.getByTestId("account-browse").waitFor({ timeout: 15_000 });
+          await search(page, "linear");
+          const tile = page.getByTestId("directory-linear");
+          await tile
+            .getByText(SENT_TO, { exact: true })
+            .waitFor({ timeout: 15_000 });
+          expect(await tile.innerText()).toContain("Requested");
+          await shoot(page, "member-requested-named", name);
+          expect(await fits(page)).toEqual({ sideways: false, inside: true });
+
+          await page.goto(
+            `${ORIGIN}/connections/browse/composio?theme=${theme}&role=member&apps=locked&asked=linear`,
+          );
+          await search(page, "linear");
+          const row = page.getByTestId("directory-linear");
+          await row
+            .getByText(SENT_TO, { exact: true })
+            .waitFor({ timeout: 15_000 });
+          expect(await row.innerText()).toContain("Requested");
+          await shoot(page, "member-browse-requested-named", name);
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth > innerWidth,
+            ),
+          ).toBe(false);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
+      test(`apps open, an app a member asked for alone is offered to connect, not Requested, in ${engine}, ${theme}`, async () => {
+        const page = await open(
+          engine,
+          theme,
+          "member",
+          "/connections",
+          "open",
+          "&asked=linear",
+        );
+        try {
+          await page.getByTestId("account-browse").waitFor({ timeout: 15_000 });
+          await search(page, "linear");
+          const tile = page.getByTestId("directory-linear");
+          await tile.waitFor({ timeout: 15_000 });
+          expect(await tile.innerText()).toContain("Connect");
+          expect(await tile.innerText()).not.toContain("Requested");
+
+          await page.goto(
+            `${ORIGIN}/connections/browse/composio?theme=${theme}&role=member&apps=open&asked=linear`,
+          );
+          await search(page, "linear");
+          await page
+            .getByTestId("directory-linear")
+            .getByRole("button", { name: "Connect Linear" })
+            .waitFor({ timeout: 15_000 });
+          expect(
+            await page
+              .getByTestId("directory-linear")
+              .getByText("Requested")
+              .count(),
+          ).toBe(0);
+          await shoot(page, "member-open-browse-asked", name);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
       test(`apps locked down, a member finds an app and asks an admin for it in one press, and gets no switch, in ${engine}, ${theme}`, async () => {
         const page = await open(engine, theme, "member", "/connections");
         try {
           const browse = page.getByTestId("account-browse");
           await browse.waitFor({ timeout: 15_000 });
-          expect(await browse.innerText()).toContain("ask an admin");
+          expect(await browse.innerText()).toContain("Browse apps");
           await search(page, "linear");
           const linear = page.getByTestId("directory-linear");
           await linear.waitFor({ timeout: 15_000 });
           expect(await linear.innerText()).toContain("Request");
-          await linear.click();
+          await linear.getByRole("button", { name: "Request Linear" }).click();
           await page
             .getByTestId("directory-linear")
             .getByText("Requested")

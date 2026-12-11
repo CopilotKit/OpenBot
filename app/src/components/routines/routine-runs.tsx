@@ -1,9 +1,17 @@
 import { Link } from "@tanstack/react-router";
+import { Button } from "@/components/ui/button";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
-import type { RoutineRecord, RoutineRunRecord } from "@/lib/routines/queries";
+import {
+  conversationOpens,
+  type RoutineRecord,
+  type RoutineRunRecord,
+} from "@/lib/routines/queries";
+import { runSourceLabel } from "@/lib/routines/run-source";
+import { type RunTone, runStatusWords } from "@/lib/routines/words";
+import { STOPPED_STATUS } from "@/lib/run-stop";
 import { cn } from "@/lib/utils";
 import { useRoutineRuns } from "./use-routine-runs";
-import { failureSaid } from "@/lib/load-failure";
 
 /*
  * What a routine has done, where a person sees a routine: its own row on the Routines list, and each
@@ -34,7 +42,7 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   }
   if (lastRun.status === null) {
     return {
-      text: "Running…",
+      text: "Running now",
       className: "text-muted-foreground",
       dot: "animate-pulse bg-muted-foreground",
     };
@@ -50,6 +58,14 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   if (lastRun.status === "skipped") {
     return {
       text: `Skipped ${when}`,
+      className: "text-warning",
+      dot: "bg-warning",
+    };
+  }
+  // OpenBot stopped it before its Bot finished: not a success, and not a failure either.
+  if (lastRun.status === STOPPED_STATUS) {
+    return {
+      text: `Stopped ${when}`,
       className: "text-warning",
       dot: "bg-warning",
     };
@@ -109,34 +125,26 @@ export function LastRunChip({
   );
 }
 
-const RUN_STATUS: Record<
-  RoutineRunRecord["status"],
-  { text: string; dot: string; className: string }
-> = {
-  running: {
-    text: "Running",
-    dot: "animate-pulse bg-muted-foreground",
-    className: "",
-  },
-  succeeded: { text: "Succeeded", dot: "bg-success", className: "" },
-  failed: {
-    text: "Failed",
-    dot: "bg-destructive",
-    className: "text-destructive",
-  },
-  skipped: {
-    text: "Skipped",
-    dot: "bg-warning",
-    className: "text-warning",
-  },
-  waiting: { text: "Waiting for you", dot: "bg-sky-500", className: "" },
+/** A run's dot and words, by what its status means (`runStatusWords`). */
+const RUN_TONE: Record<RunTone, { dot: string; className: string }> = {
+  queued: { dot: "bg-muted-foreground/40", className: "" },
+  running: { dot: "animate-pulse bg-muted-foreground", className: "" },
+  success: { dot: "bg-success", className: "" },
+  failure: { dot: "bg-destructive", className: "text-destructive" },
+  attention: { dot: "bg-warning", className: "text-warning" },
+  waiting: { dot: "bg-warning", className: "" },
 };
 
-/** How a run's status reads on its row. Nothing for one a newer server sends that this app doesn't know. */
-export function runStatusOf(status: string) {
-  const known: Partial<Record<string, (typeof RUN_STATUS)["running"]>> =
-    RUN_STATUS;
-  return known[status] ?? null;
+/**
+ * How a run's status reads on its row: a stopped one says why, never Succeeded. Nothing for one a
+ * newer server sends that this app doesn't know.
+ */
+export function runStatusOf(
+  status: string,
+  stopReason?: RoutineRunRecord["stopReason"],
+) {
+  const said = runStatusWords(status, stopReason);
+  return said ? { text: said.text, ...RUN_TONE[said.tone] } : null;
 }
 
 /** Every firing of one routine, newest first, each linking to the thread it ran in. */
@@ -155,10 +163,11 @@ export function RoutineRuns({ routine }: { routine: RoutineRecord }) {
   return (
     <ul className="flex w-full flex-col gap-1.5">
       {runs.data.map((run) => {
-        const status = runStatusOf(run.status);
+        const status = runStatusOf(run.status, run.stopReason);
         return (
           <li
             className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs"
+            data-run-status={run.status}
             key={run.id}
           >
             {status ? (
@@ -173,14 +182,9 @@ export function RoutineRuns({ routine }: { routine: RoutineRecord }) {
               </span>
             ) : null}
             <span className="text-muted-foreground">
-              {run.source === "run_now"
-                ? "Run now"
-                : run.source === "trigger"
-                  ? "Triggered"
-                  : "Scheduled"}{" "}
-              · {relativeTime(run.startedAt)}
+              {runSourceLabel(run.source)} · {relativeTime(run.startedAt)}
             </span>
-            {routine.conversation.gone ? null : (
+            {conversationOpens(routine) ? (
               <Link
                 className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
                 params={{ channelId: routine.conversation.id }}
@@ -188,7 +192,7 @@ export function RoutineRuns({ routine }: { routine: RoutineRecord }) {
               >
                 Open conversation
               </Link>
-            )}
+            ) : null}
             {run.error ? (
               <span className="basis-full text-muted-foreground">
                 {run.error}
@@ -197,6 +201,45 @@ export function RoutineRuns({ routine }: { routine: RoutineRecord }) {
           </li>
         );
       })}
+      {runs.hasNextPage ? (
+        <li>
+          <MoreRuns runs={runs} />
+        </li>
+      ) : null}
     </ul>
+  );
+}
+
+/**
+ * Show more, under a run history that has older runs than it shows: the next page, read when asked
+ * for. A history only grows, so it is never read to its end by itself. Nothing when every run is
+ * shown.
+ */
+export function MoreRuns({
+  runs,
+}: {
+  runs: Pick<
+    ReturnType<typeof useRoutineRuns>,
+    "hasNextPage" | "isFetchingNextPage" | "isFetchNextPageError" | "error"
+  > & { fetchNextPage: () => unknown };
+}) {
+  if (!runs.hasNextPage) return null;
+  return (
+    <div className="mt-3 flex flex-col items-start gap-2">
+      {runs.isFetchNextPageError ? (
+        <p className="text-destructive text-sm" role="alert">
+          {loadFailure(runs.error, "Couldn't load more runs. Try again.")}
+        </p>
+      ) : null}
+      <Button
+        disabled={runs.isFetchingNextPage}
+        onClick={() => void runs.fetchNextPage()}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        Show more
+      </Button>
+    </div>
   );
 }

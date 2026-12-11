@@ -1,6 +1,12 @@
-import { IconDeviceMobile, IconDevices, IconSend } from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { formatDateTime } from "@openbot/shared/time-text";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import { Fragment } from "react";
+import { IconDevices, IconSend } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -12,7 +18,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -21,6 +26,7 @@ import {
   type Delivery,
   deliveriesQueryOptions,
   devicesQueryOptions,
+  removePushDeviceKey,
   removePushDeviceMutationOptions,
 } from "@/lib/delivery";
 import { failureSaid, isHeld } from "@/lib/load-failure";
@@ -86,7 +92,7 @@ export function deliveryLine(
   return [
     CHANNEL[delivery.transport],
     STATE[delivery.state],
-    new Date(delivery.createdAt).toLocaleString(),
+    formatDateTime(delivery.createdAt),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -96,6 +102,11 @@ export function deliveryLine(
 export function NativeDevices() {
   const devices = useQuery(devicesQueryOptions());
   const remove = useMutation(removePushDeviceMutationOptions(queryClient));
+  // The phones being removed: each row waits on its own removal alone.
+  const removing = useMutationState({
+    filters: { mutationKey: removePushDeviceKey, status: "pending" },
+    select: (write) => write.state.variables as string,
+  });
   const saidAbove = useHoldSaidAbove() && isHeld(devices.error);
   const error = (saidAbove ? null : devices.error) ?? remove.error;
   return (
@@ -118,20 +129,17 @@ export function NativeDevices() {
             <Fragment key={device.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconDeviceMobile />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{PLATFORM[device.platform]}</ItemTitle>
                 </ItemContent>
                 <ItemActions>
                   <Button
-                    disabled={remove.isPending}
+                    disabled={removing.includes(device.id)}
                     onClick={() => remove.mutate(device.id)}
                     size="sm"
                     variant="outline"
                   >
-                    Remove
+                    {removing.includes(device.id) ? "Removing…" : "Remove"}
                   </Button>
                 </ItemActions>
               </Item>
@@ -143,13 +151,16 @@ export function NativeDevices() {
   );
 }
 
-/** What was sent to the person outside the web app, most recent first, with any failure. */
+/**
+ * What was sent to the person outside the web app, most recent first, with any failure: the newest
+ * page, and older ones on Show more, so every delivery can be read back however long ago it went.
+ */
 export function RecentDeliveries() {
-  const deliveries = useQuery(deliveriesQueryOptions());
+  const deliveries = useInfiniteQuery(deliveriesQueryOptions());
   const saidAbove = useHoldSaidAbove() && isHeld(deliveries.error);
   return (
     <PageSection title="Recent deliveries">
-      {deliveries.error && !saidAbove ? (
+      {deliveries.error && !saidAbove && !deliveries.isFetchNextPageError ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(deliveries.error)}
         </p>
@@ -165,9 +176,6 @@ export function RecentDeliveries() {
             <Fragment key={delivery.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconSend />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{KIND[delivery.kind]}</ItemTitle>
                   <ItemDescription>{deliveryLine(delivery)}</ItemDescription>
@@ -182,6 +190,24 @@ export function RecentDeliveries() {
           ))}
         </PageRows>
       )}
+      {deliveries.hasNextPage ? (
+        <div className="mt-3 flex flex-col items-start gap-2">
+          {deliveries.isFetchNextPageError ? (
+            <p className="text-destructive text-sm" role="alert">
+              {failureSaid(deliveries.error)}
+            </p>
+          ) : null}
+          <Button
+            disabled={deliveries.isFetchingNextPage}
+            onClick={() => void deliveries.fetchNextPage()}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Show more
+          </Button>
+        </div>
+      ) : null}
     </PageSection>
   );
 }

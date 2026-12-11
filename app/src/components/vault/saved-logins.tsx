@@ -1,10 +1,11 @@
+import { formatDate } from "@openbot/shared/time-text";
+import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import {
   IconDeviceDesktopOff,
   IconKey,
   IconLockOff,
   IconTrash,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+} from "@/components/icons";
 import { PageEmpty, PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,13 +13,15 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { useNoBotComputers } from "@/lib/deployment/queries";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
-import { deleteSavedLoginMutationOptions } from "@/lib/passwords/mutations";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
+import {
+  deleteSavedLoginMutationKey,
+  deleteSavedLoginMutationOptions,
+} from "@/lib/passwords/mutations";
 import { savedLoginsQueryOptions } from "@/lib/passwords/queries";
 import { queryClient } from "@/query-client";
 
@@ -32,6 +35,14 @@ export function SavedLogins() {
   const logins = useQuery(savedLoginsQueryOptions());
   const noComputers = useNoBotComputers();
   const remove = useMutation(deleteSavedLoginMutationOptions(queryClient));
+  /*
+   * The logins whose delete is out, each on its own row: one row's delete used to switch every
+   * row's off until it was done.
+   */
+  const deleting = useMutationState({
+    filters: { mutationKey: deleteSavedLoginMutationKey, status: "pending" },
+    select: (write) => write.state.variables as string | undefined,
+  });
   return (
     <>
       {logins.isPending ? null : logins.error ? (
@@ -73,9 +84,6 @@ export function SavedLogins() {
           {logins.data.passwordManager ? null : (
             <>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconLockOff />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Saved logins are off</ItemTitle>
                   <ItemDescription>
@@ -91,15 +99,14 @@ export function SavedLogins() {
             <div key={login.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconKey />
-                </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>{login.origin}</ItemTitle>
+                  <ItemTitle className="line-clamp-none [overflow-wrap:anywhere]">
+                    {login.origin}
+                  </ItemTitle>
                   <ItemDescription>
                     {login.username}
                     {login.lastUsedAt
-                      ? ` · last used ${new Date(login.lastUsedAt).toLocaleDateString()}`
+                      ? ` · last used ${formatDate(login.lastUsedAt)}`
                       : " · never used"}
                   </ItemDescription>
                 </ItemContent>
@@ -108,7 +115,7 @@ export function SavedLogins() {
                     aria-label={`Delete login for ${login.origin}`}
                     size="sm"
                     variant="ghost"
-                    disabled={remove.isPending}
+                    disabled={deleting.includes(login.id)}
                     onClick={() => remove.mutate(login.id)}
                   >
                     <IconTrash />

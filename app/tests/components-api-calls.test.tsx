@@ -145,9 +145,10 @@ test("the components gallery shows every page of the list", async () => {
   );
   expect(await view.findByText("Table")).toBeTruthy();
   expect(view.getByText("Bar chart")).toBeTruthy();
+  // Without source or draft, which the gallery never draws.
   expect(sent.map(({ path }) => path)).toEqual([
-    `${COMPONENTS_PATH}?limit=100`,
-    `${COMPONENTS_PATH}?limit=100&cursor=next`,
+    `${COMPONENTS_PATH}?limit=100&view=summary`,
+    `${COMPONENTS_PATH}?limit=100&view=summary&cursor=next`,
   ]);
 });
 

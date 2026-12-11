@@ -1,13 +1,10 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type {
-  Browser,
-  BrowserType,
-  Page,
-  WebSocketRoute,
-} from "playwright-core";
+import type { Browser, Page, WebSocketRoute } from "playwright-core";
 import { compile } from "tailwindcss";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -26,7 +23,7 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/roster-working.test.tsx
  *
- * Chromium always, WebKit too when `OPENBOT_APP_ENGINES` names it; light and dark. With
+ * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit or both, light and dark. With
  * OPENBOT_APP_SHOTS=<dir> it saves each moment as roster-working-<engine>-<theme>-<screen>-<moment>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -168,15 +165,16 @@ beforeAll(async () => {
     readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`]+/),
   );
   css = await stylesheet([...new Set(sources)].sort());
-  const { chromium, webkit } = await import("playwright-core");
-  engines.push(["chromium", await chromium.launch({ channel: "chromium" })]);
-  if ((process.env.OPENBOT_APP_ENGINES ?? "").includes("webkit"))
-    engines.push(["webkit", await (webkit as BrowserType).launch()]);
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    engines,
+  );
 });
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** What the server holds while a test runs, and how many times the list has been read. */
 type Server = {
@@ -266,14 +264,19 @@ async function open(
   });
   const search = new URLSearchParams({ screen, theme });
   await page.goto(`${ORIGIN}/?${search}`);
+  // Every Bot starts closed in the Bots panel: open this one, as a person would, for its list.
+  if (screen === "bots")
+    await page
+      .locator('[data-slot="bot-row"] button', {
+        hasText: "Personal Assistant",
+      })
+      .first()
+      .click();
   await page.getByText(FOLLOW_UPS).first().waitFor();
   await page.evaluate(() => document.fonts.ready);
-  const opened = await Promise.race([
-    server.socket.then(() => true),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000)),
-  ]);
-  if (!opened)
-    throw new Error("The app never opened its conversations socket.");
+  // The app opens its conversations socket: settled only by the socket opening, so an app that
+  // never opens it meets the test's own timeout. No timer of ours races it.
+  await server.socket;
   return { page, server };
 }
 

@@ -21,6 +21,7 @@ import {
   type ResponsibilityRecord,
   triggersQueryOptions,
 } from "@/lib/responsibilities";
+import { describeEvent } from "@/lib/routines/events";
 import type { RoutineRecord } from "@/lib/routines/queries";
 import { queryClient } from "@/query-client";
 import {
@@ -202,19 +203,19 @@ test("a goal whose only schedule is off says the schedule is off", async () => {
   expect(await header(view)).toBe("Active · Schedule off");
 });
 
-test("the Active row says schedules start it when the goal has them", async () => {
+test("the On row says schedules start it when the goal has them", async () => {
   const view = open([routine()]);
   await triggersLoaded();
   await view.findByText("Its schedules, events and triggers start it.");
 });
 
-test("the Active row says events and triggers start it when the goal has no schedules", async () => {
+test("the On row says events and triggers start it when the goal has no schedules", async () => {
   const view = open([]);
   await triggersLoaded();
   await view.findByText("Its events and triggers start it.");
 });
 
-test("the Active row leaves schedules out when the only schedule is off", async () => {
+test("the On row leaves schedules out when the only schedule is off", async () => {
   const view = open([routine({ enabled: false })]);
   expect(await header(view)).toBe("Active · Schedule off");
   await view.findByText("Its events and triggers start it.");
@@ -224,6 +225,7 @@ test("the Active row leaves schedules out when the only schedule is off", async 
 test("a paused goal's schedule rows do not say they start it", async () => {
   const view = open([routine()], "paused");
   await triggersLoaded();
+  await view.findByText("Paused · Nothing starts it until you resume it");
   await view.findByText(
     "Paused. Its schedules, events and triggers won't start it.",
   );
@@ -417,7 +419,7 @@ test("a refused delete is said in the confirmation, and the confirmation stays",
 });
 
 test("a goal whose routines couldn't be read says its schedules couldn't be loaded", async () => {
-  // A failed read is not "no schedules": the section says so, and the Active row leaves none out.
+  // A failed read is not "no schedules": the section says so, and the On row leaves none out.
   const view = open(undefined);
   await triggersLoaded();
   await view.findByText(
@@ -443,4 +445,136 @@ test("a completed goal's schedules have no switch, and say why", async () => {
   expect(
     view.getByRole("button", { name: "Delete the schedule Weekdays at 09:00" }),
   ).toBeTruthy();
+});
+
+test("the goal's switch and Delete are rows of its actions, not in the header", async () => {
+  const view = open([routine()]);
+  await triggersLoaded();
+  const header = view.getByRole("heading", { level: 1 }).closest("header");
+  expect(header?.querySelector('[role="switch"]')).toBeNull();
+  const actions = view
+    .getByRole("switch", { name: "On" })
+    .closest('[data-slot="page-rows"]');
+  const remove = view.getByRole("button", {
+    name: "Delete the goal Watch the queue",
+  });
+  expect(remove.closest('[data-slot="page-rows"]')).toBe(actions);
+  expect(actions?.lastElementChild).toBe(remove);
+});
+
+/*
+ * FOUND 9 DECEMBER 2026: goals saved to wait on Connected app or Slack events said "When a Connected
+ * app event arrives" as what starts them, and nothing ever sent one. Such a subscription is no
+ * longer named as a start, and the goal's Events say what to do instead.
+ */
+test("an event nothing sends is not named as a start, and its row says what to do instead", async () => {
+  const view = open([], "active", {
+    subscriptions: [
+      { source: "github", eventType: "issues.opened" },
+      { source: "connector", eventType: "gmail.new_message" },
+      { source: "slack", eventType: "message" },
+    ],
+  });
+  // Only GitHub's event starts it.
+  expect(await header(view)).toBe("Active · When a GitHub issue opens");
+  await waitFor(() =>
+    expect(neverStarting(view)).toEqual([
+      "Connected app gmail.new_message",
+      "Slack message",
+    ]),
+  );
+  // Slack's row points at a trigger. The connected app's doesn't: no trigger fixes a wrong name.
+  const warnings = eventRows(view).map((row) => row.warning ?? "");
+  expect(warnings[2]).toMatch(/Slack trigger/);
+  expect(warnings[1]).not.toMatch(/trigger/);
+});
+
+/*
+ * Whether an event starts the goal is on its row as state, `data-starts` beside `data-event`, so the
+ * end-to-end journeys read it from there and a change of words (#3510) can't break them. The rows
+ * that say they never start it are exactly the rows marked so.
+ */
+test("each event's row carries whether it starts the goal, the state its words follow", async () => {
+  const view = open([], "active", {
+    subscriptions: [
+      { source: "github", eventType: "issues.opened" },
+      { source: "connector", eventType: "gmail.new_message" },
+      { source: "connector", eventType: "GMAIL_NEW_GMAIL_MESSAGE" },
+    ],
+  });
+  const marked = () =>
+    [...view.container.querySelectorAll("[data-event]")].map((row) => [
+      row.getAttribute("data-event"),
+      row.getAttribute("data-starts"),
+    ]);
+  await waitFor(() =>
+    expect(marked()).toEqual([
+      ["github:issues.opened", "yes"],
+      ["connector:gmail.new_message", "never"],
+      ["connector:GMAIL_NEW_GMAIL_MESSAGE", "yes"],
+    ]),
+  );
+  // The words follow the same state: only the row marked never says so.
+  expect(eventRows(view).map((row) => row.warning !== null)).toEqual([
+    false,
+    true,
+    false,
+  ]);
+});
+
+/**
+ * The goal's Events, each as its identifier and the line under it saying it never starts the goal,
+ * when it has one.
+ */
+function eventRows(view: ReturnType<typeof open>) {
+  const section = view
+    .getByRole("heading", { level: 2, name: "Events" })
+    .closest("section");
+  return [
+    ...(section?.querySelectorAll('[data-slot="item-content"]') ?? []),
+  ].map((row) => {
+    const lines = row.querySelectorAll('[data-slot="item-description"]');
+    return {
+      event: lines[0]?.textContent ?? "",
+      warning: lines[1]?.textContent ?? null,
+    };
+  });
+}
+
+/** The identifier of each event whose row says it never starts the goal. */
+function neverStarting(view: ReturnType<typeof open>): string[] {
+  return eventRows(view)
+    .filter((row) => row.warning !== null)
+    .map((row) => row.event);
+}
+
+/*
+ * FOUND 10 DECEMBER 2026: the server listens for a connected app's own events by trigger name, and
+ * the goal's page still said in red, for every connected-app event, that OpenBot isn't sent them.
+ * The two names below are what goals on OpenBot Cloud were saved with; neither names an event an app
+ * sends. GMAIL_NEW_GMAIL_MESSAGE is Gmail's own.
+ */
+test("a connected app's event named by the app starts the goal, and one named any other way says it never will", async () => {
+  const view = open([], "active", {
+    subscriptions: [
+      { source: "connector", eventType: "GMAIL_NEW_GMAIL_MESSAGE" },
+      { source: "connector", eventType: "gmail.new_message" },
+      {
+        source: "connector",
+        eventType: "an email arrives in the uc3m inbox",
+      },
+    ],
+  });
+  // The app's own event is what starts it, and the other two are not.
+  expect(await header(view)).toBe(
+    `Active · ${describeEvent({ source: "connector", eventType: "GMAIL_NEW_GMAIL_MESSAGE" })}`,
+  );
+  await waitFor(() =>
+    expect(neverStarting(view)).toEqual([
+      "Connected app gmail.new_message",
+      "Connected app an email arrives in the uc3m inbox",
+    ]),
+  );
+  // The way out is the goal's conversation, which the page opens.
+  expect(view.getAllByText(/Open conversation/).length).toBeGreaterThan(0);
 });

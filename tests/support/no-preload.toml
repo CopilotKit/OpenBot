@@ -1,0 +1,6 @@
+# Bun's config for a test that needs no installed package: `bun --config=tests/support/no-preload.toml
+# test <file>`. The repository's bunfig.toml preloads a DOM and Base UI for the app's tests, which
+# need `bun install` first; CI's startup legs (.github/workflows/ci.yml, `startup`) run
+# app/tests/build-cache.test.ts, which imports only Bun and Node, so they skip the install: on
+# Depot's Windows runner it was 1.8 to 2.0 of the leg's 4 minutes (11 December 2026).
+[test]

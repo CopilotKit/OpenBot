@@ -24,8 +24,19 @@ import type {
   Attachment,
   AttachmentConflictResponse,
   AttachmentNotFoundResponse,
+  AttachmentTooLargeResponse,
   AttachmentUpload,
+  AttachmentUploadConflictResponse,
+  AttachmentUploadNotFoundResponse,
+  AttachmentUploadPart,
+  AttachmentUploadSession,
+  AttachmentUploadStart,
   BotNotFoundResponse,
+  CancelAttachmentUploadHeaders,
+  CarriedOnConversation,
+  CarryOnConversationHeaders,
+  CarryOnConversationRequest,
+  CompleteAttachmentUploadHeaders,
   ConversationActivity,
   ConversationBusy,
   ConversationConflictResponse,
@@ -34,12 +45,14 @@ import type {
   ConversationMessagePage,
   ConversationNotFoundResponse,
   ConversationNotJoinableResponse,
+  ConversationNotWorkingResponse,
   ConversationPage,
   ConversationResponse,
   ConversationRunNotFoundResponse,
   ConversationRunResponse,
   ConversationThread,
   ConversationThreadStatus,
+  CreateAttachmentUploadHeaders,
   CreateConversationHeaders,
   CreateConversationJoinTokenHeaders,
   CreateConversationRequest,
@@ -57,6 +70,8 @@ import type {
   ListRefusedTurnsParams,
   LiveChannelsUnavailableResponse,
   MarkConversationReadHeaders,
+  MidTurnMessageNotFoundResponse,
+  MidTurnMessageResponse,
   NoBotToAnswerResponse,
   NoSpeechResponse,
   OrganizationNotFoundResponse,
@@ -70,10 +85,13 @@ import type {
   RoutedMessage,
   SendConversationMessageHeaders,
   SendConversationMessageRequest,
+  SendMidTurnMessageHeaders,
+  SendMidTurnMessageRequest,
   SentConversationMessage,
   ServerErrorResponse,
   ServiceUnavailableResponse,
   SignalConversationBusyHeaders,
+  StopConversationRunHeaders,
   TooManyRequestsResponse,
   Transcription,
   TranscriptionUpload,
@@ -83,7 +101,9 @@ import type {
   UpdateConversationHeaders,
   UpdateConversationRequest,
   UpdatedConversation,
+  UploadAttachmentPartHeaders,
   UploadConversationAttachmentHeaders,
+  WithdrawMidTurnMessageHeaders,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -120,7 +140,7 @@ export const getCreateConversationJoinTokenUrl = (
 };
 
 /**
- * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live.
+ * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. The answer also names the thread's last run and how it ended (lastRun), as a thread's status says whether its last run failed.
  * @summary Get a token to watch a conversation live
  */
 export const createConversationJoinToken = async (
@@ -170,6 +190,7 @@ export const getCreateConversationJoinTokenMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | ConversationNotJoinableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LiveChannelsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -224,6 +245,7 @@ export type CreateConversationJoinTokenMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | ConversationNotJoinableResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | LiveChannelsUnavailableResponse
   | UnexpectedErrorResponse;
@@ -243,6 +265,7 @@ export const useCreateConversationJoinToken = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | ConversationNotJoinableResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | LiveChannelsUnavailableResponse
     | UnexpectedErrorResponse,
@@ -323,6 +346,7 @@ export const getListConversationsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -370,6 +394,7 @@ export type ListConversationsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -380,6 +405,7 @@ export function useListConversations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -414,6 +440,7 @@ export function useListConversations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -448,6 +475,7 @@ export function useListConversations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -478,6 +506,7 @@ export function useListConversations<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -516,7 +545,7 @@ export const getCreateConversationUrl = (organizationId: string) => {
 };
 
 /**
- * Start a conversation between the caller and one or more Bots they can use. A conversation with the same Bots that the caller already has is returned rather than made twice. With group true it is a group conversation: two or more Bots that answer in the order given, on one transcript other people can be added to. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
  * @summary Start a conversation
  */
 export const createConversation = async (
@@ -571,6 +600,7 @@ export const getCreateConversationMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -619,6 +649,7 @@ export type CreateConversationMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateConversationMutationVariables = {
@@ -637,6 +668,7 @@ export const useCreateConversation = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -722,6 +754,7 @@ export const getRouteConversationMessageMutationOptions = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | NoBotToAnswerResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -775,6 +808,7 @@ export type RouteConversationMessageMutationError =
   | ForbiddenResponse
   | BotNotFoundResponse
   | NoBotToAnswerResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RouteConversationMessageMutationVariables = {
@@ -793,6 +827,7 @@ export const useRouteConversationMessage = <
     | ForbiddenResponse
     | BotNotFoundResponse
     | NoBotToAnswerResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -859,6 +894,7 @@ export const getGetConversationQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -913,6 +949,7 @@ export type GetConversationQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -923,6 +960,7 @@ export function useGetConversation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -957,6 +995,7 @@ export function useGetConversation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -991,6 +1030,7 @@ export function useGetConversation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1021,6 +1061,7 @@ export function useGetConversation<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1062,8 +1103,8 @@ export const getUpdateConversationUrl = (
 };
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, or both. Only the person who started a conversation may rename it; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed.
- * @summary Rename or pin a conversation
+ * Change what the conversation is called, whether the caller has it pinned, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange.
+ * @summary Rename or pin a conversation, or change its Bot
  */
 export const updateConversation = async (
   organizationId: string,
@@ -1118,6 +1159,7 @@ export const getUpdateConversationMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1172,6 +1214,7 @@ export type UpdateConversationMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateConversationMutationVariables = {
@@ -1182,7 +1225,7 @@ export type UpdateConversationMutationVariables = {
 };
 
 /**
- * @summary Rename or pin a conversation
+ * @summary Rename or pin a conversation, or change its Bot
  */
 export const useUpdateConversation = <
   TError =
@@ -1191,6 +1234,7 @@ export const useUpdateConversation = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1288,6 +1332,7 @@ export const getDeleteConversationMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | ConversationConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1342,6 +1387,7 @@ export type DeleteConversationMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | ConversationConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteConversationMutationVariables = {
@@ -1361,6 +1407,7 @@ export const useDeleteConversation = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | ConversationConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1444,6 +1491,7 @@ export const getMarkConversationReadMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1497,6 +1545,7 @@ export type MarkConversationReadMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type MarkConversationReadMutationVariables = {
@@ -1515,6 +1564,7 @@ export const useMarkConversationRead = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1604,6 +1654,7 @@ export const getRecordConversationActivityMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1658,6 +1709,7 @@ export type RecordConversationActivityMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RecordConversationActivityMutationVariables = {
@@ -1677,6 +1729,7 @@ export const useRecordConversationActivity = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1766,6 +1819,7 @@ export const getSignalConversationBusyMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1820,6 +1874,7 @@ export type SignalConversationBusyMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SignalConversationBusyMutationVariables = {
@@ -1839,6 +1894,7 @@ export const useSignalConversationBusy = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1921,6 +1977,7 @@ export const getListConversationMembersQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1976,6 +2033,7 @@ export type ListConversationMembersQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1986,6 +2044,7 @@ export function useListConversationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2021,6 +2080,7 @@ export function useListConversationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2056,6 +2116,7 @@ export function useListConversationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2087,6 +2148,7 @@ export function useListConversationMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2186,6 +2248,7 @@ export const getAddConversationMemberMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2240,6 +2303,7 @@ export type AddConversationMemberMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AddConversationMemberMutationVariables = {
@@ -2259,6 +2323,7 @@ export const useAddConversationMember = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2344,6 +2409,7 @@ export const getRemoveConversationMemberMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2398,6 +2464,7 @@ export type RemoveConversationMemberMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RemoveConversationMemberMutationVariables = {
@@ -2417,6 +2484,7 @@ export const useRemoveConversationMember = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2463,7 +2531,7 @@ export const getListConversationMessagesUrl = (
 };
 
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
  * @summary List the messages in a conversation
  */
 export const listConversationMessages = async (
@@ -2499,6 +2567,7 @@ export const getListConversationMessagesQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2555,6 +2624,7 @@ export type ListConversationMessagesQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -2566,6 +2636,7 @@ export function useListConversationMessages<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2602,6 +2673,7 @@ export function useListConversationMessages<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2638,6 +2710,7 @@ export function useListConversationMessages<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2670,6 +2743,7 @@ export function useListConversationMessages<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -2714,7 +2788,7 @@ export const getSendConversationMessageUrl = (
 };
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessage = async (
@@ -2771,6 +2845,7 @@ export const getSendConversationMessageMutationOptions = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2827,6 +2902,7 @@ export type SendConversationMessageMutationError =
   | ForbiddenResponse
   | ConversationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SendConversationMessageMutationVariables = {
@@ -2847,6 +2923,7 @@ export const useSendConversationMessage = <
     | ForbiddenResponse
     | ConversationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2929,6 +3006,7 @@ export const getListRefusedTurnsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2984,6 +3062,7 @@ export type ListRefusedTurnsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2994,6 +3073,7 @@ export function useListRefusedTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3029,6 +3109,7 @@ export function useListRefusedTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3064,6 +3145,7 @@ export function useListRefusedTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3095,6 +3177,7 @@ export function useListRefusedTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -3198,6 +3281,7 @@ export const getUploadConversationAttachmentMutationOptions = <
     | AttachmentConflictResponse
     | PayloadTooLargeResponse
     | UnsupportedFileResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3255,6 +3339,7 @@ export type UploadConversationAttachmentMutationError =
   | AttachmentConflictResponse
   | PayloadTooLargeResponse
   | UnsupportedFileResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3277,6 +3362,7 @@ export const useUploadConversationAttachment = <
     | AttachmentConflictResponse
     | PayloadTooLargeResponse
     | UnsupportedFileResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3311,7 +3397,7 @@ export const getGetAttachmentUrl = (
 };
 
 /**
- * Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF or a Word, Excel or PowerPoint file among them, is served as a download.
+ * Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF, an HTML page or a Word, Excel or PowerPoint file among them, is served as a download, with X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page.
  * @summary Download an attachment
  */
 export const getAttachment = async (
@@ -3345,6 +3431,7 @@ export const getGetAttachmentQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AttachmentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3394,6 +3481,7 @@ export type GetAttachmentQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | AttachmentNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3406,6 +3494,7 @@ export function useGetAttachment<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AttachmentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3438,6 +3527,7 @@ export function useGetAttachment<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AttachmentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3470,6 +3560,7 @@ export function useGetAttachment<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AttachmentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3498,6 +3589,7 @@ export function useGetAttachment<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AttachmentNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3586,6 +3678,7 @@ export const getDeleteAttachmentMutationOptions = <
     | ForbiddenResponse
     | AttachmentNotFoundResponse
     | AttachmentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3640,6 +3733,7 @@ export type DeleteAttachmentMutationError =
   | ForbiddenResponse
   | AttachmentNotFoundResponse
   | AttachmentConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3659,6 +3753,7 @@ export const useDeleteAttachment = <
     | ForbiddenResponse
     | AttachmentNotFoundResponse
     | AttachmentConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3736,6 +3831,7 @@ export const getCreateConversationThreadMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3784,6 +3880,7 @@ export type CreateConversationThreadMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateConversationThreadMutationVariables = {
@@ -3801,6 +3898,7 @@ export const useCreateConversationThread = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -3867,6 +3965,7 @@ export const getGetConversationThreadQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3922,6 +4021,7 @@ export type GetConversationThreadQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -3933,6 +4033,7 @@ export function useGetConversationThread<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -3968,6 +4069,7 @@ export function useGetConversationThread<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4003,6 +4105,7 @@ export function useGetConversationThread<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4034,6 +4137,7 @@ export function useGetConversationThread<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -4271,6 +4375,7 @@ export const getGetConversationRunQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -4328,6 +4433,7 @@ export type GetConversationRunQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationRunNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -4338,6 +4444,7 @@ export function useGetConversationRun<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -4373,6 +4480,7 @@ export function useGetConversationRun<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -4408,6 +4516,7 @@ export function useGetConversationRun<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -4439,6 +4548,7 @@ export function useGetConversationRun<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -4473,3 +4583,1318 @@ export function useGetConversationRun<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getStopConversationRunUrl = (
+  organizationId: string,
+  conversationId: string,
+  runId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/runs/${encodeURIComponent(String(runId))}/stop`;
+};
+
+/**
+ * Stop one of a Bot's runs in the conversation, as Stop beside the message box does: the Bot stops writing, what it wrote so far stays, and the run ends as cancelled, which its last event on the threadStream channel of api/asyncapi.yaml says. The run is named by the runId its events carry. A run that is going answers 202 with outcome null, since it ends on the replica that runs it a moment later. A run that has ended already answers 200, saying how it ended, so asking twice is harmless. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may stop a run in it. A client offers Stop only where getDeployment says runStop.
+ * @summary Stop a Bot's run in a conversation
+ */
+export const stopConversationRun = async (
+  organizationId: string,
+  conversationId: string,
+  runId: string,
+  headers: StopConversationRunHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationRunResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ConversationRunResponse>(
+    getStopConversationRunUrl(organizationId, conversationId, runId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getStopConversationRunMutationKey = () =>
+  ["stopConversationRun"] as const;
+
+export const getStopConversationRunMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopConversationRun>>,
+    TError,
+    StopConversationRunMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof stopConversationRun>>,
+  TError,
+  StopConversationRunMutationVariables,
+  TContext
+> => {
+  const mutationKey = getStopConversationRunMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof stopConversationRun>>,
+    StopConversationRunMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, runId, headers } = props ?? {};
+
+    return stopConversationRun(
+      organizationId,
+      conversationId,
+      runId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StopConversationRunMutationResult = NonNullable<
+  Awaited<ReturnType<typeof stopConversationRun>>
+>;
+
+export type StopConversationRunMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationRunNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type StopConversationRunMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  runId: string;
+  headers: StopConversationRunHeaders;
+};
+
+/**
+ * @summary Stop a Bot's run in a conversation
+ */
+export const useStopConversationRun = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof stopConversationRun>>,
+      TError,
+      StopConversationRunMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof stopConversationRun>>,
+  TError,
+  StopConversationRunMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getStopConversationRunMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCarryOnConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/carry-on`;
+};
+
+/**
+ * Carry the conversation on after a Bot stopped for apps that are now ready for it, such as one the caller has just connected from the Bot's card. Nothing is sent in the caller's name and nothing is added to the conversation: the server starts the Bot's next turn itself and tells the Bot, in that turn's own message, which is never stored, that the apps are ready, so the Bot picks up the step it stopped on and the conversation shows only what it then says. In a conversation that is carrying a turn already, this one begins once that turn is over. The Bot's cards are named by the tool calls they were drawn for, and each is carried on once: asked again for the same calls, started is false and nothing more happens. A server older than this operation answers not found, and the caller sends its message as before. Only a person in the conversation may ask, for a Bot in it. In a group conversation, only the Bot named is carried on, as the caller, and no other Bot there answers.
+ * @summary Carry a Bot on once the apps it stopped for are ready
+ */
+export const carryOnConversation = async (
+  organizationId: string,
+  conversationId: string,
+  carryOnConversationRequest: CarryOnConversationRequest,
+  headers: CarryOnConversationHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CarriedOnConversation> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<CarriedOnConversation>(
+    getCarryOnConversationUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(carryOnConversationRequest),
+    },
+  );
+};
+
+export const getCarryOnConversationMutationKey = () =>
+  ["carryOnConversation"] as const;
+
+export const getCarryOnConversationMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof carryOnConversation>>,
+    TError,
+    CarryOnConversationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof carryOnConversation>>,
+  TError,
+  CarryOnConversationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCarryOnConversationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof carryOnConversation>>,
+    CarryOnConversationMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return carryOnConversation(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CarryOnConversationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof carryOnConversation>>
+>;
+export type CarryOnConversationMutationBody = CarryOnConversationRequest;
+export type CarryOnConversationMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type CarryOnConversationMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: CarryOnConversationRequest;
+  headers: CarryOnConversationHeaders;
+};
+
+/**
+ * @summary Carry a Bot on once the apps it stopped for are ready
+ */
+export const useCarryOnConversation = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof carryOnConversation>>,
+      TError,
+      CarryOnConversationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof carryOnConversation>>,
+  TError,
+  CarryOnConversationMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCarryOnConversationMutationOptions(options),
+    queryClient,
+  );
+};
+export const getSendMidTurnMessageUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/mid-turn-messages`;
+};
+
+/**
+ * Hand the Bot a message while it is working on a turn in the conversation, as Claude Code and Codex take a message typed mid-turn. The turn is not stopped. At the Bot's next step, once the calls it is making have answered and before its model is asked again, the message goes into the conversation as the caller's, after that step, and the Bot reads it and carries on with it in front of it. The message's id in the conversation is mid-turn- followed by the id given here, and its state turns to read. A turn that ends before another step leaves the message unread, and withdrawMidTurnMessage then answers returned: send it as a message of its own. A Bot whose steps OpenBot cannot see (one that calls none of OpenBot's tools) never reads one, so its messages always come back that way. Only a person in the conversation may send one, into their own thread there, and only while a run of theirs is going there (409 otherwise, and in a group conversation). The same id sent twice is the same message. A client sends one only where getDeployment says midTurnMessages.
+ * @summary Tell a working Bot something without stopping it
+ */
+export const sendMidTurnMessage = async (
+  organizationId: string,
+  conversationId: string,
+  sendMidTurnMessageRequest: SendMidTurnMessageRequest,
+  headers: SendMidTurnMessageHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MidTurnMessageResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<MidTurnMessageResponse>(
+    getSendMidTurnMessageUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(sendMidTurnMessageRequest),
+    },
+  );
+};
+
+export const getSendMidTurnMessageMutationKey = () =>
+  ["sendMidTurnMessage"] as const;
+
+export const getSendMidTurnMessageMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationNotWorkingResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendMidTurnMessage>>,
+    TError,
+    SendMidTurnMessageMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sendMidTurnMessage>>,
+  TError,
+  SendMidTurnMessageMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSendMidTurnMessageMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sendMidTurnMessage>>,
+    SendMidTurnMessageMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return sendMidTurnMessage(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SendMidTurnMessageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sendMidTurnMessage>>
+>;
+export type SendMidTurnMessageMutationBody = SendMidTurnMessageRequest;
+export type SendMidTurnMessageMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | ConversationNotWorkingResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type SendMidTurnMessageMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: SendMidTurnMessageRequest;
+  headers: SendMidTurnMessageHeaders;
+};
+
+/**
+ * @summary Tell a working Bot something without stopping it
+ */
+export const useSendMidTurnMessage = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationNotWorkingResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof sendMidTurnMessage>>,
+      TError,
+      SendMidTurnMessageMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof sendMidTurnMessage>>,
+  TError,
+  SendMidTurnMessageMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSendMidTurnMessageMutationOptions(options),
+    queryClient,
+  );
+};
+export const getWithdrawMidTurnMessageUrl = (
+  organizationId: string,
+  conversationId: string,
+  midTurnMessageId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/mid-turn-messages/${encodeURIComponent(String(midTurnMessageId))}/withdraw`;
+};
+
+/**
+ * Take back a message sent with sendMidTurnMessage, and say what became of it. returned: no step of the Bot's read it, and it never will; it is the caller's again, to send as a message of its own or to drop. read: the Bot already read it at one of its steps, and it is in the conversation; there is nothing to take back. A client asks this when the turn ends, for every message still waiting, and when the person removes one or sends it now. Asking twice is harmless. Only the person who sent it may ask.
+ * @summary Take back a message a working Bot hasn't read yet
+ */
+export const withdrawMidTurnMessage = async (
+  organizationId: string,
+  conversationId: string,
+  midTurnMessageId: string,
+  headers: WithdrawMidTurnMessageHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MidTurnMessageResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<MidTurnMessageResponse>(
+    getWithdrawMidTurnMessageUrl(
+      organizationId,
+      conversationId,
+      midTurnMessageId,
+    ),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getWithdrawMidTurnMessageMutationKey = () =>
+  ["withdrawMidTurnMessage"] as const;
+
+export const getWithdrawMidTurnMessageMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | MidTurnMessageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+    TError,
+    WithdrawMidTurnMessageMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+  TError,
+  WithdrawMidTurnMessageMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWithdrawMidTurnMessageMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+    WithdrawMidTurnMessageMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, midTurnMessageId, headers } =
+      props ?? {};
+
+    return withdrawMidTurnMessage(
+      organizationId,
+      conversationId,
+      midTurnMessageId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WithdrawMidTurnMessageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof withdrawMidTurnMessage>>
+>;
+
+export type WithdrawMidTurnMessageMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | MidTurnMessageNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type WithdrawMidTurnMessageMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  midTurnMessageId: string;
+  headers: WithdrawMidTurnMessageHeaders;
+};
+
+/**
+ * @summary Take back a message a working Bot hasn't read yet
+ */
+export const useWithdrawMidTurnMessage = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | MidTurnMessageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+      TError,
+      WithdrawMidTurnMessageMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+  TError,
+  WithdrawMidTurnMessageMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getWithdrawMidTurnMessageMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCreateAttachmentUploadUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/attachment-uploads`;
+};
+
+/**
+ * Start an upload of one file to send with the caller's next message in the conversation, sent in parts so that no one request has to carry the whole file. Send each part with uploadAttachmentPart, in any order, then completeAttachmentUpload. The answer says how large each part is (partBytes) and how many there are; every part is exactly partBytes except the last, which holds what is left. An upload not completed by expiresAt is removed with its parts. A file larger than the largest the deployment takes (its attachmentLimits) is refused here (422), before any part is sent. The file is checked when the upload is completed, as uploadConversationAttachment checks it. Offered where the deployment's attachmentUploadsInParts is true.
+ * @summary Start uploading a file in parts
+ */
+export const createAttachmentUpload = async (
+  organizationId: string,
+  conversationId: string,
+  attachmentUploadStart: AttachmentUploadStart,
+  headers: CreateAttachmentUploadHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AttachmentUploadSession> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AttachmentUploadSession>(
+    getCreateAttachmentUploadUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(attachmentUploadStart),
+    },
+  );
+};
+
+export const getCreateAttachmentUploadMutationKey = () =>
+  ["createAttachmentUpload"] as const;
+
+export const getCreateAttachmentUploadMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | AttachmentConflictResponse
+    | AttachmentTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createAttachmentUpload>>,
+    TError,
+    CreateAttachmentUploadMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createAttachmentUpload>>,
+  TError,
+  CreateAttachmentUploadMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateAttachmentUploadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createAttachmentUpload>>,
+    CreateAttachmentUploadMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return createAttachmentUpload(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateAttachmentUploadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createAttachmentUpload>>
+>;
+export type CreateAttachmentUploadMutationBody = AttachmentUploadStart;
+export type CreateAttachmentUploadMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | AttachmentConflictResponse
+  | AttachmentTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ServiceUnavailableResponse
+  | UnexpectedErrorResponse;
+export type CreateAttachmentUploadMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: AttachmentUploadStart;
+  headers: CreateAttachmentUploadHeaders;
+};
+
+/**
+ * @summary Start uploading a file in parts
+ */
+export const useCreateAttachmentUpload = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | AttachmentConflictResponse
+    | AttachmentTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createAttachmentUpload>>,
+      TError,
+      CreateAttachmentUploadMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof createAttachmentUpload>>,
+  TError,
+  CreateAttachmentUploadMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCreateAttachmentUploadMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCancelAttachmentUploadUrl = (
+  organizationId: string,
+  uploadId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/attachment-uploads/${encodeURIComponent(String(uploadId))}`;
+};
+
+/**
+ * Stop an upload the caller started and has not completed, and remove the parts already sent. Stopping one that is already stopped answers 204 again. A completed upload is a file now; remove it with deleteAttachment.
+ * @summary Stop an upload
+ */
+export const cancelAttachmentUpload = async (
+  organizationId: string,
+  uploadId: string,
+  headers: CancelAttachmentUploadHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(
+    getCancelAttachmentUploadUrl(organizationId, uploadId),
+    {
+      ...options,
+      method: "DELETE",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getCancelAttachmentUploadMutationKey = () =>
+  ["cancelAttachmentUpload"] as const;
+
+export const getCancelAttachmentUploadMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AttachmentUploadConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cancelAttachmentUpload>>,
+    TError,
+    CancelAttachmentUploadMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof cancelAttachmentUpload>>,
+  TError,
+  CancelAttachmentUploadMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCancelAttachmentUploadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof cancelAttachmentUpload>>,
+    CancelAttachmentUploadMutationVariables
+  > = (props) => {
+    const { organizationId, uploadId, headers } = props ?? {};
+
+    return cancelAttachmentUpload(
+      organizationId,
+      uploadId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CancelAttachmentUploadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof cancelAttachmentUpload>>
+>;
+
+export type CancelAttachmentUploadMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AttachmentUploadConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ServiceUnavailableResponse
+  | UnexpectedErrorResponse;
+export type CancelAttachmentUploadMutationVariables = {
+  organizationId: string;
+  uploadId: string;
+  headers: CancelAttachmentUploadHeaders;
+};
+
+/**
+ * @summary Stop an upload
+ */
+export const useCancelAttachmentUpload = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AttachmentUploadConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof cancelAttachmentUpload>>,
+      TError,
+      CancelAttachmentUploadMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof cancelAttachmentUpload>>,
+  TError,
+  CancelAttachmentUploadMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCancelAttachmentUploadMutationOptions(options),
+    queryClient,
+  );
+};
+export const getUploadAttachmentPartUrl = (
+  organizationId: string,
+  uploadId: string,
+  partNumber: number,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/attachment-uploads/${encodeURIComponent(String(uploadId))}/parts/${encodeURIComponent(String(partNumber))}`;
+};
+
+/**
+ * Send one part of an upload started with createAttachmentUpload, as its bytes. Every part is exactly the upload's partBytes except the last, which holds what is left; a part of any other size is refused. Parts go in any order. Sending a part again replaces it, so after a dropped connection an app sends the part again, with the same Idempotency-Key.
+ * @summary Send one part of a file
+ */
+export const uploadAttachmentPart = async (
+  organizationId: string,
+  uploadId: string,
+  partNumber: number,
+  uploadAttachmentPartBody: Blob,
+  headers: UploadAttachmentPartHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AttachmentUploadPart> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AttachmentUploadPart>(
+    getUploadAttachmentPartUrl(organizationId, uploadId, partNumber),
+    {
+      ...options,
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: uploadAttachmentPartBody,
+    },
+  );
+};
+
+export const getUploadAttachmentPartMutationKey = () =>
+  ["uploadAttachmentPart"] as const;
+
+export const getUploadAttachmentPartMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AttachmentUploadNotFoundResponse
+    | AttachmentUploadConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof uploadAttachmentPart>>,
+    TError,
+    UploadAttachmentPartMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof uploadAttachmentPart>>,
+  TError,
+  UploadAttachmentPartMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUploadAttachmentPartMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof uploadAttachmentPart>>,
+    UploadAttachmentPartMutationVariables
+  > = (props) => {
+    const { organizationId, uploadId, partNumber, data, headers } = props ?? {};
+
+    return uploadAttachmentPart(
+      organizationId,
+      uploadId,
+      partNumber,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UploadAttachmentPartMutationResult = NonNullable<
+  Awaited<ReturnType<typeof uploadAttachmentPart>>
+>;
+export type UploadAttachmentPartMutationBody = Blob;
+export type UploadAttachmentPartMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AttachmentUploadNotFoundResponse
+  | AttachmentUploadConflictResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ServiceUnavailableResponse
+  | UnexpectedErrorResponse;
+export type UploadAttachmentPartMutationVariables = {
+  organizationId: string;
+  uploadId: string;
+  partNumber: number;
+  data: Blob;
+  headers: UploadAttachmentPartHeaders;
+};
+
+/**
+ * @summary Send one part of a file
+ */
+export const useUploadAttachmentPart = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AttachmentUploadNotFoundResponse
+    | AttachmentUploadConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof uploadAttachmentPart>>,
+      TError,
+      UploadAttachmentPartMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof uploadAttachmentPart>>,
+  TError,
+  UploadAttachmentPartMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUploadAttachmentPartMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCompleteAttachmentUploadUrl = (
+  organizationId: string,
+  uploadId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/attachment-uploads/${encodeURIComponent(String(uploadId))}/complete`;
+};
+
+/**
+ * Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (its type or its size) ends the upload and removes its parts.
+ * @summary Finish an upload
+ */
+export const completeAttachmentUpload = async (
+  organizationId: string,
+  uploadId: string,
+  headers: CompleteAttachmentUploadHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Attachment> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<Attachment>(
+    getCompleteAttachmentUploadUrl(organizationId, uploadId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getCompleteAttachmentUploadMutationKey = () =>
+  ["completeAttachmentUpload"] as const;
+
+export const getCompleteAttachmentUploadMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AttachmentUploadNotFoundResponse
+    | AttachmentUploadConflictResponse
+    | UnsupportedFileResponse
+    | AttachmentTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof completeAttachmentUpload>>,
+    TError,
+    CompleteAttachmentUploadMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof completeAttachmentUpload>>,
+  TError,
+  CompleteAttachmentUploadMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCompleteAttachmentUploadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof completeAttachmentUpload>>,
+    CompleteAttachmentUploadMutationVariables
+  > = (props) => {
+    const { organizationId, uploadId, headers } = props ?? {};
+
+    return completeAttachmentUpload(
+      organizationId,
+      uploadId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CompleteAttachmentUploadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof completeAttachmentUpload>>
+>;
+
+export type CompleteAttachmentUploadMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | AttachmentUploadNotFoundResponse
+  | AttachmentUploadConflictResponse
+  | UnsupportedFileResponse
+  | AttachmentTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ServiceUnavailableResponse
+  | UnexpectedErrorResponse;
+export type CompleteAttachmentUploadMutationVariables = {
+  organizationId: string;
+  uploadId: string;
+  headers: CompleteAttachmentUploadHeaders;
+};
+
+/**
+ * @summary Finish an upload
+ */
+export const useCompleteAttachmentUpload = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AttachmentUploadNotFoundResponse
+    | AttachmentUploadConflictResponse
+    | UnsupportedFileResponse
+    | AttachmentTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof completeAttachmentUpload>>,
+      TError,
+      CompleteAttachmentUploadMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof completeAttachmentUpload>>,
+  TError,
+  CompleteAttachmentUploadMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCompleteAttachmentUploadMutationOptions(options),
+    queryClient,
+  );
+};

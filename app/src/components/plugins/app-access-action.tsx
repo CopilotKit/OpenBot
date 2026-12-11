@@ -5,7 +5,16 @@ import {
   type ConnectInNewTab,
   useConnectInNewTab,
 } from "@/components/plugins/connect-in-new-tab";
+import { RefusalSaid } from "@/components/plugins/refusal-said";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import {
   approveBotAppMutationOptions,
@@ -18,6 +27,10 @@ import {
   appAccessKeys,
   botAppQueryOptions,
 } from "@/lib/app-access/queries";
+import {
+  SHARED_BOT_APPS,
+  YOUR_OWN_BOT_INSTEAD,
+} from "@/lib/app-access/restriction";
 import { addDirectoryAppMutationOptions } from "@/lib/apps/mutations";
 import {
   appSetupQueryOptions,
@@ -28,7 +41,7 @@ import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { appPageReads, useOpenAppPage } from "@/lib/connections/open-app-page";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
-import { failureSaid } from "@/lib/load-failure";
+import { inBackground } from "@/lib/in-background";
 import { useManagePaths } from "@/lib/manage-paths";
 import {
   type AdminName,
@@ -36,6 +49,8 @@ import {
   withAdmins,
 } from "@/lib/organizations/admin-names";
 import { useOrganizationAdmins } from "@/lib/organizations/queries";
+import { invalidateAppConnection } from "@/lib/plugins/mutations";
+import { teamBotConsentMutationOptions } from "@/lib/team-bots";
 import { queryClient } from "@/query-client";
 
 /**
@@ -112,6 +127,16 @@ export function namesAnAdmin(
   ownerless = false,
 ): boolean {
   if (admin || edition !== "team") return false;
+  // Nobody can connect it here, an admin included, so there is nobody to name.
+  if (access.cannotConnect) return false;
+  /*
+   * The server's reason, where it gives one: an admin's step names them, except on somebody else's
+   * Bot, whose sentence sends the person to its owner first.
+   */
+  if (access.restrictedBy !== undefined)
+    return (
+      access.restrictedBy !== null && access.restrictedBy !== "bot_not_yours"
+    );
   if (open && !ownerless && openToMember(access)) return false;
   return (
     access.state === "not_granted" ||
@@ -142,6 +167,12 @@ export function appAccessSentence(
   const name = access.displayName;
   const owners = access.accountHolder === "owner";
   /*
+   * NOBODY CAN CONNECT IT ON THIS OPENBOT: the server's own sentence, for everybody, and no button
+   * beside it (`appAccessButton`). FOUND IN DOGFOODING (DocuSign): the card said "isn't connected
+   * yet" over Connect and give it, and the press was refused with this sentence.
+   */
+  if (access.cannotConnect) return access.cannotConnect;
+  /*
    * No admin in the personal edition: the button beside this turns the app on and connects it
    * (`PersonalConnectAction`), so the sentence says what is missing, not who to ask.
    */
@@ -161,10 +192,25 @@ export function appAccessSentence(
     if (missing) return missing;
   }
   /*
+   * THE SERVER SAYS WHY, where it does (`restrictedBy`), and the sentence is picked from that: the
+   * person's own step, a shared Bot, somebody else's Bot, or which of an admin's rules. Everything
+   * else reads as the state says, below.
+   */
+  if (edition === "team" && !admin && access.restrictedBy !== undefined) {
+    const said = restrictedSentence(access, bot, admins);
+    if (said) return said;
+  }
+  /*
    * Apps open: the Bot's owner has the admin's button beside this (`AdminAction`), so is told what
    * is missing, as an admin is. Anybody else can't give it, and is told so first (`notYoursToGive`).
    */
-  if (open && edition === "team" && !admin && openToMember(access, ownerless)) {
+  if (
+    access.restrictedBy === undefined &&
+    open &&
+    edition === "team" &&
+    !admin &&
+    openToMember(access, ownerless)
+  ) {
     const name = access.displayName;
     if (ownerless) return notYoursToGive(access, bot, admins);
     if (!open.owner) return notYoursToGive(access, bot);
@@ -187,17 +233,19 @@ export function appAccessSentence(
         : `Your ${name} connection needs reconnecting.`;
     case "shared_not_connected":
       return withAdmins(
-        `Your organisation's ${name} account isn't connected yet. Only an admin can connect it.`,
+        `Your organization's ${name} account isn't connected yet. Only an admin can connect it.`,
         admins,
       );
     case "shared_not_approved":
       return withAdmins(
-        `This Bot reaches more people than an admin approved for your organisation's ${name} account. Only an admin can approve it.`,
+        `This Bot reaches more people than an admin approved for your organization's ${name} account. Only an admin can approve it.`,
         admins,
       );
     case "disabled":
       return disabledSentence(access, edition, admins);
     case "not_granted":
+      // A reason this browser doesn't know is an admin's step (`restrictedBy`).
+      if (access.restrictedBy) return onlyAnAdmin(access, admins);
       // Open to Bot owners unless an admin closed it: then the Bot's owner can give it too, where it has one.
       return access.ownerGrants === "any" && !ownerless
         ? withAdmins(
@@ -247,18 +295,87 @@ export function notYoursToGive(
 }
 
 /**
+ * The sentence for the server's reason (`restrictedBy`), for a member of the team edition. Null
+ * where the state's own sentence says it already: a set-up only an admin finishes, the shared
+ * account, and the person's own steps other than giving or adding.
+ *
+ * FOUND IN DOGFOODING. A member asked for TikHub through his organization's shared assistant, a Bot
+ * nobody owns, while apps were locked down. Apps were opened that day, and six days later the card
+ * still said Requested, hid the way to add it, and never said why the step wasn't his or who to ask.
+ * Now a shared Bot says what it is and why an admin gives it apps, names the admins, and points to
+ * his own Bot where that is the way on.
+ */
+function restrictedSentence(
+  access: AppAccess,
+  bot: string | undefined,
+  admins: readonly AdminName[],
+): string | null {
+  const name = access.displayName;
+  switch (access.restrictedBy) {
+    case undefined:
+      return null;
+    case null:
+      // The step is theirs, and the button beside this takes it (`AdminAction`).
+      if (access.state === "not_granted")
+        return `This Bot hasn't been given ${name} yet.`;
+      if (access.state === "disabled") return `${name} isn't connected yet.`;
+      return null;
+    case "bot_ownerless": {
+      // Their own Bot is the way on where they can add the app and give it to Bots of their own.
+      const ownBot =
+        access.ownerGrants === "any" ||
+        (access.state === "disabled" &&
+          (access.unavailable === null || access.unavailable === "absent"));
+      const shared = withAdmins(SHARED_BOT_APPS, admins);
+      return ownBot ? `${shared} ${YOUR_OWN_BOT_INSTEAD}` : shared;
+    }
+    case "bot_not_yours":
+      return notYoursToGive(access, bot);
+    case "owner_apps_off":
+      return withAdmins(
+        `This Bot hasn't been given ${name}. An admin turned off giving apps to your own Bots, so only an admin can give it.`,
+        admins,
+      );
+    case "app_not_approved":
+      return withAdmins(
+        `Your organization uses only apps an admin approved, and ${name} isn't one yet. Only an admin can add it.`,
+        admins,
+      );
+    case "app_admins_only":
+    case "apps_locked_down":
+      return onlyAnAdmin(access, admins);
+    default:
+      return null;
+  }
+}
+
+/** An app only an admin can switch on or give, said as the state is: off, or not given. */
+function onlyAnAdmin(access: AppAccess, admins: readonly AdminName[]): string {
+  const name = access.displayName;
+  return access.state === "disabled"
+    ? withAdmins(
+        `${name} isn't turned on yet. Only an admin can turn it on.`,
+        admins,
+      )
+    : withAdmins(
+        `This Bot hasn't been given ${name}. Only an admin can give it.`,
+        admins,
+      );
+}
+
+/**
  * Whether, on somebody else's Bot that wasn't given an app, the person can connect their own
  * account to it now: it runs on each person's own account and theirs isn't connected. An app
- * nobody has added is added for everybody on the same press (`AddAndConnectAction`), unless they
- * already asked for it: approving that request adds it, and adding it first would leave the card
- * asking for it again.
+ * nobody has added is added for everybody on the same press (`AddAndConnectAction`), even while
+ * their request for it waits: adding it is theirs to do, and the server moves the request on to
+ * what is still an admin's (giving it to the Bot) once it is added. Hiding the press until an
+ * admin answered left the person with "Requested" and nothing to do.
  */
 function connectsOwnToo(access: AppAccess): boolean {
   if (access.account !== "personal" || access.accountHolder === "owner")
     return false;
   if (access.state === "disabled")
     return (
-      access.request === null &&
       access.source !== "address" &&
       (access.unavailable === null || access.unavailable === "absent")
     );
@@ -462,7 +579,8 @@ function useConnectOnceOn(agentId: string, tab: ConnectInNewTab) {
 
   /**
    * What is left once the app is on: the app to sign in to, or the step that takes the sign-in's
-   * place. The grants a Bot is offered are read per conversation, so every query is read again.
+   * place. The grants a Bot is offered are read per conversation, so every read of the app's access
+   * and of what each Bot holds is read again (`invalidateAppConnection`).
    */
   const whatIsLeft = async (
     app: string,
@@ -485,8 +603,11 @@ function useConnectOnceOn(agentId: string, tab: ConnectInNewTab) {
       now.connectedAt === null
     )
       return { next: () => toKeyForm(now.key) };
+    // Nothing left: the card already reads the app as it now is, and the rest follows behind it.
     if (now.state !== "not_connected")
-      return { next: () => queryClient.invalidateQueries() };
+      return {
+        next: async () => inBackground(invalidateAppConnection(queryClient)),
+      };
     if (now.connect === "key") return { next: () => toKeyForm(now.key) };
     return { signIn: now.key };
   };
@@ -496,7 +617,7 @@ function useConnectOnceOn(agentId: string, tab: ConnectInNewTab) {
    * are in (`appPageReads`), so the card never reads as done while the page is still on its way.
    */
   const toKeyForm = async (app: string) => {
-    void queryClient.invalidateQueries();
+    void invalidateAppConnection(queryClient);
     await appPageReads(queryClient).catch(() => undefined);
     return navigate(keyForm(app));
   };
@@ -517,7 +638,7 @@ function useConnectOnceOn(agentId: string, tab: ConnectInNewTab) {
               return null;
             } catch (thrown) {
               // A refusal is drawn from the mutation's error; a failed read leaves the card's state.
-              void queryClient.invalidateQueries();
+              void invalidateAppConnection(queryClient);
               throw thrown;
             }
           })
@@ -535,7 +656,7 @@ function useConnectOnceOn(agentId: string, tab: ConnectInNewTab) {
             tab.stopWaiting();
             tab.open(left.signIn);
           })
-          .catch(() => queryClient.invalidateQueries()),
+          .catch(() => inBackground(invalidateAppConnection(queryClient))),
       );
     },
   };
@@ -575,8 +696,17 @@ function appAccessButton({
   role: string | null | undefined;
   tab: ConnectInNewTab;
 }) {
+  // Somebody else's shared Bot, on the person's own account: they can say yes before the first use.
+  if (access.state === "ready" && access.asksFirst)
+    return <AllowOwnAccountAction access={access} agentId={agentId} />;
   if (access.state === "ready" || access.state === "shared_not_approved")
     return null;
+  /*
+   * NOTHING TO PRESS WHERE NOTHING CAN WORK. Nobody can connect this app on this OpenBot, so no
+   * button: not Connect, not Give, not Request access, for an admin or anybody else. The sentence
+   * says why (`appAccessSentence`).
+   */
+  if (access.cannotConnect) return null;
   /*
    * The personal edition's Connect is for an app not turned on yet. Actions not given, of an app the
    * Bot already holds, are the give itself, which the one person takes as an admin does.
@@ -615,6 +745,42 @@ function appAccessButton({
       />
     );
   /*
+   * THE SERVER'S REASON, where it gives one. None, on an app switched off or not given: the step is
+   * the person's own (apps open, their own Bot), so it is the one press an admin's is, never a
+   * request (there is nothing to ask an admin for, and the server files none). A step that is an
+   * admin's is asked for; and on somebody else's Bot or a shared one, adding the app and connecting
+   * their own account stays theirs beside the request, waiting or not.
+   */
+  if (access.restrictedBy !== undefined) {
+    if (
+      access.restrictedBy === null &&
+      (access.state === "not_granted" || access.state === "disabled")
+    )
+      return (
+        <AdminAction
+          access={access}
+          actions={actions}
+          agentId={agentId}
+          tab={tab}
+        />
+      );
+    const ask = (
+      <RequestAction access={access} actions={actions} agentId={agentId} />
+    );
+    const addsOwn =
+      (access.restrictedBy === "bot_not_yours" ||
+        (access.restrictedBy === "bot_ownerless" &&
+          access.state === "disabled")) &&
+      connectsOwnToo(access);
+    if (!addsOwn) return ask;
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-2 has-data-[slot=request-note]:w-full">
+        <AddAndConnectAction access={access} agentId={agentId} tab={tab} />
+        {ask}
+      </div>
+    );
+  }
+  /*
    * APPS OPEN: what an admin's press did is the Bot's owner's press too, Connect and give it in one
    * go. Anybody else can't give it, so they ask for it (`notYoursToGive`), and connect their own
    * account beside that where it isn't connected yet. A Bot nobody owns has no owner to give it one,
@@ -635,7 +801,7 @@ function appAccessButton({
     );
     if (!connectsOwnToo(access)) return ask;
     return (
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2 has-data-[slot=request-note]:w-full">
         <AddAndConnectAction access={access} agentId={agentId} tab={tab} />
         {ask}
       </div>
@@ -707,11 +873,13 @@ function AdminAction({
     if (!pending.current || !signedIn || access.state !== "not_granted") return;
     pending.current = false;
     stopWaiting();
-    // Its tools are listed now, so this press gives them. A refusal is drawn from `approve.error`.
+    /*
+     * Its tools are listed now, so this press gives them. A refusal is drawn from `approve.error`;
+     * either way the write reads again what it moved (`approveBotAppMutationOptions`).
+     */
     approve
       .mutateAsync({ agentId, app: access.key, actions })
-      .then(() => queryClient.invalidateQueries())
-      .catch(() => queryClient.invalidateQueries());
+      .catch(() => undefined);
   }, [signedIn, access.state]);
 
   const oneClick =
@@ -736,7 +904,7 @@ function AdminAction({
       <div className="flex flex-wrap items-center justify-end gap-2">
         {error ? (
           <p className="text-destructive text-xs" role="alert">
-            {failureSaid(error)}
+            <RefusalSaid error={error} />
           </p>
         ) : null}
         {tab.blockedUrl ? (
@@ -850,7 +1018,7 @@ function AdminAction({
  * AN APP CONNECTED WITH A TYPED KEY is connected on its page in Settings, as `ConnectAction` sends it;
  * coming back, the app reads connected and the button says Allow.
  *
- * AND THEN THE TASK CARRIES ON. Every query is read again once the app is given, so the card sees the
+ * AND THEN THE TASK CARRIES ON. The app's reads are read again once it is given, so the card sees the
  * app ready and carries the conversation on (`lib/copilot/carry-on.ts`).
  *
  * With `actions`, the press gives exactly those, for a Bot that holds the app and needs them too.
@@ -873,11 +1041,8 @@ function OwnerGiveAction({
   /** Pressed while the account still had to be connected: give it as soon as it is. */
   const pending = useRef(false);
 
-  const giveNow = () =>
-    give.mutate(
-      { agentId, app: access.key, actions },
-      { onSuccess: () => void queryClient.invalidateQueries() },
-    );
+  // What the give moved is read again by the write itself (`giveBotAppMutationOptions`).
+  const giveNow = () => give.mutate({ agentId, app: access.key, actions });
 
   useEffect(() => {
     if (!waiting) return;
@@ -915,7 +1080,7 @@ function OwnerGiveAction({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error ? (
         <p className="text-destructive text-xs" role="alert">
-          {failureSaid(error)}
+          <RefusalSaid error={error} />
         </p>
       ) : null}
       {tab.blockedUrl ? (
@@ -1027,7 +1192,7 @@ function PersonalConnectAction({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error ? (
         <p className="text-destructive text-xs" role="alert">
-          {failureSaid(error)}
+          <RefusalSaid error={error} />
         </p>
       ) : null}
       {tab.blockedUrl ? (
@@ -1136,7 +1301,7 @@ function AddAndConnectAction({
         candidate.title.toLocaleLowerCase() === name.toLocaleLowerCase(),
     );
     if (!entry)
-      throw new Error(`Couldn't find ${name} to add. Find it in Connections.`);
+      throw new Error(`Couldn't find ${name} to add. Find it in Apps.`);
     return entry.id;
   };
   const turnOn = adding
@@ -1156,7 +1321,7 @@ function AddAndConnectAction({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error ? (
         <p className="text-destructive text-xs" role="alert">
-          {failureSaid(error)}
+          <RefusalSaid error={error} />
         </p>
       ) : null}
       {tab.blockedUrl ? (
@@ -1207,6 +1372,56 @@ function AddAndConnectAction({
   );
 }
 
+/**
+ * On somebody else's shared Bot that will use the person's own account (`asksFirst`): say yes now,
+ * the way "Always allow" on the card in a conversation does (`TeamBotConsentCard`), so the first
+ * message isn't stopped to ask. The app is read again once the server has it, and reads as no
+ * longer asking. Settings, Approvals, Shared Bots forgets the answer.
+ *
+ * As the leaders do it: Copilot Studio's connection card and ChatGPT's "Sign in to" let a person
+ * connect their own account to a shared agent before the tool runs, and Claude's own Allow card
+ * offers the standing yes.
+ */
+function AllowOwnAccountAction({
+  agentId,
+  access,
+}: {
+  agentId: string;
+  access: AppAccess;
+}) {
+  const bot = useQuery(agentQueryOptions(agentId)).data?.name ?? "this Bot";
+  // The write reads the app again once the server has it (`teamBotConsentMutationOptions`).
+  const allow = useMutation(teamBotConsentMutationOptions(queryClient));
+  // Said yes: the row is on its way to reading as not asking, so nothing is offered twice.
+  const busy = allow.isPending || allow.isSuccess;
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {allow.error ? (
+        <p className="text-destructive text-xs" role="alert">
+          <RefusalSaid error={allow.error} />
+        </p>
+      ) : null}
+      <Button
+        aria-label={
+          busy ? undefined : `Let ${bot} use your ${access.displayName} account`
+        }
+        disabled={busy}
+        onClick={() =>
+          allow.mutate({
+            botId: agentId,
+            serverId: access.key,
+            decision: "allow_always",
+          })
+        }
+        size="sm"
+        variant="outline"
+      >
+        {busy ? "Allowing…" : "Allow"}
+      </Button>
+    </div>
+  );
+}
+
 /** The person's own account: connect it, or reconnect it. */
 function ConnectAction({
   access,
@@ -1222,9 +1437,10 @@ function ConnectAction({
   /*
    * WATCHING THE SERVER WHILE A CONSENT IS OPEN in the other tab, because the return trip proves
    * nothing. The whole app-access view is refreshed every two seconds until this app stops being
-   * this person's to connect — which is what unmounts this component — and then everything once,
-   * because the grants a Bot is offered are read per conversation and the turn after this has to
-   * be asked against a store that knows about the new account.
+   * this person's to connect — which is what unmounts this component — and then every read of the
+   * app and of what each Bot holds once (`invalidateAppConnection`), because the grants a Bot is
+   * offered are read per conversation and the turn after this has to be asked against a store that
+   * knows about the new account.
    */
   useEffect(() => {
     if (!waiting) return;
@@ -1237,7 +1453,7 @@ function ConnectAction({
   waited.current ||= waiting;
   useEffect(
     () => () => {
-      if (waited.current) void queryClient.invalidateQueries();
+      if (waited.current) void invalidateAppConnection(queryClient);
     },
     [],
   );
@@ -1283,7 +1499,7 @@ function ConnectAction({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {tab.error ? (
         <p className="text-destructive text-xs" role="alert">
-          {failureSaid(tab.error)}
+          <RefusalSaid error={tab.error} />
         </p>
       ) : null}
       {tab.blockedUrl ? (
@@ -1327,9 +1543,18 @@ function ConnectAction({
   );
 }
 
+/** How urgent a request is, as its select says it. */
+type Urgency = "not_urgent" | "urgent";
+const URGENCY_LABEL: Record<Urgency, string> = {
+  not_urgent: "Not urgent",
+  urgent: "Urgent",
+};
+/** The longest note the server keeps (`AppAccessRequestInput.note`). */
+const NOTE_LENGTH = 500;
+
 /**
- * A step only an administrator can take: ask for it, and withdraw the ask. With `actions`, the
- * request asks for exactly those, and approving it gives them.
+ * A step only an administrator can take: ask for it, with a note and how urgent it is, and withdraw
+ * the ask. With `actions`, the request asks for exactly those, and approving it gives them.
  */
 function RequestAction({
   agentId,
@@ -1375,17 +1600,138 @@ function RequestAction({
   };
 
   /*
+   * A NOTE AND HOW URGENT, FOR THE ADMIN WHO ANSWERS. Request access opens them under the row, the
+   * way a Bot's question is answered on its own row (`approvals/waiting.tsx`), and Send request
+   * files it. An admin reads both on the request (Admin, Apps, Requests). Both can be left as they
+   * are: no note, and not urgent.
+   */
+  const [composing, setComposing] = useState(false);
+  const [note, setNote] = useState("");
+  const [urgency, setUrgency] = useState<Urgency>("not_urgent");
+  const noteField = useRef<HTMLTextAreaElement>(null);
+  const closed = useRef(false);
+  useEffect(() => {
+    if (composing) noteField.current?.focus();
+    else if (closed.current) {
+      // Cancelled: back to the button that opened it.
+      closed.current = false;
+      control.current?.focus();
+    }
+  }, [composing]);
+  const send = () => {
+    cancel.reset();
+    pressed.current = true;
+    request.mutate(
+      {
+        agentId,
+        app: access.key,
+        actions,
+        // Left as they are, the request carries neither: no note, and not urgent.
+        ...(note.trim() ? { note } : {}),
+        ...(urgency === "urgent" ? { urgent: true } : {}),
+      },
+      {
+        ...refocus,
+        onSuccess: () => {
+          setComposing(false);
+          setNote("");
+          setUrgency("not_urgent");
+        },
+      },
+    );
+  };
+
+  /*
    * Nothing to ask for where the server names no request: a state a caller overrode from a refusal
    * the server does not know about (the team account lost at the vendor), which the server would
    * answer 409 because as far as it knows nothing is wrong. The sentence still says whose move it is.
    */
   if (!access.request && !access.requestKind) return null;
 
+  if (composing && !access.request)
+    return (
+      /*
+       * The whole width under the row: in from the edge by the app's mark and its gap, so the note
+       * lines up with the sentence above it. On a Bot's Apps row the actions take a line of their
+       * own while this is open (`has-data-[slot=request-note]` there). A card drawn inline, inside
+       * another card that already shows the app, has no mark (`data-inline-card`), so the note
+       * starts at the edge, where its sentence does.
+       */
+      <div
+        className="flex w-full flex-col items-start gap-2 pl-11 in-data-inline-card:pl-0"
+        data-slot="request-note"
+      >
+        <Textarea
+          aria-label="Note for the admin"
+          maxLength={NOTE_LENGTH}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder="What do you need it for? (optional)"
+          ref={noteField}
+          value={note}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            disabled={request.isPending}
+            items={URGENCY_LABEL}
+            onValueChange={(next) => {
+              if (next !== null) setUrgency(next as Urgency);
+            }}
+            value={urgency}
+          >
+            <SelectTrigger aria-label="How urgent" size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent
+              align="start"
+              alignItemWithTrigger={false}
+              className="w-max min-w-(--anchor-width)"
+            >
+              {(Object.keys(URGENCY_LABEL) as Urgency[]).map((value) => (
+                <SelectItem key={value} value={value}>
+                  {URGENCY_LABEL[value]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            aria-label={
+              request.isPending
+                ? undefined
+                : `Send request for ${access.displayName}`
+            }
+            disabled={request.isPending}
+            onClick={send}
+            ref={control}
+            size="sm"
+          >
+            {request.isPending ? "Requesting…" : "Send request"}
+          </Button>
+          <Button
+            disabled={request.isPending}
+            onClick={() => {
+              request.reset();
+              closed.current = true;
+              setComposing(false);
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            Cancel
+          </Button>
+        </div>
+        {error ? (
+          <p className="text-destructive text-xs" role="alert">
+            <RefusalSaid error={error} />
+          </p>
+        ) : null}
+      </div>
+    );
+
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error ? (
         <p className="text-destructive text-xs" role="alert">
-          {failureSaid(error)}
+          <RefusalSaid error={error} />
         </p>
       ) : null}
       {access.request ? (
@@ -1436,14 +1782,14 @@ function RequestAction({
           disabled={request.isPending}
           onClick={() => {
             cancel.reset();
-            pressed.current = true;
-            request.mutate({ agentId, app: access.key, actions }, refocus);
+            request.reset();
+            setComposing(true);
           }}
           ref={control}
           size="sm"
           variant="outline"
         >
-          {request.isPending ? "Requesting…" : "Request access"}
+          Request access
         </Button>
       )}
     </div>

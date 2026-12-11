@@ -1,8 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import type { Message } from "@ag-ui/core";
 import {
+  historyAnchor,
+  meetingNewestPage,
   readableTurns,
+  readOlderThreadMessages,
+  readShare,
   readThreadMessages,
+  withOlderPage,
 } from "../src/lib/copilot/thread-messages";
+import { storedPage } from "./stored-thread";
 
 /**
  * Reading back a conversation that used a tool.
@@ -370,6 +377,57 @@ describe("thread history retrieval outcomes", () => {
     },
   );
 
+  /*
+   * A long conversation's history takes the store seconds to build. Asked for again while it was on
+   * its way, it was built again from the start, once for every ask, and each ask was cut off at its
+   * deadline before it could answer.
+   */
+  test("a shared read is one request for everyone who asks while it is on its way, and outlasts a caller who stops waiting", async () => {
+    let requests = 0;
+    const answers: (() => void)[] = [];
+    // One open conversation's reads.
+    const share = readShare();
+    await withFetch(
+      async () => {
+        requests += 1;
+        await new Promise<void>((resolve) => answers.push(resolve));
+        return Response.json({
+          messages: [{ id: `m${requests}`, role: "user", content: "hi" }],
+        });
+      },
+      async () => {
+        const first = await readThreadMessages("long-thread", "agent-1", {
+          share,
+          deadlineMs: 20,
+        });
+        expect(first.availability).toBe("unavailable");
+
+        const second = readThreadMessages("long-thread", "agent-1", {
+          share,
+          deadlineMs: 5_000,
+        });
+        await Bun.sleep(10);
+        answers.shift()?.();
+        const read = await second;
+        expect(read.availability).toBe("ready");
+        expect(read.messages.map((message) => message.id)).toEqual(["m1"]);
+        expect(requests).toBe(1);
+
+        // Once it has answered, the next read asks again: what it found is not kept.
+        const third = readThreadMessages("long-thread", "agent-1", {
+          share,
+          deadlineMs: 5_000,
+        });
+        await Bun.sleep(10);
+        answers.shift()?.();
+        expect((await third).messages.map((message) => message.id)).toEqual([
+          "m2",
+        ]);
+        expect(requests).toBe(2);
+      },
+    );
+  });
+
   test("a readable empty response remains a valid empty history", async () => {
     await withFetch(
       async () =>
@@ -394,5 +452,274 @@ describe("thread history retrieval outcomes", () => {
       unreadable: 1,
       availability: "ready",
     });
+  });
+});
+
+/**
+ * Reading only what is new. A conversation opened again already has its history up to some message
+ * (`kept-transcripts.ts`), so the read asks for what comes after it (`after=`), from the start of the
+ * newest turn, which may still have been changing. A server that found that message sends only what
+ * follows; one that did not, or one that does not know `after`, sends everything, as before.
+ */
+describe("reading only what is new", () => {
+  const known: Message[] = [
+    { id: "u1", role: "user", content: "first" },
+    { id: "a1", role: "assistant", content: "first answer" },
+    { id: "u2", role: "user", content: "second" },
+    { id: "a2", role: "assistant", content: "second answer, part" },
+  ];
+
+  const answering = async (
+    body: unknown,
+    run: (asked: URL[]) => Promise<void>,
+  ) => {
+    const asked: URL[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        asked.push(
+          new URL(
+            typeof input === "string"
+              ? input
+              : input instanceof URL
+                ? input.href
+                : input.url,
+            "http://localhost",
+          ),
+        );
+        return Response.json(body);
+      },
+      { preconnect: original.preconnect },
+    );
+    try {
+      await run(asked);
+    } finally {
+      globalThis.fetch = original;
+    }
+  };
+
+  test("the anchor is the message before the newest turn, and what comes before it is kept", () => {
+    expect(historyAnchor(known)).toEqual({
+      messageId: "a1",
+      before: known.slice(0, 2),
+    });
+  });
+
+  test("no anchor for a conversation whose newest turn is its first", () => {
+    expect(historyAnchor(known.slice(0, 2))).toBeNull();
+    expect(historyAnchor([])).toBeNull();
+  });
+
+  test("asks for what comes after the anchor, and puts what it kept in front of it", async () => {
+    await answering(
+      {
+        messages: [
+          { id: "u2", role: "user", content: "second" },
+          { id: "a2", role: "assistant", content: "second answer, whole" },
+          { id: "u3", role: "user", content: "third" },
+        ],
+        after: { messageId: "a1", found: true },
+      },
+      async (asked) => {
+        const read = await readThreadMessages("thread-1", "agent-1", { known });
+
+        expect(asked[0]?.searchParams.get("after")).toBe("a1");
+        expect(read.availability).toBe("ready");
+        expect(read.messages.map((message) => message.id)).toEqual([
+          "u1",
+          "a1",
+          "u2",
+          "a2",
+          "u3",
+        ]);
+        // The newest turn is the server's, not the copy kept while it was still being written.
+        expect(read.messages[3]?.content).toBe("second answer, whole");
+      },
+    );
+  });
+
+  test("a server that did not find the anchor sends everything, and everything is what is read", async () => {
+    await answering(
+      {
+        messages: [{ id: "x1", role: "user", content: "all of it" }],
+        after: { messageId: "a1", found: false },
+      },
+      async () => {
+        const read = await readThreadMessages("thread-1", "agent-1", { known });
+
+        expect(read.messages.map((message) => message.id)).toEqual(["x1"]);
+      },
+    );
+  });
+
+  test("a server that does not know `after` sends everything, and everything is what is read", async () => {
+    await answering(
+      { messages: [{ id: "x1", role: "user", content: "all of it" }] },
+      async () => {
+        const read = await readThreadMessages("thread-1", "agent-1", { known });
+
+        expect(read.messages.map((message) => message.id)).toEqual(["x1"]);
+      },
+    );
+  });
+
+  test("a found answer about another message is not trusted", async () => {
+    await answering(
+      {
+        messages: [{ id: "x1", role: "user", content: "all of it" }],
+        after: { messageId: "something-else", found: true },
+      },
+      async () => {
+        const read = await readThreadMessages("thread-1", "agent-1", { known });
+
+        expect(read.messages.map((message) => message.id)).toEqual(["x1"]);
+      },
+    );
+  });
+
+  test("what is known with an unreadable message in it is read again whole", async () => {
+    await answering({ messages: [] }, async (asked) => {
+      await readThreadMessages("thread-1", "agent-1", {
+        known,
+        knownUnreadable: 1,
+      });
+
+      expect(asked[0]?.searchParams.has("after")).toBe(false);
+    });
+  });
+
+  test("what is known with nothing unreadable in it asks after the anchor", async () => {
+    await answering({ messages: [] }, async (asked) => {
+      await readThreadMessages("thread-1", "agent-1", {
+        known,
+        knownUnreadable: 0,
+      });
+
+      expect(asked[0]?.searchParams.get("after")).toBe("a1");
+    });
+  });
+
+  test("without what is known, nothing is asked after", async () => {
+    await answering({ messages: [] }, async (asked) => {
+      await readThreadMessages("thread-1", "agent-1");
+
+      expect(asked[0]?.searchParams.has("after")).toBe(false);
+    });
+  });
+});
+
+/**
+ * A long conversation read a page at a time. The store pages as Intelligence does (`storedPage`):
+ * the newest `limit`, those `before` a message, and what it says of the page.
+ */
+describe("a long conversation, a page at a time", () => {
+  const stored = Array.from({ length: 350 }, (_, index) => ({
+    id: `m${index}`,
+    role: index % 2 === 0 ? "user" : "assistant",
+    content: `Message ${index}`,
+  }));
+
+  const pagedStore = async (
+    run: (asked: URLSearchParams[]) => Promise<void>,
+  ) => {
+    const asked: URLSearchParams[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        const url = new URL(String(input), "http://localhost");
+        asked.push(url.searchParams);
+        return Response.json(storedPage(stored, url.searchParams));
+      },
+      { preconnect: original.preconnect },
+    );
+    try {
+      await run(asked);
+    } finally {
+      globalThis.fetch = original;
+    }
+  };
+
+  test("the opening read asks for the newest page and says where the older messages begin", async () => {
+    await pagedStore(async (asked) => {
+      const read = await readThreadMessages("thread-1", "agent-1", {
+        pageSize: 100,
+      });
+
+      expect(asked[0]?.get("limit")).toBe("100");
+      expect(read.messages.map((message) => message.id)).toEqual(
+        stored.slice(250).map((message) => message.id),
+      );
+      expect(read.olderThan).toBe("m250");
+    });
+  });
+
+  test("each older page is read before the oldest held, until the first message", async () => {
+    await pagedStore(async (asked) => {
+      let held = (
+        await readThreadMessages("thread-1", "agent-1", { pageSize: 100 })
+      ).messages;
+      let before: string | undefined = "m250";
+      while (before !== undefined) {
+        const page = await readOlderThreadMessages(
+          "thread-1",
+          "agent-1",
+          before,
+        );
+        expect(page.outcome).toBe("read");
+        if (page.outcome !== "read") return;
+        held = withOlderPage(held, page.messages);
+        before = page.olderThan;
+      }
+
+      expect(held.map((message) => message.id)).toEqual(
+        stored.map((message) => message.id),
+      );
+      expect(asked.slice(1).map((params) => params.get("before"))).toEqual([
+        "m250",
+        "m150",
+        "m50",
+      ]);
+    });
+  });
+
+  test("a message the store no longer holds is said so, not read as an older page", async () => {
+    await pagedStore(async () => {
+      expect(
+        await readOlderThreadMessages("thread-1", "agent-1", "gone"),
+      ).toEqual({ outcome: "not-found" });
+    });
+  });
+
+  test("a store that doesn't page answers everything, which is the whole conversation", async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async () => Response.json({ messages: stored }),
+      { preconnect: original.preconnect },
+    );
+    try {
+      const read = await readThreadMessages("thread-1", "agent-1", {
+        pageSize: 100,
+      });
+      expect(read.messages).toHaveLength(350);
+      expect(read.olderThan).toBeUndefined();
+      // And an older page it can't read is not found, never its newest page again.
+      expect(
+        await readOlderThreadMessages("thread-1", "agent-1", "m250"),
+      ).toEqual({ outcome: "not-found" });
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("a join that held only the start of its replay is let go where the newest page doesn't meet it", () => {
+    const replay = stored.slice(0, 40) as Message[];
+    const page = stored.slice(250) as Message[];
+    const merged = [...replay, ...page];
+    expect(meetingNewestPage(merged, replay, page).map((m) => m.id)).toEqual(
+      page.map((message) => message.id),
+    );
+    // A replay that reaches the page is one stretch, and stays.
+    const reaching = stored.slice(200) as Message[];
+    expect(meetingNewestPage(reaching, reaching, page)).toBe(reaching);
   });
 });

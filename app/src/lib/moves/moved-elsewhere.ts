@@ -36,10 +36,23 @@ export type MovedElsewhere = {
   noticeId: string;
   /** The organization the person is working in, which the Bots can be moved into. */
   here: { id: string; name: string; canMoveIn: boolean };
+  /**
+   * The move of these Bots into `here` that is still running, started by this page or another, or
+   * null. While there is one, the bar says it is moving them and offers no new move.
+   */
+  runningImportId: string | null;
 };
 
 function finished(move: Import): boolean {
   return move.status === "imported";
+}
+
+/**
+ * A move still being carried out: not imported and not failed. A status this app doesn't know reads
+ * as importing, as the API says.
+ */
+function running(move: Import): boolean {
+  return move.status !== "imported" && move.status !== "failed";
 }
 
 /** When a finished move finished, for the newest first. */
@@ -79,6 +92,10 @@ export function movedElsewhere(
   if (!newest || newest.organization.id === currentId) return null;
   const noticeId = movedElsewhereNoticeId(newest.move.id);
   if (dismissed.includes(noticeId)) return null;
+  const from = newest.organization.id;
+  const underway = (imports.get(currentId) ?? []).find(
+    (move) => move.fromOrganizationId === from && running(move),
+  );
   return {
     organizationId: newest.organization.id,
     organizationName: newest.organization.name,
@@ -89,6 +106,7 @@ export function movedElsewhere(
       name: current.name,
       canMoveIn: current.canMoveIn !== false,
     },
+    runningImportId: underway?.id ?? null,
   };
 }
 

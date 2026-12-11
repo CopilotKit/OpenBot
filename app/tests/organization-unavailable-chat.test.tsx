@@ -14,6 +14,7 @@ import {
   style,
   UNAVAILABLE,
 } from "./organization-notices-browser";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -45,19 +46,35 @@ afterAll(async () => {
   await stop();
 });
 
-const BACKEND_UNREACHABLE =
-  "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+/**
+ * A run the server answered with a fault (500): the backend was reached, so it says the backend
+ * couldn't start the turn, never that it couldn't be reached (stopped-turn.ts `RUN_NOT_STARTED`).
+ */
+const SERVER_FAULT =
+  "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
 const CHOICES_FAILED = "Couldn't load the choices. Try again in a moment.";
+/** The server's sentence for a person over its limit (429). */
+const TOO_MANY = "Too many call attempts. Try again in a moment.";
 
 /** A problem in OpenBot's own shape (RFC 9457), as the server answers a hold or a fault. */
 function problem(status: number, detail: string, code: string) {
   return {
     type: `https://open.bot/errors/${code.toLowerCase().replaceAll("_", "-")}`,
-    title: status === 503 ? "Service unavailable." : "Unexpected server error.",
+    title:
+      status === 503
+        ? "Service unavailable."
+        : status === 429
+          ? "Too many requests."
+          : "Unexpected server error.",
     status,
     detail,
     code,
-    category: status === 503 ? "unavailable" : "internal",
+    category:
+      status === 503
+        ? "unavailable"
+        : status === 429
+          ? "rate_limit"
+          : "internal",
     retryable: true,
     requestId: "req_test",
     traceId: "trace_test",
@@ -85,6 +102,8 @@ const BOT = {
 class ChatServer extends FakeServer {
   /** How a run is refused while Northwind is reachable: a server fault, said in red. */
   runFails = false;
+  /** Or refused because the person asked too much of OpenBot at once (429), said calmly. */
+  runTooMany = false;
   /** How the audit log's filter choices are answered while Northwind is reachable. */
   choicesFail = false;
 
@@ -154,6 +173,14 @@ class ChatServer extends FakeServer {
           json: problem(503, this.holdSaid, "SERVICE_UNAVAILABLE"),
           contentType: "application/problem+json",
           headers: { "Retry-After": String(this.retryAfterSeconds) },
+        };
+      // Over the server's limit for this person: 429 with its sentence and Retry-After.
+      if (this.runTooMany)
+        return {
+          status: 429,
+          json: problem(429, TOO_MANY, "RATE_LIMITED"),
+          contentType: "application/problem+json",
+          headers: { "Retry-After": "2" },
         };
       if (this.runFails)
         return {
@@ -322,7 +349,7 @@ async function botChoicesOpen(page: Page): Promise<boolean> {
 
 const CALM = { red: false, boxedInRed: false, redIcon: false };
 
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the chat and the audit log's filters while the organization is moved or out of reach",
   () => {
     for (const engine of engines)
@@ -448,7 +475,7 @@ describe.skipIf(!asked)(
               .getByTestId("transcript-stopped")
               .waitFor({ timeout: 15_000 });
             await style(page);
-            seen.conversation = await drawn(page, BACKEND_UNREACHABLE);
+            seen.conversation = await drawn(page, SERVER_FAULT);
           } finally {
             await page.close();
           }
@@ -473,7 +500,7 @@ describe.skipIf(!asked)(
               .getByTestId("bot-chat-stopped")
               .waitFor({ timeout: 15_000 });
             await style(page);
-            seen.botPage = await drawn(page, BACKEND_UNREACHABLE);
+            seen.botPage = await drawn(page, SERVER_FAULT);
           } finally {
             await page.close();
           }
@@ -515,6 +542,88 @@ describe.skipIf(!asked)(
           },
         });
       }, 120_000);
+
+    /*
+     * Over the server's limit, a run is refused 429 with a sentence and Retry-After. The runtime's
+     * client threw it as `REST run request failed: <the body>`, which read as a rule refusing the
+     * person: said in red under the message, for good.
+     */
+    for (const engine of engines)
+      test(`a run refused for too many requests says the server's sentence calmly, in ${engine}`, async () => {
+        const look = LOOKS[0];
+        const seen: Record<string, unknown> = {};
+
+        {
+          const server = new ChatServer();
+          server.runTooMany = true;
+          const page = await open(engine, look, server, "/conversation");
+          try {
+            await page.getByText("1223").waitFor({ timeout: 15_000 });
+            await send(page, "conversation", "What is 110 plus 707?");
+            const stopped = page.getByTestId("transcript-stopped");
+            await stopped.waitFor({ timeout: 15_000 });
+            await still(page);
+            await shoot(
+              page,
+              "organization-unavailable-chat",
+              "conversation-too-many",
+              engine,
+              look,
+            );
+            seen.conversation = {
+              says: (await stopped.innerText()).trim(),
+              drawn: await drawn(page, TOO_MANY),
+              backendUnreachable: await page
+                .getByText(/couldn't reach its backend/)
+                .count(),
+            };
+          } finally {
+            await page.close();
+          }
+        }
+
+        {
+          const server = new ChatServer();
+          server.runTooMany = true;
+          const page = await open(
+            engine,
+            look,
+            server,
+            "/bot?agent=general-assistant",
+          );
+          try {
+            await page
+              .getByRole("heading", { name: "General Assistant" })
+              .waitFor({ timeout: 15_000 });
+            await still(page);
+            await send(page, "bot", "What is 110 plus 707?");
+            const band = page.getByTestId("bot-chat-stopped");
+            await band.waitFor({ timeout: 15_000 });
+            await still(page);
+            await shoot(
+              page,
+              "organization-unavailable-chat",
+              "bot-page-too-many",
+              engine,
+              look,
+            );
+            seen.botPage = {
+              says: (await band.innerText()).trim(),
+              drawn: await drawn(page, TOO_MANY),
+              backendUnreachable: await page
+                .getByText(/couldn't reach its backend/)
+                .count(),
+            };
+          } finally {
+            await page.close();
+          }
+        }
+
+        expect(seen).toEqual({
+          conversation: { says: TOO_MANY, drawn: CALM, backendUnreachable: 0 },
+          botPage: { says: TOO_MANY, drawn: CALM, backendUnreachable: 0 },
+        });
+      }, 120_000);
   },
 );
 
@@ -524,7 +633,7 @@ describe.skipIf(!asked)(
  * stayed too. It goes once the organization answers again (lib/held-ends.ts), and the words sent stay
  * in the box to send again. The Bots panel said it under every Bot; it says it once.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "once the organization answers again after a move",
   () => {
     /** Northwind held until `release()`, telling a client to ask again in 2 seconds. */
@@ -693,6 +802,13 @@ describe.skipIf(!asked)(
             const page = await open(engine, look, server, "/bots-panel");
             try {
               await page.getByText("Risk Analyst").waitFor({ timeout: 15_000 });
+              // Every Bot starts closed: opening one reads its conversations, which the move holds.
+              await page
+                .locator('[data-slot="bot-row"] button', {
+                  hasText: "Risk Analyst",
+                })
+                .first()
+                .click();
               await page
                 .getByText(MOVING, { exact: true })
                 .first()

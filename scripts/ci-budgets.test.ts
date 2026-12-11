@@ -1,12 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { legs, readBudgets, watchedBudgets } from "./ci-budget";
+import { WATCHED } from "./ci-sweep";
 import { type Budgets, EXPRESSION, jobKey, wildcard } from "./ci-watch";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (3 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * CI cannot grow slow without anybody seeing it. Every job of every workflow stops at its own
  * `timeout-minutes` rather than GitHub's six hours, and every job of a workflow CI watches
- * (.github/workflows/ci-watch.yml) has a budget in .github/ci-budgets.json, under its time limit,
+ * (scripts/ci-sweep.ts, WATCHED) has a budget in .github/ci-budgets.json, under its time limit,
  * which scripts/ci-watch.ts holds each run to.
  */
 
@@ -25,13 +30,28 @@ type Workflow = { name?: string; jobs: Record<string, Job> };
 const read = (file: string) =>
   Bun.YAML.parse(readFileSync(join(WORKFLOWS, file), "utf8")) as Workflow;
 
+/** A pull request from a fork, the condition ci.yml picks a fork's standard runner by. */
+const FORK =
+  "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
+
+/**
+ * A job's time limit on the runs CI watches. A limit chosen by where the pull request comes from
+ * (`${{ FORK && <fork's> || <ours> }}`) is held to ours: CI watch leaves runs from forks alone.
+ * Any other expression is no number, and fails.
+ */
+function limitOf(timeout: Job["timeout-minutes"]): number {
+  if (typeof timeout === "number") return timeout;
+  if (timeout !== undefined && /^\d+$/.test(timeout)) return Number(timeout);
+  const ours = new RegExp(
+    `^\\$\\{\\{ ${FORK.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} && \\d+ \\|\\| (\\d+) \\}\\}$`,
+  ).exec(timeout ?? "")?.[1];
+  return Number(ours ?? Number.NaN);
+}
+
 const files = readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
-const budgets = JSON.parse(
-  readFileSync(join(ROOT, ".github/ci-budgets.json"), "utf8"),
-) as Budgets;
-const watch = Bun.YAML.parse(
-  readFileSync(join(WORKFLOWS, "ci-watch.yml"), "utf8"),
-) as { on: { workflow_run: { workflows: string[] } } };
+const budgets: Budgets = watchedBudgets(readBudgets(ROOT));
+/** The workflows the sweep hands CI watch, by name. */
+const watched = WATCHED.map((file) => read(file).name);
 
 /**
  * The budget names a job reports under: its matrix expanded where the name uses it, and where a
@@ -40,23 +60,38 @@ const watch = Bun.YAML.parse(
 function names(id: string, job: Job): string[] {
   const name = job.name ?? id;
   if (!name.includes(EXPRESSION)) return [name];
-  const [key, values] = Object.entries(job.strategy?.matrix ?? {})[0] ?? [];
-  const expanded = Array.isArray(values)
-    ? values.map((value) =>
-        name
-          .replaceAll(`${EXPRESSION} matrix.${key} }}`, String(value))
-          .replaceAll(
-            `${EXPRESSION} strategy.job-total }}`,
-            String(values.length),
-          ),
+  const all = legs(job.strategy?.matrix as Record<string, unknown>);
+  const expanded = all.map((leg) =>
+    Object.entries(leg)
+      .reduce(
+        (value, [key, choice]) =>
+          value.replaceAll(`${EXPRESSION} matrix.${key} }}`, String(choice)),
+        name,
       )
-    : [name];
+      .replaceAll(`${EXPRESSION} strategy.job-total }}`, String(all.length)),
+  );
   return [
     ...new Set(
       expanded.map((n) => (n.includes(EXPRESSION) ? wildcard(n) : jobKey(n))),
     ),
   ];
 }
+
+describe("a job's matrix legs", () => {
+  test("include and exclude are lists of legs, not axes", () => {
+    expect(legs({ shard: [1, 2] })).toEqual([{ shard: 1 }, { shard: 2 }]);
+    expect(
+      legs({ os: ["a", "b"], shard: [1, 2], exclude: [{ os: "b", shard: 2 }] }),
+    ).toHaveLength(3);
+    // An entry keeping a leg's values extends it; one keeping none is a leg of its own.
+    expect(
+      legs({
+        shard: [1, 2],
+        include: [{ shard: 1, big: true }, { shard: 3 }],
+      }),
+    ).toEqual([{ shard: 1, big: true }, { shard: 2 }, { shard: 3 }]);
+  });
+});
 
 describe("every job has a time limit", () => {
   for (const file of files) {
@@ -73,7 +108,7 @@ describe("every job has a time limit", () => {
 describe("every job CI watches has a budget under its time limit", () => {
   test("every workflow with budgets is one CI watches", () => {
     for (const workflow of Object.keys(budgets))
-      expect(watch.on.workflow_run.workflows).toContain(workflow);
+      expect(watched).toContain(workflow);
   });
 
   for (const workflow of Object.keys(budgets)) {
@@ -84,7 +119,7 @@ describe("every job CI watches has a budget under its time limit", () => {
       const problems: string[] = [];
       for (const [id, job] of Object.entries(read(file as string).jobs)) {
         if (job["runs-on"] === undefined) continue;
-        const limit = Number(job["timeout-minutes"]);
+        const limit = limitOf(job["timeout-minutes"]);
         for (const name of names(id, job)) {
           const allowed = budget?.jobs[name];
           if (allowed === undefined) problems.push(`${name}: no budget`);

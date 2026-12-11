@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 
@@ -108,7 +109,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -223,6 +224,15 @@ describe.skipIf(!asked)("the settings read cards", () => {
                 ),
                 fullPage: true,
               });
+              // The guide's cards on their own, the by-hand line beside the robot line it matches.
+              // And a Bots search's card, the Bots then the conversations, for the narrow column.
+              for (const part of ["guide-done", "guide-by-hand", "bots-search"])
+                await page.locator(`[data-part="${part}"]`).screenshot({
+                  path: join(
+                    shots,
+                    `${part}-${engine}-${theme}-${window.width}.png`,
+                  ),
+                });
             }
             expect(
               await page.evaluate(
@@ -230,7 +240,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               ),
             ).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(11);
+            expect(Object.keys(cards)).toHaveLength(14);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -254,7 +264,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               Role: "Admin",
               "Standing instructions":
                 "Reply in British English. Lead with the decision, then the detail.",
-              "Check-ins from all your Bots": "On",
+              "Proactivity from all your Bots": "On",
               Progress: "Every way you can be reached",
               Decisions: "Push, Slack",
               "Something needs you": "Only in OpenBot",
@@ -286,13 +296,42 @@ describe.skipIf(!asked)("the settings read cards", () => {
             const [scout, inbox, ledger] = bots?.links ?? [];
             for (const words of [
               "Scout",
-              "Public",
+              "Everyone in the organization",
               "Research lead",
               "Claude Sonnet 4.5 · High",
             ])
               expect(scout?.text).toContain(words);
             expect(inbox?.text).toContain("Private");
             expect(ledger?.text).toContain("View only");
+            // Without a search, no sections: the Bots alone, as before.
+            expect(bots?.sections).toEqual([]);
+
+            // A search: the Bots that match, then the conversations, each opening the conversation,
+            // drawn from the output alone so a reload draws it the same.
+            const found = cards["bots-search"];
+            expect(found).toMatchObject({
+              state: "done",
+              title: "Your Bots",
+              caption: "1 Bot and more than 2 conversations match “invoice”.",
+              sections: ["Bots", "Conversations"],
+            });
+            expect(found?.links.map((link) => link.href)).toEqual([
+              "/bots/bot-ledger/setup",
+              "/channel/conv-q3",
+              "/group/conv-vendors",
+              "/bots",
+            ]);
+            const [, q3, vendors] = found?.links ?? [];
+            for (const words of [
+              "Q3 hardware refresh",
+              "Ledger",
+              "Acme invoice",
+            ])
+              expect(q3?.text).toContain(words);
+            expect(vendors?.text).toContain("Ledger, Scout");
+            expect(found?.text).toContain(
+              "More conversations match. Search on the Bots page to see them all.",
+            );
 
             const organization = cards["organization-done"];
             expect(organization).toMatchObject({
@@ -307,10 +346,10 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Require SSO": "Off",
               "Action recording": "On",
               "Skill sharing": "On",
-              "Check-ins daily limit": "Up to 48 a day per Bot for each person",
+              "Proactivity daily limit": "Up to 48 looks a day for each person",
               "Stop inactive computers": "After 7 days without use",
               "Only allowed models":
-                "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3-pro",
+                "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3.1-pro-preview",
               "Only approved connectors": "Off",
               "Use Bots": "On",
               "Browse the web": "On, 1 override",
@@ -410,6 +449,53 @@ describe.skipIf(!asked)("the settings read cards", () => {
             );
             expect(member?.text).not.toContain("*");
 
+            // DAVID'S RULE: a job with no tool on purpose says so, and why, where the robot line
+            // would be, with the same type, colour and icon size as the lines beside it.
+            const byHand = cards["guide-by-hand"];
+            expect(byHand).toMatchObject({
+              state: "done",
+              title: "Connect your own AI, with a plan sign-in or an API key",
+              links: [
+                { text: "Open AI connection", href: "/settings/providers" },
+              ],
+            });
+            expect(byHand?.text).toContain(
+              "Your Bot can't do this, on purpose: it needs a key typed in, and keys never go through a conversation.",
+            );
+            expect(byHand?.text).not.toContain("Or ask your Bot");
+            const lines = await page.evaluate(() => {
+              const look = (selector: string) => {
+                const line = document.querySelector(selector);
+                const icon = line?.querySelector("svg");
+                if (!line || !icon) return null;
+                const style = getComputedStyle(line);
+                const box = icon.getBoundingClientRect();
+                return {
+                  size: style.fontSize,
+                  color: style.color,
+                  icon: [box.width, box.height],
+                  // Between the last step and the screen's link.
+                  afterSteps:
+                    line.previousElementSibling?.hasAttribute("data-steps") ??
+                    false,
+                };
+              };
+              return {
+                byHand: look('[data-part="guide-by-hand"] [data-by-hand]'),
+                botCan: look('[data-part="guide-done"] [data-bot-can]'),
+              };
+            });
+            expect(lines.byHand).not.toBeNull();
+            expect(lines.byHand).toEqual(lines.botCan);
+            expect(lines.byHand?.afterSteps).toBe(true);
+
+            // A tool only a Bot with a skill is given names which Bot can.
+            const skillTool = cards["guide-skill-tool"];
+            expect(skillTool?.text).toContain(
+              'A Bot with the "Make a Bot" skill can do it for you.',
+            );
+            expect(skillTool?.text).not.toContain("Or ask your Bot");
+
             expect(cards["guide-running"]).toMatchObject({
               state: "running",
               title: "Give Scout permission to send email",
@@ -438,10 +524,13 @@ describe.skipIf(!asked)("the settings read cards", () => {
             expect(links.map((link) => link.text)).toEqual([
               "Open Settings",
               "Open Bots",
+              "Open Bots",
               "Open Admin",
               "Open Scout's Apps",
               "Open Scout's Approvals",
               "Open Connections",
+              "Open AI connection",
+              "Open Bots",
             ]);
             for (const link of links)
               expect(link).toMatchObject({
@@ -456,16 +545,16 @@ describe.skipIf(!asked)("the settings read cards", () => {
               await page.evaluate(() =>
                 [
                   ...document.querySelectorAll(
-                    "[data-bot] > a, [data-screen] > a",
+                    "[data-bot] > a, [data-conversation] > a, [data-screen] > a",
                   ),
                 ].map(
                   (row) =>
                     row.lastElementChild?.classList.contains(
-                      "tabler-icon-chevron-right",
+                      "icon-chevron-right",
                     ) ?? false,
                 ),
               ),
-            ).toEqual([true, true, true, true, true]);
+            ).toEqual([true, true, true, true, true, true, true, true]);
           } finally {
             await page.close();
           }

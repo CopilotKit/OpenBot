@@ -70,6 +70,10 @@ let active: string;
 let signIn: CompanySignIn;
 let requests: string[];
 let linked: unknown[];
+/** Which edition the deployment runs. The personal edition has no company sign-in route at all. */
+let edition: "team" | "personal";
+/** Every answer the server gave that was a failure, as `status METHOD path`. */
+let failures: string[];
 
 const json = (body: unknown, status = 200) =>
   new NativeResponse(JSON.stringify(body), {
@@ -90,9 +94,22 @@ const refused: Problem = {
 };
 
 async function answer(request: Request): Promise<Response> {
+  const response = await respond(request);
+  if (response.status >= 400)
+    failures.push(
+      `${response.status} ${request.method} ${new URL(request.url).pathname}`,
+    );
+  return response;
+}
+
+async function respond(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   requests.push(`${request.method} ${path}`);
+  // As the personal edition's server answers a route it doesn't have: a 404 with no body
+  // (`edition-routes.ts` in the server).
+  if (edition === "personal" && path.endsWith("/people/me/company-sign-in"))
+    return new NativeResponse(null, { status: 404 });
   // As a real OpenBot answers it: a signed-in person held out of Harbor is refused its deployment read too.
   if (heldOut && path === `/api/v2/organizations/${HARBOR.id}/deployment`)
     return new NativeResponse(JSON.stringify(refused), {
@@ -103,7 +120,7 @@ async function answer(request: Request): Promise<Response> {
     return json(
       GetDeploymentResponse.parse({
         ...getGetDeploymentResponseMock(),
-        edition: "team",
+        edition,
         hostedSignIn: false,
       }),
     );
@@ -240,6 +257,8 @@ beforeEach(() => {
   };
   requests = [];
   linked = [];
+  edition = "team";
+  failures = [];
   setCurrentOrganization(undefined);
   queryClient.clear();
   globalThis.fetch = pageFetch();
@@ -309,7 +328,9 @@ test("a member held out by Require SSO is told why, in the server's sentence, an
     await view.findByRole("button", { name: "Link your company account" }),
   ).toBeTruthy();
   expect(view.getByRole("button", { name: "Sign out" })).toBeTruthy();
-  expect(view.queryByText(/Something went wrong/)).toBeNull();
+  expect(
+    view.queryByText(/Something went wrong|This page couldn't be shown/),
+  ).toBeNull();
   // An answer, not a fault: asked once, never again a second later, and nothing reported.
   await settleReactWork();
   expect(
@@ -424,6 +445,8 @@ test("Harbor begins to hold her out while the app is open: the first request ref
   heldOut = false;
   const { view } = openApp();
   await view.findByText("The app");
+  // Home can draw before its socket opens: hold out an established page, not a pending handshake.
+  await waitFor(() => expect(sockets).toHaveLength(1));
 
   heldOut = true;
   // Anything the page asks next, as it would on its next read.
@@ -466,6 +489,30 @@ test("in Settings, a member who hasn't linked their company account is offered t
     ),
   ).toBeTruthy();
   expect(linkedView.queryByRole("button")).toBeNull();
+});
+
+/*
+ * Regression: in the personal edition, every visit to Settings asked for the company sign-in, which
+ * that edition's server doesn't have (a 404 by design), so the request failed each time. The
+ * edition has no company sign-in, so Settings doesn't ask, and nothing it asks for fails.
+ */
+test("in the personal edition, Settings asks for no company sign-in, and no request fails", async () => {
+  heldOut = false;
+  edition = "personal";
+  const view = settings();
+  await waitFor(() =>
+    expect(requests).toContain(
+      `GET /api/v2/organizations/${HARBOR.id}/deployment`,
+    ),
+  );
+  await settleReactWork();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await settleReactWork();
+  expect(
+    requests.filter((request) => request.endsWith("/company-sign-in")),
+  ).toEqual([]);
+  expect(failures).toEqual([]);
+  expect(view.queryByText("Company sign-in")).toBeNull();
 });
 
 test("in Settings, an organization with no identity providers shows no company sign-in at all", async () => {

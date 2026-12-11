@@ -1,7 +1,8 @@
 import {
   BotMarkdown,
-  markdownComponents,
   markdownPlugins,
+  REPLY_TYPESET_CLASS,
+  replyMarkdownComponents,
 } from "@/lib/markdown";
 
 /**
@@ -16,9 +17,9 @@ import {
  * they read as a step down from the same thing in a reply.
  *
  * WHY THE REPLY'S RENDERER. Both go through the same Streamdown, components and plugins as a reply,
- * rather than through a second highlighter. They are then the same markup, the same themes, the same
- * lazy load of Shiki, the same copy and download buttons and the same link handling, and cannot
- * drift apart.
+ * rather than through a second highlighter, and the same typeset. They are then the same markup, the
+ * same type and spacing, the same themes, the same lazy load of Shiki, the same copy and download
+ * buttons and the same link handling, and cannot drift apart.
  *
  * `a2ui-markdown` is the class the SDK's own `Markdown` wraps itself in, and the one its stylesheet
  * exempts from the surface's resets, which zero the margins of every paragraph, heading and `<pre>`.
@@ -35,7 +36,8 @@ function ReplyMarkdown({
   return (
     <div className="a2ui-markdown openbot-markdown">
       <BotMarkdown
-        components={markdownComponents}
+        className={REPLY_TYPESET_CLASS}
+        components={replyMarkdownComponents}
         // As the transcript does for a message still arriving: half a list or an unclosed bold
         // marker is closed for the duration, rather than drawn as literal markers.
         mode={streaming ? "streaming" : "static"}

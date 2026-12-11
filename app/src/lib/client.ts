@@ -13,22 +13,41 @@
  */
 
 import {
+  ARTIFACT_ACTIVITY,
   CAPABILITIES_HEADER,
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
   capabilitiesValue,
+  DATA_CHANGED,
 } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER, clientToken } from "@openbot/shared/client-version";
 import {
-  pendingWrite,
+  deviceTimeZone,
+  TIME_ZONE_HEADER,
+} from "@openbot/shared/person-time-zone";
+import pLimit from "p-limit";
+import {
+  keepPendingWrite,
   renewalRequired,
   renewHostedSignIn,
   SIGN_IN_HEADER,
 } from "@/lib/auth/renewal";
 import { noteRefusal } from "@/lib/client-version/refusal";
 import { watchRequest } from "@/lib/desktop/problems";
-import { noteAnswer, noteNoAnswer } from "@/lib/desktop/reachability";
+import {
+  noteAnswer,
+  noteNoAnswer,
+  noteUnreachable,
+} from "@/lib/desktop/reachability";
+import { desktopShell } from "@/lib/desktop/shell";
+import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { PLAN_REQUIRED, showCardNeeded } from "@/lib/plan/card-needed";
+import { apiUrl, embedConfig } from "./embed/config";
+import {
+  EMBED_SESSION_PATH,
+  embedRenewalAllowed,
+  renewEmbedSession,
+} from "./embed/session";
 
 /**
  * This app as it names itself to its OpenBot: `web/<release>`, the release it was built from
@@ -45,10 +64,18 @@ export const CLIENT_NAME = clientToken("web");
  * - `conversation-work-turn`: a conversation's work names the person's own turn the server is
  *   carrying on, and the conversation reads as working and follows it (`carriedByServer` in
  *   channel-chat.tsx); its work rows draw nothing for it.
+ * - `artifact-activity`: the conversation events socket says what changes on an artifact the person
+ *   has open (its comments, who else has it open, a page's shared data), and the socket hands it to
+ *   whoever shows that artifact (lib/artifacts/activity.ts). No REST answer reads it.
+ * - `data-changed`: the conversation events socket says when something the person sees outside their
+ *   conversations changed (`dataChanged`), and the reads of that kind are read again
+ *   (lib/live/apply-hints.ts) instead of on a timer. No REST answer reads it.
  */
 export const PAGE_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
+  ARTIFACT_ACTIVITY,
+  DATA_CHANGED,
 ];
 
 /** {@link PAGE_CAPABILITIES} as the header and the conversation events socket carry it. */
@@ -66,14 +93,17 @@ export function withClientName(
 ): Record<string, string>;
 export function withClientName(headers?: HeadersInit): HeadersInit;
 export function withClientName(headers?: HeadersInit): HeadersInit {
+  const zone = sentTimeZone();
   const own = new Set([
     CLIENT_HEADER.toLowerCase(),
     CAPABILITIES_HEADER.toLowerCase(),
+    TIME_ZONE_HEADER.toLowerCase(),
   ]);
   if (headers instanceof Headers) {
     const named = new Headers(headers);
     named.set(CLIENT_HEADER, CLIENT_NAME);
     named.set(CAPABILITIES_HEADER, CAPABILITIES);
+    if (zone) named.set(TIME_ZONE_HEADER, zone);
     return named;
   }
   if (Array.isArray(headers)) {
@@ -81,6 +111,7 @@ export function withClientName(headers?: HeadersInit): HeadersInit {
       ...headers.filter(([name]) => !own.has(name.toLowerCase())),
       [CLIENT_HEADER, CLIENT_NAME],
       [CAPABILITIES_HEADER, CAPABILITIES],
+      ...(zone ? [[TIME_ZONE_HEADER, zone] as [string, string]] : []),
     ];
   }
   const named: Record<string, string> = {};
@@ -89,7 +120,19 @@ export function withClientName(headers?: HeadersInit): HeadersInit {
   }
   named[CLIENT_HEADER] = CLIENT_NAME;
   named[CAPABILITIES_HEADER] = CAPABILITIES;
+  if (zone) named[TIME_ZONE_HEADER] = zone;
   return named;
+}
+
+/**
+ * The device's zone, named on every request this app sends its own OpenBot (`TIME_ZONE_HEADER`), so
+ * the person's zone is kept from whatever screen they open first, not only from a chat; their
+ * morning brief waits for it. Not when embedded: the page then talks to an OpenBot on another origin,
+ * which may be older and would refuse a header its CORS doesn't list. An embedded person's zone comes
+ * with their chat's runs, as before.
+ */
+function sentTimeZone(): string | undefined {
+  return embedConfig() ? undefined : deviceTimeZone();
 }
 
 export type ClientOptions = {
@@ -134,8 +177,157 @@ export class NoAnswerError extends TypeError {
 }
 
 /**
+ * Whether an API request was answered with a web page. OpenBot's API never answers HTML, so this is
+ * something between the browser and OpenBot answering in its place: a captive portal's sign-in page
+ * (often a 200, or a redirect followed to one), or a proxy's or gateway's error page. That is no
+ * answer from OpenBot, and certainly never a sign-in refused. Every request here is the API's.
+ */
+function answeredByAPage(response: Response): boolean {
+  /*
+   * In a browser, and in OpenBot Desktop's window on the OpenBot's own address, which talks to it as
+   * a browser does (`inDesktopCookieMode`). On the relay the desktop app carries every request and
+   * says itself when OpenBot did not answer (`reachability.ts`); a page passed on from beyond it is
+   * that address's own gateway answering, and the line is not shown for it.
+   */
+  if (desktopShell() !== null && !inDesktopCookieMode()) return false;
+  const type = response.headers.get("content-type") ?? "";
+  return /^\s*(text\/html|application\/xhtml\+xml)\b/i.test(type);
+}
+
+/**
+ * The most requests this page has in flight to its OpenBot at once. One more waits its turn here,
+ * in the order it was asked, rather than going out.
+ *
+ * WHY. OpenBot answers a person's requests only so many at once on each server (24 by default), and
+ * refuses one more with a 429. A screen that asks one request per item it shows (every Bot's
+ * skills on the home page, every team on a list) used to send them all together: in an organization
+ * of 50 Bots the home page had 50 in flight and was refused (2026-12-09). Browsers used to hold a
+ * page to 6 connections per server, which held such a burst for us; over HTTP/2 a page may have a
+ * hundred streams at once, and nothing did. This holds every request the app sends through this
+ * file, so no screen, today's or one written later, can burst past the server's limit.
+ *
+ * WHY 12. Half the server's 24: one page alone is never refused, and a second tab or OpenBot
+ * Desktop beside it still fits. Not the browsers' old 6: a conversation opening asks for more than
+ * 6 things at once, and at 6 the rest waited a whole round trip before going out.
+ *
+ * WHAT IT COUNTS. A request from the moment it is sent until its answer's status and headers
+ * arrive: the moment the server gives its place back too, since a streamed answer holds none while
+ * it streams (an artifact's page asking its model). The conversation's runtime and the sockets do
+ * not come through here, and the server does not count them either.
+ */
+export const REQUESTS_AT_ONCE = 12;
+
+let inFlight = pLimit(REQUESTS_AT_ONCE);
+
+/**
+ * Every place free again, as on a page just loaded: what is in flight goes on, uncounted, and what
+ * was still waiting its turn is never sent. For the tests, where every file is one page: a fake
+ * server that never answers would otherwise hold its places for every test after it, and a request
+ * one test made would go out in the next, to that test's server (app/tests/preload.ts).
+ */
+export function freeEveryPlace(): void {
+  inFlight.clearQueue();
+  inFlight = pLimit(REQUESTS_AT_ONCE);
+}
+
+/**
+ * `send` when one of this page's {@link REQUESTS_AT_ONCE} places is free. A request its caller gives
+ * up on while it waits fails at once with the signal's reason, and is never sent: its place goes to
+ * the next.
+ *
+ * For the few requests the app makes to its OpenBot without `client` (a file's bodyless probe), so
+ * they wait their turn with everything else.
+ */
+export function whenFree<T>(
+  send: () => Promise<T>,
+  signal?: AbortSignal | null,
+): Promise<T> {
+  if (!signal) return inFlight(send);
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const gaveUp = () => reject(signal.reason);
+    signal.addEventListener("abort", gaveUp, { once: true });
+    inFlight(async () => {
+      if (signal.aborted) throw signal.reason;
+      return send();
+    })
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", gaveUp));
+  });
+}
+
+/** How many bytes of a request's body have gone out so far. */
+export type UploadProgress = (sentBytes: number) => void;
+
+/**
+ * A request whose caller follows its body going out, for a file's part on a slow connection.
+ *
+ * XMLHttpRequest, because `fetch` says nothing while a body is being sent: no browser reports a
+ * `fetch` upload's progress. `upload.onprogress` is the one way every browser reports it. Everything else is
+ * what `fetch` would do: the same method, headers, body and cookie, a `Response` with the status,
+ * headers and body the server sent, a TypeError when there is no answer at all, and an
+ * AbortError when the caller gives up.
+ */
+function sendFollowingUpload(
+  url: string,
+  init: RequestInit,
+  onUploadProgress: UploadProgress,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const { signal } = init;
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open(init.method ?? "GET", url);
+    xhr.withCredentials = init.credentials === "include";
+    xhr.responseType = "blob";
+    for (const [name, value] of new Headers(init.headers))
+      xhr.setRequestHeader(name, value);
+    xhr.upload.onprogress = (event) => onUploadProgress(event.loaded);
+    const abort = () => xhr.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    const settle = () => signal?.removeEventListener("abort", abort);
+    xhr.onload = () => {
+      settle();
+      // A status that has no body may not be given one (the Fetch standard's null body statuses).
+      const empty = [101, 103, 204, 205, 304].includes(xhr.status);
+      resolve(
+        new Response(empty ? null : (xhr.response as Blob), {
+          status: xhr.status,
+          statusText: xhr.statusText,
+          headers: headersOf(xhr.getAllResponseHeaders()),
+        }),
+      );
+    };
+    xhr.onerror = xhr.ontimeout = () => {
+      settle();
+      reject(new TypeError("Network request failed"));
+    };
+    xhr.onabort = () => {
+      settle();
+      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+    xhr.send((init.body ?? null) as XMLHttpRequestBodyInit | null);
+  });
+}
+
+/** The headers `getAllResponseHeaders` lists, one `name: value` to a line. */
+function headersOf(raw: string): Headers {
+  const headers = new Headers();
+  for (const line of raw.trim().split(/[\r\n]+/)) {
+    const colon = line.indexOf(":");
+    if (colon > 0)
+      headers.append(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+  }
+  return headers;
+}
+
+/**
  * The one `fetch`. Each outcome is reported to `lib/desktop/reachability.ts`, which is how the app
- * knows the OpenBot it is connected to stopped answering, and answers again.
+ * knows the OpenBot it talks to stopped answering, and answers again. A web page answering an API
+ * request in OpenBot's place (`answeredByAPage`) shows the line, as a lost network does.
  *
  * A 502 is read before it is handed back, so a read failing on the relay's own answer fails with
  * the connection already known to be lost, and waits for OpenBot (`connection-lost.ts`).
@@ -148,45 +340,98 @@ export class NoAnswerError extends TypeError {
  * seconds are each kept for the troubleshooting logs, and inside OpenBot Desktop handed to its log
  * (`lib/desktop/problems.ts`): its method, its path without the query, and the server's request id.
  */
-async function request(path: string, init: RequestInit): Promise<Response> {
-  // A request that fails, gets no answer, or is slow is kept for the troubleshooting logs.
-  const watch = watchRequest(path, init.method);
+async function attempt(
+  path: string,
+  init: RequestInit,
+  onUploadProgress?: UploadProgress,
+): Promise<Response> {
+  /*
+   * A request that fails, gets no answer, or is slow is kept for the troubleshooting logs: timed
+   * from when it goes out, not from when it was asked, so waiting its turn is not "slow".
+   */
+  let watch = undefined as ReturnType<typeof watchRequest> | undefined;
   let response: Response;
   try {
-    response = await fetch(path, {
+    const sent: RequestInit = {
       ...init,
       headers: withClientName(init.headers),
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
       credentials: init.credentials ?? "include",
-    });
+    };
+    // One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`).
+    response = await whenFree(() => {
+      watch = watchRequest(path, init.method);
+      return onUploadProgress
+        ? sendFollowingUpload(apiUrl(path), sent, onUploadProgress)
+        : fetch(apiUrl(path), sent);
+    }, init.signal);
   } catch (error) {
-    watch.rejected(error);
+    watch?.rejected(error);
     noteNoAnswer(error);
     // A request the page gave up on (an AbortError) is not this, and is handed back as it is.
     if (error instanceof TypeError) throw new NoAnswerError(error);
     throw error;
   }
-  watch.answered(response);
+  watch?.answered(response);
+  /*
+   * A web page in OpenBot's place is no answer from OpenBot: the line shows and reads wait for it.
+   * The request still fails as it always did, in the caller's words, and never as a sign-out: it
+   * carries no answer of OpenBot's (`lib/auth/signed-out.ts`).
+   */
+  if (answeredByAPage(response)) {
+    noteUnreachable();
+    return response;
+  }
   const noted = noteAnswer(response);
   if (response.status === 502) await noted;
   if (response.status === 400) await noteRefusal(response);
   return response;
 }
 
+/**
+ * Embedded, a request refused for want of a session (401) renews it from the host's assertion
+ * (`lib/embed/session.ts`) and is sent once more: once, never in a loop, and never for the renewal's
+ * own request. A second 401, or a renewal the host refuses, is the answer as it came. The retry sends
+ * `init` as it was, which is only the same body for a string (JSON); a stream is spent by the first
+ * send. A hosted sign-in's own renewal (`OpenBot-Sign-In`, `lib/auth/renewal.ts`) is left to that,
+ * and nothing renews while a hover's preload reads (`withoutEmbedRenewal`).
+ */
+async function request(
+  path: string,
+  init: RequestInit,
+  onUploadProgress?: UploadProgress,
+): Promise<Response> {
+  const response = await attempt(path, init, onUploadProgress);
+  if (
+    response.status !== 401 ||
+    !embedConfig() ||
+    path === EMBED_SESSION_PATH ||
+    response.headers.has(SIGN_IN_HEADER) ||
+    !embedRenewalAllowed()
+  )
+    return response;
+  if ((await renewEmbedSession()) !== "ok") return response;
+  return attempt(path, init, onUploadProgress);
+}
+
 /** Every request in this app is authenticated, and every one of them is JSON or nothing. */
-async function send(path: string, options: ClientOptions): Promise<Response> {
+function initOf(options: ClientOptions): RequestInit {
   const headers = {
     ...options.headers,
     ...(options.body === undefined
       ? {}
       : { "content-type": "application/json" }),
   };
-  return request(path, {
+  return {
     method: options.method,
     headers: Object.keys(headers).length === 0 ? undefined : headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     ...(options.signal ? { signal: options.signal } : {}),
-  });
+  };
+}
+
+async function send(path: string, options: ClientOptions): Promise<Response> {
+  return request(path, initOf(options));
 }
 
 /**
@@ -224,12 +469,18 @@ export class ClientError extends Error {
   readonly said: string | undefined;
   /** How long the server asked to be left before it is asked again (`Retry-After`), when it said. */
   readonly retryAfterMs: number | undefined;
+  /**
+   * How the server said to authenticate (`WWW-Authenticate`), when it said: a bearer refusal names
+   * its `error` there, such as `insufficient_scope` (RFC 6750).
+   */
+  readonly authenticate: string | undefined;
   constructor(
     message: string,
     status: number,
     code?: string,
     body?: Record<string, unknown>,
     retryAfterMs?: number,
+    authenticate?: string,
   ) {
     super(message);
     this.name = "ClientError";
@@ -243,6 +494,7 @@ export class ClientError extends Error {
           ? body.detail
           : undefined;
     this.retryAfterMs = retryAfterMs;
+    this.authenticate = authenticate;
   }
 }
 
@@ -250,7 +502,7 @@ export class ClientError extends Error {
  * `Retry-After` as milliseconds from now: a number of seconds, or a date (RFC 9110). Undefined when
  * there is none, or it is neither.
  */
-function retryAfterOf(response: Response): number | undefined {
+export function retryAfterOf(response: Response): number | undefined {
   const value = response.headers.get("Retry-After")?.trim();
   if (!value) return undefined;
   if (/^\d+$/.test(value)) return Number(value) * 1000;
@@ -270,6 +522,8 @@ async function refusal(
   fallback: string | undefined,
   /** The request that was refused, as it was sent, for a write a renewal sends again. */
   sent?: { path: string; init: RequestInit },
+  /** `false`: a refusal that asks for a renewal starts none (`ApiRequestOptions.renew`). */
+  renew?: false,
 ): Promise<ClientError> {
   const body = (await response.json().catch(() => null)) as {
     error?: unknown;
@@ -291,6 +545,7 @@ async function refusal(
       ? (body as Record<string, unknown>)
       : undefined,
     retryAfterOf(response),
+    response.headers.get("WWW-Authenticate") ?? undefined,
   );
   /*
    * A run refused for want of a plan, from whichever screen asked for it: the one dialog that says
@@ -301,10 +556,10 @@ async function refusal(
    * A hosted OpenBot's sign-in needing renewal, which is never being signed out: renewed in the
    * background, and the write it interrupted is sent again once the page is back.
    */
-  if (renewalRequired(error))
+  if (renew !== false && renewalRequired(error))
     renewHostedSignIn(
       response.headers.get(SIGN_IN_HEADER),
-      sent ? pendingWrite(sent.path, sent.init) : null,
+      sent ? await keepPendingWrite(sent.path, sent.init) : null,
     );
   return error;
 }
@@ -320,9 +575,22 @@ export async function clientRequest(
   path: string,
   init: RequestInit,
   fallback?: string,
+  /** `false`: a refusal that asks for a renewal starts none, and nothing is kept to send again. */
+  renew?: false,
+  /** Told how much of the body has gone out, as it goes (`sendFollowingUpload`). */
+  onUploadProgress?: UploadProgress,
 ): Promise<Response> {
-  const response = await request(path, init);
-  if (!response.ok) throw await refusal(response, fallback, { path, init });
+  const response = await request(path, init, onUploadProgress);
+  // A 304 is an answer only to a request that named the copy it holds (`If-None-Match`).
+  if (response.status === 304 && new Headers(init.headers).has("If-None-Match"))
+    return response;
+  if (!response.ok)
+    throw await refusal(
+      response,
+      fallback,
+      renew === false ? undefined : { path, init },
+      renew,
+    );
   return response;
 }
 
@@ -353,7 +621,11 @@ export async function client<T>(
 
   const response = await send(path, options);
 
-  if (!response.ok) throw await refusal(response, options.fallback);
+  if (!response.ok)
+    throw await refusal(response, options.fallback, {
+      path,
+      init: initOf(options),
+    });
 
   if (key === undefined) return response;
 

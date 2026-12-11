@@ -1,13 +1,17 @@
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment, useId, useState } from "react";
+import {
+  OnChiefOfStaffSchedule,
+  useReportsToChiefOfStaff,
+} from "@/components/chief-of-staff/schedule";
 import {
   IconBulb,
   IconChevronDown,
   IconChevronRight,
   IconPlus,
   IconRadar,
-} from "@tabler/icons-react";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment, useId, useState } from "react";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -30,7 +34,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -42,8 +45,13 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  OFF_FOR_ALL_LABEL,
+  type ProactivityOff,
+} from "@/lib/bot-proactivity/looking";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { failureSaid } from "@/lib/load-failure";
 import {
   createProactiveSettingMutationOptions,
   type LastCheckIn,
@@ -51,13 +59,18 @@ import {
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
   proactiveSuggestionsQueryOptions,
+  watchedSubject,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
-import { CHECK_IN_INTERVALS, intervalLabel } from "@/lib/routines/merged";
+import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
+import {
+  CHECK_IN_INTERVALS,
+  intervalLabel,
+  ON_CHIEF_OF_STAFF_SCHEDULE,
+} from "@/lib/routines/merged";
 import { useUserPreferences } from "@/lib/settings/message-list";
 import { queryClient } from "@/query-client";
 import { SuggestionRow } from "./suggestion-row";
-import { failureSaid } from "@/lib/load-failure";
 
 export const intervals = CHECK_IN_INTERVALS;
 /** The label map, so a closed trigger says "Every 4 hours" rather than 240. */
@@ -134,7 +147,7 @@ export function SuggestionsInbox({
         </PageRows>
       ) : (
         <PageEmpty icon={IconBulb} title="Nothing needs you right now">
-          When a Bot's check-in finds something that needs you, it shows up
+          When a Bot's proactivity finds something that needs you, it shows up
           here.
         </PageEmpty>
       )}
@@ -147,11 +160,26 @@ export function SuggestionsInbox({
  * admin turned check-ins off for them, or they turned them off for all their Bots.
  */
 export function useCheckInsBlocked(): string | null {
+  return blockedLabel(useProactivityOff());
+}
+
+export type { ProactivityOff };
+
+/**
+ * Who turned proactivity off for this person, whatever each Bot's own setting says, or null while it
+ * is on: their admin, or they themselves for all their Bots in Notifications.
+ */
+export function useProactivityOff(): ProactivityOff {
   const allowed = useQuery(proactiveAllowedQueryOptions());
   const preferences = useUserPreferences();
-  if (allowed.data === false) return "Turned off by your admin";
-  if (preferences.data?.proactive === "off") return "Off for all your Bots";
+  if (allowed.data === false) return "admin";
+  if (preferences.data?.proactive === "off") return "self";
   return null;
+}
+
+/** What a proactive check's row says in place of when it runs next, while proactivity is off. */
+export function blockedLabel(off: ProactivityOff): string | null {
+  return off ? OFF_FOR_ALL_LABEL[off] : null;
 }
 
 /**
@@ -187,18 +215,18 @@ export function ProactiveResearchSettings({
         canAdd ? (
           <Button onClick={() => setAdding(true)} size="sm" variant="ghost">
             <IconPlus />
-            Turn on check-ins
+            Turn on proactivity
           </Button>
         ) : null
       }
-      description="A Bot offers a check-in when you look at something together that keeps changing, like a document or your inbox. It reads that once a day, or as often as you choose, and tells you when something there needs you. It can only read: it can't send messages, change anything in an app, or use a browser or computer."
-      title="Check-ins"
+      description="A Bot offers to be proactive when you look at something together that keeps changing, like a document or your inbox. It reads that once a day, or as often as you choose, and tells you when something there needs you. It can only read: it can't send messages, change anything in an app, or use a browser or computer."
+      title="Proactivity"
     >
       {blocked ? (
         <p className="mt-1 max-w-prose text-muted-foreground text-sm">
           {blocked === "Off for all your Bots" ? (
             <>
-              You turned off check-ins for all your Bots in{" "}
+              You turned off proactivity for all your Bots in{" "}
               <Link
                 className="underline underline-offset-4"
                 to="/settings/notifications"
@@ -208,7 +236,7 @@ export function ProactiveResearchSettings({
               .
             </>
           ) : (
-            "Your admin turned off check-ins for you."
+            "Your admin turned off proactivity for you."
           )}
         </p>
       ) : null}
@@ -221,11 +249,11 @@ export function ProactiveResearchSettings({
           action={
             <Button onClick={() => setAdding(true)} size="sm" variant="outline">
               <IconPlus />
-              Turn on check-ins
+              Turn on proactivity
             </Button>
           }
           icon={IconRadar}
-          title="No check-ins yet"
+          title="No proactive checks yet"
         />
       ) : (
         <PageRows>
@@ -286,11 +314,13 @@ export function TurnOnResearchDialog({
       channel.active && !channel.task && channel.agentIds.includes(agentId),
   );
   const add = useMutation(createProactiveSettingMutationOptions(queryClient));
+  // A Bot that reports to the Chief of Staff looks on its schedule: no how often of its own.
+  const onChiefOfStaffSchedule = useReportsToChiefOfStaff()(agentId);
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Turn on check-ins</DialogTitle>
+          <DialogTitle>Turn on proactivity</DialogTitle>
           <DialogDescription>
             It reads the apps it can use in this conversation and tells you when
             something needs you.
@@ -308,7 +338,7 @@ export function TurnOnResearchDialog({
                   botId: agentId,
                   conversationId: channelId,
                   focus,
-                  intervalMinutes,
+                  ...(onChiefOfStaffSchedule ? {} : { intervalMinutes }),
                 },
                 { onSuccess: onClose },
               );
@@ -366,30 +396,37 @@ export function TurnOnResearchDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field>
-                <FieldLabel htmlFor={`${id}-interval`}>How often</FieldLabel>
-                <Select
-                  items={intervalItems}
-                  onValueChange={(value) => {
-                    if (value !== null) setIntervalMinutes(value);
-                  }}
-                  value={intervalMinutes}
-                >
-                  <SelectTrigger className="w-full" id={`${id}-interval`}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {intervals.map((interval) => (
-                      <SelectItem
-                        key={interval.minutes}
-                        value={interval.minutes}
-                      >
-                        {interval.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+              {onChiefOfStaffSchedule ? (
+                <Field>
+                  <FieldLabel>How often</FieldLabel>
+                  <OnChiefOfStaffSchedule />
+                </Field>
+              ) : (
+                <Field>
+                  <FieldLabel htmlFor={`${id}-interval`}>How often</FieldLabel>
+                  <Select
+                    items={intervalItems}
+                    onValueChange={(value) => {
+                      if (value !== null) setIntervalMinutes(value);
+                    }}
+                    value={intervalMinutes}
+                  >
+                    <SelectTrigger className="w-full" id={`${id}-interval`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {intervals.map((interval) => (
+                        <SelectItem
+                          key={interval.minutes}
+                          value={interval.minutes}
+                        >
+                          {interval.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
               <Field>
                 <FieldLabel htmlFor={`${id}-focus`}>
                   What to look for (optional)
@@ -420,7 +457,7 @@ export function TurnOnResearchDialog({
             size="sm"
             type="submit"
           >
-            Turn on check-ins
+            Turn on proactivity
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -459,6 +496,12 @@ const sinceThen = (iso: string) =>
 export function lastCheckInLine(run: LastCheckIn | null | undefined) {
   if (!run) return null;
   const when = sinceThen(run.startedAt);
+  /*
+   * OpenBot stopped it before the Bot finished looking. Its outcome is failed, since the outcome is a
+   * closed list, but it is a stop, said as one, with the server's sentence on why.
+   */
+  if (checkStopped(run))
+    return run.why ? `Stopped ${when}. ${run.why}` : `Stopped ${when}.`;
   switch (run.outcome) {
     case "running":
       return `Started ${when}.`;
@@ -471,6 +514,29 @@ export function lastCheckInLine(run: LastCheckIn | null | undefined) {
     case "skipped":
       return run.why ? `Skipped ${when}. ${run.why}` : `Skipped ${when}.`;
   }
+}
+
+/**
+ * Where the last check stands, for finding its line: the outcome, or "stopped" for one OpenBot
+ * stopped, which the server sends as failed with a `stopReason`.
+ */
+export function lastCheckInState(
+  run: LastCheckIn | null | undefined,
+): string | undefined {
+  if (!run) return undefined;
+  return checkStopped(run) ? STOPPED_STATUS : run.outcome;
+}
+
+/**
+ * The last check's line in its tone: a failure in destructive, a stop in the tone of what needs the
+ * person (never a failure's red), and anything else as the row's own quiet line.
+ */
+export function lastCheckInTone(
+  run: LastCheckIn | null | undefined,
+): string | undefined {
+  const state = lastCheckInState(run);
+  if (state === STOPPED_STATUS) return "text-warning";
+  return state === "failed" ? "text-destructive" : undefined;
 }
 
 /**
@@ -500,9 +566,15 @@ export function SettingRow({
   agentId?: string;
 }) {
   // When it starts, what it does, and where it stands: the Routines list's sentence for a check-in.
-  const summary = `${intervalLabel(setting.intervalMinutes)} · Tells you · ${checkInStatus(setting, blocked)}`;
+  // While its Bot reports to the Chief of Staff it looks on that schedule; the row is a link, so the
+  // way to change it is on the page it opens.
+  const often = setting.followsChiefOfStaff
+    ? ON_CHIEF_OF_STAFF_SCHEDULE
+    : intervalLabel(setting.intervalMinutes);
+  const summary = `${often} · Tells you · ${checkInStatus(setting, blocked)}`;
   const last = lastCheckInLine(setting.lastRun);
   const outcome = setting.lastRun?.outcome;
+  const subject = watchedSubject(setting.subject, botName);
   return (
     <Item
       render={
@@ -514,13 +586,10 @@ export function SettingRow({
       }
       size="sm"
     >
-      <ItemMedia variant="icon">
-        <IconRadar />
-      </ItemMedia>
       <ItemContent>
         {/* What it watches leads, where it watches one thing; the Bot is who watches it. */}
         <ItemTitle>
-          {setting.subject || botName}
+          {subject || botName}
           {label ? (
             <span className="font-normal text-muted-foreground text-xs">
               {label}
@@ -528,11 +597,12 @@ export function SettingRow({
           ) : null}
         </ItemTitle>
         <ItemDescription>
-          {setting.subject && showBot ? `${botName} · ${summary}` : summary}
+          {subject && showBot ? `${botName} · ${summary}` : summary}
         </ItemDescription>
         {last && (outcome === "skipped" || outcome === "failed") ? (
           <ItemDescription
-            className={outcome === "failed" ? "text-destructive" : undefined}
+            className={lastCheckInTone(setting.lastRun)}
+            data-last-check={lastCheckInState(setting.lastRun)}
           >
             {last}
           </ItemDescription>

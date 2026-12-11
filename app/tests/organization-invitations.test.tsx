@@ -34,7 +34,10 @@ import { Toaster } from "@/components/ui/toast";
 import type { PersonRole } from "@/lib/api/generated/model";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationMembersResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import {
+  ListOrganizationMembersResponse,
+  ReadOrganizationMembersResponse,
+} from "@/lib/api/generated/organizations/organizations.zod";
 import { signedInUser } from "@/lib/auth/queries";
 import {
   currentOrganizationId,
@@ -43,7 +46,7 @@ import {
 import { organizationsOnly } from "@/lib/organizations/guard";
 import {
   type OrganizationMemberSummary,
-  organizationMembersQueryOptions,
+  organizationMembersNamedQueryOptions,
   ownOrganizationsQueryOptions,
   type ReceivedInvitation,
   receivedInvitationQueryOptions,
@@ -63,6 +66,12 @@ import {
 } from "@/lib/organizations/words";
 import { SectionProvider } from "@/lib/sections";
 import { queryClient } from "@/query-client";
+import {
+  chooseInSubmenu,
+  ORGANIZATION_ROW,
+  openAccountSubmenu,
+  organizationRow,
+} from "./account-menu";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -419,6 +428,17 @@ async function answer(
         ListOrganizationMembersResponse.parse(await answered.json()),
       );
     }
+    if (rest === "members/read" && method === "POST") {
+      // The members among the ids in the body, in the order they joined, as the API answers it.
+      const wanted = new Set((body as { ids: string[] }).ids);
+      return Response.json(
+        ReadOrganizationMembersResponse.parse({
+          members: server.members
+            .filter((one) => wanted.has(one.id))
+            .map((one) => asListed(one, here.role, server.members)),
+        }),
+      );
+    }
     const removed = /^members\/([^/]+)$/.exec(rest as string);
     if (removed && method === "PATCH") {
       const no = refused();
@@ -612,6 +632,14 @@ async function open(start: string) {
       );
       return view.findByRole("menu");
     },
+    /** The account menu, then its organization row: the switcher's own menu. */
+    async openSwitcher() {
+      await person.click(
+        await view.findByRole("button", { name: /Dana Fresh/ }),
+      );
+      const menu = await view.findByRole("menu");
+      return openAccountSubmenu(view, person, menu, ORGANIZATION_ROW);
+    },
   };
 }
 
@@ -625,7 +653,7 @@ describe("the words and the controls", () => {
       "Member",
     ]);
     expect(sentInvitationLine(sent("a", "ana@example.com", "pending", 6))).toBe(
-      "Member · Pending · Expires in 6 days",
+      "Member · Pending · Expires in\u00A06\u00A0days",
     );
     expect(
       sentInvitationLine(sent("a", "ana@example.com", "expired", -3)),
@@ -637,7 +665,7 @@ describe("the words and the controls", () => {
       "https://openbot.example/invitations/inv_1",
     );
     expect(receivedInvitationLine(received("a", "pending"))).toBe(
-      "Lee Park invited you to join as a member. Expires in 6 days.",
+      "Lee Park invited you to join as a member. Expires in\u00A06\u00A0days.",
     );
     expect(
       receivedInvitationLine({ ...received("a", "pending"), role: "admin" }),
@@ -745,15 +773,15 @@ describe("the words and the controls", () => {
 });
 
 describe("reading", () => {
-  test("every page of an organization's members is read, in the order they joined", async () => {
+  test("the members named are read by their ids in one request, in the order they joined, never every page", async () => {
     setCurrentOrganization(ACME.id);
     const members = await queryClient.fetchQuery(
-      organizationMembersQueryOptions(ACME.id),
+      organizationMembersNamedQueryOptions(ACME.id, ["sam", "dana", "nobody"]),
     );
-    expect(members.map((one) => one.id)).toEqual(["dana", "lee", "sam"]);
-    expect(
-      requests.filter((request) => request.endsWith("/members")),
-    ).toHaveLength(2);
+    expect(members.map((one) => one.id)).toEqual(["dana", "sam"]);
+    expect(requests.filter((request) => request.includes("/members"))).toEqual([
+      `POST /api/v2/organizations/${ACME.id}/members/read`,
+    ]);
   });
 
   test("an invitation the server does not find for this person is an answer, not a failure", async () => {
@@ -886,23 +914,22 @@ describe("reading", () => {
 });
 
 describe("the account menu", () => {
-  test("offers the organization's settings, marks nothing as waiting when nothing is, and counts the invitations that are", async () => {
+  test("switches between organizations, the person's own called Personal, marks nothing as waiting when nothing is, and counts the invitations that are, on the organization row too", async () => {
     const app = await open("/");
-    let menu = await app.openAccountMenu();
+    let menu = await app.openSwitcher();
     expect(
       within(menu)
         .getAllByRole("menuitemradio")
         .map((choice) => choice.textContent),
-    ).toEqual(["Dana's organization", "Acme"]);
+    ).toEqual(["Personal", "Acme"]);
     expect(within(menu).queryByRole("menuitem", { name: /Invitations/ })).toBe(
       null,
     );
-    await app.person.click(
-      within(menu).getByRole("menuitem", { name: "Organization settings" }),
-    );
-    await waitFor(() =>
-      expect(app.router.state.location.pathname).toBe("/settings/organization"),
-    );
+    // Its settings are in Settings, not here.
+    expect(menu.textContent).not.toContain("Organization settings");
+    // Closed: the switcher, then the account menu.
+    await app.person.keyboard("{Escape}");
+    await app.person.keyboard("{Escape}");
 
     // Two arrive, and one of them has already run out of time: one is waiting.
     server.received = [
@@ -910,14 +937,27 @@ describe("the account menu", () => {
       received("inv_2", "expired", -1),
     ];
     await queryClient.invalidateQueries();
-    menu = await app.openAccountMenu();
+    const account = await app.openAccountMenu();
+    await waitFor(() =>
+      expect(
+        organizationRow(account).querySelector(
+          "[data-slot=invitations-waiting]",
+        )?.textContent,
+      ).toBe("1, 1 invitations waiting"),
+    );
+    menu = await openAccountSubmenu(
+      app.view,
+      app.person,
+      account,
+      ORGANIZATION_ROW,
+    );
     const entry = await within(menu).findByRole("menuitem", {
       name: /Invitations/,
     });
     expect(
       entry.querySelector("[data-slot=invitations-waiting]")?.textContent,
     ).toBe("1, 1 waiting");
-    await app.person.click(entry);
+    await chooseInSubmenu(app.person, entry);
     await waitFor(() =>
       expect(app.router.state.location.pathname).toBe("/invitations"),
     );
@@ -948,10 +988,10 @@ describe("the account menu", () => {
         ).toBe("error"),
       { timeout: 5_000 },
     );
-    const menu = await app.openAccountMenu();
+    const menu = await app.openSwitcher();
     const entry = within(menu).getByRole("menuitem", { name: /Invitations/ });
     expect(entry.querySelector("[data-slot=invitations-waiting]")).toBe(null);
-    await app.person.click(entry);
+    await chooseInSubmenu(app.person, entry);
     // The page reads them again, with its own retry.
     expect(
       (await app.view.findByRole("alert", undefined, { timeout: 5_000 }))
@@ -968,14 +1008,15 @@ describe("the account menu", () => {
     const marked = () =>
       [
         ...app.view.container.querySelectorAll(
-          "[data-slot=strip] [aria-current=page], [data-slot=strip] [aria-pressed=true]",
+          "[data-slot=strip] [data-slot=strip-item][data-active]",
         ),
       ].map(
         (item) => item.querySelector("[data-slot=strip-label]")?.textContent,
       );
     await waitFor(() => expect(marked()).toEqual(["Bots"]));
-    const menu = await app.openAccountMenu();
-    await app.person.click(
+    const menu = await app.openSwitcher();
+    await chooseInSubmenu(
+      app.person,
       await within(menu).findByRole("menuitem", { name: /Invitations/ }),
     );
     await waitFor(() =>
@@ -983,17 +1024,19 @@ describe("the account menu", () => {
     );
     expect(marked()).toEqual(["Bots"]);
     // Nor is any row drawn as if it were, by focus or by the pointer the menu left over it.
-    const bots = app.view.getByRole("button", { name: /^Bots/ });
+    const bots = app.view.getByRole("link", { name: /^Bots/ });
     expect(document.activeElement).not.toBe(bots);
   });
 
   test("coming back to the window, which stayed shown, picks up a membership and an invitation made elsewhere", async () => {
     const app = await open("/");
-    let menu = await app.openAccountMenu();
+    let menu = await app.openSwitcher();
     expect(within(menu).getAllByRole("menuitemradio")).toHaveLength(2);
     expect(within(menu).queryByRole("menuitem", { name: /Invitations/ })).toBe(
       null,
     );
+    // Closed: the switcher, then the account menu.
+    await app.person.keyboard("{Escape}");
     await app.person.keyboard("{Escape}");
 
     // In the browser beside it: she joined Acme Research, and Lee invited her somewhere else.
@@ -1012,13 +1055,13 @@ describe("the account menu", () => {
       ),
     );
 
-    menu = await app.openAccountMenu();
+    menu = await app.openSwitcher();
     await waitFor(() =>
       expect(
         within(menu)
           .getAllByRole("menuitemradio")
           .map((choice) => choice.textContent),
-      ).toEqual(["Dana's organization", "Acme", "Acme Research"]),
+      ).toEqual(["Personal", "Acme", "Acme Research"]),
     );
     const entry = await within(menu).findByRole("menuitem", {
       name: /Invitations/,
@@ -1650,13 +1693,13 @@ describe("organization settings, for a member", () => {
     expect(
       requests.slice(left + 1).filter((request) => request.includes(ACME.id)),
     ).toEqual([]);
-    const menu = await app.openAccountMenu();
+    const menu = await app.openSwitcher();
     await waitFor(() =>
       expect(
         within(menu)
           .getAllByRole("menuitemradio")
           .map((choice) => choice.textContent),
-      ).toEqual(["Dana's organization"]),
+      ).toEqual(["Personal"]),
     );
   });
 });

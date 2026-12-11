@@ -19,6 +19,7 @@ import {
   oldCallbackEnv,
   pendingOf,
   run,
+  threadAfter,
   tripwire,
   types,
   withEngine,
@@ -325,12 +326,12 @@ test("Parallel calls hand back together, in one run end, in the order the model 
         .sort(),
       ["call_a", "call_b", "call_c"],
     );
-    // The snapshot holds the step's one assistant message, its three calls unanswered.
-    const snapshot = result.events.find(
-      (event) => event.type === "MESSAGES_SNAPSHOT",
-    )!;
+    // The caller's thread holds the step's one assistant message, its three calls unanswered.
     const last = (
-      snapshot.messages as { role: string; toolCalls?: { id: string }[] }[]
+      (await threadAfter(conversation(), result.events)) as {
+        role: string;
+        toolCalls?: { id: string }[];
+      }[]
     ).at(-1)!;
     assert.equal(last.role, "assistant");
     assert.deepEqual(
@@ -600,17 +601,19 @@ for (const [gemini, id] of [
             encryptedValue: "SIGNATURE_MARKER",
           },
         );
-        const snapshot = first.events.find(
-          (event) => event.type === "MESSAGES_SNAPSHOT",
-        )!;
+        // The caller applies the event to the call in its own thread, with no snapshot.
+        const held = await threadAfter(
+          conversation({ tools: [weather], forwardedProps: props }),
+          first.events,
+        );
         const call = (
-          snapshot.messages as {
+          held as {
             toolCalls?: { id: string; encryptedValue?: string }[];
           }[]
         ).at(-1)!.toolCalls![0]!;
         assert.equal(call.encryptedValue, "SIGNATURE_MARKER");
 
-        // OpenBot answers it and sends the thread back, the call as the snapshot held it.
+        // OpenBot answers it and sends the thread back, the call as its thread holds it.
         const second = await run(
           base,
           conversation({
@@ -618,7 +621,7 @@ for (const [gemini, id] of [
             tools: [weather],
             forwardedProps: props,
             messages: [
-              ...(snapshot.messages as unknown[]),
+              ...(held as unknown[]),
               {
                 id: "t-weather",
                 role: "tool",

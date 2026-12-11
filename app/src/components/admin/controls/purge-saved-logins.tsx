@@ -1,4 +1,3 @@
-import { IconTrash } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +14,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
@@ -62,9 +60,6 @@ export function PurgeSavedLogins() {
   return (
     <>
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconTrash />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Saved logins nobody may use</ItemTitle>
           {notServed ? (

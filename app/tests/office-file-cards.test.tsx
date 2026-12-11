@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { ACCEPTED_FILE_TYPES } from "@openbot/shared/attachments";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { FILE_TYPE_ICONS } from "@/components/channels/file-icon";
 import { SentFileCard } from "@/components/channels/sent-file-card";
@@ -46,7 +47,7 @@ const OFFICE = [
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     sizeBytes: 14_336,
     label: "Excel workbook · 14 KB",
-    icon: "tabler-icon-file-type-xls",
+    icon: "icon-file-type-xls",
   },
   {
     name: "launch memo.docx",
@@ -54,7 +55,7 @@ const OFFICE = [
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     sizeBytes: 48_128,
     label: "Word document · 47 KB",
-    icon: "tabler-icon-file-type-docx",
+    icon: "icon-file-type-docx",
   },
   {
     name: "board deck.pptx",
@@ -62,23 +63,26 @@ const OFFICE = [
       "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     sizeBytes: 3_250_586,
     label: "PowerPoint presentation · 3.1 MB",
-    icon: "tabler-icon-file-type-ppt",
+    icon: "icon-file-type-ppt",
   },
 ] as const;
 
 for (const file of OFFICE) {
   test(`a Bot's ${file.name} reads as its kind, with its icon and a download`, async () => {
     const attachmentId = `att-${file.icon}`;
+    // Under the app's query client, as every conversation is: a card may read its file's text.
     const { container, getByRole, getByText } = render(
-      <SentFileCard
-        file={{
-          attachmentId,
-          name: file.name,
-          mimeType: file.mimeType,
-          sizeBytes: file.sizeBytes,
-          url: attachmentUrl(attachmentId),
-        }}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <SentFileCard
+          file={{
+            attachmentId,
+            name: file.name,
+            mimeType: file.mimeType,
+            sizeBytes: file.sizeBytes,
+            url: attachmentUrl(attachmentId),
+          }}
+        />
+      </QueryClientProvider>,
     );
     await waitFor(() => expect(probes).toHaveLength(1));
 

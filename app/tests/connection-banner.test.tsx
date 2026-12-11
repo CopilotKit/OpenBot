@@ -24,7 +24,7 @@ import { tryClient } from "@/lib/client";
 import { queryClient } from "@/query-client";
 
 const LINE =
-  "Can't reach openbot.example.com. OpenBot will reconnect when it answers.";
+  "You're offline, or openbot.example.com isn't answering. OpenBot will reconnect by itself.";
 
 /** Whether the OpenBot at the typed address answers. */
 let openbot: "answers" | "unreachable";
@@ -192,11 +192,18 @@ test("OpenBot Desktop running OpenBot on this computer draws no line", async () 
   expect(view.queryByRole("complementary", { name: "Connection" })).toBeNull();
 });
 
-test("a browser, with no desktop app around the page, draws no line and asks no shell", async () => {
-  openbot = "unreachable";
+test("a browser, with no desktop app around the page, names its own OpenBot when a request gets no answer, and asks no shell", async () => {
   const view = show();
+  globalThis.fetch = Object.assign(
+    async () => {
+      throw new TypeError("Failed to fetch");
+    },
+    { preconnect: originalFetch.preconnect },
+  );
   await aScreenAsks();
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(view.queryByRole("complementary", { name: "Connection" })).toBeNull();
+  const line = await view.findByRole("complementary", { name: "Connection" });
+  expect(line.textContent).toBe(
+    "You're offline, or 127.0.0.1:53111 isn't answering. OpenBot will reconnect by itself.",
+  );
   expect(shellCalls).toEqual([]);
 });

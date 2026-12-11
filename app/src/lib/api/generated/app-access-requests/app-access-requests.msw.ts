@@ -30,6 +30,8 @@ export const getListAppAccessRequestsResponseMock =
         resolvedAt: null,
         resolvedBy: null,
         actions: [],
+        note: "For the weekly launch notes in the team wiki.",
+        urgent: true,
       },
     ],
     nextCursor: null,
@@ -50,6 +52,8 @@ export const getCreateAppAccessRequestResponseMock = (): AppAccessRequest => ({
   resolvedAt: null,
   resolvedBy: null,
   actions: [],
+  note: "For the weekly launch notes in the team wiki.",
+  urgent: true,
 });
 
 export const getApproveAppAccessRequestResponseMock =
@@ -69,6 +73,8 @@ export const getApproveAppAccessRequestResponseMock =
       resolvedAt: "2026-11-14T10:00:00.000Z",
       resolvedBy: "user_9a1d",
       actions: [],
+      note: null,
+      urgent: false,
     },
     enabled: false,
     granted: ["notion/notion-fetch", "notion/notion-search"],
@@ -89,6 +95,8 @@ export const getDismissAppAccessRequestResponseMock = (): AppAccessRequest => ({
   resolvedAt: "2026-11-14T10:00:00.000Z",
   resolvedBy: "user_9a1d",
   actions: [],
+  note: "For the weekly launch notes in the team wiki.",
+  urgent: true,
 });
 
 export const getListAppAccessRequestsMockHandler = (

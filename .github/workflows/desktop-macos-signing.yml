@@ -32,12 +32,43 @@ on:
         type: boolean
         default: false
         required: false
+  # Release signing (release-signing.yml) calls this at the cut, on the release PR's branch, beside
+  # Desktop Windows signing, so every signing job of the release waits for its approval in one run
+  # and one review approves them all. It attaches nothing: Publish release attaches what it signed.
+  workflow_call:
+    inputs:
+      signing-mode:
+        type: string
+        default: none
+        required: true
+      release-tag:
+        type: string
+        default: ""
+        required: false
+      make-latest:
+        type: boolean
+        default: false
+        required: false
   # Pull requests and pushes to main run only the credential-free checks; the signing job's `if`
   # admits a `v*` tag or an explicit dispatch and nothing else, so no pull request reaches the
-  # environment.
+  # environment. Markdown is prose nothing here reads (scripts/ci-changes.ts, isDocs).
   pull_request:
     paths:
       - desktop/**
+      # Not the app's own source, which these checks never read: Desktop CI builds, type checks and
+      # tests it, and CI's suite runs the update banner's test. They read the updater's wiring (main.rs,
+      # Cargo.toml, the capability, the signing overlays), the signing and release scripts, the 1Password
+      # helper and the plists, all still watched. Most desktop pull requests change only the source, and
+      # each run here held one of the few macOS runners the release's signed builds wait for. Not so in
+      # Desktop Windows signing, where adding the `windows-signing` label to any desktop pull request
+      # signs its build, and a path filter would stop the label from starting it.
+      - "!desktop/src/**"
+      - desktop/src/UpdateOffer*
+      - "!desktop/src-tauri/src/**"
+      - desktop/src-tauri/src/main.rs
+      - "!desktop/src-tauri/tests/**"
+      - "!desktop/src-tauri/test-fixtures/**"
+      - "!desktop/workbench/**"
       - package.json
       - .github/workflows/desktop-macos-signing.yml
       - .github/workflows/publish-release.yml
@@ -46,12 +77,20 @@ on:
       - scripts/release-*
       - scripts/downloads-*
       - .github/workflows/downloads-sync.yml
-      - docs/releasing.md
+      - "!**/*.md"
   push:
     branches: [main]
     tags: ["v*"]
     paths:
       - desktop/**
+      # As for pull requests: not the app's own source.
+      - "!desktop/src/**"
+      - desktop/src/UpdateOffer*
+      - "!desktop/src-tauri/src/**"
+      - desktop/src-tauri/src/main.rs
+      - "!desktop/src-tauri/tests/**"
+      - "!desktop/src-tauri/test-fixtures/**"
+      - "!desktop/workbench/**"
       - package.json
       - .github/workflows/desktop-macos-signing.yml
       - .github/workflows/publish-release.yml
@@ -60,18 +99,54 @@ on:
       - scripts/release-*
       - scripts/downloads-*
       - .github/workflows/downloads-sync.yml
-      - docs/releasing.md
+      - "!**/*.md"
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-macos-signing-${{ github.ref }}
+  group: desktop-macos-signing-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   # A pull request's newer push replaces its dry run, freeing a macOS runner. Signing runs (tags,
-  # main, dispatch) never cancel.
+  # main, dispatch) never cancel, and every commit on main keeps its own run.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A test is not run again on code that already passed it (the rule publishing keeps,
+  # scripts/release-ci-gate.ts). A release's signing run is on a tree its release PR and main's push
+  # of it already ran the regressions below on, so off a pull request this looks for a run of this
+  # workflow whose own `checks` passed on exactly this tree, and `checks` runs only when there is
+  # none (scripts/job-passed-on-tree.ts). Anything it cannot read means they run.
+  reuse:
+    name: Updater regressions already passed on this tree
+    if: github.event_name != 'pull_request'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5 # two API reads
+    permissions:
+      contents: read
+      # To read this workflow's runs and their jobs.
+      actions: read
+    outputs:
+      passed: ${{ steps.tree.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/job-passed-on-tree.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - id: tree
+        name: Did the regressions pass on this tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/job-passed-on-tree.ts desktop-macos-signing.yml "Updater regressions (no Apple access)"
+
   # Everything about the updater that can be checked without a certificate, checked on every push.
   # The wiring is four files that have to agree — the plugin in Cargo.toml, the plugin registered in
   # main.rs, the permissions in the capability, and the endpoint and public key in the signing
@@ -79,16 +154,29 @@ jobs:
   # apart.
   checks:
     name: Updater regressions (no Apple access)
-    runs-on: macos-15
+    needs: reuse
+    # On a pull request `reuse` is skipped, and this always runs.
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
+    # Depot's macOS 15, clear of GitHub's five-macOS-job cap; a fork's run keeps GitHub's own.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-15' || 'depot-macos-15' }}
+    permissions:
+      contents: read
+      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
+      actions: write
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      # A run that starts after the pull request's head already failed elsewhere stops here
+      # (.github/actions/stop-on-failure).
+      - uses: $/.github/actions/stop-on-failure
+        with:
+          at: start
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - run: bun install --frozen-lockfile
         working-directory: desktop
@@ -103,7 +191,7 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew install minisign
+        run: bash scripts/retry.sh brew install minisign
       # What a release signs and attaches: a candidate pinned to its own images with no updater,
       # a stable release made Latest only once its signed Mac and Windows installers are both on
       # it and both listed in one latest.json, the Windows installer signed for the updater with
@@ -115,7 +203,8 @@ jobs:
       # built on this Apple silicon runner included, is its own architecture all the way down. And
       # stapling and validating the ticket, Tauri's own staple of the .app included, try a dropped
       # connection to Apple again, which failed v0.3.3's signing run three times, and fail at once
-      # on a file with no ticket.
+      # on a file with no ticket. And the 1Password helper is built, signed and checked as notarization
+      # requires; those tests need a Mac, so they run here or nowhere.
       - name: Signed release regressions
         env:
           OPENBOT_REQUIRE_MINISIGN: "1"
@@ -127,6 +216,7 @@ jobs:
           ../scripts/downloads-sync.test.ts ../scripts/release-older-installers.test.ts
           scripts/release-cli-bundle.test.ts
           scripts/verify-mac-arch.test.ts scripts/staple-with-retry.test.ts
+          scripts/release-onepassword-helper.test.ts scripts/onepassword-helper.test.ts
         working-directory: desktop
       - name: Importing the Developer ID intermediate twice succeeds
         # The first real signing run stopped here: the .p12 already carried the intermediate, and a
@@ -183,16 +273,28 @@ jobs:
             exit 1
           fi
           echo 'Updater wiring is consistent across Cargo.toml, main.rs, the capability and both signing overlays.'
+      # On a failure of its own, stops the pull request's checks at once
+      # (.github/actions/stop-on-failure). It runs after `reuse` did not succeed too (off a pull
+      # request), and failure() counts that: no failure of this head's.
+      - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
-  # Both architectures on the Apple silicon runner, the Intel one built for `x86_64-apple-darwin` as
+  # Both architectures on Depot's Apple silicon macOS 15 runner (clear of GitHub's five-macOS-job
+  # cap), the Intel one built for `x86_64-apple-darwin` as
   # Tauri documents (signed-build.ts names the target, and assembles the CLI and its Node runtime for
   # it). The Intel runner took twice as long for the same build. Each produces its own signed,
   # notarized, stapled .app and .dmg, and, for a build that is not pinned, the updater archive, and
   # each is checked to be its own architecture all the way down (verify-mac-arch.sh), so an Intel
   # app with an Apple silicon binary in it never ships.
+  #
+  # Beside the regressions, not after them: nothing is attached until they have passed (`publish`
+  # here, `signed installers` in Publish release), and a signing job that needs no other job waits
+  # for its approval from the start of the run, with every other signing job of a release's
+  # signing run, so one review approves them all (scripts/release-signing-approval.test.ts).
   sign:
     name: Sign and notarize (${{ matrix.platform.target }})
-    needs: checks
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.signing-mode == 'developer-id') ||
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
@@ -203,12 +305,12 @@ jobs:
       fail-fast: false
       matrix:
         platform:
-          - runner: macos-15
+          - runner: depot-macos-15
             target: darwin-aarch64
             arch: arm64
             rust-target: aarch64-apple-darwin
             lipo-arch: arm64
-          - runner: macos-15
+          - runner: depot-macos-15
             target: darwin-x86_64
             arch: x64
             rust-target: x86_64-apple-darwin
@@ -219,6 +321,20 @@ jobs:
       # build do.
       BUNDLE: desktop/src-tauri/target/${{ matrix.platform.rust-target }}/release/bundle
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_P8 TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER != '' }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY != '' }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 != '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
       # The whole history: an internal build is numbered by its commit count (desktop-version.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -298,28 +414,42 @@ jobs:
           echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # No caches in this job, Rust or Bun: it runs on release tags, and a signed, notarized build
       # must come from the tree and the lockfiles, not from anything an earlier run left behind.
       # The standard library for the architecture this job builds, which on the Apple silicon
       # runner is a second target for the Intel build.
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
+      # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
+      - name: Rust stable
+        shell: bash
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: "1"
+          RUST_TARGET: ${{ matrix.platform.rust-target }}
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update --target "$RUST_TARGET"
+          rustup default stable
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
+      # Go builds the 1Password helper (desktop/scripts/onepassword-helper.ts), the Intel one
+      # cross-built with Xcode's clang. The exact release, and no cache, by the rule above.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          toolchain: stable
-          targets: ${{ matrix.platform.rust-target }}
+          go-version: 1.26.11
+          cache: false
       - run: bun install --frozen-lockfile
         working-directory: desktop
       - run: bun run typecheck
         working-directory: desktop
+      # A tag, or a stable release PR's branch, is a release: the installer carries the release
+      # version (scripts/release-build-kind.sh). Anything else is an internal build named after
+      # its commit.
       - name: Prepare the build version
         run: |
           set -euo pipefail
-          if [ "${GITHUB_REF_TYPE}" = 'tag' ]; then
-            bun desktop/scripts/desktop-version.ts release
-          else
-            bun desktop/scripts/desktop-version.ts internal
-          fi
+          bun desktop/scripts/desktop-version.ts "$(bash scripts/release-build-kind.sh)"
           cat desktop/build-version.json
       # The overlay carries `createUpdaterArtifacts` and the `app, dmg` targets, and only this job
       # passes it. The .dmg is what a person downloads and the .app is what becomes the
@@ -341,6 +471,7 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          OPENBOT_CLOUDFLARE_MODEL_OAUTH_CLIENT_ID: ${{ vars.OPENBOT_CLOUDFLARE_MODEL_OAUTH_CLIENT_ID }}
         # Tauri staples the .app with xcrun, ignores a failure, and builds the disk image and the
         # updater archive from it straight after. The xcrun first on PATH here staples through
         # staple-with-retry.sh, so a dropped connection is tried again before either is built, and
@@ -402,9 +533,15 @@ jobs:
 
           # The CLI is in the app, and every Mach-O in it is ours, hardened and timestamped.
           desktop/scripts/verify-cli-bundle.sh "$app" developer-id
+
+          # The 1Password helper is in the app, ours, hardened and timestamped, with only the
+          # entitlement that lets it load 1Password's library.
+          desktop/scripts/verify-onepassword-helper.sh "$app" developer-id
       # Every Mach-O in the app, the bundled Node and the CLI's native modules included, is built for
       # this job's architecture, and the image holds that same app. The Intel build is made on an
-      # Apple silicon runner, so this is what proves it is an Intel app.
+      # Apple silicon runner, so this is what proves it is an Intel app. ROSETTA_CHECK=1 also starts the
+      # signed 1Password helper once and asks it `hello`: natively on the Apple silicon build, under
+      # Rosetta on the Intel one.
       - name: Verify the app is built for its architecture
         env:
           LIPO_ARCH: ${{ matrix.platform.lipo-arch }}
@@ -466,7 +603,8 @@ jobs:
   # and nothing else. The details are in desktop/scripts/publish-signed-mac.sh.
   publish:
     name: Publish latest.json
-    needs: sign
+    # The signed builds, once the regressions passed, here or on this exact tree before (`reuse`).
+    needs: [reuse, checks, sign]
     # One attach job at a time per release, across Desktop macOS signing and Desktop Windows
     # signing: each ends by asking whether every signed installer is on the release, and the one
     # that runs second must see what the first attached, or neither would make it Latest. Same
@@ -475,9 +613,12 @@ jobs:
       group: release-attach-${{ inputs.release-tag || github.ref_name }}
       cancel-in-progress: false
     if: >-
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.release-tag != '')
-    runs-on: ubuntu-latest
+      !cancelled() && needs.sign.result == 'success' &&
+      (needs.checks.result == 'success' ||
+       (needs.checks.result == 'skipped' && needs.reuse.outputs.passed == 'true')) &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+       (github.event_name == 'workflow_dispatch' && inputs.release-tag != ''))
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     # `actions: write` to start Downloads sync when this run makes the release Latest
     # (scripts/release-make-latest.sh).
@@ -492,6 +633,8 @@ jobs:
       # Tags kept from Latest for a staged rollout (scripts/release-make-latest.sh).
       HOLD_LATEST: ${{ vars.RELEASE_HOLD_LATEST }}
     steps:
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      - uses: $/.github/actions/main-green
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

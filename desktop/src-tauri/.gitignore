@@ -1,3 +1,6 @@
 target/
 # The Intelligence CLI a test build carries (tauri.bundled-cli.conf.json); assembled, never committed.
 cli-bundle/
+# The 1Password helper a build carries (tauri.onepassword-helper.conf.json); built by
+# scripts/onepassword-helper.ts, never committed.
+onepassword-helper/

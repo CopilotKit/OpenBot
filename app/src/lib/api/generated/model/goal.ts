@@ -29,6 +29,8 @@ export interface Goal {
    * @nullable
    */
   lastResult: string | null;
+  /** Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know. */
+  running?: boolean;
   subscriptions: GoalSubscription[];
   /** Done again and again, and never finished by one run. */
   recurring: boolean;

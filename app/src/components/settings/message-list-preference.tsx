@@ -1,4 +1,3 @@
-import { IconLayoutList, IconLayoutSidebar } from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChannelItemContent } from "@/components/app-sidebar/channel-item-content";
 import { PageRows } from "@/components/layout/page-shell";
@@ -8,7 +7,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -19,12 +17,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { failureSaid } from "@/lib/load-failure";
 import { useConversationView } from "@/lib/settings/conversation-view";
 import {
   saveUserPreferencesMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
-import { failureSaid } from "@/lib/load-failure";
 
 export function MessageListPreference() {
   const preferences = useUserPreferences();
@@ -40,9 +38,6 @@ export function MessageListPreference() {
   return (
     <PageRows>
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconLayoutList />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Conversation list</ItemTitle>
           <ItemDescription>
@@ -73,9 +68,6 @@ export function MessageListPreference() {
       {view === "detailed" ? <Separator /> : null}
       {view === "detailed" ? (
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconLayoutSidebar />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Message list emphasis</ItemTitle>
             <ItemDescription>

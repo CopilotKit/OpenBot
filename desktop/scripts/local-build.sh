@@ -13,8 +13,9 @@
 #      supervisor and all-in-one images at the digest of the tag in backend-images.env, as a release
 #      pins them; every other image at the latest release's ghcr digest; `version`
 #      local-<12 char commit>, `commit` HEAD.
-#   5. The app is built pinned to that manifest (OPENBOT_PINNED_DEPLOYMENT), with the bundled CLI,
-#      ad-hoc signed, and copied out of the shared target directory. Its path is printed.
+#   5. The app is built pinned to that manifest (OPENBOT_PINNED_DEPLOYMENT), with the bundled CLI
+#      and the 1Password helper (built with Go 1.26 and signed ad hoc first). The app itself is
+#      ad-hoc signed, checked, and copied out of the shared target directory. Its path is printed.
 #
 # Everything is built from HEAD: the images, the app and the archive the app downloads all have to
 # be the same commit. Commit first, then run this; uncommitted changes the app compiles are refused. Running it again on the same commit is safe; Docker and
@@ -85,9 +86,13 @@ source "$ROOT/desktop/scripts/download.sh"
 # --- Preconditions -------------------------------------------------------------------------------
 stage "check the checkout"
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || die "this builds the Apple silicon app; run it on an arm64 Mac"
-for tool in git docker jq curl gh bun cargo ditto codesign; do
+# go, clang and lipo build and check the 1Password helper (onepassword-helper.ts), late in the run;
+# checked here so a missing one stops the build before the push and the image builds.
+for tool in git docker jq curl gh bun cargo go clang lipo ditto codesign; do
   command -v "$tool" > /dev/null || die "$tool is not on PATH"
 done
+go_version="$(go version)"
+[[ "$go_version" =~ \ go1\.26\.[0-9]+\  ]] || die "the 1Password helper builds with Go 1.26, but go version printed: $go_version"
 docker info > /dev/null 2>&1 || die "Docker is not running"
 # The images come from `git archive HEAD` and the deployment from GitHub, so uncommitted work only
 # reaches the build through what the app compiles from the working tree: these paths. A change
@@ -147,6 +152,7 @@ esac
 for attempt in $(seq 1 20); do
   # A probe of the registry on this Mac, whose answer is a few bytes, so a cap on the whole request
   # is right here.
+  # not a download: a probe of the registry on this Mac, polled or read back on purpose
   curl -fsS --connect-timeout 5 --max-time 10 "http://$REGISTRY/v2/" > /dev/null 2>&1 && break
   [ "$attempt" = 20 ] && die "the registry at $REGISTRY does not answer"
   sleep 1
@@ -179,7 +185,6 @@ for image in ${IMAGES[@]+"${IMAGES[@]}"}; do
   logged "$LOGS/$image.log" docker buildx build \
     --platform linux/arm64 \
     --file "$SRC/$image/Dockerfile" \
-    --build-arg "OPENBOT_BUILD_VERSION=$VERSION" \
     --build-arg "OPENBOT_BUILD_COMMIT=$COMMIT" \
     --build-arg "OPENBOT_BUILD_DISTRIBUTION_ID=$REPOSITORY" \
     --build-arg "OPENBOT_BUILD_REPOSITORY=$REPOSITORY" \
@@ -192,6 +197,7 @@ for image in ${IMAGES[@]+"${IMAGES[@]}"}; do
   digest="$(jq -r '."containerimage.digest" // empty' "$meta")"
   [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || die "the build of $image reported no digest"
   # Read back from the registry, as images.yml does, so a digest that was not pushed fails here.
+  # not a download: a probe of the registry on this Mac, polled or read back on purpose
   code="$(curl -s --connect-timeout 5 --max-time 30 -o /dev/null -w '%{http_code}' \
     -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
     "http://$REGISTRY/v2/openbot-$image/manifests/$digest")"
@@ -207,7 +213,7 @@ stage "manifest $VERSION"
 BASE="${OPENBOT_LOCAL_BASE_RELEASE:-$(gh release view -R "$REPOSITORY" --json tagName -q .tagName)}"
 base="$STATE/manifests/base-$BASE.json"
 if [ ! -s "$base" ]; then
-  gh release download "$BASE" -R "$REPOSITORY" -p container-images.json -O "$base.tmp"
+  bash "$(dirname "${BASH_SOURCE[0]}")/../../scripts/retry.sh" gh release download "$BASE" --clobber -R "$REPOSITORY" -p container-images.json -O "$base.tmp"
   mv "$base.tmp" "$base"
 fi
 # The OpenBot image (the server and every Bot's computer run from it) and the supervisor's, by the
@@ -254,6 +260,9 @@ logged "$LOGS/bun-install.log" bun install --frozen-lockfile
 logged "$LOGS/desktop-version.log" bun scripts/desktop-version.ts internal
 cd "$ROOT"
 logged "$LOGS/cli-bundle.log" bun desktop/scripts/cli-bundle.ts darwin arm64
+# The 1Password helper, signed ad hoc before `tauri build` pins its digest: signing rewrites it.
+logged "$LOGS/onepassword-helper.log" bun desktop/scripts/onepassword-helper.ts darwin arm64
+logged "$LOGS/onepassword-helper-sign.log" bash desktop/scripts/sign-onepassword-helper.sh desktop/src-tauri/onepassword-helper/openbot-1password - desktop/src-tauri/onepassword-helper.entitlements.plist
 stage_done
 
 stage "app build"
@@ -262,10 +271,12 @@ logged "$LOGS/tauri-build.log" env \
   CARGO_TARGET_DIR="$TARGET_DIR" \
   APPLE_SIGNING_IDENTITY=- \
   OPENBOT_BUNDLED_CLI=1 \
+  OPENBOT_ONEPASSWORD_HELPER=1 \
   OPENBOT_PINNED_DEPLOYMENT="$MANIFEST" \
   bun run tauri build \
   --config src-tauri/tauri.build-version.conf.json \
   --config src-tauri/tauri.bundled-cli.conf.json \
+  --config src-tauri/tauri.onepassword-helper.conf.json \
   --bundles app
 cd "$ROOT"
 built_app="$TARGET_DIR/release/bundle/macos/OpenBot.app"
@@ -285,6 +296,11 @@ binary="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecuta
 LC_ALL=C grep -aq "\"$VERSION\"" "$binary" || die "the app binary does not carry the $VERSION manifest; it was not built pinned"
 codesign --verify --deep --strict "$APP" || die "the app's ad-hoc signature does not verify"
 [ -d "$APP/Contents/Resources/cli-bundle" ] || die "the app has no bundled CLI"
+[ -x "$APP/Contents/Resources/onepassword-helper/openbot-1password" ] || die "the app has no 1Password helper"
+# And it is signed ad hoc with the hardened runtime and its one entitlement. The app's
+# `codesign --verify --deep` does not reliably check a Mach-O among the resources.
+bash desktop/scripts/verify-onepassword-helper.sh "$APP" adhoc \
+  || die "the app's 1Password helper is missing or not signed as it must be"
 ln -sfn "$APP_DIR" "$STATE/apps/latest"
 echo "$(/usr/libexec/PlistBuddy -c 'Print :OpenBotBuildVersion' "$plist"), pinned to $VERSION"
 stage_done

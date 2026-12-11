@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { type ComponentProps, useEffect, useRef } from "react";
 import {
   type BotAttention,
   botAttentionQueryOptions,
@@ -31,7 +31,7 @@ export function needsInput(bot: BotAttention): number {
  *
  * Every number is added as it comes. The server counts what a task waits on once, as the task
  * needing input, and leaves that approval or question out of `approvals` and `questions`
- * (server/src/activity/activity.ts), so nothing here is counted twice.
+ * (the server), so nothing here is counted twice.
  */
 export function asksOf(bot: BotAttention): number {
   return needsInput(bot) + bot.tasks.needsInput;
@@ -144,7 +144,7 @@ const titleKey = (title: string) =>
  * something needs them, without a title it cannot name.
  */
 export function pingNotice(
-  items: Pick<ProactiveSuggestion, "botId" | "title">[],
+  items: Pick<ProactiveSuggestion, "botId" | "title" | "originBots">[],
   botName: (agentId: string) => string | undefined,
 ): { title: string; body: string } {
   const seen = new Set<string>();
@@ -161,7 +161,12 @@ export function pingNotice(
     };
   const lines = once.slice(0, PING_LISTED).map((item) => {
     const bot = botName(item.botId);
-    return bot ? `${bot}: ${item.title}` : item.title;
+    // A Chief of Staff's item names the Bots it came from: "Chief of Staff, from Sales, Support: …".
+    const origins = item.originBots?.length
+      ? `from ${item.originBots.map((origin) => origin.name).join(", ")}`
+      : null;
+    const said = [bot, origins].filter(Boolean).join(", ");
+    return said ? `${said}: ${item.title}` : item.title;
   });
   const more = once.length - PING_LISTED;
   const body = [...lines, ...(more > 0 ? [`and ${more} more`] : [])].join("\n");
@@ -194,7 +199,7 @@ export function noticePath(bot: BotAttention): string {
  * Bot. Badges show either way; this is the interruption, and it is opt-in.
  *
  * Check-in items are left to the ping: a Bot's items count rising is not news on its own, because
- * the person hears about items at most once an hour, folded across their Bots.
+ * the ping pushes only what can't wait, and the rest waits for the morning brief.
  */
 function useAttentionNotifications(bots: BotAttention[] | undefined) {
   const seen = useRef<Map<string, number> | null>(null);
@@ -290,6 +295,41 @@ function usePingNotifications(
  * `onIcon` draws it to sit on an icon's corner rather than at the end of a row: the count in a
  * 16px circle that a second digit widens, small enough to leave an 18px icon readable under it.
  */
+/**
+ * A count of what needs the person, as every menu entry and tab draws it: the Bots entry, the Chief of
+ * Staff's entry and its Tasks tab. On an icon (the strip) it sits small on the icon's corner; beside a
+ * label it sits at the row's end, or where `className` puts it.
+ */
+export function NeedsYouCount({
+  count,
+  label,
+  onIcon = false,
+  className,
+  ...rest
+}: {
+  count: number;
+  label: string;
+  onIcon?: boolean;
+  className?: string;
+} & Omit<ComponentProps<"span">, "children" | "role">) {
+  return (
+    <span
+      {...rest}
+      aria-label={label}
+      className={cn(
+        "rounded-full bg-primary font-medium text-primary-foreground tabular-nums",
+        onIcon
+          ? "grid h-4 min-w-4 place-items-center px-1 text-[10px] leading-none"
+          : "ml-auto px-1.5 text-[11px]",
+        className,
+      )}
+      role="img"
+    >
+      {count}
+    </span>
+  );
+}
+
 export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
   const attention = useQuery(botAttentionQueryOptions());
   const lastPing = useQuery(lastPingQueryOptions());
@@ -299,18 +339,11 @@ export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
   const waiting = waitingAcross(bots);
   if (waiting > 0) {
     return (
-      <span
-        aria-label={`${waiting} ${waiting === 1 ? "thing needs" : "things need"} you`}
-        className={cn(
-          "rounded-full bg-primary font-medium text-primary-foreground tabular-nums",
-          onIcon
-            ? "grid h-4 min-w-4 place-items-center px-1 text-[10px] leading-none"
-            : "ml-auto px-1.5 text-[11px]",
-        )}
-        role="img"
-      >
-        {waiting}
-      </span>
+      <NeedsYouCount
+        count={waiting}
+        label={`${waiting} ${waiting === 1 ? "thing needs" : "things need"} you`}
+        onIcon={onIcon}
+      />
     );
   }
   if (bots.some((bot) => bot.unread > 0 || bot.items > 0)) {
@@ -319,7 +352,7 @@ export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
         aria-label={
           bots.some((bot) => bot.unread > 0)
             ? "Unread messages"
-            : "Your check-ins found something"
+            : "Proactivity found something"
         }
         className={cn("size-2 rounded-full bg-primary", !onIcon && "ml-auto")}
         role="img"

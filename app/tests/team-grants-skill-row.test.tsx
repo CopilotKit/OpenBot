@@ -24,11 +24,11 @@ import {
   getGetSkillTeamGrantsMockHandler,
   getReplaceSkillTeamGrantsMockHandler,
 } from "@/lib/api/generated/skills/skills.msw";
-import { getListTeamsMockHandler } from "@/lib/api/generated/teams/teams.msw";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { answerAppsApi } from "./apps-api";
 import { answerBotsList } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
 import {
@@ -37,6 +37,7 @@ import {
   type SentWrite,
   skillTeamGrantsPath,
   team,
+  teamsApi,
 } from "./team-grants-api";
 
 /**
@@ -56,7 +57,7 @@ let writes: SentWrite[];
 let reads: string[];
 
 const server = setupServer(
-  getListTeamsMockHandler(() => ({ teams, canCreate: true, nextCursor: null })),
+  ...teamsApi(() => teams),
   getGetSkillTeamGrantsMockHandler(({ params }) => ({
     teams: granted[params.skillId] ?? [],
   })),
@@ -118,7 +119,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The Triage skill's page, as somebody in this edition opens it. */
 function open(edition: "team" | "personal" = "team") {
@@ -131,7 +132,7 @@ function open(edition: "team" | "personal" = "team") {
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({
-      component: () => <SkillPage slug="triage" />,
+      component: () => <SkillPage place="admin" slug="triage" />,
     }),
   });
   const view = render(

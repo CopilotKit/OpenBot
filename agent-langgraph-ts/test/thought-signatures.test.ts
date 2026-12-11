@@ -13,14 +13,20 @@
  * signature it gave, or with one it never gave.
  */
 import assert from "node:assert/strict";
-import { inspect } from "node:util";
 import { test } from "node:test";
+import { inspect } from "node:util";
 import {
   type FakeProvider,
   fakeProvider,
   type Responder,
 } from "./fake-provider.ts";
-import { type Event, pendingOf, run, withEngine } from "./helpers.ts";
+import {
+  type Event,
+  pendingOf,
+  run,
+  threadAfter,
+  withEngine,
+} from "./helpers.ts";
 import { modelGateway } from "./model-gateway.ts";
 
 const SEARCH = {
@@ -50,9 +56,15 @@ function words(events: Event[]): string {
     .join("");
 }
 
-function snapshotOf(events: Event[]): Message[] {
-  return events.findLast((event) => event.type === "MESSAGES_SNAPSHOT")!
-    .messages as Message[];
+/** The thread the caller holds after a run that was sent `messages`, its events applied. */
+async function threadOf(
+  messages: Message[],
+  events: Event[],
+): Promise<Message[]> {
+  return (await threadAfter(
+    { threadId: "thread-gemini", runId: "run", messages },
+    events,
+  )) as unknown as Message[];
 }
 
 function finished(events: Event[], label: string) {
@@ -178,10 +190,10 @@ test("Gemini 3 behind the model gateway: a turn of two tool steps, one of them p
     const first = await ask("run-1", "gemini-3.5-flash", asked);
     finished(first, "step 1");
     assert.deepEqual(pendingOf(first), ["function-call-1"]);
-    const afterFirst = snapshotOf(first);
+    const afterFirst = await threadOf(asked, first);
 
-    // Step 2: OpenBot answers the call and sends the thread back, as the snapshot held it.
-    const second = await ask("run-2", "gemini-3.5-flash", [
+    // Step 2: OpenBot answers the call and sends the thread back, as its thread holds it.
+    const secondAsked: Message[] = [
       ...afterFirst,
       {
         id: "t1",
@@ -189,10 +201,11 @@ test("Gemini 3 behind the model gateway: a turn of two tool steps, one of them p
         toolCallId: "function-call-1",
         content: "search_tools found GitHub. Reading R-1.",
       },
-    ]);
+    ];
+    const second = await ask("run-2", "gemini-3.5-flash", secondAsked);
     finished(second, "step 2");
     assert.deepEqual(pendingOf(second), ["function-call-2", "function-call-3"]);
-    const afterSecond = snapshotOf(second);
+    const afterSecond = await threadOf(secondAsked, second);
 
     // Step 3: both results back; Gemini answers in words.
     const third = await ask("run-3", "gemini-3.5-flash", [

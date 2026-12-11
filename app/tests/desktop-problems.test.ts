@@ -104,7 +104,6 @@ const problemBody = (status: number, detail: string, requestId: string) => ({
 });
 
 beforeAll(() => {
-  (globalThis as Record<string, unknown>).__OPENBOT_APP_VERSION__ = VERSION;
   openbot = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -151,6 +150,11 @@ beforeAll(() => {
     },
   });
   GlobalRegistrator.register({ url: `http://127.0.0.1:${openbot.port}/` });
+  // The page as the server serves it, naming the release it runs as.
+  document.head.insertAdjacentHTML(
+    "beforeend",
+    `<meta name="openbot:release" content="${VERSION}" />`,
+  );
   globalThis.fetch = pageFetch();
 });
 beforeEach(() => {
@@ -169,7 +173,6 @@ afterEach(() => {
   globalThis.fetch = pageFetch();
 });
 afterAll(async () => {
-  delete (globalThis as Record<string, unknown>).__OPENBOT_APP_VERSION__;
   globalThis.fetch = nativeFetch;
   await settleReactWork();
   await GlobalRegistrator.unregister();
@@ -426,8 +429,9 @@ test("a run whose request the server refused is handed over with the request id 
     await bot.runAgent().catch(() => undefined);
     await waitFor(() => expect(recorded()).toHaveLength(1));
     stop();
+    // The backend answered (a 500 problem): it was reached, and is not said to be out of reach.
     const sentence =
-      "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+      "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
     expect(shown.at(-1)).toBe(sentence);
     expect(recorded()).toEqual([
       {
@@ -522,7 +526,7 @@ test("in a browser, the same failures are kept in the page for the troubleshooti
     {
       kind: "run",
       message:
-        "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
+        "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.",
       requestId: "req_run500",
       appVersion: VERSION,
     },
@@ -535,11 +539,14 @@ test("in a browser, the same failures are kept in the page for the troubleshooti
       appVersion: VERSION,
     },
   ]);
-  // Only the app's own requests left the page: no problem was sent anywhere.
+  // Only the app's own requests left the page, and the error the page threw went to OpenBot's own
+  // server as every unhandled error does (no organization is known here, so to the address that
+  // names none). The troubleshooting record itself was sent nowhere.
   expect(sent).toEqual([
     "/api/v2/people/me/organizations?limit=1",
     "/api/things/starting",
     "/api/things/one",
+    "/api/v2/app-errors",
   ]);
   // Nothing was waiting to be handed over to a desktop app either.
   calls = installDesktopShell().calls;

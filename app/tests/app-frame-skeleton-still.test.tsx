@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
  * The frame drawn while the sign-in checks run lines up with the real one.
@@ -174,7 +176,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Whether the server has said who is signed in, and listed the conversations. */
 type Trail = { person: boolean; conversations: boolean };
@@ -247,7 +249,9 @@ function recordFrames() {
     const element = document.querySelector(selector);
     if (!element) return null;
     const { x, y, width, height } = element.getBoundingClientRect();
-    // The real frame keeps a panel with no area where the section has none; it holds nothing.
+    // The real frame keeps a panel where the section has none, folded out of sight at its full
+    // width so it can slide back: invisible, it is not on screen.
+    if (getComputedStyle(element).visibility === "hidden") return null;
     return width === 0 && height === 0 ? null : { x, y, width, height };
   };
   const tick = () => {

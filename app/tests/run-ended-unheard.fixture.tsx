@@ -21,13 +21,14 @@ import {
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { BotOffers } from "@/lib/copilot/bot-offer";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
+import { OwnBrowserTools } from "@/lib/copilot/own-browser-tools";
 import { quietRunPeriod } from "@/lib/copilot/quiet-run";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
- * A conversation with a Bot, as a page of its own for run-ended-unheard-layout.test.tsx to bundle and
- * load in a browser: the real conversation in the app's real frame (its sidebar and inset panel, as
+ * A conversation with a Bot, as a page of its own for run-ended-unheard-layout.test.tsx (and
+ * stopped-command-layout.test.tsx and question-answer-prompt-browser.test.tsx) to bundle and load in a browser: the real conversation in the app's real frame (its sidebar and inset panel, as
  * `routes/_authed/_app.tsx` draws them), with the runtime client the app uses. What the server
  * answers comes from the test's server.
  *
@@ -78,6 +79,7 @@ const rootRoute = createRootRoute({
         <ActiveBotProvider>
           <BotOffers />
           <ComputerTools />
+          <OwnBrowserTools />
           <ChannelChat
             channel={CONVERSATION}
             runtimeAgentId="general-assistant"

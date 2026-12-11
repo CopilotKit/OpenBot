@@ -8,9 +8,13 @@
  * That answer is what this reads. Any other answer, a refusal or a 502 from beyond the relay included,
  * means the OpenBot's address answered.
  *
+ * In a browser there is no relay: a request that gets no answer at all (`fetch` rejects), and one
+ * answered with a web page instead of OpenBot's own answer (a captive portal's sign-in page, a
+ * proxy's error page), are what this reads (`lib/client.ts`).
+ *
  * `lib/client.ts` reports every answer here, so the line clears on the next request that gets one.
- * Only connected mode acts on it (`connection-lost.ts`): the line shows, and the screens wait for
- * OpenBot. In a browser and in a local Desktop nothing does.
+ * Connected mode and a browser act on it (`connection-lost.ts`): the line shows, and the screens wait
+ * for OpenBot. A local Desktop has its own status, and nothing does.
  *
  * No imports, so the transport can report to it without a cycle.
  */
@@ -51,6 +55,15 @@ export function noteAnswer(response: Response): Promise<void> {
  */
 export function noteNoAnswer(error: unknown): void {
   if (error instanceof TypeError) set(true);
+}
+
+/**
+ * OpenBot is known not to be reachable by another way than a request: OpenBot Desktop said so when
+ * asked to renew the sign-in (`sign_in_refused` answering `unreachable`). The line shows until the
+ * next request that gets an answer.
+ */
+export function noteUnreachable(): void {
+  set(true);
 }
 
 /** For `useSyncExternalStore`. */

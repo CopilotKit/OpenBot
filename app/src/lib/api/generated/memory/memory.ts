@@ -26,6 +26,8 @@ import type {
   DeleteMemorySourceHeaders,
   ForbiddenResponse,
   IdempotencyConflictResponse,
+  ImportMemoriesHeaders,
+  ImportMemoriesRequest,
   InvalidMemoryResponse,
   InvalidMemorySourceResponse,
   InvalidRequestResponse,
@@ -33,6 +35,8 @@ import type {
   ListMemorySourceToolsParams,
   ListMemorySourcesParams,
   Memory,
+  MemoryImport,
+  MemoryListUnavailableResponse,
   MemoryNotFoundResponse,
   MemoryOwnOnlyResponse,
   MemoryPage,
@@ -44,6 +48,7 @@ import type {
   MemoryUnavailableResponse,
   ServerErrorResponse,
   SyncMemorySourceHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateMemoryHeaders,
@@ -99,7 +104,7 @@ export const getListMemoriesUrl = (
 };
 
 /**
- * Return one page of what a person's Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot's own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can't either. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of what a person's Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot's own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can't either. A missing cursor starts at the first page and nextCursor null ends the list. Every memory is listed, however many there are: follow nextCursor to the end. A page can hold fewer memories than limit, even none, and still have a nextCursor; only nextCursor null ends the list.
  * @summary List a person's memories
  */
 export const listMemories = async (
@@ -135,7 +140,9 @@ export const getListMemoriesQueryOptions = <
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
+    | MemoryListUnavailableResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
@@ -186,7 +193,9 @@ export type ListMemoriesQueryError =
   | UnauthenticatedResponse
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
+  | MemoryListUnavailableResponse
   | UnexpectedErrorResponse;
 
 export function useListMemories<
@@ -196,7 +205,9 @@ export function useListMemories<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
+    | MemoryListUnavailableResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
@@ -227,7 +238,9 @@ export function useListMemories<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
+    | MemoryListUnavailableResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
@@ -258,7 +271,9 @@ export function useListMemories<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
+    | MemoryListUnavailableResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
@@ -285,7 +300,9 @@ export function useListMemories<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
+    | MemoryListUnavailableResponse
     | UnexpectedErrorResponse,
 >(
   organizationId: string,
@@ -376,6 +393,7 @@ export const getCreateMemoryMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -430,6 +448,7 @@ export type CreateMemoryMutationError =
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateMemoryMutationVariables = {
@@ -449,6 +468,7 @@ export const useCreateMemory = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -536,6 +556,7 @@ export const getUpdateMemoryMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | MemoryUnavailableResponse
     | UnexpectedErrorResponse,
@@ -592,6 +613,7 @@ export type UpdateMemoryMutationError =
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | MemoryUnavailableResponse
   | UnexpectedErrorResponse;
@@ -613,6 +635,7 @@ export const useUpdateMemory = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | MemoryUnavailableResponse
     | UnexpectedErrorResponse,
@@ -695,6 +718,7 @@ export const getDeleteMemoryMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | MemoryUnavailableResponse
     | UnexpectedErrorResponse,
@@ -750,6 +774,7 @@ export type DeleteMemoryMutationError =
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | MemoryUnavailableResponse
   | UnexpectedErrorResponse;
@@ -770,6 +795,7 @@ export const useDeleteMemory = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | MemoryUnavailableResponse
     | UnexpectedErrorResponse,
@@ -850,6 +876,7 @@ export const getListMemorySourcesQueryOptions = <
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -905,6 +932,7 @@ export type ListMemorySourcesQueryError =
   | UnauthenticatedResponse
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -915,6 +943,7 @@ export function useListMemorySources<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -950,6 +979,7 @@ export function useListMemorySources<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -985,6 +1015,7 @@ export function useListMemorySources<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1016,6 +1047,7 @@ export function useListMemorySources<
     | UnauthenticatedResponse
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1115,6 +1147,7 @@ export const getCreateMemorySourceMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1169,6 +1202,7 @@ export type CreateMemorySourceMutationError =
   | MemoryOwnOnlyResponse
   | MemoryNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateMemorySourceMutationVariables = {
@@ -1188,6 +1222,7 @@ export const useCreateMemorySource = <
     | MemoryOwnOnlyResponse
     | MemoryNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1279,6 +1314,7 @@ export const getUpdateMemorySourceMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1335,6 +1371,7 @@ export type UpdateMemorySourceMutationError =
   | MemoryOwnOnlyResponse
   | MemorySourceNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateMemorySourceMutationVariables = {
@@ -1355,6 +1392,7 @@ export const useUpdateMemorySource = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1440,6 +1478,7 @@ export const getDeleteMemorySourceMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1494,6 +1533,7 @@ export type DeleteMemorySourceMutationError =
   | MemoryOwnOnlyResponse
   | MemorySourceNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteMemorySourceMutationVariables = {
@@ -1513,6 +1553,7 @@ export const useDeleteMemorySource = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1598,6 +1639,7 @@ export const getSyncMemorySourceMutationOptions = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1652,6 +1694,7 @@ export type SyncMemorySourceMutationError =
   | MemoryOwnOnlyResponse
   | MemorySourceNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SyncMemorySourceMutationVariables = {
@@ -1671,6 +1714,7 @@ export const useSyncMemorySource = <
     | MemoryOwnOnlyResponse
     | MemorySourceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1693,6 +1737,167 @@ export const useSyncMemorySource = <
 > => {
   return useMutation(getSyncMemorySourceMutationOptions(options), queryClient);
 };
+export const getImportMemoriesUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/memory-imports`;
+};
+
+/**
+ * Read what another assistant (ChatGPT, Claude, Gemini, Grok) answered to OpenBot's memory prompt, pasted in whole, and keep it: each fact about the person as a memory of theirs, and the instructions they gave it added to their standing instructions, under what they already wrote. The answer is read by the model the person's Bots answer on, and split by its lines where there is none or it fails. Imported memories are the person's own and reviewed, so every Bot of theirs recalls them at once. Sending the same answer again adds nothing: a memory already kept, in any case or spacing, or already forgotten, is left alone, and so are instructions already there. Instructions that would take standing instructions past 4,000 characters are kept as memories instead. Where OpenBot keeps no memory (a single-person OpenBot), the facts are added to standing instructions as a list instead, as far as they fit, and keptIn says so. Only the person themselves may import into their memory.
+ * @summary Bring in memories from another assistant
+ */
+export const importMemories = async (
+  organizationId: string,
+  personId: string,
+  importMemoriesRequest: ImportMemoriesRequest,
+  headers: ImportMemoriesHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MemoryImport> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<MemoryImport>(
+    getImportMemoriesUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(importMemoriesRequest),
+    },
+  );
+};
+
+export const getImportMemoriesMutationKey = () => ["importMemories"] as const;
+
+export const getImportMemoriesMutationOptions = <
+  TError =
+    | InvalidMemoryResponse
+    | UnauthenticatedResponse
+    | MemoryOwnOnlyResponse
+    | MemoryNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof importMemories>>,
+    TError,
+    ImportMemoriesMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof importMemories>>,
+  TError,
+  ImportMemoriesMutationVariables,
+  TContext
+> => {
+  const mutationKey = getImportMemoriesMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof importMemories>>,
+    ImportMemoriesMutationVariables
+  > = (props) => {
+    const { organizationId, personId, data, headers } = props ?? {};
+
+    return importMemories(
+      organizationId,
+      personId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ImportMemoriesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof importMemories>>
+>;
+export type ImportMemoriesMutationBody = ImportMemoriesRequest;
+export type ImportMemoriesMutationError =
+  | InvalidMemoryResponse
+  | UnauthenticatedResponse
+  | MemoryOwnOnlyResponse
+  | MemoryNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ImportMemoriesMutationVariables = {
+  organizationId: string;
+  personId: string;
+  data: ImportMemoriesRequest;
+  headers: ImportMemoriesHeaders;
+};
+
+/**
+ * @summary Bring in memories from another assistant
+ */
+export const useImportMemories = <
+  TError =
+    | InvalidMemoryResponse
+    | UnauthenticatedResponse
+    | MemoryOwnOnlyResponse
+    | MemoryNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof importMemories>>,
+      TError,
+      ImportMemoriesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof importMemories>>,
+  TError,
+  ImportMemoriesMutationVariables,
+  TContext
+> => {
+  return useMutation(getImportMemoriesMutationOptions(options), queryClient);
+};
 export const getListMemorySourceToolsUrl = (
   organizationId: string,
   botId: string,
@@ -1714,7 +1919,7 @@ export const getListMemorySourceToolsUrl = (
 };
 
 /**
- * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing, and that list or search the person's own records (mail, messages, issues, pages, files, events), sorted by app, then by label. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a Bot could read facts in from
  */
 export const listMemorySourceTools = async (
@@ -1750,6 +1955,7 @@ export const getListMemorySourceToolsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1805,6 +2011,7 @@ export type ListMemorySourceToolsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | MemoryNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1815,6 +2022,7 @@ export function useListMemorySourceTools<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1850,6 +2058,7 @@ export function useListMemorySourceTools<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1885,6 +2094,7 @@ export function useListMemorySourceTools<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1916,6 +2126,7 @@ export function useListMemorySourceTools<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | MemoryNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

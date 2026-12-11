@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Page, Request } from "playwright-core";
 import {
   alerts,
@@ -13,6 +13,7 @@ import {
   stop,
   style,
 } from "./organization-notices-browser";
+import { test } from "./renderer-crash";
 
 /**
  * On OpenBot Cloud the release the server runs is on screen on every page, under the strip's avatar,
@@ -78,6 +79,14 @@ class VersionServer extends FakeServer {
       };
     return answer;
   }
+}
+
+/**
+ * The Routines page drawn: its heading, as the page says it (routines-home.test.tsx holds the
+ * words).
+ */
+async function routinesPage(page: Page): Promise<void> {
+  await page.getByRole("heading", { level: 1, name: "Routines" }).waitFor();
 }
 
 /** The strip as the window shows it: in the sheet at a phone's width, which the person opens. */
@@ -152,7 +161,7 @@ const unchanged = new Map<
   { stripWidth: number; avatarMiddle: number }
 >();
 
-describe.skipIf(!asked)("the version on the strip", () => {
+describe.concurrent.skipIf(!asked)("the version on the strip", () => {
   // First, so each Cloud test below has the strip as it is with no version to compare with.
   for (const engine of engines)
     for (const look of LOOKS) {
@@ -164,7 +173,7 @@ describe.skipIf(!asked)("the version on the strip", () => {
           "/routines",
         );
         try {
-          await page.getByRole("heading", { name: "Routines" }).waitFor();
+          await routinesPage(page);
           await shoot(page, "strip-version", "not-cloud", engine, look);
           await showStrip(page, look);
           await shootFoot(page, "not-cloud", engine, look);
@@ -191,7 +200,7 @@ describe.skipIf(!asked)("the version on the strip", () => {
             "/routines",
           );
           try {
-            await page.getByRole("heading", { name: "Routines" }).waitFor();
+            await routinesPage(page);
             await shoot(page, "strip-version", state, engine, look);
             await showStrip(page, look);
             await shootFoot(page, state, engine, look);
@@ -201,7 +210,8 @@ describe.skipIf(!asked)("the version on the strip", () => {
               cut: false,
               inside: true,
               underAvatar: true,
-              fontSize: "10px",
+              // text-xs on the 15/16 type scale.
+              fontSize: "11.25px",
             });
             if (!("lines" in sits)) throw new Error("no version on the strip");
             expect(sits.centred).toBeLessThanOrEqual(1);

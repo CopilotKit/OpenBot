@@ -11,20 +11,21 @@ import type {
 import type {
   AcceptServiceTermsRequest,
   AccountDeletion,
+  AccountDeletionReceipt,
   AdvanceOnboardingRequest,
-  CancelledAccountDeletion,
   CompanySignIn,
   CompanySignInTicket,
   CreateCompanySignInTicketRequest,
+  DeletedAccount,
   GetPersonResponse,
   OnboardingResponse,
   PersonPage,
   PersonResponse,
   Preferences,
   RequestAccountDeletionRequest,
-  ScheduledAccountDeletion,
   ServiceTerms,
   StandingInstructions,
+  UnexpectedErrorResponse,
   UpdatePersonRequest,
   UpdatePreferencesRequest,
 } from "../model";
@@ -174,6 +175,7 @@ export const getGetPreferencesResponseMock = (): Preferences => ({
   narration: null,
   skin: "openbot",
   proactive: "on",
+  modelPicker: null,
 });
 
 export const getUpdatePreferencesResponseMock = (): Preferences => ({
@@ -184,6 +186,7 @@ export const getUpdatePreferencesResponseMock = (): Preferences => ({
   narration: null,
   skin: "openbot",
   proactive: "on",
+  modelPicker: null,
 });
 
 export const getGetCompanySignInResponseMock = (): CompanySignIn => ({
@@ -217,15 +220,65 @@ export const getGetAccountDeletionResponseMock = (): AccountDeletion => ({
   ],
 });
 
-export const getRequestAccountDeletionResponseMock =
-  (): ScheduledAccountDeletion => ({
-    status: "scheduled",
-    requestedAt: "2026-11-25T10:00:00.000Z",
-    deleteAfter: "2026-12-09T10:00:00.000Z",
-  });
+export const getRequestAccountDeletionResponseMock = (): DeletedAccount => ({
+  status: "deleted",
+});
 
-export const getCancelAccountDeletionResponseMock =
-  (): CancelledAccountDeletion => ({ status: "none" });
+export const getGetAccountDeletionReceiptResponseMock =
+  (): AccountDeletionReceipt => ({
+    id: "3q2-7wEXAMPLEreceipt0g",
+    status: "deleted",
+    startedAt: "2026-12-06T18:00:00Z",
+    finishedAt: "2026-12-06T18:00:04Z",
+    expiresAt: "2027-01-05T18:00:04Z",
+    systems: [
+      {
+        system: "account",
+        name: "Your OpenBot account",
+        outcome: "deleted",
+        detail: "Your account, sign-ins and API keys are deleted.",
+      },
+      {
+        system: "plan",
+        name: "Your plan",
+        outcome: "deleted",
+        detail: "Your plan is cancelled. You won't be charged again.",
+      },
+      {
+        system: "conversations",
+        name: "Conversations",
+        outcome: "anonymized",
+        detail:
+          "Conversations only you were in are deleted. In 2 conversations others are in, what you said stays for them, shown as from Deleted user.",
+      },
+      {
+        system: "connected_apps",
+        name: "Apps",
+        outcome: "kept",
+        detail:
+          "Your app connections are ended in OpenBot. Slack may still list OpenBot as allowed. Remove it in its own settings.",
+      },
+      {
+        system: "stripe",
+        name: "Stripe (payments)",
+        outcome: "kept",
+        detail:
+          "Customer deleted. Invoices and payments are kept for as long as tax law requires.",
+      },
+      {
+        system: "posthog",
+        name: "PostHog (product analytics)",
+        outcome: "skipped",
+        detail: "Not done: this service hasn't been asked to delete your data.",
+      },
+      {
+        system: "backups",
+        name: "Backups",
+        outcome: "kept",
+        detail: "Backups keep a copy for up to 35 days, then it's deleted.",
+      },
+    ],
+  });
 
 export const getListPeopleMockHandler = (
   overrideResponse?:
@@ -753,12 +806,12 @@ export const getGetAccountDeletionMockHandler = (
 
 export const getRequestAccountDeletionMockHandler = (
   overrideResponse?:
-    | ScheduledAccountDeletion
+    | DeletedAccount
     | ((
         info: Parameters<
           HttpResponseResolver<PathParams, RequestAccountDeletionRequest>
         >[0],
-      ) => Promise<ScheduledAccountDeletion> | ScheduledAccountDeletion),
+      ) => Promise<DeletedAccount> | DeletedAccount),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, RequestAccountDeletionRequest>(
@@ -774,7 +827,7 @@ export const getRequestAccountDeletionMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getRequestAccountDeletionResponseMock(),
-        { status: 202 },
+        { status: 200 },
       );
     },
     options,
@@ -783,21 +836,44 @@ export const getRequestAccountDeletionMockHandler = (
 
 export const getCancelAccountDeletionMockHandler = (
   overrideResponse?:
-    | CancelledAccountDeletion
+    | UnexpectedErrorResponse
     | ((
         info: Parameters<HttpResponseResolver>[0],
-      ) => Promise<CancelledAccountDeletion> | CancelledAccountDeletion),
+      ) => Promise<UnexpectedErrorResponse> | UnexpectedErrorResponse),
   options?: RequestHandlerOptions,
 ) => {
   return http.post(
     "*/api/v2/people/me/account-deletion/cancel",
     async (info: Parameters<HttpResponseResolver>[0]) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 200 });
+    },
+    options,
+  );
+};
+
+export const getGetAccountDeletionReceiptMockHandler = (
+  overrideResponse?:
+    | AccountDeletionReceipt
+    | ((
+        info: Parameters<HttpResponseResolver<{ receiptId: string }>>[0],
+      ) => Promise<AccountDeletionReceipt> | AccountDeletionReceipt),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ receiptId: string }>(
+    "*/api/v2/account-deletion-receipts/:receiptId",
+    async (
+      info: Parameters<HttpResponseResolver<{ receiptId: string }>>[0],
+    ) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === "function"
             ? await overrideResponse(info)
             : overrideResponse
-          : getCancelAccountDeletionResponseMock(),
+          : getGetAccountDeletionReceiptResponseMock(),
         { status: 200 },
       );
     },
@@ -823,4 +899,5 @@ export const getPeopleMock = () => [
   getGetAccountDeletionMockHandler(),
   getRequestAccountDeletionMockHandler(),
   getCancelAccountDeletionMockHandler(),
+  getGetAccountDeletionReceiptMockHandler(),
 ];

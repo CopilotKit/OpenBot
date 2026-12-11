@@ -1,6 +1,7 @@
-import { IconCornerDownRight } from "@tabler/icons-react";
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { IconCornerDownRight } from "@/components/icons";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { taskKeys, taskQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
@@ -41,7 +42,7 @@ export function TaskSteer({ taskId }: { taskId: string }) {
       <time
         className="shrink-0 tabular-nums"
         dateTime={steer.at}
-        title={new Date(steer.at).toLocaleString()}
+        title={formatDateTime(steer.at)}
       >
         {relativeTimeShort(steer.at)}
       </time>
@@ -56,6 +57,8 @@ export function TaskSteer({ taskId }: { taskId: string }) {
  */
 export function SteerLanded({ taskId }: { taskId: string }) {
   useEffect(() => {
+    // A task this OpenBot has no such task for is never asked about again (`taskQueryOptions`).
+    if (queryClient.getQueryData(taskKeys.one(taskId)) === null) return;
     void queryClient.invalidateQueries({ queryKey: taskKeys.one(taskId) });
   }, [taskId]);
   return null;

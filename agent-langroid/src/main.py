@@ -8,8 +8,13 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings, openai_api
+from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
+import gemini_signatures
+
+# A tool call handed back to Gemini 3 goes with Google's placeholder for its thought signature,
+# which the integration does not carry between runs. See gemini_signatures.py.
+gemini_signatures.install()
 
 import litellm
 from ag_ui_langroid import create_langroid_app
@@ -56,7 +61,7 @@ def _model_id() -> str:
     provider = settings.provider
     model = settings.model
     if provider != "openai":
-        return model if "/" in model else f"litellm/{provider}/{model}"
+        return model if "/" in model else f"litellm/{litellm_model_id(provider, model)}"
     if model.startswith("litellm/"):
         return model
     if openai_api(model) == "responses":

@@ -1,4 +1,7 @@
+import { sayScheduleIn } from "@openbot/shared/scheduled-time";
+import type { RunStopReason } from "@/lib/api/generated/model";
 import { relativeTime } from "@/lib/relative-time";
+import { STOPPED_STATUS, stoppedLabel } from "@/lib/run-stop";
 import type { RoutineRecord } from "./queries";
 
 /**
@@ -17,17 +20,19 @@ export function viewerTimeZone(): string {
 }
 
 /**
- * When a routine starts, as its row says it: the schedule, with its time zone only where it isn't
- * the reader's own. "Weekdays at 09:00" in Madrid, read in Madrid, needs no zone; read in New York
- * it does. The details always name the zone.
+ * When a routine starts, as its row says it: the schedule, on its own clock, with its zone named
+ * only where this device keeps another (shared/scheduled-time.ts, the one rule every scheduled time
+ * follows). "Weekdays at 09:00" in Madrid, read in Madrid, needs no zone; read in New York it is
+ * "Weekdays at 09:00 · Central European Time".
  */
 export function scheduleWords(
   routine: Pick<RoutineRecord, "schedule" | "timezone">,
   localZone: string = viewerTimeZone(),
 ): string {
-  return routine.timezone === localZone
-    ? routine.schedule
-    : `${routine.schedule} · ${routine.timezone}`;
+  return sayScheduleIn(routine.schedule, {
+    zone: routine.timezone,
+    device: localZone,
+  });
 }
 
 /**
@@ -45,7 +50,7 @@ export function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   if (lastRun === null)
     return { text: "Hasn't run yet", className: "text-muted-foreground" };
   if (lastRun.status === null)
-    return { text: "Running…", className: "text-muted-foreground" };
+    return { text: "Running now", className: "text-muted-foreground" };
   const when = lastRun.at ? relativeTime(lastRun.at) : "recently";
   if (lastRun.status === "failed")
     return { text: `Failed ${when}`, className: "text-destructive" };
@@ -54,10 +59,49 @@ export function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
       text: `Skipped ${when}`,
       className: "text-warning",
     };
+  // OpenBot stopped it before its Bot finished: not a success, and not a failure either.
+  if (lastRun.status === STOPPED_STATUS)
+    return { text: `Stopped ${when}`, className: "text-warning" };
   if (lastRun.status === "succeeded")
     return { text: `Ran ${when}`, className: "text-muted-foreground" };
   // An outcome this DTO doesn't recognise degrades to a neutral label rather than an invented
   // success: the contract typing makes a fourth outcome a build-time error, and this is the runtime
   // fallback if that ever slips through.
   return { text: `Finished ${when}`, className: "text-muted-foreground" };
+}
+
+/**
+ * What a run's status means for how it is drawn: under way, worked, failed, needs the person (a
+ * skipped or a stopped run), waiting on their answer, or queued.
+ */
+export type RunTone =
+  | "running"
+  | "success"
+  | "failure"
+  | "attention"
+  | "waiting"
+  | "queued";
+
+const RUN_STATUS: Partial<Record<string, { text: string; tone: RunTone }>> = {
+  queued: { text: "Queued", tone: "queued" },
+  running: { text: "Running now", tone: "running" },
+  succeeded: { text: "Succeeded", tone: "success" },
+  failed: { text: "Failed", tone: "failure" },
+  skipped: { text: "Skipped", tone: "attention" },
+  waiting: { text: "Waiting for you", tone: "waiting" },
+};
+
+/**
+ * How a routine's or a goal's run says where it stands, on every list of runs. A run OpenBot stopped
+ * says why in a few words (`stoppedLabel`), in the tone of what needs the person, and never
+ * Succeeded. Null for a status a newer server sends that this app doesn't know: the run's own
+ * sentence (`error`) still says what happened.
+ */
+export function runStatusWords(
+  status: string,
+  stopReason?: RunStopReason | null,
+): { text: string; tone: RunTone } | null {
+  if (status === STOPPED_STATUS)
+    return { text: stoppedLabel(stopReason), tone: "attention" };
+  return RUN_STATUS[status] ?? null;
 }

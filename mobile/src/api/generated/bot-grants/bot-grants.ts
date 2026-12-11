@@ -7,6 +7,7 @@ import type {
   AppTeamGrantsInput,
   BotApp,
   BotAppActionsInput,
+  BotAppActionsRead,
   BotAppGiven,
   BotAppPage,
   BotAppTakenBack,
@@ -19,6 +20,8 @@ import type {
   BotGrantPage,
   BotGrantReplay,
   BotGrantTranslation,
+  BotGrantsRead,
+  BotGrantsReadResult,
   GetBotAppParams,
   GiveableAppPage,
   ListBotAppsParams,
@@ -65,6 +68,51 @@ export const listBotGrants = async (
       method: "GET",
     },
   );
+};
+
+export const getReadBotGrantsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bot-grants/read`;
+};
+
+/**
+ * Return the first page of what each Bot named in the body was given, in one request, for a screen that shows many Bots at once: each Bot's page is the one listBotGrants answers with no cursor, with the same kind and limit. A Bot whose list goes on past it carries a nextCursor that listBotGrants takes for that Bot. Unlike listBotGrants it gives a Bot nothing: it reads what each holds now. A Bot the caller can't use, or that doesn't exist, is left out rather than refused, and the Bots are in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the grants again.
+ * @summary Read what several Bots may use
+ */
+export const readBotGrants = async (
+  organizationId: string,
+  botGrantsRead: BotGrantsRead,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotGrantsReadResult> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotGrantsReadResult>(getReadBotGrantsUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(botGrantsRead),
+  });
 };
 
 export const getBatchUpdateBotGrantsUrl = (
@@ -382,6 +430,57 @@ export const getBotApp = async (
       method: "GET",
     },
   );
+};
+
+export const getReadBotAppUrl = (
+  organizationId: string,
+  botId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/apps/${encodeURIComponent(String(appId))}/read`;
+};
+
+/**
+ * Return one app as it stands for the person asking on this Bot, read for the actions named, as getBotApp does with its actions, but with the actions in the body rather than the address: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. The app's name is read too, as well as its id. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the app again. Anybody who can use the Bot may read it.
+ * @summary Read one app as a Bot has it, for the actions named in the body
+ */
+export const readBotApp = async (
+  organizationId: string,
+  botId: string,
+  appId: string,
+  botAppActionsRead: BotAppActionsRead,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotApp> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotApp>(getReadBotAppUrl(organizationId, botId, appId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(botAppActionsRead),
+  });
 };
 
 export const getGiveBotAppUrl = (

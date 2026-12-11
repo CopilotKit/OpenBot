@@ -6,6 +6,13 @@
 @import "@fontsource-variable/inter";
 @import "./theme.css";
 @import "./skins/skins.css";
+/*
+ * shadcn/typeset, for a Bot's words in a conversation and in a document: shadcn's file as published
+ * at https://ui.shadcn.com/typeset.css. Replace it whole with a newer copy and never edit it; our
+ * tuning of it, and of Streamdown's code block, is bot-markdown.css, which the print page shares.
+ */
+@import "./typeset.css";
+@import "./bot-markdown.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
@@ -17,6 +24,89 @@
 @source "../node_modules/@streamdown/code/dist/*.js";
 /* And its maths plugin, likewise. */
 @source "../node_modules/@streamdown/math/dist/*.js";
+
+/*
+ * The menus, selects, popovers, dialogs and tooltips open and close with tw-animate-css's `enter` and
+ * `exit`, which animate opacity, a transform and `filter: blur()` together. tw-animate-css writes only
+ * one end of each: `enter` starts at `blur(0)` and runs to the element's own filter, which is `none`;
+ * `exit` runs the other way. A filter animated to or from `none` with a transform beside it is what
+ * crashes WebKit on Linux (WPE, which the WebKit browser tests run in, and WebKitGTK, which OpenBot
+ * Desktop draws with on Linux): a null pointer in its compositor thread (`ThreadedCompositor`) as it
+ * paints the layers. Home's rise did the same and was fixed the same way (`home-rise` below). Under
+ * the WebKit job's load it crashed or stalled the page as a menu opened: Help in the account menu
+ * (desktop-versions), and Add filter's menus on the audit log (organization-unavailable-chat).
+ *
+ * So both are written whole here, with the blur ending (and starting) at `blur(0)`, which draws the
+ * same. Each fills only as far as it did, so once it is over nothing of it is left on the element.
+ * Written in `@theme`, as tw-animate-css writes them, so Tailwind puts these after its own, and a
+ * browser uses the last `@keyframes` of a name (keyframes-filter-never-none.test.ts holds this).
+ */
+@theme inline {
+  @keyframes enter {
+    from {
+      opacity: var(--tw-enter-opacity, 1);
+      transform: translate3d(
+          var(--tw-enter-translate-x, 0),
+          var(--tw-enter-translate-y, 0),
+          0
+        )
+        scale3d(
+          var(--tw-enter-scale, 1),
+          var(--tw-enter-scale, 1),
+          var(--tw-enter-scale, 1)
+        )
+        rotate(var(--tw-enter-rotate, 0));
+      filter: blur(var(--tw-enter-blur, 0));
+    }
+    to {
+      filter: blur(0);
+    }
+  }
+  @keyframes exit {
+    from {
+      filter: blur(0);
+    }
+    to {
+      opacity: var(--tw-exit-opacity, 1);
+      transform: translate3d(
+          var(--tw-exit-translate-x, 0),
+          var(--tw-exit-translate-y, 0),
+          0
+        )
+        scale3d(
+          var(--tw-exit-scale, 1),
+          var(--tw-exit-scale, 1),
+          var(--tw-exit-scale, 1)
+        )
+        rotate(var(--tw-exit-rotate, 0));
+      filter: blur(var(--tw-exit-blur, 0));
+    }
+  }
+}
+
+/*
+ * When less motion is asked for, the menus, selects, popovers and tooltips keep their fade and lose
+ * their zoom and slide. tw-animate-css's classes set these in Tailwind's utilities layer, and a rule
+ * outside any layer wins over a layer, so no `!important` is needed.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    --tw-enter-scale: 1;
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-enter-rotate: 0;
+    --tw-exit-scale: 1;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+    --tw-exit-rotate: 0;
+  }
+}
+
+[data-reply-actions] button:focus-visible {
+  outline: 2px solid var(--ring);
+}
 
 /*
  * Maths a Bot writes, drawn by KaTeX (lib/math-plugin.ts). KaTeX's own fonts set the formula, as
@@ -67,9 +157,25 @@
   padding-top: 40px;
 }
 
-/* While the sidebar's edge is dragged, it follows the pointer rather than easing after it. */
+/*
+ * The sidebar opening and folding: 300ms that moves at once and settles at the end. The primitive's
+ * 200ms ease-in-out moved most of the panel's width in a few frames, so a panel folding away read as
+ * one vanishing. The page's panel follows the sidebar's edge, so both carry the same timing.
+ */
+[data-slot="sidebar-wrapper"] [data-slot="sidebar-container"],
+[data-slot="sidebar-wrapper"] [data-slot="sidebar-gap"] {
+  transition-duration: 300ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/*
+ * While the sidebar's edge is dragged, it follows the pointer rather than easing after it. Toggled
+ * from the keyboard (`data-instant`), it lands at once, its rows included.
+ */
 [data-slot="sidebar-wrapper"][data-resizing] [data-slot="sidebar-container"],
-[data-slot="sidebar-wrapper"][data-resizing] [data-slot="sidebar-gap"] {
+[data-slot="sidebar-wrapper"][data-resizing] [data-slot="sidebar-gap"],
+[data-slot="sidebar-wrapper"][data-instant] [data-slot="sidebar"],
+[data-slot="sidebar-wrapper"][data-instant] [data-slot="sidebar"] * {
   transition: none;
 }
 
@@ -131,7 +237,119 @@
   }
 }
 
-.tool-line[open] .tool-line-chevron {
+/*
+ * Where a picture a Bot is making will be (`GeneratedImageCard`): a wide, soft band of light crosses
+ * the muted placeholder on a slow diagonal, so the card reads as being painted, not stuck. The band
+ * is the foreground at a low strength, so it shows on the muted fill in either theme. Reduced motion
+ * leaves the placeholder still.
+ */
+.image-painting {
+  background-image: linear-gradient(
+    115deg,
+    transparent 30%,
+    color-mix(in oklch, var(--foreground) 7%, transparent) 50%,
+    transparent 70%
+  );
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  animation: image-painting 2.4s linear infinite;
+}
+
+@keyframes image-painting {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .image-painting {
+    animation: none;
+    background-image: none;
+  }
+}
+
+/*
+ * A progress bar with no value (`<Progress value={null}>`): something is under way and nothing knows
+ * how far it has got, such as a Bot's computer starting. A short segment travels the track and goes
+ * round again. Unlayered, like the shimmer above, so it outranks the indicator's own width.
+ */
+[data-slot="progress-indicator"][data-indeterminate] {
+  width: 40%;
+  border-radius: inherit;
+  animation: progress-indeterminate 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@keyframes progress-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+/* Reduced motion: the whole track breathes in place instead. Still plainly working, never moving. */
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="progress-indicator"][data-indeterminate] {
+    width: 100%;
+    animation: progress-indeterminate-still 2.4s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes progress-indeterminate-still {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.7;
+  }
+}
+
+/*
+ * The typing badge on a working Bot's avatar: three dots that rise 1.5px and brighten one after
+ * another, as one soft wave. Not Tailwind's `animate-bounce`, whose hard drop and 25% leap read as a
+ * toy at this size. With less motion asked for, the wave is brightness alone.
+ */
+.typing-dot {
+  animation: typing-dot 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-1.5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing-dot {
+    animation-name: typing-dot-still;
+  }
+}
+@keyframes typing-dot-still {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+/* Keep closed content out of layout even when WebKit gives nested disclosures a box. */
+.tool-line:not([open]) > :not(summary) {
+  display: none;
+}
+
+.tool-line[open] > summary > .tool-line-chevron {
   transform: rotate(90deg);
 }
 
@@ -264,6 +482,21 @@
 }
 
 /*
+ * A Card a Bot draws is a card: it stands on the card surface, as the gallery's charts and every card
+ * in the app do. CopilotKit's Card fills itself only when the Bot names a background, so a Card in
+ * the conversation was transparent, a border round the panel's colour, and in the side panel it
+ * looked like a hole. A background the Bot names is an inline style and still wins; a Card drawn as
+ * a section or a transparent one, and a Card inside another, stay unfilled.
+ */
+.a2ui-surface
+  [data-a2ui-card="top"]:not(
+    [data-a2ui-card-variant="section"],
+    [data-a2ui-card-variant="transparent"]
+  ) {
+  background-color: var(--card);
+}
+
+/*
  * Markdown and code in an interface a Bot generates are drawn by a reply's renderer (see
  * lib/copilot/a2ui-markdown.tsx), inside a surface that also carries CopilotKit's own stylesheet.
  * That stylesheet is in no layer, so its heading sizes, and the `color: inherit` it gives every
@@ -283,10 +516,13 @@
 
 /*
  * The frame CopilotKit draws around an interface in the conversation has a fixed light grey border,
- * which in the dark theme was a bright ring around the card. It takes the app's border colour.
+ * which in the dark theme was a bright ring around the card. It takes the app's border colour, and
+ * stands on the card surface as the gallery's charts and cards beside it do, rather than showing the
+ * panel through.
  */
 [data-generative-ui-chat-surface] {
   border-color: var(--border);
+  background-color: var(--card);
 }
 
 /*
@@ -354,73 +590,173 @@
 }
 
 /*
- * A Bot's sphere, the one drawing of a Bot at every size, so it reads as the same Bot wherever it
- * is: its palette's lightest stop (c4) lit through c2 to c3 at the rim, with one sweep of c1 across
- * it. `BotOrb` draws it still at avatar sizes, with CSS alone, and live when larger or busy, where
- * the sweep turns. Before, the live orb drew AgentOrb's own mesh instead, in which c3, a violet in
- * most palettes, lay across the top: the Personal Assistant was green in the sidebar and blue, teal
- * and pink at the top of its page and its conversation (bot-orb-one-color.test.tsx).
+ * A Bot's orb (`BotOrb` in components/agents/bot-orb.tsx), drawn in SVG from its seed. It stands
+ * still at rest and while it waits on someone. While its Bot works it is live: it breathes, a slow,
+ * shallow ebb, so it reads as busy without pulling the eye. Only the whole orb's transform moves,
+ * which the browser does without drawing the orb again: moving its folds inside the drawing
+ * redrew every blur on every frame, and a page of working orbs fell to 12 frames a second. It
+ * breathes inward, from its full size, so it never draws past its own box, where a sticky header or
+ * a scroller's edge would cut it (conversation-intro-halo.test.tsx). Nothing moves with less motion
+ * asked for.
  */
-.bot-orb-still {
-  background:
-    radial-gradient(circle at 30% 24%, hsl(0 0% 100% / 0.28), transparent 34%),
-    conic-gradient(
-      from 200deg at 70% 30%,
-      var(--c1),
-      transparent 30% 65%,
-      var(--c1)
-    ),
-    radial-gradient(
-      circle at 38% 34%,
-      var(--c4) 0%,
-      var(--c2) 42%,
-      var(--c3) 100%
-    );
+@keyframes bot-orb-breathe {
+  50% {
+    transform: scale(0.966);
+  }
 }
-/*
- * The live orb's disc: the same sphere as its ground, on the light page's `--background` in both
- * themes, so it reads the same on either page (the mesh is clear in places, and on the dark page its
- * own `--background` made a dark hole in the bottom of the sphere, with the halo's pattern showing
- * through). The scheme's light value, written here rather than as a token of its own. The
- * sheen and the rim are AgentOrb's own, and its halftone is kept faint, since at full strength it
- * washes light colors out to white.
- */
-.bot-orb-live .agent-orb {
-  /* tokens/src/scheme.ts, light: background (bun run tokens:generate) */
-  --background: oklch(0.983 0.003 247.9);
-  /* end of tokens/src/scheme.ts */
-  background-color: var(--background);
-  background-image: radial-gradient(
-    circle at 38% 34%,
-    var(--c4) 0%,
-    var(--c2) 42%,
-    var(--c3) 100%
-  );
-}
-/* The sweep, turning as AgentOrb turns its mesh, faster while the Bot works. */
-.bot-orb-live .agent-orb::before {
-  background: conic-gradient(
-    from calc(200deg + var(--angle)) at 70% 30%,
-    var(--c1),
-    transparent 30% 65%,
-    var(--c1)
-  );
-  box-shadow: none;
-  filter: blur(var(--blur-amount));
-}
-.bot-orb-live .agent-orb::after {
-  opacity: 0.25;
-  backdrop-filter: blur(calc(var(--blur-amount) * 1.5)) contrast(1.25);
+@media (prefers-reduced-motion: no-preference) {
+  .bot-orb[data-variant="live"] {
+    animation: bot-orb-breathe 5.5s ease-in-out infinite;
+  }
 }
 
 /*
- * The field behind the OpenBot for Business orb (components/edition/business-orb.tsx). It drifts
- * up by exactly one tile per loop, so it never jumps. The orb in front is a Bot's live orb, which
- * animates itself.
+ * A Bot with something new for the person (`BotOrb`'s state `waiting`: a reply, a question, an
+ * approval): its orb looks bolded, the way bold type is the same letter drawn heavier. The orb's own
+ * edge is inked in a deeper shade of its color, a closed ring inside the orb's circle that thickens
+ * toward the lower right like the tail of a Q: about 0.8 of the orb's 24 units at the lit upper left,
+ * 2.4 at the lower right. In light its ink is the orb's color (`--bot-orb-color`, set on the orb) at
+ * 70% of its lightness with its chroma kept (crimson on red, gold on yellow, plum on lilac), never a
+ * grey outline. On the dark sidebar a ring that deep reads as the orb's edge sinking into the dark,
+ * and goes muddy on the warm orbs, so in dark it is the orb's own hue, less deep and richer: 80% of its lightness and
+ * a third more chroma, a bright colored edge. Where relative colors are not supported, the color
+ * mixed toward black, less in dark. It replaced two short arcs outside the orb.
+ *
+ * It is drawn inside the orb's own circle (an inset shadow on `::before`, `inset: 0`), so nothing
+ * reaches past the orb and the row never grows, and the routine's clock (`::after`) and the working
+ * sign keep the middle. It scales with the orb.
+ *
+ * It comes in once, fading over the app's entrance (200ms, lib/motion.ts); under reduced motion it is
+ * simply there. Nothing pulses.
+ */
+.bot-orb {
+  --bot-orb-unit: calc(var(--bot-orb-size, 24px) / 24);
+  position: relative;
+}
+.bot-orb[data-state="waiting"] {
+  --bot-orb-bold: color-mix(in oklab, var(--bot-orb-color) 70%, black);
+}
+.dark .bot-orb[data-state="waiting"] {
+  --bot-orb-bold: color-mix(in oklab, var(--bot-orb-color) 88%, black);
+}
+@supports (color: oklch(from red l c h)) {
+  .bot-orb[data-state="waiting"] {
+    --bot-orb-bold: oklch(from var(--bot-orb-color) calc(l * 0.7) c h);
+  }
+  .dark .bot-orb[data-state="waiting"] {
+    --bot-orb-bold: oklch(
+      from var(--bot-orb-color) calc(l * 0.8) calc(c * 1.35) h
+    );
+  }
+}
+.bot-orb[data-state="waiting"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  /* A 1.6-unit ring, shifted 0.6 up and left: thinner at the upper left, heavy at the lower right. */
+  box-shadow: inset calc(var(--bot-orb-unit) * -0.6)
+    calc(var(--bot-orb-unit) * -0.6) 0 calc(var(--bot-orb-unit) * 1.6)
+    var(--bot-orb-bold);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bot-orb[data-state="waiting"]::before {
+    transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  @starting-style {
+    .bot-orb[data-state="waiting"]::before {
+      opacity: 0;
+    }
+  }
+}
+
+/*
+ * A Bot whose routine spoke last (`BotOrb`'s `startedBy` "routine"): a small clock inside its orb,
+ * so a routine's conversation reads apart from the person's own. A pale, soft-edged dial breathed
+ * into the middle of the orb, and one slim hand on a small pivot pointing at one o'clock, just past
+ * the hour, the moment a scheduled run has fired.
+ *
+ * The dial is no drawn line: a disc of white light at under a third of its strength, a little
+ * brighter just inside its edge and fading out by three quarters of the orb's radius, so the middle
+ * reads as a glassy face with no outline. On it, one hand tapering from its pivot to a round tip, in
+ * the orb's own color (`--bot-orb-color`, set on the orb) pressed a fifth deeper: a shade, not ink.
+ * `black` there is only the mixing partner for that depth, and in the masks only alpha; the white
+ * in the paint is literal because a data URI can't read a variable.
+ *
+ * All of it is on `::after`, `inset: 0`, well inside the circle, so it never covers the bold rim a
+ * waiting orb wears at its edge (`::before`). The hand is drawn in the orb's 24 units and the face in
+ * fractions of its radius, so it is the same mark at 20, 24 and 32px. The orb's own drawing is
+ * untouched.
+ *
+ * It fades in once, with the app's entrance (200ms, lib/motion.ts); under reduced motion it is
+ * simply there.
+ */
+.bot-orb[data-started-by="routine"] {
+  --bot-orb-hand: color-mix(in oklab, var(--bot-orb-color) 80%, black);
+}
+
+.bot-orb[data-started-by="routine"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  /*
+   * Paint: white everywhere except where the hand is (an SVG, `white` because a data URI cannot read
+   * a variable), over the hand's color, which shows through only there. The mask decides how much
+   * of each is seen.
+   */
+  background:
+    url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cdefs%3E%3Cmask%20id='k'%3E%3Crect%20width='24'%20height='24'%20fill='white'/%3E%3Cg%20stroke='black'%20fill='black'%20stroke-linecap='round'%3E%3Cpath%20d='M12.76%2012.44L15.61%206.69L14.79%206.22L11.24%2011.56Z'%20stroke='none'/%3E%3Ccircle%20cx='15.20'%20cy='6.46'%20r='0.47'%20stroke='none'/%3E%3Ccircle%20cx='12'%20cy='12'%20r='1.2'%20stroke='none'/%3E%3C/g%3E%3C/mask%3E%3C/defs%3E%3Crect%20width='24'%20height='24'%20fill='white'%20mask='url%28%23k%29'/%3E%3C/svg%3E")
+    center / 100% 100% no-repeat,
+    var(--bot-orb-hand);
+  /*
+   * Alpha only (black in the SVG is alpha): the hand at full strength, over the face, a disc at 30%
+   * out to 53% of the orb's radius, rising to 44% (4/9) at 65% and gone by 75% (9 of 12 units).
+   */
+  -webkit-mask-image:
+    url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cg%20stroke='black'%20fill='black'%20stroke-linecap='round'%3E%3Cpath%20d='M12.76%2012.44L15.61%206.69L14.79%206.22L11.24%2011.56Z'%20stroke='none'/%3E%3Ccircle%20cx='15.20'%20cy='6.46'%20r='0.47'%20stroke='none'/%3E%3Ccircle%20cx='12'%20cy='12'%20r='1.2'%20stroke='none'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(
+      circle closest-side,
+      rgb(0 0 0 / 0.3) 0,
+      rgb(0 0 0 / 0.3) 53%,
+      rgb(0 0 0 / 0.44) 65%,
+      transparent 75%
+    );
+  mask-image:
+    url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cg%20stroke='black'%20fill='black'%20stroke-linecap='round'%3E%3Cpath%20d='M12.76%2012.44L15.61%206.69L14.79%206.22L11.24%2011.56Z'%20stroke='none'/%3E%3Ccircle%20cx='15.20'%20cy='6.46'%20r='0.47'%20stroke='none'/%3E%3Ccircle%20cx='12'%20cy='12'%20r='1.2'%20stroke='none'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(
+      circle closest-side,
+      rgb(0 0 0 / 0.3) 0,
+      rgb(0 0 0 / 0.3) 53%,
+      rgb(0 0 0 / 0.44) 65%,
+      transparent 75%
+    );
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bot-orb[data-started-by="routine"]::after {
+    transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  @starting-style {
+    .bot-orb[data-started-by="routine"]::after {
+      opacity: 0;
+    }
+  }
+}
+
+/*
+ * The field behind the OpenBot for Business orb (components/edition/business-orb.tsx): a tile of
+ * orbs repeated, one tile taller than its box. It drifts up by exactly one tile per loop, so it
+ * never jumps.
  */
 .business-orb-field {
   --business-orb-tile: 288px;
-  background-size: 288px var(--business-orb-tile);
   opacity: 0.3;
   filter: blur(3px);
   mask-image: linear-gradient(
@@ -430,17 +766,20 @@
     black 80%,
     transparent
   );
+}
+.business-orb-field > svg {
+  height: calc(100% + var(--business-orb-tile));
   animation: business-orb-drift 18s linear infinite;
 }
 
 @keyframes business-orb-drift {
   to {
-    background-position: 0 calc(-1 * var(--business-orb-tile));
+    transform: translateY(calc(-1 * var(--business-orb-tile)));
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .business-orb-field {
+  .business-orb-field > svg {
     animation: none;
   }
 }
@@ -449,6 +788,13 @@
  * Home's first view of a visit (`useHomeIntro` in components/home/home-field.tsx): the heading, the
  * message box and Explore Bots rise in from a slight blur, one after another, while the orb's field
  * draws itself behind them. Not at all with less motion asked for.
+ *
+ * The blur ends at `blur(0)`, not `none`. WebKit on Linux (WPE, which the WebKit tests run in)
+ * crashed its web process now and then while the rise ran, from `blur(4px)` to `none` with the
+ * transform beside it: a null pointer in its compositor thread (`ThreadedCompositor`) as it painted
+ * the layers. Each half alone never crashed it, nor did the same blur ended at `blur(0)`, which
+ * draws the same. The rise fills backwards only, so once it is over nothing of it is left on the
+ * page, `blur(0)` included, exactly as `none` left it.
  */
 @keyframes home-rise {
   from {
@@ -459,11 +805,19 @@
   to {
     opacity: 1;
     transform: none;
-    filter: none;
+    filter: blur(0);
   }
 }
+/*
+ * Filled BACKWARDS, not both: held at its first frame through the delay, then let go. An animation of
+ * `transform` or `filter` that still applies makes the element the frame fixed elements inside it
+ * are placed in, and the box's `/` and `@` menus are fixed at the caret's place in the window: held
+ * at its last frame, the rise moved them as far from the box as the box is from the window's corner,
+ * off the screen (home-holds-still.test.tsx, "Home's / menu"). The last frame is the element's own
+ * look, so letting go of it changes nothing that can be seen.
+ */
 .home-intro [data-intro] {
-  animation: home-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: home-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .home-intro [data-intro="heading"] {
   animation-delay: 150ms;

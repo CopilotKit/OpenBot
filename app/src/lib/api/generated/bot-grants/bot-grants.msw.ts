@@ -10,6 +10,7 @@ import type {
   AppTeamGrantsInput,
   BotApp,
   BotAppActionsInput,
+  BotAppActionsRead,
   BotAppGiven,
   BotAppPage,
   BotAppTakenBack,
@@ -22,6 +23,8 @@ import type {
   BotGrantPage,
   BotGrantReplay,
   BotGrantTranslation,
+  BotGrantsRead,
+  BotGrantsReadResult,
   GiveableAppPage,
 } from "../model";
 
@@ -67,6 +70,29 @@ export const getListBotGrantsResponseMock = (): BotGrantPage => ({
     },
   ],
   nextCursor: null,
+});
+
+export const getReadBotGrantsResponseMock = (): BotGrantsReadResult => ({
+  bots: [
+    {
+      botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      grants: [
+        {
+          id: "skill:weekly-report",
+          kind: "skill",
+          ref: "weekly-report",
+          action: null,
+          skill: {
+            slug: "weekly-report",
+            title: "Weekly report",
+            summary: "Sums up the week's work.",
+          },
+        },
+      ],
+      nextCursor: null,
+    },
+    { botId: "writer", grants: [], nextCursor: null },
+  ],
 });
 
 export const getBatchUpdateBotGrantsResponseMock =
@@ -156,6 +182,7 @@ export const getListBotAppsResponseMock = (): BotAppPage => ({
       connectedAt: "2026-11-10T08:15:00.000Z",
       requestKind: null,
       pendingRequest: null,
+      restrictedBy: null,
     },
     {
       id: "routines",
@@ -175,6 +202,7 @@ export const getListBotAppsResponseMock = (): BotAppPage => ({
       connectedAt: null,
       requestKind: null,
       pendingRequest: null,
+      restrictedBy: null,
     },
   ],
   nextCursor: null,
@@ -198,6 +226,28 @@ export const getGetBotAppResponseMock = (): BotApp => ({
   connectedAt: null,
   requestKind: null,
   pendingRequest: null,
+  restrictedBy: null,
+});
+
+export const getReadBotAppResponseMock = (): BotApp => ({
+  id: "notion",
+  title: "Notion",
+  logo: null,
+  source: "catalogue",
+  account: "personal",
+  connect: "oauth",
+  state: "not_connected",
+  unavailable: null,
+  accountHolder: "you",
+  asksFirst: false,
+  granted: true,
+  ownerGrants: "any",
+  givenByOwner: false,
+  needsConnect: false,
+  connectedAt: null,
+  requestKind: null,
+  pendingRequest: null,
+  restrictedBy: null,
 });
 
 export const getGiveBotAppResponseMock = (): BotAppGiven => ({
@@ -224,6 +274,8 @@ export const getApproveBotAppResponseMock = (): AppAccessApproval => ({
     resolvedAt: "2026-11-14T10:00:00.000Z",
     resolvedBy: "user_9a1d",
     actions: [],
+    note: null,
+    urgent: false,
   },
   enabled: false,
   granted: ["notion/notion-fetch", "notion/notion-search"],
@@ -268,6 +320,36 @@ export const getListBotGrantsMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getListBotGrantsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReadBotGrantsMockHandler = (
+  overrideResponse?:
+    | BotGrantsReadResult
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, BotGrantsRead>
+        >[0],
+      ) => Promise<BotGrantsReadResult> | BotGrantsReadResult),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, BotGrantsRead>(
+    "*/api/v2/organizations/:organizationId/bot-grants/read",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, BotGrantsRead>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReadBotGrantsResponseMock(),
         { status: 200 },
       );
     },
@@ -535,6 +617,45 @@ export const getGetBotAppMockHandler = (
   );
 };
 
+export const getReadBotAppMockHandler = (
+  overrideResponse?:
+    | BotApp
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; botId: string; appId: string },
+            BotAppActionsRead
+          >
+        >[0],
+      ) => Promise<BotApp> | BotApp),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; botId: string; appId: string },
+    BotAppActionsRead
+  >(
+    "*/api/v2/organizations/:organizationId/bots/:botId/apps/:appId/read",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; botId: string; appId: string },
+          BotAppActionsRead
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReadBotAppResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGiveBotAppMockHandler = (
   overrideResponse?:
     | BotAppGiven
@@ -751,6 +872,7 @@ export const getListGiveableAppsMockHandler = (
 };
 export const getBotGrantsMock = () => [
   getListBotGrantsMockHandler(),
+  getReadBotGrantsMockHandler(),
   getBatchUpdateBotGrantsMockHandler(),
   getTranslateBotGrantsMockHandler(),
   getReplayBotGrantsMockHandler(),
@@ -758,6 +880,7 @@ export const getBotGrantsMock = () => [
   getDeleteBotGrantMockHandler(),
   getListBotAppsMockHandler(),
   getGetBotAppMockHandler(),
+  getReadBotAppMockHandler(),
   getGiveBotAppMockHandler(),
   getTakeBackBotAppMockHandler(),
   getApproveBotAppMockHandler(),

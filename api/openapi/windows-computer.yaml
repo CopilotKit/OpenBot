@@ -1,0 +1,1722 @@
+# Windows computer: the Windows computer a person and a Bot take turns on, and the person's teaching recordings on it.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# Experimental, and only where Windows computers are on (WindowsComputerNotFound where they aren't, and
+# WindowsComputersNotManaged on the admin's routes). Each person has
+# their own Windows computer, one in each organization, and reads and uses only theirs.
+paths:
+  /api/v2/organizations/{organizationId}/windows-computer:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Windows computer]
+      operationId: getWindowsComputer
+      summary: Read the caller's Windows computer
+      description: >-
+        Say whether the caller's Windows computer is ready, who is using it,
+        the caller or their Bot, and what is being recorded on it. Each person
+        reads only their own: a person has one in each organization.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [computers:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The Windows computer, who is using it, and its recording.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputer'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/control/take:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Windows computer]
+      operationId: takeWindowsComputerControl
+      summary: Take over the Windows computer
+      description: >-
+        Give the caller the Windows computer's mouse and keyboard. The Bot's actions
+        are refused until it is handed back. The audit trail records the
+        takeover.
+      security:
+        - webSession: []
+        - appOAuth: [computers:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Who is using the Windows computer afterwards.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerControl'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerControlTakenExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/wake:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Windows computer]
+      operationId: wakeWindowsComputer
+      summary: Wake the Windows computer
+      description: >-
+        Start the Windows computer OpenBot manages for the caller when it is
+        asleep (machine.state sleeping), then wait up to 45 seconds for its
+        link to OpenBot to open. One already waking or still being created is
+        not started again, only waited for. The status alone doesn't say it is
+        awake: read available and machine.
+
+
+        202: it is still starting when the wait ends, whether it was asleep,
+        waking or being created. unavailableReason is starting. Read it again
+        with getWindowsComputer to see when it is ready.
+
+
+        200: there was nothing more to wait for. When its link opened, already
+        or within the wait, available and unavailableReason are what the
+        computer itself answers. Otherwise it is the computer as it is, not
+        available: ready but not connected, failed, being removed, or asleep
+        again because the start was refused or failed in the wait. In that
+        last case machine.state is sleeping and machine.error says so, and the
+        caller can wake it again.
+
+
+        503: it is asleep and this OpenBot isn't set up to start Windows
+        computers. Nothing was started. A computer in any other state is
+        answered as above, without that setup.
+
+
+        409: the Idempotency-Key was used for a different request, or the
+        first request with it is still waiting (IDEMPOTENCY_IN_PROGRESS): try
+        it again with the same key after Retry-After. The same key after the
+        first answer gets that answer back, so a later wake needs a new key.
+      security:
+        - webSession: []
+        - appOAuth: [computers:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: >-
+            Nothing more to wait for. The Windows computer, awake when its link
+            opened, or as it is when there was nothing to start or the start
+            was refused or failed. Read available and machine to tell which.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputer'
+              examples:
+                awake:
+                  $ref: '#/components/examples/WindowsComputerWakeAwakeExample'
+                nothingToStart:
+                  $ref: '#/components/examples/WindowsComputerWakeFailedExample'
+                startFailed:
+                  $ref: '#/components/examples/WindowsComputerWakeStartFailedExample'
+        '202':
+          description: >-
+            The Windows computer is still starting after the wait: it is waking
+            or still being created. It is not ready yet.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputer'
+              examples:
+                waking:
+                  $ref: '#/components/examples/WindowsComputerStartingExample'
+                creating:
+                  $ref: '#/components/examples/WindowsComputerWakeCreatingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerWakeNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerWakeUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/control/release:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Windows computer]
+      operationId: releaseWindowsComputerControl
+      summary: Hand the Windows computer back
+      description: >-
+        Hand the Windows computer's mouse and keyboard back to the Bot. The Bot looks
+        at the screen again before its next action. The audit trail records
+        the hand-back.
+      security:
+        - webSession: []
+        - appOAuth: [computers:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Who is using the Windows computer afterwards.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerControl'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerControlReleasedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/recording/start:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Windows computer]
+      operationId: startWindowsComputerRecording
+      summary: Start recording on the Windows computer
+      description: >-
+        Start recording what the caller does in the named apps on their
+        Windows computer, so OpenBot can learn how they do the task. What they type
+        into a password field, or a field whose kind can't be told, is never
+        recorded. The recording goes to the caller's own Learning space.
+        Saying what you are showing, in narration, is what OpenBot learns
+        most from.
+      security:
+        - webSession: []
+        - appOAuth: [computers:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WindowsComputerRecordingStart'
+            examples:
+              start:
+                value:
+                  title: Save a meeting note
+                  narration: I open Notepad, type the note, press Ctrl+S and save it under the meeting's date.
+                  apps: [notepad.exe]
+      responses:
+        '200':
+          description: The recording, started.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerRecording'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerRecordingStartedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/recording/stop:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Windows computer]
+      operationId: stopWindowsComputerRecording
+      summary: Stop recording on the Windows computer
+      description: >-
+        Stop the recording, send what is left of it to Learning, and say
+        whether the task worked. Answers once everything recorded has been
+        sent, or once it has waited long enough; what could not be sent is
+        counted in gaps.
+      security:
+        - webSession: []
+        - appOAuth: [computers:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WindowsComputerRecordingStop'
+            examples:
+              worked:
+                value:
+                  outcome: succeeded
+              failed:
+                value:
+                  outcome: failed
+                  reason: The save dialog asked for a folder I don't have.
+      responses:
+        '200':
+          description: The recording, stopped.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerRecording'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerRecordingStoppedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/enrollment-codes:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Windows computer]
+      operationId: createWindowsComputerEnrollmentCode
+      summary: Make a code that connects a Windows computer
+      description: >-
+        Make a one-time code that connects a Windows computer to the caller:
+        OpenBot's program on that computer exchanges it
+        (exchangeWindowsComputerEnrollmentCode) and from then on connects to
+        OpenBot by itself, so OpenBot never has to reach into the computer's
+        network. The code is in this answer and never again, works once and
+        expires in fifteen minutes. Because it is a credential the answer is
+        not kept: a retry with the same Idempotency-Key is refused as a
+        conflict rather than answered with the code again, so make a new code
+        with a new key. A person makes codes only for their own Windows
+        computer, and only so many at once. While OpenBot has made a Windows
+        computer for the caller, whatever its state, it is refused with
+        WINDOWS_COMPUTER_MANAGED: a person has one Windows computer in an
+        organization. One that failed is made again or removed by an admin;
+        once it is removed (or forgotten), the caller may connect their own.
+      security:
+        - webSession: []
+        - appOAuth: [computers:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: The code, shown this once.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerEnrollmentCode'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerEnrollmentCodeExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerConflict'
+        '429':
+          $ref: '#/components/responses/TooManyWindowsComputerEnrollmentCodes'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/connections:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Windows computer]
+      operationId: exchangeWindowsComputerEnrollmentCode
+      summary: Connect a Windows computer with a code
+      description: >-
+        Exchange an enrollment code (createWindowsComputerEnrollmentCode) for
+        the Windows computer's own credential, shown this once, which it opens
+        its link to OpenBot with from now on (the windowsComputerLink socket).
+        Nobody is signed in here: the code in the body is the credential and
+        works once. organizationId is `default` or the code's own
+        organization, and either way the Windows computer is connected in the
+        organization the code was made in. A Windows computer connected
+        before, for the same person, is disconnected: a person has one. Every
+        refusal is written to the audit trail. The answer is never kept,
+        because it holds the credential.
+      security: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WindowsComputerEnrollmentExchange'
+            examples:
+              exchange:
+                value:
+                  code: obwe_3q2-7wEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE0
+                  name: DESKTOP-4F2K9QA
+      responses:
+        '201':
+          description: The Windows computer's credential, shown this once.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerConnectionGrant'
+              examples:
+                answer:
+                  $ref: '#/components/examples/WindowsComputerConnectionGrantExample'
+        '400':
+          $ref: '#/components/responses/InvalidWindowsComputerEnrollmentCode'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computers:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Windows computer]
+      operationId: listWindowsComputers
+      summary: List the Windows computers OpenBot manages
+      description: >-
+        Return one page of the Windows computers OpenBot manages for the
+        organization's people, each with its state, and say whether more can be
+        created now (creation). Only an administrator of the organization may
+        read them. A missing cursor starts at the first page and nextCursor
+        null ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [people:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of Windows computers.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachinePage'
+              examples:
+                page:
+                  $ref: '#/components/examples/WindowsComputerMachinePageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputersNotManaged'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/windows-computer:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    post:
+      tags: [Windows computer]
+      operationId: createPersonWindowsComputer
+      summary: Create a person's Windows computer
+      description: >-
+        Have OpenBot make the Windows computer of one person, so it connects by
+        itself. It is made in the background: the answer, 202, says it is
+        being created (state creating), and listWindowsComputers shows it
+        become ready or fail. One that failed is made again in place, under
+        the same names. A person has one: PERSON_NOT_FOUND when nobody with
+        that id is in the organization, PERSON_ACCOUNT_BEING_DELETED while
+        a deletion of their account that stopped partway is still finishing
+        (a machine would stop it), WINDOWS_COMPUTER_EXISTS when they have one that has not
+        failed, WINDOWS_COMPUTER_CONNECTED_BY_HAND when they connected their
+        own with an enrollment code, and WINDOWS_COMPUTER_LIMIT when OpenBot
+        is at its limit. Where
+        OpenBot can't make Windows computers now, it is
+        WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only an administrator of the
+        organization may do this.
+      security:
+        - webSession: []
+        - appOAuth: [people:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The Windows computer is being created.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachine'
+              examples:
+                creating:
+                  $ref: '#/components/examples/WindowsComputerMachineCreatingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputersNotManaged'
+        '409':
+          $ref: '#/components/responses/WindowsComputerCreateConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerCreationUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Windows computer]
+      operationId: removePersonWindowsComputer
+      summary: Remove a person's Windows computer
+      description: >-
+        Have OpenBot remove the Windows computer it made for one person. It is
+        removed in the background: the answer, 202, says it is being removed
+        (state removing): its VM, disk and NIC are deleted, its credentials
+        revoked and the person's unused enrollment codes cancelled. Where OpenBot can no
+        longer make Windows computers (creation unavailable: its cloud
+        settings were taken away), nothing can delete the VM, and this is
+        refused with WINDOWS_COMPUTER_REMOVAL_UNAVAILABLE: forget it instead
+        (forgetPersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot
+        made none for them. Only an administrator of the organization may do
+        this.
+      security:
+        - webSession: []
+        - appOAuth: [people:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The Windows computer is being removed.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachine'
+              examples:
+                removing:
+                  $ref: '#/components/examples/WindowsComputerMachineRemovingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputerMachineNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerRemovalUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/windows-computer/forget:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    post:
+      tags: [Windows computer]
+      operationId: forgetPersonWindowsComputer
+      summary: Forget a person's Windows computer
+      description: >-
+        Where OpenBot can no longer make Windows computers (creation
+        unavailable: its cloud settings were taken away), nothing can delete a
+        Windows computer's VM, so OpenBot forgets it instead: its credentials
+        are revoked, the codes the person has not used are cancelled, and it is
+        gone from the list at once. The VM stays in the cloud and is still
+        billed there, named on the audit trail (computer.windows_removed,
+        outcome forgotten) so it can be deleted there. Apps ask the admin to
+        confirm that first. Where OpenBot can delete the VM, this is refused
+        with WINDOWS_COMPUTER_REMOVABLE: remove it instead
+        (removePersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot
+        made none for them. Only an administrator of the organization may do
+        this.
+      security:
+        - webSession: []
+        - appOAuth: [people:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Forgotten. The VM stays in the cloud.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputerMachineNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerForgetConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  schemas:
+    WindowsComputer:
+      type: object
+      description: >-
+        The caller's Windows computer in this organization, who is using it, and
+        what is being recorded on it. Every Bot of theirs set to work on a Windows
+        computer (computer: windows) works on this one.
+      required: [available, control, recording]
+      properties:
+        available:
+          type: boolean
+          description: True when the Windows computer answers, its session is unlocked and a Bot can use it.
+        connected:
+          type: boolean
+          description: >-
+            True when the Windows computer has connected with an enrollment
+            code and its link to OpenBot is open now. False when none is
+            connected yet (make an enrollment code) or it is off, asleep or
+            offline.
+        enrolled:
+          type: boolean
+          description: True when a Windows computer was connected with an enrollment code and not disconnected since.
+        unavailableReason:
+          type: string
+          description: >-
+            Why it isn't available, when it isn't: not_enrolled,
+            not_connected, locked, secure_desktop, driver_down, stopped,
+            unavailable, unreachable, sleeping (it is asleep) or starting (it
+            is waking up or still being created).
+        control:
+          description: Who is using it. Null when the Windows computer did not answer.
+          oneOf:
+            - $ref: '#/components/schemas/WindowsComputerControl'
+            - type: 'null'
+        recording:
+          $ref: '#/components/schemas/WindowsComputerRecording'
+        machine:
+          description: >-
+            The Windows computer OpenBot manages for the caller, when it does.
+            Null when none is managed, as when the caller connected their own.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [provider, state, error]
+              properties:
+                provider:
+                  type: string
+                  x-extensible-enum: [azure]
+                  description: Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.
+                state:
+                  type: string
+                  x-extensible-enum: [creating, ready, sleeping, waking, failed, removing]
+                  description: >-
+                    Where it is: being created, ready, asleep (sleeping),
+                    starting again (waking), failed or being removed.
+                error:
+                  type: [string, 'null']
+                  description: >-
+                    Why creating, waking or removing it failed, when it did. A
+                    sleeping machine whose wake failed says so, and the person
+                    can wake it again. A removing machine with an error is no
+                    longer being removed: remove it again. It is null for a
+                    ready machine whose sleep failed: the person isn't told about
+                    a failed sleep.
+            - type: 'null'
+    WindowsComputerControl:
+      type: object
+      description: Who has the Windows computer's mouse and keyboard.
+      required: [holder, since, snapshotRequired]
+      properties:
+        holder:
+          type: string
+          enum: [bot, human]
+        since:
+          type: string
+          description: When it changed hands.
+        reason:
+          type: string
+          description: >-
+            Why it is with whoever has it. A person: taken (they took over in
+            OpenBot) or interference (the Windows computer saw them use it while
+            the Bot was). The Bot: idle (the Windows computer handed it back
+            because the person who had taken it over had not used it for a
+            while); absent when it was handed back by name.
+        snapshotRequired:
+          type: boolean
+          description: True when the Bot must look at the screen again before it acts.
+    WindowsComputerRecordingEvents:
+      type: object
+      description: How much of the recording has reached Learning.
+      required: [received, sent, pending, rejected]
+      properties:
+        received:
+          type: integer
+          minimum: 0
+          description: Steps OpenBot has taken from the Windows computer.
+        sent:
+          type: integer
+          minimum: 0
+          description: Steps Learning has accepted.
+        pending:
+          type: integer
+          minimum: 0
+          description: Steps waiting to be sent.
+        rejected:
+          type: integer
+          minimum: 0
+          description: Steps Learning refused.
+    WindowsComputerRecording:
+      type: object
+      description: A teaching recording on the Windows computer, or idle when there is none.
+      required: [state, events, gaps]
+      properties:
+        state:
+          type: string
+          x-extensible-enum: [idle, starting, recording, stopping, stopped]
+        recordingId:
+          type: string
+          description: The recording, which is also its trajectory in Learning.
+        title:
+          type: string
+        apps:
+          type: array
+          items:
+            type: string
+          description: The apps being recorded, by their program name.
+        startedAt:
+          type: string
+          format: date-time
+        stoppedAt:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          enum: [succeeded, failed]
+        events:
+          $ref: '#/components/schemas/WindowsComputerRecordingEvents'
+        gaps:
+          type: integer
+          minimum: 0
+          description: >-
+            Times something was not recorded or could not be sent: another
+            app in front, a locked screen, a step Learning refused.
+        buffered:
+          type: integer
+          minimum: 0
+          description: Steps the Windows computer is still holding, when it answered.
+        problem:
+          type: string
+          description: Why the recording isn't reaching Learning right now, when it isn't.
+    WindowsComputerRecordingStart:
+      type: object
+      additionalProperties: false
+      required: [title, apps]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The task being shown, in a few words.
+        narration:
+          type: string
+          maxLength: 2000
+          description: What you are showing and when to do it this way, in your own words.
+        apps:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 260
+            pattern: \S
+          description: The apps to record, by their program name, like notepad.exe. Other apps are left out.
+    WindowsComputerRecordingStop:
+      type: object
+      additionalProperties: false
+      properties:
+        outcome:
+          type: string
+          enum: [succeeded, failed]
+          description: Whether the task worked. Succeeded when left out.
+        reason:
+          type: string
+          maxLength: 500
+          description: What went wrong, when it failed.
+    WindowsComputerEnrollmentCode:
+      type: object
+      required: [code, expiresAt]
+      properties:
+        code:
+          type: string
+          description: The one-time code. A credential, shown this once.
+        expiresAt:
+          type: string
+          format: date-time
+    WindowsComputerEnrollmentExchange:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The enrollment code.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+          description: The Windows computer's name, as it calls itself.
+    WindowsComputerConnectionGrant:
+      type: object
+      required: [credential, computerId, organizationId]
+      properties:
+        credential:
+          type: string
+          description: >-
+            The Windows computer's credential (windowsComputerCredential). A
+            credential, shown this once: keep it where only the Windows
+            account that runs OpenBot's program can read it.
+        computerId:
+          type: string
+          description: The Windows computer, as OpenBot knows it.
+        organizationId:
+          type: string
+          description: The organization it is connected in, the one the code was made in.
+    WindowsComputerMachine:
+      type: object
+      additionalProperties: false
+      description: A Windows computer OpenBot manages for one person.
+      required: [personId, provider, state, stateSince, error, createdAt, createdBy]
+      properties:
+        personId:
+          type: string
+          description: The person it is for.
+        provider:
+          type: string
+          x-extensible-enum: [azure]
+          description: Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.
+        state:
+          type: string
+          x-extensible-enum: [creating, ready, sleeping, waking, failed, removing]
+          description: >-
+            Where it is: being created, ready, asleep (sleeping), starting
+            again (waking), failed or being removed.
+        stateSince:
+          type: string
+          format: date-time
+          description: When it came to this state.
+        error:
+          type: [string, 'null']
+          description: >-
+            Why creating, waking or removing it failed, when it did. A sleeping
+            machine whose wake failed says so, and the person can wake it again.
+            A removing machine with an error is no longer being removed: remove
+            it again. For a ready machine it is why its last sleep failed; the
+            person isn't shown it.
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: [string, 'null']
+          description: The administrator who asked for it. Null when it was not asked for by a person.
+        person:
+          type: object
+          additionalProperties: false
+          required: [email, name]
+          description: >-
+            Who it is for, as People names them, so a list of machines needs no
+            request per person. Absent from an OpenBot from before it said:
+            read the person by personId there.
+          properties:
+            email:
+              type: string
+              description: The address they sign in with.
+            name:
+              type: [string, 'null']
+              description: What OpenBot calls them. Null when nothing has named them.
+    WindowsComputerMachinePage:
+      type: object
+      additionalProperties: false
+      required: [machines, nextCursor, creation]
+      properties:
+        machines:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/WindowsComputerMachine'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+        creation:
+          type: string
+          x-extensible-enum: [available, unavailable]
+          description: >-
+            Whether this OpenBot can make Windows computers (it is set up to).
+            The limit is said when one is created.
+  responses:
+    TooManyWindowsComputerEnrollmentCodes:
+      description: >-
+        Too many enrollment codes are live for this person at once. Or the
+        caller is asking too fast for the limit every signed-in operation
+        has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            codes:
+              value:
+                type: https://open.bot/errors/rate-limited
+                title: Too many requests.
+                status: 429
+                detail: Too many codes were asked for at once. Wait a few minutes and try again.
+                code: RATE_LIMITED
+                category: rate_limit
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    InvalidWindowsComputerEnrollmentCode:
+      description: >-
+        The request was not complete, the Idempotency-Key is missing, or the
+        code is unknown, expired or already used, which all read the same.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            code:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: This code has expired or was already used. Make a new one in OpenBot.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerNotFound:
+      description: >-
+        There is no Windows computer here: Windows computers are not on for this
+        OpenBot, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Windows computers aren't on for this OpenBot.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerWakeNotFound:
+      description: >-
+        OpenBot doesn't manage a Windows computer for the caller (code
+        WINDOWS_COMPUTER_NOT_FOUND), or Windows computers are not on for this
+        OpenBot (code NOT_FOUND).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              summary: OpenBot manages no Windows computer for the caller.
+              value:
+                type: https://open.bot/errors/windows-computer-not-found
+                title: Windows computer not found.
+                status: 404
+                detail: OpenBot doesn't manage a Windows computer for you.
+                code: WINDOWS_COMPUTER_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            off:
+              summary: Windows computers are off.
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Windows computers aren't on for this OpenBot.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerConflict:
+      description: >-
+        The Windows computer can't do this now: a recording is already running, or
+        none is, or the Windows computer refused, or OpenBot manages the caller's
+        Windows computer. Or the Idempotency-Key was already used for a different
+        request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request
+        with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again
+        with the same key after Retry-After).
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            recording:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: A recording is already running on the Windows computer. Stop it first.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            managed:
+              value:
+                type: https://open.bot/errors/windows-computer-managed
+                title: OpenBot manages the Windows computer.
+                status: 409
+                detail: OpenBot manages your Windows computer, so it connects by itself.
+                code: WINDOWS_COMPUTER_MANAGED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            managedFailed:
+              value:
+                type: https://open.bot/errors/windows-computer-managed
+                title: OpenBot manages the Windows computer.
+                status: 409
+                detail: Your Windows computer couldn't be created. Ask an admin to try again or remove it.
+                code: WINDOWS_COMPUTER_MANAGED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inProgress:
+              value:
+                type: https://open.bot/errors/idempotency-in-progress
+                title: The first request with that Idempotency-Key is still in progress.
+                status: 409
+                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
+                code: IDEMPOTENCY_IN_PROGRESS
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerCreateConflict:
+      description: >-
+        The person has a Windows computer already, one they connected by hand,
+        or their account is being deleted, or OpenBot is at its Windows
+        computer limit. Or the Idempotency-Key was already used for a different
+        request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request
+        with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again
+        with the same key after Retry-After).
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            exists:
+              value:
+                type: https://open.bot/errors/windows-computer-exists
+                title: The person already has a Windows computer.
+                status: 409
+                detail: This person already has a Windows computer.
+                code: WINDOWS_COMPUTER_EXISTS
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            connectedByHand:
+              value:
+                type: https://open.bot/errors/windows-computer-connected-by-hand
+                title: The Windows computer was connected by hand.
+                status: 409
+                detail: This person connected a Windows computer by hand. Disconnect it first.
+                code: WINDOWS_COMPUTER_CONNECTED_BY_HAND
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            accountBeingDeleted:
+              value:
+                type: https://open.bot/errors/person-account-being-deleted
+                title: The person's account is being deleted.
+                status: 409
+                detail: This person's account is being deleted, so OpenBot won't make them a Windows computer.
+                code: PERSON_ACCOUNT_BEING_DELETED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            limit:
+              value:
+                type: https://open.bot/errors/windows-computer-limit
+                title: The Windows computer limit has been reached.
+                status: 409
+                detail: This OpenBot allows 10 Windows computers, and has that many.
+                code: WINDOWS_COMPUTER_LIMIT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inProgress:
+              value:
+                type: https://open.bot/errors/idempotency-in-progress
+                title: The first request with that Idempotency-Key is still in progress.
+                status: 409
+                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
+                code: IDEMPOTENCY_IN_PROGRESS
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerCreationUnavailable:
+      description: OpenBot can't make Windows computers now. Nothing was done.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/windows-computer-creation-unavailable
+                title: Windows computer creation is unavailable.
+                status: 503
+                detail: This OpenBot isn't set up to create Windows computers.
+                code: WINDOWS_COMPUTER_CREATION_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerWakeUnavailable:
+      description: >-
+        The Windows computer is asleep, and this OpenBot isn't set up to start
+        Windows computers. Nothing was started, and asking again won't start it
+        until an admin sets this OpenBot up. It is the problem creating one
+        answers, with the same code, type and title: the same setup makes and
+        starts them.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/windows-computer-creation-unavailable
+                title: Windows computer creation is unavailable.
+                status: 503
+                detail: OpenBot can't start Windows computers now.
+                code: WINDOWS_COMPUTER_CREATION_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerRemovalUnavailable:
+      description: >-
+        OpenBot can't delete the Windows computer's VM here: it can no longer
+        make Windows computers. Nothing was done. Forget it instead.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/windows-computer-removal-unavailable
+                title: Windows computer removal is unavailable.
+                status: 503
+                detail: OpenBot can't delete this Windows computer's VM here. Forget it instead.
+                code: WINDOWS_COMPUTER_REMOVAL_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerForgetConflict:
+      description: >-
+        OpenBot can delete the Windows computer's VM, so it is not forgotten:
+        remove it instead. Nothing was done. Or the Idempotency-Key was already
+        used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request
+        with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again
+        with the same key after Retry-After).
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            removable:
+              value:
+                type: https://open.bot/errors/windows-computer-removable
+                title: OpenBot can remove the Windows computer.
+                status: 409
+                detail: OpenBot can delete this Windows computer's VM. Remove it instead.
+                code: WINDOWS_COMPUTER_REMOVABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inProgress:
+              value:
+                type: https://open.bot/errors/idempotency-in-progress
+                title: The first request with that Idempotency-Key is still in progress.
+                status: 409
+                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
+                code: IDEMPOTENCY_IN_PROGRESS
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputersNotManaged:
+      description: >-
+        OpenBot manages no Windows computers here: the address is not there at
+        all, and the answer is the one any unknown address gets (code
+        NOT_FOUND). A client reads it as nothing to show. Or the organization or
+        the person does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notManaged:
+              summary: OpenBot manages no Windows computers here.
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Not found.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            organization:
+              summary: The organization does not exist.
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            person:
+              summary: Nobody with that id is here.
+              value:
+                type: https://open.bot/errors/person-not-found
+                title: Person not found.
+                status: 404
+                detail: That person is not here.
+                code: PERSON_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerMachineNotFound:
+      description: >-
+        OpenBot made no Windows computer for that person, or nobody with that id
+        is here. Or OpenBot manages no Windows computers here: then the address
+        is not there at all and the answer is the one any unknown address gets
+        (code NOT_FOUND).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/windows-computer-not-found
+                title: Windows computer not found.
+                status: 404
+                detail: OpenBot doesn't manage a Windows computer for this person.
+                code: WINDOWS_COMPUTER_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerUnavailable:
+      description: >-
+        The Windows computer didn't answer, or Learning isn't set up or didn't answer:
+        nothing was done, and it is worth trying again in a moment.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            windowsComputer:
+              value:
+                type: https://open.bot/errors/service-unavailable
+                title: A service OpenBot depends on is unavailable.
+                status: 503
+                detail: The Windows computer isn't answering. Try again.
+                code: SERVICE_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+            learning:
+              value:
+                type: https://open.bot/errors/learning-unavailable
+                title: Learning is unavailable.
+                status: 503
+                detail: Couldn't reach Learning to start the recording. Try again.
+                code: LEARNING_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    WindowsComputerMachineCreatingExample:
+      value:
+        personId: person_example
+        provider: azure
+        state: creating
+        stateSince: '2026-11-20T09:12:00.000Z'
+        error: null
+        createdAt: '2026-11-20T09:12:00.000Z'
+        createdBy: person_admin_example
+    WindowsComputerMachineRemovingExample:
+      value:
+        personId: person_example
+        provider: azure
+        state: removing
+        stateSince: '2026-11-20T09:12:00.000Z'
+        error: null
+        createdAt: '2026-11-20T09:12:00.000Z'
+        createdBy: person_admin_example
+    WindowsComputerMachinePageExample:
+      value:
+        machines:
+          - personId: person_example
+            provider: azure
+            state: ready
+            stateSince: '2026-11-20T09:20:00.000Z'
+            error: null
+            createdAt: '2026-11-20T09:12:00.000Z'
+            createdBy: person_admin_example
+        nextCursor: null
+        creation: available
+    WindowsComputerEnrollmentCodeExample:
+      value:
+        code: obwe_3q2-7wEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE0
+        expiresAt: '2026-11-23T10:15:00.000Z'
+    WindowsComputerConnectionGrantExample:
+      value:
+        credential: obwc_Zk1-EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEX0
+        computerId: 6f1d2c3b-4a5e-4f60-8b7a-9c0d1e2f3a4b
+        organizationId: default
+    WindowsComputerStartingExample:
+      value:
+        available: false
+        connected: false
+        enrolled: true
+        unavailableReason: starting
+        control: null
+        machine:
+          provider: azure
+          state: waking
+          error: null
+        recording:
+          state: idle
+          events:
+            received: 0
+            sent: 0
+            pending: 0
+            rejected: 0
+          gaps: 0
+    WindowsComputerWakeCreatingExample:
+      value:
+        available: false
+        connected: false
+        enrolled: false
+        unavailableReason: starting
+        control: null
+        machine:
+          provider: azure
+          state: creating
+          error: null
+        recording:
+          state: idle
+          events:
+            received: 0
+            sent: 0
+            pending: 0
+            rejected: 0
+          gaps: 0
+    WindowsComputerWakeAwakeExample:
+      value:
+        available: true
+        connected: true
+        enrolled: true
+        control:
+          holder: bot
+          since: '2026-11-20T09:12:00.000Z'
+          snapshotRequired: false
+        machine:
+          provider: azure
+          state: ready
+          error: null
+        recording:
+          state: idle
+          events:
+            received: 0
+            sent: 0
+            pending: 0
+            rejected: 0
+          gaps: 0
+    WindowsComputerWakeFailedExample:
+      value:
+        available: false
+        connected: false
+        enrolled: true
+        unavailableReason: not_connected
+        control: null
+        machine:
+          provider: azure
+          state: failed
+          error: OpenBot couldn't create your Windows computer. An admin can see why.
+        recording:
+          state: idle
+          events:
+            received: 0
+            sent: 0
+            pending: 0
+            rejected: 0
+          gaps: 0
+    WindowsComputerWakeStartFailedExample:
+      value:
+        available: false
+        connected: false
+        enrolled: true
+        unavailableReason: sleeping
+        control: null
+        machine:
+          provider: azure
+          state: sleeping
+          error: OpenBot couldn't start your Windows computer. Wake it again.
+        recording:
+          state: idle
+          events:
+            received: 0
+            sent: 0
+            pending: 0
+            rejected: 0
+          gaps: 0
+    WindowsComputerExample:
+      value:
+        available: true
+        control:
+          holder: bot
+          since: '2026-11-20T09:12:00.000Z'
+          snapshotRequired: false
+        recording:
+          state: recording
+          recordingId: 019a8c3e-2b4f-7c1d-9e2a-5f6b7c8d9e0f
+          title: Save a meeting note
+          apps: [notepad.exe]
+          startedAt: '2026-11-20T09:14:03.000Z'
+          events:
+            received: 12
+            sent: 12
+            pending: 0
+            rejected: 0
+          gaps: 0
+          buffered: 0
+    WindowsComputerControlTakenExample:
+      value:
+        holder: human
+        since: '2026-11-20T09:13:41.000Z'
+        reason: taken
+        snapshotRequired: true
+    WindowsComputerControlReleasedExample:
+      value:
+        holder: bot
+        since: '2026-11-20T09:20:05.000Z'
+        snapshotRequired: true
+    WindowsComputerRecordingStartedExample:
+      value:
+        state: recording
+        recordingId: 019a8c3e-2b4f-7c1d-9e2a-5f6b7c8d9e0f
+        title: Save a meeting note
+        apps: [notepad.exe]
+        startedAt: '2026-11-20T09:14:03.000Z'
+        events:
+          received: 0
+          sent: 0
+          pending: 3
+          rejected: 0
+        gaps: 0
+    WindowsComputerRecordingStoppedExample:
+      value:
+        state: stopped
+        recordingId: 019a8c3e-2b4f-7c1d-9e2a-5f6b7c8d9e0f
+        title: Save a meeting note
+        apps: [notepad.exe]
+        startedAt: '2026-11-20T09:14:03.000Z'
+        stoppedAt: '2026-11-20T09:16:40.000Z'
+        outcome: succeeded
+        events:
+          received: 27
+          sent: 27
+          pending: 0
+          rejected: 0
+        gaps: 1

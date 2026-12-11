@@ -1,17 +1,17 @@
 import { afterEach, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import {
-  computerFleetQueryOptions,
+  computerFleetPagesQueryOptions,
   computerStatusQueryOptions,
 } from "../src/lib/computers/queries";
 
 /**
  * The organization's computers and one Bot's computer's state, read from the API.
  *
- * The API pages the list and the Computers screen shows all of it, so every page has to be read: a
- * screen that stopped at the first would show an organization with a hundred computers and no sign
- * that there were more. The fake answers only the API's addresses, so a read sent anywhere else is
- * not found and fails here.
+ * The API pages the list, and the Computers screen reads it a page at a time, with Show more while
+ * the server says there is another page: reading every page before showing any made an organization
+ * with thousands of computers wait for all of them. The fake answers only the API's addresses, so a
+ * read sent anywhere else is not found and fails here.
  */
 
 const realFetch = globalThis.fetch;
@@ -29,8 +29,7 @@ const one = (id: string) => ({
   startedAt: null,
 });
 
-test("the list is read to its end, in the order the pages came", async () => {
-  const asked: string[] = [];
+function serveTwoPages(asked: string[]) {
   globalThis.fetch = (async (url: Parameters<typeof fetch>[0]) => {
     const address = new URL(String(url), "http://openbot.test");
     asked.push(`${address.pathname}${address.search}`);
@@ -48,19 +47,44 @@ test("the list is read to its end, in the order the pages came", async () => {
           nextCursor: "bmV4dA",
         });
   }) as unknown as typeof fetch;
+}
 
-  const fleet = await new QueryClient().fetchQuery(computerFleetQueryOptions());
+test("the list is read a page at a time: the first page alone, and the next with its cursor", async () => {
+  const asked: string[] = [];
+  serveTwoPages(asked);
+  const client = new QueryClient();
 
-  expect(fleet.isolation).toBe("per-person");
-  expect(fleet.computers.map((computer) => computer.computer)).toEqual([
-    "person:a",
-    "person:b",
-    "person:c",
-  ]);
-  expect(asked).toEqual([
-    `${LIST}?limit=100`,
-    `${LIST}?limit=100&cursor=bmV4dA`,
-  ]);
+  const first = await client.fetchInfiniteQuery(
+    computerFleetPagesQueryOptions(),
+  );
+  expect(first.pages.map((page) => page.computers.length)).toEqual([2]);
+  expect(first.pages[0]?.isolation).toBe("per-person");
+  expect(asked).toEqual([LIST]);
+
+  const both = await client.fetchInfiniteQuery({
+    ...computerFleetPagesQueryOptions(),
+    pages: 2,
+  });
+  expect(
+    both.pages.flatMap((page) =>
+      page.computers.map((computer) => computer.computer),
+    ),
+  ).toEqual(["person:a", "person:b", "person:c"]);
+  expect(asked.at(-1)).toBe(`${LIST}?cursor=bmV4dA`);
+});
+
+test("a search, and one Bot's computers, are asked of the server", async () => {
+  const asked: string[] = [];
+  serveTwoPages(asked);
+  const client = new QueryClient();
+
+  await client.fetchInfiniteQuery(
+    computerFleetPagesQueryOptions({ search: "zelda" }),
+  );
+  await client.fetchInfiniteQuery(
+    computerFleetPagesQueryOptions({ botId: "bot-1" }),
+  );
+  expect(asked).toEqual([`${LIST}?search=zelda`, `${LIST}?botId=bot-1`]);
 });
 
 test("a Bot's computer's state is read at the computer's own address", async () => {

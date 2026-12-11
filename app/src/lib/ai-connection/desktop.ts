@@ -1,3 +1,4 @@
+import { providerForDesktop } from "@openbot/shared/ai-providers";
 import type {
   AiConnectionLogin,
   AiConnectionProvider,
@@ -10,8 +11,23 @@ import { invokeDesktop } from "@/lib/desktop/queries";
  * sign-in's credential stays with Desktop, which renews it: these commands never hand one to the
  * page, except the key a TrustedRouter sign-in mints, which goes straight on to the server.
  *
- * Each rejects with Desktop's own sentence, a string or a problem carrying `said`.
+ * Each rejects with Desktop's own sentence, a string or a problem carrying `said` (and `detail`
+ * when Desktop kept the technical output beside it).
  */
+
+/**
+ * A refused Desktop command, in both registers when Desktop sent them: `message` is `said` for the
+ * person; `detail` is the verbatim output for whoever is debugging (shown behind a disclosure).
+ */
+export class DesktopProblem extends Error {
+  readonly detail: string | null;
+
+  constructor(said: string, detail?: string | null) {
+    super(said);
+    this.name = "DesktopProblem";
+    this.detail = detail?.trim() ? detail : null;
+  }
+}
 
 /** The sentence a refused Desktop command gave, or the fallback when it gave none. */
 export function desktopSentence(error: unknown, fallback: string): string {
@@ -25,6 +41,28 @@ export function desktopSentence(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/** The technical output beside Desktop's sentence, when the refusal carried one. */
+export function desktopDetail(error: unknown): string | null {
+  if (error instanceof DesktopProblem) return error.detail;
+  if (error && typeof error === "object") {
+    const detail = (error as { detail?: unknown }).detail;
+    if (typeof detail === "string" && detail.trim()) return detail;
+  }
+  return null;
+}
+
+/** A refusal kept whole: sentence plus detail when Desktop sent both. */
+export function asDesktopProblem(
+  error: unknown,
+  fallback: string,
+): DesktopProblem {
+  if (error instanceof DesktopProblem) return error;
+  return new DesktopProblem(
+    desktopSentence(error, fallback),
+    desktopDetail(error),
+  );
+}
+
 async function desktop<T>(
   command: string,
   args: Record<string, unknown> | undefined,
@@ -33,7 +71,7 @@ async function desktop<T>(
   try {
     return await invokeDesktop<T>(command, args);
   } catch (error) {
-    throw new Error(desktopSentence(error, fallback));
+    throw asDesktopProblem(error, fallback);
   }
 }
 
@@ -100,9 +138,9 @@ export type ProviderSignIn = {
   userCode?: string | null;
 };
 
-/** Start an xAI or TrustedRouter sign-in in the browser. */
+/** Start an xAI, Cloudflare or TrustedRouter sign-in in the browser. */
 export function beginProviderSignIn(
-  provider: "xai" | "trustedrouter",
+  provider: "xai" | "cloudflare" | "trustedrouter",
 ): Promise<ProviderSignIn> {
   return desktop(
     "begin_provider_sign_in",
@@ -159,7 +197,12 @@ export function settleAiConnection(connection: {
   return desktop(
     "settle_ai_connection",
     {
-      provider: connection.provider,
+      /*
+       * A provider an older OpenBot Desktop doesn't know (OpenRouter, LiteLLM) is named as the
+       * OpenAI-compatible endpoint it is: Desktop runs every address the same way, and 1.2.14 and
+       * earlier refuse a name they don't know. The server keeps the provider's own name.
+       */
+      provider: providerForDesktop(connection.provider, connection.login),
       login: connection.login,
       ...(connection.model ? { model: connection.model } : {}),
       ...(connection.endpointHost

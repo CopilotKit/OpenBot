@@ -1,18 +1,16 @@
-import {
-  IconChevronRight,
-  IconDeviceDesktop,
-  IconNetwork,
-  IconUsersGroup,
-  IconWorld,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { PageRows } from "@/components/layout/page-shell";
+import { useEdition } from "@/components/edition/for-a-team";
+import { IconChevronRight } from "@/components/icons";
+import { PageRows, PageSection } from "@/components/layout/page-shell";
+import { TeamCombobox } from "@/components/teams/team-combobox";
+import { useTeamsNamed } from "@/components/teams/use-teams";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -29,7 +27,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
@@ -44,9 +41,13 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { getPerson } from "@/lib/api/generated/people/people";
+import { organizationId } from "@/lib/api/request";
+import { useManagesWindowsComputers } from "@/lib/deployment/queries";
 import {
   removeNetworkPolicyMutationOptions,
   setNetworkPolicyMutationOptions,
+  setWindowsAllowlistMutationOptions,
   terminateInactiveComputersMutationOptions,
 } from "@/lib/enterprise/mutations";
 import {
@@ -56,10 +57,22 @@ import {
   type NetworkMode,
   type NetworkPolicy,
   type NetworkScopeKind,
+  windowsAllowlistQueryOptions,
 } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM, teamName } from "@/lib/teams/names";
-import { type TeamSummary, teamListQueryOptions } from "@/lib/teams/queries";
+import {
+  type TeamSummary,
+  teamPickerPagesQueryOptions,
+} from "@/lib/teams/queries";
+import {
+  createWindowsMachineMutationOptions,
+  forgetWindowsMachineMutationOptions,
+  removeWindowsMachineMutationOptions,
+  type WindowsComputerMachine,
+  windowsMachinesQueryOptions,
+} from "@/lib/windows-computer/machines";
+import { windowsMachineSaid } from "@/lib/windows-computer/words";
 import { queryClient } from "@/query-client";
 import { ControlsSection } from "./controls-section";
 import {
@@ -128,9 +141,6 @@ export function InactiveComputersSection() {
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconDeviceDesktop />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Stop inactive computers</ItemTitle>
                 <ItemDescription>
@@ -154,6 +164,405 @@ export function InactiveComputersSection() {
         </>
       )}
     </ControlsSection>
+  );
+}
+
+/** A program's executable name as the server keeps it (`api/openapi/admin-settings.yaml`): a file name Windows allows, no folder. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: a Windows file name may not hold a control character, so this refuses them.
+const EXECUTABLE = /^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$/;
+
+const WINDOWS_ALLOWLIST_TITLE = "Programs Bots may use on Windows computers";
+
+/**
+ * Admin, Computers: the programs Bots may use on Windows computers.
+ *
+ * Off, OpenBot sends no list and each Windows computer keeps the one it was installed with, so a
+ * computer connected by hand doesn't change. On, this list replaces every computer's own, even when
+ * empty. A name is saved trimmed and lower case, as the computer compares it. Drawn only in the team
+ * edition and where this OpenBot has Windows computers (the setting's own `available`); its address
+ * is apart from the other settings, whose answer the apps already released hold closed.
+ *
+ * A list that can't be read says so in place, as the other sections on this page do: leaving the
+ * section out would read as "this OpenBot has no Windows computers" to an admin whose list is on.
+ * A program is added in a dialog from the last row, as an address is under Apps, Connectors.
+ */
+export function WindowsAllowlistSection() {
+  const edition = useEdition();
+  const allowlist = useQuery({
+    ...windowsAllowlistQueryOptions(),
+    enabled: edition === "team",
+  });
+  const save = useMutation(setWindowsAllowlistMutationOptions(queryClient));
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [refused, setRefused] = useState(false);
+  if (edition !== "team" || allowlist.isPending) return null;
+  if (allowlist.error)
+    return (
+      <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {loadFailure(
+            allowlist.error,
+            "Couldn't load the programs Bots may use on Windows computers. Try again in a moment.",
+          )}
+        </p>
+      </PageSection>
+    );
+  if (!allowlist.data.available) return null;
+  const { enabled, apps } = allowlist.data;
+  const saving = save.isPending;
+  const close = () => {
+    setAdding(false);
+    setName("");
+    setRefused(false);
+    save.reset();
+  };
+  const add = () => {
+    const program = name.trim().toLowerCase();
+    if (!EXECUTABLE.test(program)) {
+      setRefused(true);
+      return;
+    }
+    if (apps.includes(program)) {
+      close();
+      return;
+    }
+    save.mutate({ enabled, apps: [...apps, program] }, { onSuccess: close });
+  };
+  return (
+    <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
+      <PageRows>
+        <Item size="sm">
+          <ItemContent>
+            <ItemTitle>Only the programs listed here</ItemTitle>
+            <ItemDescription className="line-clamp-none">
+              {!enabled
+                ? "Off: each Windows computer keeps the programs it was installed with."
+                : apps.length === 0
+                  ? "Bots can't use any program until you add one."
+                  : `Bots can use ${apps.length} ${apps.length === 1 ? "program" : "programs"} on every Windows computer.`}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Switch
+              aria-label={WINDOWS_ALLOWLIST_TITLE}
+              checked={enabled}
+              disabled={saving}
+              onCheckedChange={(next) => save.mutate({ enabled: next, apps })}
+            />
+          </ItemActions>
+        </Item>
+        {enabled ? (
+          <>
+            {apps.map((program) => (
+              <div key={program}>
+                <Separator />
+                <Item size="sm">
+                  <ItemContent>
+                    <ItemTitle className="line-clamp-none font-mono [overflow-wrap:anywhere]">
+                      {program}
+                    </ItemTitle>
+                  </ItemContent>
+                  <ItemActions>
+                    <Button
+                      aria-label={`Remove ${program}`}
+                      disabled={saving}
+                      onClick={() =>
+                        save.mutate({
+                          enabled,
+                          apps: apps.filter((entry) => entry !== program),
+                        })
+                      }
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      {/* Still on the list until the server has taken it off. */}
+                      {saving &&
+                      save.variables?.apps.includes(program) === false
+                        ? "Removing…"
+                        : "Remove"}
+                    </Button>
+                  </ItemActions>
+                </Item>
+              </div>
+            ))}
+            <Separator />
+            <Item
+              render={
+                <button
+                  disabled={saving}
+                  onClick={() => {
+                    save.reset();
+                    setAdding(true);
+                  }}
+                  type="button"
+                />
+              }
+              size="sm"
+            >
+              <ItemContent>
+                <ItemTitle>Add a program</ItemTitle>
+                <ItemDescription>
+                  By its file name, like notepad.exe.
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </ItemActions>
+            </Item>
+          </>
+        ) : null}
+      </PageRows>
+      {save.error && !adding ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {failureSaid(save.error)}
+        </p>
+      ) : null}
+      <Dialog
+        onOpenChange={(open) => (open ? setAdding(true) : close())}
+        open={adding}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a program</DialogTitle>
+            <DialogDescription>
+              Bots can use it on every Windows computer.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            id="windows-program-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              add();
+            }}
+          >
+            <DialogBody className="mt-4 space-y-2">
+              <Label htmlFor="windows-program">Program</Label>
+              <Input
+                aria-invalid={refused || undefined}
+                autoComplete="off"
+                id="windows-program"
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setRefused(false);
+                }}
+                placeholder="notepad.exe"
+                spellCheck={false}
+                value={name}
+              />
+              {refused ? (
+                <p className="text-destructive text-sm" role="alert">
+                  Enter the program's file name, like notepad.exe, without a
+                  folder.
+                </p>
+              ) : save.error ? (
+                <p className="text-destructive text-sm" role="alert">
+                  {failureSaid(save.error)}
+                </p>
+              ) : null}
+            </DialogBody>
+          </form>
+          <DialogFooter className="mt-4">
+            <Button onClick={close} size="sm" type="button" variant="outline">
+              Cancel
+            </Button>
+            <Button
+              disabled={saving || !name.trim()}
+              form="windows-program-form"
+              size="sm"
+              type="submit"
+            >
+              {saving ? "Adding…" : "Add"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </PageSection>
+  );
+}
+
+/**
+ * The Windows computers OpenBot made for people, with where each one is, and Retry and Remove.
+ *
+ * Drawn only in the team edition, and not where the list isn't there (404) or OpenBot can't make
+ * Windows computers here and made none. A list that can't be read says so in place, as the programs
+ * section above it does. Removing asks first: it deletes the VM and its disk. Where OpenBot can't
+ * make them anymore, the ones it made are listed with Forget instead, which leaves the VM in Azure.
+ */
+export function WindowsComputersSection() {
+  const edition = useEdition();
+  // Only where the server says it keeps them (the deployment's `managedWindowsComputers`): nothing
+  // is asked anywhere else.
+  const managed = useManagesWindowsComputers();
+  const machines = useQuery({
+    ...windowsMachinesQueryOptions(),
+    enabled: edition === "team" && managed,
+  });
+  if (edition !== "team" || !managed || machines.isPending) return null;
+  if (machines.error) {
+    return (
+      <PageSection title={WINDOWS_COMPUTERS_TITLE}>
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {loadFailure(
+            machines.error,
+            "Couldn't load the Windows computers. Try again in a moment.",
+          )}
+        </p>
+      </PageSection>
+    );
+  }
+  const available = machines.data.creation === "available";
+  // Nothing to say where OpenBot can't make them and made none.
+  if (!available && machines.data.machines.length === 0) return null;
+  return (
+    <PageSection
+      description={
+        available
+          ? "OpenBot creates each person's Windows computer on your Azure. Removing one deletes the VM and its disk."
+          : "OpenBot isn't set up to manage Windows computers on Azure anymore, so it can't create or delete them. Forgetting one leaves its VM in Azure."
+      }
+      title={WINDOWS_COMPUTERS_TITLE}
+    >
+      {machines.data.machines.length === 0 ? (
+        <p className="mt-4 text-muted-foreground text-sm">
+          No Windows computers yet. Create one for a person on People.
+        </p>
+      ) : (
+        <PageRows>
+          {machines.data.machines.map((machine, index) => (
+            <div data-person={machine.personId} key={machine.personId}>
+              {index > 0 ? <Separator /> : null}
+              <WindowsComputerRow available={available} machine={machine} />
+            </div>
+          ))}
+        </PageRows>
+      )}
+    </PageSection>
+  );
+}
+
+const WINDOWS_COMPUTERS_TITLE = "Windows computers";
+
+function WindowsComputerRow({
+  machine,
+  available,
+}: {
+  machine: WindowsComputerMachine;
+  /** Whether OpenBot can make and delete them here. Without it, the row offers Forget, not Remove. */
+  available: boolean;
+}) {
+  // The list names each machine's person. Only an OpenBot from before it did is asked, per row.
+  const person = useQuery({
+    queryKey: ["people", "one", machine.personId],
+    queryFn: ({ signal }) =>
+      getPerson(organizationId(), machine.personId, {
+        signal,
+        fallback: "Couldn't load the person.",
+      }),
+    enabled: !machine.person,
+  });
+  const named = machine.person ?? person.data?.person;
+  const name = named?.name || named?.email || "this person";
+  const retry = useMutation(createWindowsMachineMutationOptions(queryClient));
+  const remove = useMutation(removeWindowsMachineMutationOptions(queryClient));
+  const forget = useMutation(forgetWindowsMachineMutationOptions(queryClient));
+  const [removing, setRemoving] = useState(false);
+  const busy = retry.isPending || remove.isPending || forget.isPending;
+  const refusal = retry.error ?? remove.error ?? forget.error;
+  const state = windowsMachineSaid(machine);
+  return (
+    <>
+      <Item size="sm">
+        <ItemContent>
+          <ItemTitle>{name}</ItemTitle>
+          {/* A reason can be long, and an Azure id has no space to break at. */}
+          {state ? (
+            <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
+              {state}
+            </ItemDescription>
+          ) : null}
+          {refusal ? (
+            <p className="text-destructive text-sm" role="alert">
+              {failureSaid(refusal)}
+            </p>
+          ) : null}
+        </ItemContent>
+        <ItemActions>
+          {available && machine.state === "failed" ? (
+            <Button
+              aria-label={`Retry ${name}'s Windows computer`}
+              disabled={busy}
+              onClick={() => {
+                remove.reset();
+                forget.reset();
+                retry.mutate(machine.personId);
+              }}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Retry
+            </Button>
+          ) : null}
+          {available &&
+          machine.state === "removing" &&
+          !machine.error ? null : (
+            <Button
+              aria-label={`${available ? "Remove" : "Forget"} ${name}'s Windows computer`}
+              disabled={busy}
+              onClick={() => {
+                retry.reset();
+                remove.reset();
+                forget.reset();
+                setRemoving(true);
+              }}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              {available ? "Remove" : "Forget"}
+            </Button>
+          )}
+        </ItemActions>
+      </Item>
+      <Dialog onOpenChange={setRemoving} open={removing}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {available ? "Remove" : "Forget"} {name}'s Windows computer?
+            </DialogTitle>
+            <DialogDescription>
+              {available
+                ? "The VM and its disk are deleted. Anything on it is lost."
+                : "OpenBot can't delete the VM, so it stays in Azure and is still billed. OpenBot stops using it and disconnects it. Delete the VM in Azure yourself. Activity shows its name."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-4">
+            <Button
+              onClick={() => setRemoving(false)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                setRemoving(false);
+                if (available) remove.mutate(machine.personId);
+                else forget.mutate(machine.personId);
+              }}
+              size="sm"
+              type="button"
+              variant="destructive"
+            >
+              {available ? "Remove" : "Forget"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -181,8 +590,20 @@ export function NetworkSection() {
  */
 function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
   const [networkScope, setNetworkScope] = useState<NetworkScope | undefined>();
-  const teams = useQuery(teamListQueryOptions());
-  const known = teams.data?.teams ?? [];
+  // The teams with a policy, each read on its own to name its row: never the whole organization.
+  const teams = useTeamsNamed(
+    data.network
+      .filter((row) => row.scopeKind === "team")
+      .map((row) => row.scopeId),
+  );
+  const known = teams.teams ?? [];
+  const hasPolicy = (team: TeamSummary) =>
+    data.network.some(
+      (row) => row.scopeKind === "team" && row.scopeId === team.id,
+    );
+  // The first short page of teams says whether one is left without a policy; the picker finds the rest.
+  const first = useInfiniteQuery(teamPickerPagesQueryOptions()).data?.pages[0];
+  const firstWithout = first?.teams.find((team) => !hasPolicy(team));
   const organizationPolicy = data.network.find(
     (row) => row.scopeKind === "organization",
   );
@@ -195,7 +616,7 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
     .filter(
       (row) =>
         row.scopeKind === "group" ||
-        (row.scopeKind === "team" && teams.data !== undefined),
+        (row.scopeKind === "team" && teams.teams !== undefined),
     );
   const titleOf = (policy: NetworkPolicy) => {
     if (policy.scopeKind === "group") return `Group: ${policy.scopeId}`;
@@ -216,9 +637,6 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
           }
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconWorld />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Organization</ItemTitle>
             <ItemDescription>
@@ -246,13 +664,6 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                {policy.scopeKind === "team" ? (
-                  <IconUsersGroup />
-                ) : (
-                  <IconNetwork />
-                )}
-              </ItemMedia>
               <ItemContent>
                 {/* A long team name wraps, and the row is a button, whose words center unless told. */}
                 <ItemTitle className="text-left">{titleOf(policy)}</ItemTitle>
@@ -273,12 +684,7 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
           )}
         </p>
       ) : null}
-      {known.some(
-        (team) =>
-          !data.network.some(
-            (row) => row.scopeKind === "team" && row.scopeId === team.id,
-          ),
-      ) ? (
+      {firstWithout || first?.nextCursor ? (
         <Button
           className="mt-4"
           onClick={() => setNetworkScope({ scopeKind: "team", scopeId: "" })}
@@ -292,6 +698,8 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
         <NetworkDialog
           data={data}
           initial={networkScope}
+          firstWithout={firstWithout}
+          hasPolicy={hasPolicy}
           onClose={() => setNetworkScope(undefined)}
           teams={known}
         />
@@ -330,26 +738,24 @@ function NetworkDialog({
   data,
   initial,
   teams,
+  firstWithout,
+  hasPolicy,
   onClose,
 }: {
   data: EnterpriseOverview;
   initial: NetworkScope;
-  /** The organization's teams, to pick a new policy's team from. */
+  /** The teams with a policy, to name the one this dialog opened. */
   teams: TeamSummary[];
+  /** The first team without a policy, chosen to start with when a new team policy is made. */
+  firstWithout: TeamSummary | undefined;
+  hasPolicy: (team: TeamSummary) => boolean;
   onClose: () => void;
 }) {
   const existing = data.network.find(
     (row) =>
       row.scopeKind === initial.scopeKind && row.scopeId === initial.scopeId,
   );
-  /* A new team policy is for a team that has none yet: one that has is opened from its row. */
-  const without = teams.filter(
-    (team) =>
-      !data.network.some(
-        (row) => row.scopeKind === "team" && row.scopeId === team.id,
-      ),
-  );
-  const [team, setTeam] = useState(initial.scopeId || without[0]?.id || "");
+  const [team, setTeam] = useState(initial.scopeId || firstWithout?.id || "");
   const [mode, setMode] = useState<NetworkMode>(
     existing?.mode ?? "defaults_plus_allowlist",
   );
@@ -445,23 +851,13 @@ function NetworkDialog({
                     The policy covers the Bots of the people in this team, and
                     in the teams beneath it.
                   </FieldDescription>
-                  <Select
-                    onValueChange={(value) => setTeam(String(value))}
-                    value={team}
-                  >
-                    <SelectTrigger aria-label="Team">
-                      <SelectValue>{teamName(teams, team)}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {without.map((candidate) => (
-                          <SelectItem key={candidate.id} value={candidate.id}>
-                            {candidate.name}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
+                  {/* A new team policy is for a team that has none yet: one that has is opened from its row. */}
+                  <TeamCombobox
+                    label="Team"
+                    offer={(candidate) => !hasPolicy(candidate)}
+                    onChange={(chosen) => setTeam(chosen?.id ?? "")}
+                    value={team || null}
+                  />
                 </Field>
               ) : scoped ? (
                 <p className="text-muted-foreground text-sm">

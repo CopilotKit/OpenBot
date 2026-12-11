@@ -10,7 +10,7 @@ import { DeleteAccountSection } from "@/components/settings/delete-account";
 import { MessageListPreference } from "@/components/settings/message-list-preference";
 import { NameRow } from "@/components/settings/profile";
 import { StandingInstructionsRow } from "@/components/settings/standing-instructions";
-import { StarOnGitHubSection } from "@/components/settings/star-on-github";
+import { StarOnGitHubButton } from "@/components/settings/star-on-github";
 import { ThemeRow } from "@/components/settings/theme-row";
 import { UsageDataSection } from "@/components/settings/usage-data";
 import {
@@ -21,17 +21,27 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { companySignInQueryOptions } from "@/lib/auth/company-sign-in";
+import {
+  asksCompanySignIn,
+  companySignInQueryOptions,
+} from "@/lib/auth/company-sign-in";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { formatHotkey, HOTKEYS } from "@/lib/hotkeys/hotkeys";
+import {
+  formatHotkey,
+  HOTKEYS,
+  hotkeyCombos,
+  isHotkeyAvailable,
+  KEYBOARD_SHORTCUTS_SECTION,
+} from "@/lib/hotkeys/hotkeys";
 import { loadFirstScreenAfter } from "@/lib/route-data";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { SkinPicker } from "@/skins/skin-picker";
 
 export const Route = createFileRoute("/_authed/settings/")({
   /*
-   * Asks only for what the page would ask for: the company sign-in is skipped where the deployment
-   * signs people in itself, because `ensureQueryData` ignores the `enabled` the section sets and
+   * Asks only for what the page would ask for: the company sign-in is skipped in the personal
+   * edition, which has none, and where the deployment signs people in itself (`asksCompanySignIn`),
+   * because `ensureQueryData` ignores the `enabled` the section sets and
    * would send a read the page leaves out on purpose. Nothing under Settings guarantees the
    * capabilities, so they are read here within the same short wait as the rest, and a failed or late read counts
    * as unknown, as in the section.
@@ -44,8 +54,11 @@ export const Route = createFileRoute("/_authed/settings/")({
       deciding: [deploymentCapabilitiesQueryOptions()],
       always: [instructionsQueryOptions()],
       choose: () =>
-        queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey)
-          ?.hostedSignIn !== true
+        asksCompanySignIn(
+          queryClient.getQueryData(
+            deploymentCapabilitiesQueryOptions().queryKey,
+          ),
+        )
           ? [companySignInQueryOptions()]
           : [],
     });
@@ -54,6 +67,7 @@ export const Route = createFileRoute("/_authed/settings/")({
 });
 
 function RouteComponent() {
+  const hotkeys = HOTKEYS.filter(isHotkeyAvailable);
   /*
    * The measurements that used to be written out here now live in `PageShell`, which Skills, Admin
    * and this screen all render through. The reason they match is no longer that somebody remembered
@@ -65,6 +79,8 @@ function RouteComponent() {
    */
   return (
     <PageShell
+      // OpenBot itself, not one of this person's settings, so beside the title, not in the list.
+      action={<StarOnGitHubButton />}
       description="Set your name, how OpenBot looks, and the instructions every Bot follows."
       title="General"
     >
@@ -96,9 +112,9 @@ function RouteComponent() {
        * actually do rather than what somebody remembered they did. Read-only on purpose: these
        * are not rebindable, and a row with nothing to click says so by having nothing to click.
        */}
-      <PageSection title="Keyboard shortcuts">
+      <PageSection id={KEYBOARD_SHORTCUTS_SECTION} title="Keyboard shortcuts">
         <PageRows>
-          {HOTKEYS.map((hotkey, index) => (
+          {hotkeys.map((hotkey, index) => (
             <React.Fragment key={hotkey.id}>
               <Item size="sm">
                 <ItemContent>
@@ -106,25 +122,33 @@ function RouteComponent() {
                   <ItemDescription>{hotkey.description}</ItemDescription>
                 </ItemContent>
                 <ItemActions>
-                  <span className="flex gap-1">
-                    {formatHotkey(hotkey.combo).map((part) => (
-                      <kbd
-                        className="rounded-md border bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground"
-                        key={part}
-                      >
-                        {part}
-                      </kbd>
+                  {/* Every set of keys that does it here, "or" between them: ⌘N, or ⌘⇧O in OpenBot Desktop. */}
+                  <span className="flex items-center gap-1">
+                    {hotkeyCombos(hotkey).map((combo, comboIndex) => (
+                      <React.Fragment key={formatHotkey(combo).join("+")}>
+                        {comboIndex > 0 ? (
+                          <span className="px-0.5 text-muted-foreground text-xs">
+                            or
+                          </span>
+                        ) : null}
+                        {formatHotkey(combo).map((part) => (
+                          <kbd
+                            className="rounded-md border bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground"
+                            key={part}
+                          >
+                            {part}
+                          </kbd>
+                        ))}
+                      </React.Fragment>
                     ))}
                   </span>
                 </ItemActions>
               </Item>
-              {index !== HOTKEYS.length - 1 && <Separator />}
+              {index !== hotkeys.length - 1 && <Separator />}
             </React.Fragment>
           ))}
         </PageRows>
       </PageSection>
-      {/* OpenBot itself rather than this person's OpenBot. Gone when the deployment says so. */}
-      <StarOnGitHubSection />
       {/* Last, as GitHub and every settings page put it: deleting the account. */}
       <DeleteAccountSection />
     </PageShell>

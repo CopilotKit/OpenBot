@@ -9,6 +9,7 @@ export function SetupPage({
   footer,
   className = "",
   rail,
+  headed = !rail,
 }: {
   heading: ReactNode;
   lede?: ReactNode;
@@ -17,6 +18,11 @@ export function SetupPage({
   className?: string;
   /** A task’s progress history and identity, instead of a standalone page heading. */
   rail?: ReactNode;
+  /**
+   * The heading and lede in the page. Without a rail, always. With one, when the page says
+   * something of its own, such as what stopped and what to do, and the rail names the task.
+   */
+  headed?: boolean;
 }) {
   return (
     <main className={`page-first-main${rail ? " with-progress-rail" : ""}`}>
@@ -24,14 +30,12 @@ export function SetupPage({
       <div
         className={`sheet connection-sheet setup-layout page-first ${rail ? "" : "standalone-layout "}${className}`}
       >
-        {!rail && (
-          <>
-            <Lockup />
-            <header className="setup-header-block">
-              <h1>{heading}</h1>
-              {lede && <p className="lede">{lede}</p>}
-            </header>
-          </>
+        {!rail && <Lockup />}
+        {(headed || !rail) && (
+          <header className="setup-header-block">
+            <h1>{heading}</h1>
+            {lede && <p className="lede">{lede}</p>}
+          </header>
         )}
         <div className="setup-body">
           <div className="setup-content">{children}</div>

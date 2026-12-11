@@ -2,6 +2,15 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  judge,
+  parseBunOutput,
+  readableBunEnv,
+  readQuarantine,
+  report,
+  type Verdict,
+} from "./flaky-tests";
+import { planLanes, suiteIgnores } from "./test-ci-lanes";
+import {
   belowFloor,
   MINIMUM_TESTS,
   parseShard,
@@ -26,6 +35,8 @@ import {
  * TEST_COUNT_DIR set, the shard's count, and how long each of its files took, are written there,
  * one file each per shard.
  */
+
+type Lane = "parallel" | "serial";
 
 async function writeStderr(text: string) {
   if (!text) return;
@@ -55,10 +66,17 @@ const countDirectory = process.env.TEST_COUNT_DIR?.trim();
 // takes, because a few files take a minute each and dealt round-robin they land on the same runner.
 // Bun reads every --timings file as one table and writes --update-timings to the first, so with a
 // count directory the shard also records how long its own files took, for refreshing the record.
-const timings: string[] = [];
-if (shard) {
+// Each lane (below) writes its own, `timings-serial-…` for the serial one: two runs writing one file
+// would lose one's. The aggregate reads every `timings-*.json`.
+async function timingsFor(lane: Lane): Promise<string[]> {
+  const timings: string[] = [];
+  if (!shard) return timings;
+  const name = shardTimingsFile(shard);
   const measured = countDirectory
-    ? join(countDirectory, shardTimingsFile(shard))
+    ? join(
+        countDirectory,
+        lane === "serial" ? name.replace(/^timings-/, "timings-serial-") : name,
+      )
     : undefined;
   if (measured) {
     await mkdir(countDirectory as string, { recursive: true });
@@ -66,38 +84,85 @@ if (shard) {
   }
   if (existsSync(TEST_TIMINGS)) timings.push(`--timings=${TEST_TIMINGS}`);
   if (measured) timings.push("--update-timings");
+  return timings;
 }
 
+// The tests set aside (open flaky-test issues, scripts/flaky-tests.ts): they run, and their failures
+// do not fail the shard.
+const quarantine = readQuarantine();
+
+// The shard's files run in two lanes at once (scripts/test-ci-lanes.ts). The parallel lane runs them
+// side by side, one worker process per core, each file in a fresh global, as --isolate does; with
+// the timings above, each worker starts its slowest file first. A test that needs a port, a
+// directory or a database takes its own (port 0, mkdtemp, BUN_TEST_WORKER_ID), since a worker runs
+// beside fifteen others. The serial lane runs, one at a time in a plain `bun test`, the files whose
+// tests share a child process.
+// test-child: shared-child files never run in the parallel lane, which kills a top-level child too.
+const lanes = planLanes(process.cwd(), suiteIgnores(process.cwd()));
+
+type LaneRun = { lane: Lane; stderr: string; status: number };
+
 // `bun run test` rather than `bun test`, so the pretest hook fires and the generated application
-// config exists before route imports need it.
-const proc = Bun.spawn(
-  [
-    "bun",
-    "run",
-    "test",
-    ...(shard ? [`--shard=${shard.index}/${shard.count}`] : []),
-    ...timings,
-    // Workbench is a manual dev tool. Keep the separate Node LangGraph engine's
-    // existing exclusion alongside the dev-tool exclusions.
-    "--path-ignore-patterns=agent-langgraph-ts/**",
-    "--path-ignore-patterns=**/workbench/**",
-    "--path-ignore-patterns=**/fakeNative/**",
-  ],
-  {
-    stdout: "inherit",
-    stderr: "pipe",
-  },
+// config exists before route imports need it. A failed test runs once more, and one that then
+// passes is flaky: it passes the shard, and is named in the run's notes (scripts/flaky-tests.ts).
+async function runLane(lane: Lane): Promise<LaneRun | undefined> {
+  if (lane === "serial" && lanes.serial.length === 0) return undefined;
+  const proc = Bun.spawn(
+    [
+      "bun",
+      "run",
+      "test",
+      ...(lane === "parallel" ? ["--parallel"] : []),
+      "--retry=1",
+      ...(shard ? [`--shard=${shard.index}/${shard.count}`] : []),
+      ...(await timingsFor(lane)),
+      ...(lane === "parallel" ? lanes.parallel : lanes.serial),
+    ],
+    {
+      env: readableBunEnv(),
+      stdout: "inherit",
+      stderr: "pipe",
+    },
+  );
+  // Bun writes its summary to stderr, so it is captured and echoed rather than inherited, each lane
+  // whole when it ends, so the two never interleave.
+  const stderr = await new Response(proc.stderr).text();
+  await writeStderr(
+    lane === "serial"
+      ? `\nThe serial lane: ${lanes.serial.length} file${lanes.serial.length === 1 ? "" : "s"} whose tests share a child process, one at a time (scripts/test-ci-lanes.ts).\n${stderr}`
+      : stderr,
+  );
+  return { lane, stderr, status: await proc.exited };
+}
+
+const ran = (
+  await Promise.all([runLane("parallel"), runLane("serial")])
+).filter((one): one is LaneRun => one !== undefined);
+
+const verdicts = ran.map((one) =>
+  judge(parseBunOutput(one.stderr), one.status, quarantine.tests),
 );
-
-// Bun writes its summary to stderr, so it is captured and echoed rather than inherited.
-const stderr = await new Response(proc.stderr).text();
-await writeStderr(stderr);
-
-const exitStatus = await proc.exited;
+const verdict: Verdict = {
+  blocking: verdicts.some((one) => one.blocking),
+  observations: verdicts.flatMap((one) => one.observations),
+  failures: verdicts.flatMap((one) => one.failures),
+  reason: verdicts.find((one) => one.blocking)?.reason,
+};
+process.stdout.write(report(verdict, quarantine));
+// Failed only because tests set aside failed: the lane passes.
+const exitStatus =
+  ran
+    .map((one, index) =>
+      one.status !== 0 && !verdicts[index]?.blocking ? 0 : one.status,
+    )
+    .find((status) => status !== 0) ?? 0;
 if (exitStatus !== 0) {
   process.exitCode = exitStatus;
 } else {
-  const count = testsRan(stderr);
+  const counts = ran.map((one) => testsRan(one.stderr));
+  const count = counts.includes(undefined)
+    ? undefined
+    : counts.reduce<number>((sum, one) => sum + (one ?? 0), 0);
 
   if (count === undefined) {
     await writeStderr(

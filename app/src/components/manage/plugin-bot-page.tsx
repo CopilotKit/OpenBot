@@ -1,13 +1,13 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as React from "react";
+import { useState } from "react";
 import {
   IconBolt,
   IconListDetails,
   IconPlugOff,
   IconSearch,
   IconTool,
-} from "@tabler/icons-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import * as React from "react";
-import { useState } from "react";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -29,7 +29,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -37,10 +36,12 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useBotListScope } from "@/lib/agents/list-scope";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { whoseSentence } from "@/lib/agents/owners";
+import { botsByIdQueryOptions } from "@/lib/agents/queries";
 import { appsQueryOptions, catalogueQueryOptions } from "@/lib/apps/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import {
@@ -62,6 +63,11 @@ import {
   type SharedUseApproval,
   sharedUseKeys,
 } from "@/lib/plugins/shared-use";
+import {
+  byToolMatch,
+  toolInWords,
+  toolMatches,
+} from "@/lib/plugins/tool-words";
 import { toolsListError } from "@/lib/plugins/tools-error";
 
 /**
@@ -115,13 +121,13 @@ export function PluginBotPage({
   const catalogue = useQuery(catalogueQueryOptions());
   // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx).
   const scope = useBotListScope();
-  const agents = useQuery(agentListQueryOptions(false, scope));
   /*
-   * The ones this person has hidden. A hidden Bot is still a Bot, and still holds whatever it was
+   * This one Bot, by id, with its owner: not every Bot in the organization, which under Admin is
+   * tens of thousands. Hidden ones too: a hidden Bot is still a Bot, and still holds whatever it was
    * granted; the connector page links here for it (see `grantRoster`), and this page must not then
    * say there is no such Bot.
    */
-  const hiddenAgents = useQuery(agentListQueryOptions(true, scope));
+  const found = useQuery(botsByIdQueryOptions([agentId], scope));
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
   /** What the list is narrowed to, over action names. Never over what is switched on. */
@@ -171,9 +177,7 @@ export function PluginBotPage({
     catalogue.data?.find((item) => item.key === key)?.title ??
     server?.title ??
     key;
-  const bot =
-    agents.data?.find((one) => one.id === agentId) ??
-    hiddenAgents.data?.find((one) => one.id === agentId);
+  const bot = found.data?.find((one) => one.id === agentId);
 
   const back = {
     label: appTitle,
@@ -207,7 +211,7 @@ export function PluginBotPage({
   };
 
   /* Nothing rather than a placeholder, so no sentence asserts anything while a fetch is open. */
-  if (plugins.isPending || agents.isPending || hiddenAgents.isPending) {
+  if (plugins.isPending || found.isPending) {
     return <PageShell title="Bot">{null}</PageShell>;
   }
 
@@ -267,8 +271,8 @@ export function PluginBotPage({
    * exists for the same mistake on the two screens that shipped it. With no roster the grants
    * below are still the plugins query's own answer and still true; the name falls back to the id.
    */
-  // Both rosters, because a Bot absent from the visible one may simply be hidden.
-  if (agents.data && hiddenAgents.data && !bot) {
+  // Read shown and hidden alike, because a Bot absent from the visible list may simply be hidden.
+  if (found.data && !bot) {
     return (
       <PageShell
         backButton={back}
@@ -291,14 +295,25 @@ export function PluginBotPage({
   const held = (tool: PluginTool) => tool.grantedTo.includes(agentId);
 
   /*
-   * What the search is over: the action's own name, which is what somebody arriving here already
-   * knows. An app of this size is not read top to bottom, and a field that searched descriptions
-   * too would answer a typed name with a screenful of rows that do not carry it.
+   * What the search is over: the action in the words its row shows, what it does, and its stored
+   * name (`toolMatches`). An app of this size is not read top to bottom, and a field that searched
+   * the vendor's whole description would answer a typed name with a screenful of rows that do not
+   * carry it.
    */
   const needle = search.trim().toLowerCase();
-  const matching = needle
-    ? server.tools.filter((tool) => tool.name.toLowerCase().includes(needle))
-    : server.tools;
+  // In the order of the words each row shows ("Get IMAP settings" under G), not the stored names,
+  // and while searching, those found by name first (`byToolMatch`).
+  const matching = byToolMatch(
+    key,
+    (needle
+      ? server.tools.filter((tool) => toolMatches(key, tool, needle))
+      : server.tools
+    )
+      .map((tool) => ({ tool, label: toolInWords(key, tool).label }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .map(({ tool }) => tool),
+    needle,
+  );
   const reads = matching.filter((tool) => tool.effect === "read");
   const writes = matching.filter((tool) => tool.effect === "write");
 
@@ -356,92 +371,102 @@ export function PluginBotPage({
   /** One card of switchable rows. Both sections are the same row, so they are the same code. */
   const rows = (tools: PluginTool[]) => (
     <PageRows>
-      {tools.map((tool, index) => (
-        <React.Fragment key={tool.ref}>
-          <Item size="sm">
-            <ItemContent>
-              <ItemTitle className="font-mono text-xs">{tool.name}</ItemTitle>
-              <ItemDescription>
-                {tool.description || "This action has no description."}
-              </ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              {/*
-               * Drawn only for an action the vendor warns about, and nothing at all beside one it
-               * does not. `destructive` is false when the vendor made no claim, which is not a
-               * claim of safety — so an absence stays an absence here rather than becoming a green
-               * word that says more than anybody knows.
-               *
-               * The destructive colour rather than the warning colour this app's tool list gives writes: the
-               * heading over these rows already says they change things, and the one thing left to
-               * say about this row is that what it changes does not come back.
-               */}
-              {tool.destructive ? (
-                <span className="text-destructive text-xs">
-                  destroys things
-                </span>
-              ) : null}
-              {/*
-               * Binary and immediate, which is what a Switch is for: it takes effect when switched
-               * and there is no save. It is on for a grant that exists and off otherwise — nothing
-               * here is switched on by default, and nothing is proposed pre-switched. Disabled only
-               * while its own write is in flight, so switching one action does not freeze the list.
-               */}
-              {alwaysOn ? (
-                // Refused one Bot at a time by the server: Routines is every Bot's.
-                <span className="text-muted-foreground text-xs">Always on</span>
-              ) : (
-                <Switch
-                  aria-label={`Let ${botName} call ${tool.name}`}
-                  checked={held(tool)}
-                  disabled={
-                    granting !== null ||
-                    pendingGrant?.ref === tool.ref ||
-                    (setGrant.isPending && setGrant.variables?.ref === tool.ref)
-                  }
-                  onCheckedChange={(next) => {
-                    setError(null);
-                    /*
-                     * A Shared app has one account behind every action on it, so switching one on is
-                     * consent for what that account can do, not just for this row — and that consent
-                     * is asked for once per app, not once per action. Already held for this app (an
-                     * approval `exposure` already carries) takes the switch straight through below; not
-                     * yet held — including while `exposure` is still loading, which is exactly when a
-                     * stale "no approval yet" must not be trusted as the final answer — stops here and
-                     * asks first.
-                     */
-                    if (next && shared && !sharedApp?.approval) {
-                      setPendingGrant({ ref: tool.ref });
-                      setApproval(
-                        sharedApp?.needed ?? {
-                          audience: "team",
-                          outsideInput: false,
-                          members: [],
-                        },
-                      );
-                      return;
+      {tools.map((tool, index) => {
+        // The action in words and what it does in one sentence, never its stored name.
+        const { label, summary } = toolInWords(key, tool);
+        return (
+          <React.Fragment key={tool.ref}>
+            <Item size="sm">
+              <ItemContent>
+                <ItemTitle>{label}</ItemTitle>
+                {summary ? <ItemDescription>{summary}</ItemDescription> : null}
+              </ItemContent>
+              <ItemActions>
+                {/*
+                 * Drawn only for an action the vendor warns about, and nothing at all beside one it
+                 * does not. `destructive` is false when the vendor made no claim, which is not a
+                 * claim of safety — so an absence stays an absence here rather than becoming a green
+                 * word that says more than anybody knows.
+                 *
+                 * The destructive colour rather than the warning colour this app's tool list gives writes: the
+                 * heading over these rows already says they change things, and the one thing left to
+                 * say about this row is that what it changes does not come back.
+                 */}
+                {tool.destructive ? (
+                  <span className="text-destructive text-xs">
+                    destroys things
+                  </span>
+                ) : null}
+                {/*
+                 * Binary and immediate, which is what a Switch is for: it takes effect when switched
+                 * and there is no save. It is on for a grant that exists and off otherwise — nothing
+                 * here is switched on by default, and nothing is proposed pre-switched. Disabled only
+                 * while its own write is in flight, so switching one action does not freeze the list.
+                 */}
+                {alwaysOn ? (
+                  // Refused one Bot at a time by the server: Routines is every Bot's.
+                  <span className="text-muted-foreground text-xs">
+                    Always on
+                  </span>
+                ) : (
+                  <Switch
+                    aria-label={`Let ${botName} call ${label}`}
+                    checked={held(tool)}
+                    disabled={
+                      granting !== null ||
+                      pendingGrant?.ref === tool.ref ||
+                      (setGrant.isPending &&
+                        setGrant.variables?.ref === tool.ref)
                     }
-                    setGrant.mutate({
-                      agentId,
-                      granted: next,
-                      kind: "mcp",
-                      ref: tool.ref,
-                    });
-                  }}
-                />
-              )}
-            </ItemActions>
-          </Item>
-          {index !== tools.length - 1 && <Separator />}
-        </React.Fragment>
-      ))}
+                    onCheckedChange={(next) => {
+                      setError(null);
+                      /*
+                       * A Shared app has one account behind every action on it, so switching one on is
+                       * consent for what that account can do, not just for this row — and that consent
+                       * is asked for once per app, not once per action. Already held for this app (an
+                       * approval `exposure` already carries) takes the switch straight through below; not
+                       * yet held — including while `exposure` is still loading, which is exactly when a
+                       * stale "no approval yet" must not be trusted as the final answer — stops here and
+                       * asks first.
+                       */
+                      if (next && shared && !sharedApp?.approval) {
+                        setPendingGrant({ ref: tool.ref });
+                        setApproval(
+                          sharedApp?.needed ?? {
+                            audience: "team",
+                            outsideInput: false,
+                            members: [],
+                          },
+                        );
+                        return;
+                      }
+                      setGrant.mutate({
+                        agentId,
+                        granted: next,
+                        kind: "mcp",
+                        ref: tool.ref,
+                      });
+                    }}
+                  />
+                )}
+              </ItemActions>
+            </Item>
+            {index !== tools.length - 1 && <Separator />}
+          </React.Fragment>
+        );
+      })}
     </PageRows>
   );
 
   return (
     <PageShell
       backButton={back}
-      description={`Which ${appTitle} actions ${botName} can call. Turning one off applies from the next call.`}
+      description={`${
+        // Under Admin, this can be any one person's copy of a Bot: say whose (lib/agents/owners.ts).
+        scope === "organization" && bot && whoseSentence(bot)
+          ? `${whoseSentence(bot)} `
+          : ""
+      }Which ${appTitle} actions ${botName} can call. Turning one off applies from the next call.`}
       title={`${botName} and ${appTitle}`}
     >
       {error ? (
@@ -483,11 +508,11 @@ export function PluginBotPage({
             />
           )}
 
-          <Input
+          <SearchInput
             aria-label={`Search ${appTitle} actions`}
             className="mt-6"
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by action name"
+            placeholder="Search actions"
             value={search}
           />
 

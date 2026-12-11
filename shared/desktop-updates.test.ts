@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { join } from "node:path";
 import { Glob } from "bun";
 import { DOESNT_UPDATE_ITSELF, updateOffered } from "./desktop-updates";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -46,5 +49,25 @@ test("a newer version says how ready it is, in one plain sentence", () => {
   ).toContain("(0%)");
   expect(updateOffered("1.0.1", { state: "ready" })).toBe(
     "OpenBot 1.0.1 is ready to install. It takes a few minutes.",
+  );
+});
+
+/**
+ * Reported from OpenBot Desktop connected to OpenBot Cloud on v1.2.10: the banner said "OpenBot
+ * 1.2.9 is available", which read as an update of that OpenBot, down. The banner names the app.
+ */
+test("the banner in OpenBot's page names the app it updates", () => {
+  expect(updateOffered("1.2.9", null, "OpenBot Desktop")).toBe(
+    "OpenBot Desktop 1.2.9 is available.",
+  );
+  expect(
+    updateOffered(
+      "1.2.9",
+      { state: "preparing", done: 40, total: 100 },
+      "OpenBot Desktop",
+    ),
+  ).toBe("OpenBot Desktop 1.2.9 is downloading in the background (40%).");
+  expect(updateOffered("1.2.9", { state: "ready" }, "OpenBot Desktop")).toBe(
+    "OpenBot Desktop 1.2.9 is ready to install. It takes a few minutes.",
   );
 });

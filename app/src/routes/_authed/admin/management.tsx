@@ -1,3 +1,7 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import {
   IconAlertTriangle,
   IconCalendarTime,
@@ -11,11 +15,7 @@ import {
   IconLock,
   IconTag,
   IconTool,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { CopyButton } from "@/components/copy-button";
+} from "@/components/icons";
 import {
   PageCard,
   PageEmpty,
@@ -38,7 +38,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -80,12 +79,21 @@ const CONTACT_URL = "https://www.copilotkit.ai/contact-us";
 const NOT_ENTITLED = "Your licence doesn't include managed updates.";
 const APPROVE_STEP =
   "Open the approval page and sign in to CopilotKit as an admin of the organization your licence belongs to. Check the code matches, then approve it. This page moves on by itself.";
+/** Where OpenBot's chart installs the agent: approving is the only step, with no command to run. */
+const APPROVE_ONLY_STEP =
+  "Open the approval page and sign in to CopilotKit as an admin of the organization your licence belongs to. Check the code matches, then approve it. OpenBot then connects by itself, with nothing to install.";
 const INSTALL_STEP =
   "Run this command where kubectl reaches OpenBot's cluster. It holds nothing secret. This page updates itself when the agent reports in.";
 /** Where OpenBot's chart installs the agent and the last try failed: it tries again by itself. */
 const TRIES_AGAIN = "OpenBot tries again every hour. Connect to try now.";
-const CONNECTING =
-  "OpenBot is connecting with its licence. This page updates itself.";
+/**
+ * The agent OpenBot's chart installed is collecting its certificate. A server that connects by its
+ * licence alone (before every connection needed an admin's approval) comes here with no code, so
+ * the line says the code is approved only when this page showed one waiting first.
+ */
+const CONNECTING = "OpenBot is connecting. This page updates itself.";
+const CONNECTING_APPROVED =
+  "The code is approved, and OpenBot is connecting. This page updates itself.";
 const TURNED_OFF =
   "Managed updates are off, so OpenBot doesn't connect by itself. Connect to turn them back on.";
 const UPGRADES_NOT_SET_UP = "Needs a one-time setup in the cluster.";
@@ -118,6 +126,20 @@ export function ManagementPage() {
   const failure = start.error ?? cancel.error;
   // Disconnect, and Stop once the code is approved or while connecting by itself, all ask first.
   const [confirming, setConfirming] = useState<Confirming | null>(null);
+  // Whether this connection went through a code: the page showed one waiting for approval. Only
+  // then does Connecting say the code is approved. Forgotten once nothing is under way, so a later
+  // Connect that goes straight to connecting doesn't claim a code.
+  const state = management.data?.applies
+    ? management.data.status.state
+    : undefined;
+  const [codeShown, setCodeShown] = useState(false);
+  const shown =
+    state === "waiting-for-approval"
+      ? true
+      : state === "connecting" || state === "waiting-for-agent"
+        ? codeShown
+        : false;
+  if (shown !== codeShown) setCodeShown(shown);
 
   // Where the server would answer 404 (the personal edition, OpenBot Cloud, another organization):
   // said without asking it.
@@ -154,7 +176,18 @@ export function ManagementPage() {
   );
   const notEntitled =
     status.state === "not-connected" && status.lastErrorCode === "not-entitled";
-  const cancelButton = (
+  // Where the chart installs the agent, OpenBot asked by itself: stopping it is turning managed
+  // updates off, which asks first, as Stop does while it connects.
+  const cancelButton = byChart ? (
+    <Button
+      disabled={cancel.isPending}
+      onClick={() => setConfirming("stop-connecting")}
+      size="sm"
+      variant="outline"
+    >
+      {cancel.isPending ? "Stopping…" : "Stop"}
+    </Button>
+  ) : (
     <Button
       disabled={cancel.isPending}
       onClick={() =>
@@ -194,7 +227,10 @@ export function ManagementPage() {
           icon={IconCloudCog}
           title="Connecting"
         >
-          {CONSENT} {WINDOW_AGREED} {CONNECTING}
+          {CONSENT} {WINDOW_AGREED}{" "}
+          <span data-management-connecting={codeShown ? "code-approved" : ""}>
+            {codeShown ? CONNECTING_APPROVED : CONNECTING}
+          </span>
         </PageEmpty>
       ) : status.state === "opted-out" ? (
         <PageEmpty
@@ -205,7 +241,11 @@ export function ManagementPage() {
           {TURNED_OFF} {CONSENT} {WINDOW_AGREED}
         </PageEmpty>
       ) : status.state === "waiting-for-approval" ? (
-        <WaitingForApproval cancelButton={cancelButton} status={status} />
+        <WaitingForApproval
+          byChart={byChart}
+          cancelButton={cancelButton}
+          status={status}
+        />
       ) : status.state === "waiting-for-agent" ? (
         <WaitingForAgent cancelButton={cancelButton} status={status} />
       ) : status.state === "connected" ? (
@@ -261,7 +301,7 @@ export function ManagementPage() {
 
 /**
  * Disconnect, Stop once the code is approved, or Stop while OpenBot connects by itself. With the
- * agent OpenBot's chart installs, Connect turns managed updates back on with no code to approve.
+ * agent OpenBot's chart installs, Connect turns managed updates back on, and OpenBot asks again.
  */
 function ConfirmDialog({
   byChart,
@@ -324,18 +364,24 @@ function Notice({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * The code to approve. Where OpenBot's chart installs the agent, OpenBot asked by itself and
+ * approving is the only step; otherwise the Helm command follows (step 2 of 2).
+ */
 function WaitingForApproval({
+  byChart,
   status,
   cancelButton,
 }: {
+  byChart: boolean;
   status: ManagementStatus;
   cancelButton: React.ReactNode;
 }) {
   const page = status.verificationUriComplete ?? status.verificationUri;
   return (
     <PageSection
-      description={APPROVE_STEP}
-      title="Step 1 of 2: approve the code"
+      description={byChart ? APPROVE_ONLY_STEP : APPROVE_STEP}
+      title={byChart ? "Approve the code" : "Step 1 of 2: approve the code"}
     >
       <PageCard
         className="mt-4"
@@ -507,9 +553,6 @@ function Connected({
         {rows.map((row, index) => (
           <div key={row.title}>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <row.icon />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>{row.title}</ItemTitle>
                 {row.description ? (

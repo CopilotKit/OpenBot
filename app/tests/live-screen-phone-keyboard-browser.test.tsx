@@ -1,0 +1,567 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
+import type {
+  Browser,
+  BrowserContext,
+  BrowserType,
+  Page,
+  WebSocketRoute,
+} from "playwright-core";
+import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
+
+/**
+ * TAKING OVER A BOT'S BROWSER ON A PHONE: the phone's keyboard comes up for the Bot's page's text fields, and what is
+ * typed, pasted and deleted on it reaches that page.
+ *
+ * Reported dogfooding on OpenBot Cloud 1.2.14 in the web app on an iPhone, 10 Dec 2026 (Atai, signing in to LinkedIn):
+ * the screen could be driven, but tapping the username or password field never raised the keyboard, so there was no
+ * way to type or to paste. The live screen is a picture, and a phone raises its keyboard only for a real text field
+ * focused inside the tap.
+ *
+ * An iPhone's screen (390 by 844, touch, a pixel ratio of 3) in Chromium and in WebKit, Safari's engine, with the real
+ * `ComputerView` opened full size, as a person taking over sees it. The test is the computer at the other end of the
+ * screen's socket, with a real page in a browser of its own: frames are pictures of that page, the person's input is
+ * applied to it, and the computer says where its text fields are (`fields`), as the computer does. A second computer
+ * speaks as one from before `fields` does, and the keyboard still comes up on a tap.
+ *
+ * No browser emulates a phone's on-screen keyboard. What raises one is a real text field taking the focus in the tap,
+ * which is what is held here; the keyboard's own keys are sent as a phone's are: characters as text with no key
+ * (`insertText`, which is how a phone's keyboard and its suggestions type) and Backspace as the key.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/live-screen-phone-keyboard-browser.test.tsx
+ *
+ * Chromium by default; OPENBOT_APP_ENGINES=chromium,webkit runs both, as CI does. With OPENBOT_APP_SHOTS=<dir> it
+ * saves the phone's screen as live-screen-phone-keyboard-<step>-<engine>.png.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .filter((engine) => engine === "chromium" || engine === "webkit") as (
+  | "chromium"
+  | "webkit"
+)[];
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "https://openbot.test";
+const BOT = "fernhill-guide";
+
+/** The Bot's browser's page, as every Bot's starts. */
+const PAGE = { width: 1280, height: 800 };
+/** An iPhone 15's screen. */
+const PHONE = { width: 390, height: 844 };
+
+/** The Bot's page: a sign-in form, as LinkedIn's is, and a heading to tap that is no field. */
+const SIGN_IN = `<!doctype html><html><body style="margin:0;background:#fff;color:#111;font:28px/1.4 sans-serif">
+<h1 id="heading" style="margin:40px 40px 0;font-size:48px">Sign in</h1>
+<form id="form" style="margin:40px;display:flex;flex-direction:column;gap:32px;width:900px">
+<input id="user" name="user" autocomplete="off" style="height:96px;font-size:32px;padding:0 16px">
+<input id="pass" name="pass" type="password" style="height:96px;font-size:32px;padding:0 16px">
+<button style="height:96px;font-size:32px">Sign in</button>
+</form>
+<p id="done" style="margin:0 40px"></p>
+<script>
+document.getElementById("form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  document.getElementById("done").textContent = "Signed in as " + document.getElementById("user").value;
+  document.activeElement.blur();
+});
+</script>
+</body></html>`;
+
+const PIXEL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+const BROWSER_STATE = {
+  open: true,
+  tabs: [
+    {
+      id: "tab-1",
+      url: "https://www.linkedin.com/login",
+      title: "Sign in",
+      active: true,
+    },
+  ],
+  recorder: {
+    connected: false,
+    phase: "idle",
+    actions: 0,
+    narration: "external",
+  },
+  mine: true,
+  recordingIsMine: false,
+} as BotBrowserApiState;
+
+async function bundle(): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [
+      join(import.meta.dir, "bot-screen-record-layout.fixture.tsx"),
+    ],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+const browsers = new Map<string, Browser>();
+let script: string;
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  const playwright = await import("playwright-core");
+  for (const engine of engines) {
+    const type: BrowserType = playwright[engine];
+    browsers.set(
+      engine,
+      await type.launch(engine === "chromium" ? { channel: "chromium" } : {}),
+    );
+  }
+}, 120_000);
+
+afterAll(async () => {
+  for (const browser of browsers.values()) await browser.close();
+}, BROWSER_TEARDOWN_MS);
+
+type Sent = { type: string; [field: string]: unknown };
+
+/** Where the Bot's page's text fields are and which has the focus, as the computer says it (`fields`). */
+function readPageFields(remote: Page) {
+  return remote.evaluate(() => {
+    const box = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        x: Math.round(rect.left),
+        y: Math.round(rect.top),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      };
+    };
+    const editable = [...document.querySelectorAll("input, textarea")].map(box);
+    const active = document.activeElement;
+    const focused = active?.matches("input, textarea")
+      ? {
+          ...box(active),
+          kind:
+            (active as HTMLInputElement).type === "password"
+              ? "password"
+              : "text",
+        }
+      : null;
+    return { type: "fields", focused, editable };
+  });
+}
+
+/**
+ * The Bot's computer: a real page in a browser of its own, pictured on every change, and the screen's input applied to
+ * it. `fields` says whether it is one that tells where the page's fields are.
+ */
+async function computer(engine: string, fields: boolean) {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const context = await browser.newContext({ viewport: PAGE });
+  const remote = await context.newPage();
+  await remote.setContent(SIGN_IN);
+  const sent: Sent[] = [];
+  let socket: WebSocketRoute | null = null;
+  let wantsFields = false;
+  let queue = Promise.resolve();
+  /** A picture of the page and, to a screen that asked, where its fields are: after every change. */
+  const show = async () => {
+    if (!socket) return;
+    const data = (
+      await remote.screenshot({ type: "jpeg", quality: 70 })
+    ).toString("base64");
+    socket.send(JSON.stringify({ type: "frame", data, ...PAGE }));
+    if (wantsFields) socket.send(JSON.stringify(await readPageFields(remote)));
+  };
+  /** One thing at a time, in the order it came, as the computer's input queue is. */
+  const enqueue = (work: () => Promise<unknown>) => {
+    queue = queue.then(work).then(
+      () => undefined,
+      () => undefined,
+    );
+    return queue;
+  };
+  const apply = async (message: Sent) => {
+    if (message.type === "fields") {
+      wantsFields = true;
+      return show();
+    }
+    if (message.type === "mouse") {
+      const x = Number(message.x);
+      const y = Number(message.y);
+      if (message.event === "moved") await remote.mouse.move(x, y);
+      if (message.event === "pressed") {
+        await remote.mouse.move(x, y);
+        await remote.mouse.down();
+      }
+      if (message.event === "released") {
+        await remote.mouse.move(x, y);
+        await remote.mouse.up();
+      }
+    }
+    if (message.type === "key")
+      await (message.event === "down"
+        ? remote.keyboard.down(String(message.key))
+        : remote.keyboard.up(String(message.key)));
+    if (message.type === "text")
+      await remote.keyboard.insertText(String(message.text));
+    return show();
+  };
+  const serve = (route: WebSocketRoute) => {
+    socket = route;
+    route.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as Sent;
+      sent.push(message);
+      void enqueue(() => apply(message));
+    });
+    route.send(
+      JSON.stringify({
+        type: "hello",
+        confirmFrames: false,
+        ...(fields ? { fields: true } : {}),
+      }),
+    );
+    void enqueue(show);
+  };
+  return {
+    remote,
+    sent,
+    serve,
+    settled: () => queue,
+    close: () => context.close(),
+  };
+}
+
+/** The phone, on the Computer beside a conversation, with the person holding control of the Bot's browser. */
+async function phone(engine: string, fields: boolean) {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const bot = await computer(engine, fields);
+  const context: BrowserContext = await browser.newContext({
+    viewport: PHONE,
+    deviceScaleFactor: 3,
+    hasTouch: true,
+    isMobile: engine === "chromium",
+  });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => console.error(error));
+  await page.routeWebSocket(/\/screen$/, (socket) => bot.serve(socket));
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/")
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/view.js"></script></body></html>`,
+      });
+    if (path === "/view.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    const font = join(inter, path.split("/").pop() ?? "");
+    if (path.startsWith("/files/") && existsSync(font))
+      return route.fulfill({ path: font });
+    const computerPath = `/api/v2/organizations/default/computers/${BOT}`;
+    if (path === `${computerPath}/screenshot`)
+      return route.fulfill({
+        json: {
+          base64: PIXEL,
+          ...PAGE,
+          capturedAt: new Date(0).toISOString(),
+          url: BROWSER_STATE.tabs[0]?.url,
+          title: "Sign in",
+        },
+      });
+    if (path === computerPath)
+      return route.fulfill({ json: { botId: BOT, state: "ready" } });
+    if (path === `${computerPath}/control`)
+      return route.fulfill({
+        json: {
+          holder: "human",
+          since: new Date(0).toISOString(),
+          requested: false,
+        },
+      });
+    if (path === `${computerPath}/browser`)
+      return route.fulfill({ json: BROWSER_STATE });
+    return route.fulfill({ status: 404, json: { error: "not found" } });
+  });
+  await page.goto(`${ORIGIN}/`);
+  const open = page.getByRole("button", {
+    name: "Open the Bot's screen full size",
+  });
+  await open.waitFor();
+  await open.tap();
+  const canvas = page
+    .getByRole("dialog", { name: "The Bot's screen" })
+    .locator("canvas");
+  await canvas.waitFor({ state: "attached" });
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await page.evaluate(() => document.fonts.ready);
+  expect(
+    await settles(
+      async () => (await canvas.getAttribute("data-connected")) === "true",
+    ),
+  ).toBe(true);
+  expect(
+    await settles(async () =>
+      page.evaluate(() => (document.querySelector("canvas")?.width ?? 0) > 300),
+    ),
+  ).toBe(true);
+  return {
+    page,
+    bot,
+    close: async () => {
+      await context.close();
+      await bot.close();
+    },
+  };
+}
+
+async function settles(
+  check: () => boolean | Promise<boolean>,
+  timeout = 10_000,
+): Promise<boolean> {
+  const until = Date.now() + timeout;
+  while (Date.now() < until) {
+    if (await check()) return true;
+    await Bun.sleep(50);
+  }
+  return check();
+}
+
+/** Where on the phone an element of the Bot's page is drawn, in the phone's own pixels. */
+async function onPhone(page: Page, remote: Page, selector: string) {
+  const box = await remote.locator(selector).boundingBox();
+  if (!box) throw new Error(`no ${selector}`);
+  const screen = await page
+    .getByRole("dialog", { name: "The Bot's screen" })
+    .locator("canvas")
+    .boundingBox();
+  if (!screen) throw new Error("no screen");
+  const across = screen.width / PAGE.width;
+  const down = screen.height / PAGE.height;
+  return {
+    x: screen.x + box.x * across,
+    y: screen.y + box.y * down,
+    width: box.width * across,
+    height: box.height * down,
+    centre: {
+      x: screen.x + (box.x + box.width / 2) * across,
+      y: screen.y + (box.y + box.height / 2) * down,
+    },
+  };
+}
+
+/** The text field that has the focus on the phone, and where it is: a real one, or none. */
+function focusedField(page: Page) {
+  return page.evaluate(() => {
+    const active = document.activeElement;
+    if (!active?.matches("input, textarea, [contenteditable]")) return null;
+    const rect = active.getBoundingClientRect();
+    return {
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+  });
+}
+
+/** Whether the phone's focused text field is laid over `box`, so the phone shows that field above its keyboard. */
+function over(
+  field: { x: number; y: number; width: number; height: number } | null,
+  box: { x: number; y: number; width: number; height: number },
+) {
+  if (!field) return false;
+  return (
+    Math.abs(field.x - box.x) <= 2 &&
+    Math.abs(field.y - box.y) <= 2 &&
+    Math.abs(field.width - box.width) <= 2 &&
+    Math.abs(field.height - box.height) <= 2
+  );
+}
+
+/** A paste from the phone's own Paste: the paste event its browser makes on the focused field. */
+function paste(page: Page, text: string) {
+  return page.evaluate((clip) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", clip);
+    document.activeElement?.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }, text);
+}
+
+async function shot(page: Page, step: string, engine: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({
+    path: join(shots, `live-screen-phone-keyboard-${step}-${engine}.png`),
+  });
+}
+
+describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
+  for (const engine of engines) {
+    test(`a tap on a text field takes the keyboard, and typing, pasting, Backspace, Tab and Enter reach the Bot's page, in ${engine}`, async () => {
+      const { page, bot, close } = await phone(engine, true);
+      try {
+        await shot(page, "opened", engine);
+        // The screen asked where the page's fields are, as a touch screen does.
+        expect(bot.sent.some((message) => message.type === "fields")).toBe(
+          true,
+        );
+
+        // A tap on the heading is no field: no keyboard.
+        const heading = await onPhone(page, bot.remote, "#heading");
+        await page.touchscreen.tap(heading.centre.x, heading.centre.y);
+        await bot.settled();
+        expect(await focusedField(page)).toBeNull();
+
+        // A tap on the username field: a real text field has the focus, laid over that field.
+        const user = await onPhone(page, bot.remote, "#user");
+        await page.touchscreen.tap(user.centre.x, user.centre.y);
+        expect(over(await focusedField(page), user)).toBe(true);
+        expect(
+          await settles(() =>
+            bot.remote.evaluate(() => document.activeElement?.id === "user"),
+          ),
+        ).toBe(true);
+
+        // Typed as a phone's keyboard types: text, with no key.
+        await page.keyboard.insertText("atai@copilotkit.aix");
+        // And Backspace, which a phone's keyboard does send.
+        await page.keyboard.press("Backspace");
+        expect(
+          await settles(
+            async () =>
+              (await bot.remote.inputValue("#user")) === "atai@copilotkit.ai",
+          ),
+        ).toBe(true);
+        await shot(page, "typing", engine);
+
+        // Tab moves the focus on the Bot's page, and the keyboard's field follows it, still holding the keyboard.
+        await page.keyboard.press("Tab");
+        const pass = await onPhone(page, bot.remote, "#pass");
+        expect(
+          await settles(async () => over(await focusedField(page), pass)),
+        ).toBe(true);
+
+        // A password pasted from the phone's clipboard.
+        const copied = "correct horse battery staple";
+        await paste(page, copied);
+        expect(
+          await settles(
+            async () => (await bot.remote.inputValue("#pass")) === copied,
+          ),
+        ).toBe(true);
+        // Once, as text: never the fill the keyboard's field holds for Backspace.
+        expect(await bot.remote.inputValue("#user")).toBe("atai@copilotkit.ai");
+
+        // Enter sends the form; the focus leaves the field, and the keyboard goes with it.
+        await page.keyboard.press("Enter");
+        expect(
+          await settles(
+            async () =>
+              (await bot.remote.textContent("#done")) ===
+              "Signed in as atai@copilotkit.ai",
+          ),
+        ).toBe(true);
+        expect(
+          await settles(async () => (await focusedField(page)) === null),
+        ).toBe(true);
+        await shot(page, "signed-in", engine);
+
+        // No key ever went to this page's own shortcuts or to the browser twice: each character once.
+        expect(
+          bot.sent
+            .filter((message) => message.type === "text")
+            .map((message) => message.text)
+            .join(""),
+        ).toBe(`atai@copilotkit.aix${copied}`);
+      } finally {
+        await close();
+      }
+    }, 90_000);
+
+    test(`a computer that doesn't say where its fields are still gets the keyboard on a tap, in ${engine}`, async () => {
+      const { page, bot, close } = await phone(engine, false);
+      try {
+        expect(bot.sent.some((message) => message.type === "fields")).toBe(
+          false,
+        );
+        const user = await onPhone(page, bot.remote, "#user");
+        await page.touchscreen.tap(user.centre.x, user.centre.y);
+        expect(await focusedField(page)).not.toBeNull();
+        await page.keyboard.insertText("atai");
+        await page.keyboard.press("Backspace");
+        expect(
+          await settles(
+            async () => (await bot.remote.inputValue("#user")) === "ata",
+          ),
+        ).toBe(true);
+      } finally {
+        await close();
+      }
+    }, 90_000);
+  }
+});

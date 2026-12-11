@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead, and orderBy=newest newest first). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). Every Bot a person owns comes with its owner there (see the Bot's owner). A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List Bots
  */
 
@@ -19,6 +19,10 @@ export const ListBotsParams = zod.object({
 
 export const listBotsQueryHiddenDefault = false;
 export const listBotsQueryScopeDefault = `caller`;
+export const listBotsQuerySearchMax = 200;
+
+export const listBotsQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const listBotsQueryOrderByDefault = `created`;
 export const listBotsQueryLimitDefault = 50;
 export const listBotsQueryLimitMax = 100;
 
@@ -36,6 +40,26 @@ export const ListBotsQueryParams = zod.object({
     .default(listBotsQueryScopeDefault)
     .describe(
       "Whose Bots: caller, the Bots the caller can see; organization, every Bot in the organization, for an admin of it only.",
+    ),
+  search: zod
+    .string()
+    .max(listBotsQuerySearchMax)
+    .regex(listBotsQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of a Bot's name or subtitle, matched without regard to case. A withheld Bot is matched by its name alone. Leading and trailing spaces are ignored; empty lists every Bot.",
+    ),
+  group: zod
+    .enum(["pinned", "mine", "shared", "included"])
+    .optional()
+    .describe(
+      "Only one section of the caller's list, each Bot in exactly one: pinned, the Bots the caller pinned and the ones an admin assigned to them; mine, the rest of the caller's own; included, the rest of the ones that come with OpenBot; shared, every other one. Every Bot when absent. Not with scope=organization.",
+    ),
+  orderBy: zod
+    .enum(["created", "name", "newest"])
+    .default(listBotsQueryOrderByDefault)
+    .describe(
+      "created, oldest first and by id among Bots made at the same moment; name, by name without regard to case and then by id, so the copies of one Bot each person has come together; newest, the Bot made last first and by id, last first, among Bots made at the same moment, so a Bot somebody just made heads its list.",
     ),
   limit: zod
     .int()
@@ -109,7 +133,9 @@ export const ListBotsResponse = zod.object({
           ),
         hasAuth: zod
           .boolean()
-          .describe("Whether a key is set for its address. Never the key."),
+          .describe(
+            "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+          ),
         hasCallbackToken: zod
           .boolean()
           .describe(
@@ -119,6 +145,18 @@ export const ListBotsResponse = zod.object({
           .boolean()
           .describe(
             "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+          ),
+        computer: zod
+          .string()
+          .optional()
+          .describe(
+            "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+          ),
+        computerAccess: zod
+          .string()
+          .optional()
+          .describe(
+            "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
           ),
         instructions: zod
           .string()
@@ -140,11 +178,32 @@ export const ListBotsResponse = zod.object({
           .describe(
             "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
           ),
+        owner: zod
+          .object({
+            id: zod.string().describe("The person's id."),
+            name: zod
+              .string()
+              .nullable()
+              .describe(
+                "What OpenBot calls them. Null when nothing has named them.",
+              ),
+            email: zod.string().describe("The address they sign in with."),
+            image: zod
+              .string()
+              .nullable()
+              .describe(
+                "The picture their identity provider gave, when it gave one.",
+              ),
+          })
+          .optional()
+          .describe(
+            "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+          ),
         withheld: zod
           .boolean()
           .optional()
           .describe(
-            "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+            "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
           ),
         assignedToMe: zod
           .boolean()
@@ -254,6 +313,18 @@ export const createBotBodyEndpointTwoRegExp = new RegExp(
 export const createBotBodyAuthHeaderRegExp = new RegExp("^[A-Za-z0-9-]*$");
 export const createBotBodyInstructionsMax = 5000;
 
+export const createBotBodyDefaultModelModelMax = 500;
+
+export const createBotBodyDefaultModelModelRegExp = new RegExp("\\S");
+export const createBotBodyDefaultModelEffortMax = 40;
+
+export const createBotBodyDefaultModelEffortRegExp = new RegExp("\\S");
+export const createBotBodyDefaultModelSourceMax = 40;
+
+export const createBotBodyDefaultModelSourceRegExp = new RegExp(
+  "^[a-z][a-z0-9-]*$",
+);
+
 export const CreateBotBody = zod
   .object({
     name: zod
@@ -315,6 +386,33 @@ export const CreateBotBody = zod
       .describe(
         "New instructions for the starter Bot, 1 to 5000 characters once trimmed. Absent leaves them as they are; every other Bot ignores them.",
       ),
+    defaultModel: zod
+      .object({
+        model: zod
+          .string()
+          .min(1)
+          .max(createBotBodyDefaultModelModelMax)
+          .regex(createBotBodyDefaultModelModelRegExp),
+        effort: zod
+          .string()
+          .min(1)
+          .max(createBotBodyDefaultModelEffortMax)
+          .regex(createBotBodyDefaultModelEffortRegExp)
+          .nullable(),
+        source: zod
+          .string()
+          .min(1)
+          .max(createBotBodyDefaultModelSourceMax)
+          .regex(createBotBodyDefaultModelSourceRegExp)
+          .optional()
+          .describe(
+            "Who serves the model, as the catalogue's connections name it (ModelCatalogueConnection source). The default applies for a person with a connection of that kind that can run. Omit for the default connection's.",
+          ),
+      })
+      .nullish()
+      .describe(
+        "The Bot's default model and thinking level, checked as updateBot checks it. Omit, or send null, for the deployment default.",
+      ),
     harness: zod
       .enum([
         "",
@@ -330,6 +428,7 @@ export const CreateBotBody = zod
         "claude-agent-sdk",
         "openai-agents-sdk",
         "strands",
+        "strands-harness",
         "ag2",
         "langroid",
         "mastra",
@@ -340,7 +439,7 @@ export const CreateBotBody = zod
       ),
   })
   .describe(
-    "A new Bot: a Bot's fields, and the framework it is built on. One closed object, not BotFields with harness added in an allOf, because each closed part of an allOf would refuse the other's fields.",
+    "A new Bot: a Bot's fields, and the framework it is built on. One closed object, not a Bot's fields with harness added in an allOf, because each closed part of an allOf would refuse the other's fields.",
   );
 
 export const CreateBotResponse = zod.object({
@@ -389,7 +488,9 @@ export const CreateBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -399,6 +500,18 @@ export const CreateBotResponse = zod.object({
         .boolean()
         .describe(
           "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+        ),
+      computer: zod
+        .string()
+        .optional()
+        .describe(
+          "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -420,11 +533,32 @@ export const CreateBotResponse = zod.object({
         .describe(
           "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
         ),
+      owner: zod
+        .object({
+          id: zod.string().describe("The person's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "What OpenBot calls them. Null when nothing has named them.",
+            ),
+          email: zod.string().describe("The address they sign in with."),
+          image: zod
+            .string()
+            .nullable()
+            .describe(
+              "The picture their identity provider gave, when it gave one.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+        ),
       withheld: zod
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -550,7 +684,9 @@ export const GetBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -560,6 +696,18 @@ export const GetBotResponse = zod.object({
         .boolean()
         .describe(
           "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+        ),
+      computer: zod
+        .string()
+        .optional()
+        .describe(
+          "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -581,11 +729,32 @@ export const GetBotResponse = zod.object({
         .describe(
           "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
         ),
+      owner: zod
+        .object({
+          id: zod.string().describe("The person's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "What OpenBot calls them. Null when nothing has named them.",
+            ),
+          email: zod.string().describe("The address they sign in with."),
+          image: zod
+            .string()
+            .nullable()
+            .describe(
+              "The picture their identity provider gave, when it gave one.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+        ),
       withheld: zod
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -645,7 +814,7 @@ export const GetBotResponse = zod.object({
 });
 
 /**
- * Replace a Bot's name, title, role description and visibility, which are all required, and change any optional field that is present. An absent endpoint, key, isolated or default model leaves that setting as it is, so an edit to a name never drops a key or moves a Bot between computers. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
  * @summary Change a Bot
  */
 
@@ -677,29 +846,29 @@ export const UpdateBotHeader = zod.object({
     ),
 });
 
-export const updateBotBodyOneNameMax = 80;
+export const updateBotBodyNameMax = 80;
 
-export const updateBotBodyOneTitleMax = 120;
+export const updateBotBodyTitleMax = 120;
 
-export const updateBotBodyOneRoleDescriptionMax = 5000;
+export const updateBotBodyRoleDescriptionMax = 5000;
 
-export const updateBotBodyOneEndpointOneMax = 0;
+export const updateBotBodyEndpointOneMax = 0;
 
-export const updateBotBodyOneEndpointTwoRegExp = new RegExp(
+export const updateBotBodyEndpointTwoRegExp = new RegExp(
   "^[Hh][Tt][Tt][Pp][Ss]?:/",
 );
-export const updateBotBodyOneAuthHeaderRegExp = new RegExp("^[A-Za-z0-9-]*$");
-export const updateBotBodyOneInstructionsMax = 5000;
+export const updateBotBodyAuthHeaderRegExp = new RegExp("^[A-Za-z0-9-]*$");
+export const updateBotBodyInstructionsMax = 5000;
 
-export const updateBotBodyOneDefaultModelModelMax = 500;
+export const updateBotBodyDefaultModelModelMax = 500;
 
-export const updateBotBodyOneDefaultModelModelRegExp = new RegExp("\\S");
-export const updateBotBodyOneDefaultModelEffortMax = 40;
+export const updateBotBodyDefaultModelModelRegExp = new RegExp("\\S");
+export const updateBotBodyDefaultModelEffortMax = 40;
 
-export const updateBotBodyOneDefaultModelEffortRegExp = new RegExp("\\S");
-export const updateBotBodyOneDefaultModelSourceMax = 40;
+export const updateBotBodyDefaultModelEffortRegExp = new RegExp("\\S");
+export const updateBotBodyDefaultModelSourceMax = 40;
 
-export const updateBotBodyOneDefaultModelSourceRegExp = new RegExp(
+export const updateBotBodyDefaultModelSourceRegExp = new RegExp(
   "^[a-z][a-z0-9-]*$",
 );
 
@@ -708,28 +877,32 @@ export const UpdateBotBody = zod
     name: zod
       .string()
       .min(1)
-      .max(updateBotBodyOneNameMax)
+      .max(updateBotBodyNameMax)
+      .optional()
       .describe("What the Bot is called, 1 to 80 characters once trimmed."),
     title: zod
       .string()
-      .max(updateBotBodyOneTitleMax)
+      .max(updateBotBodyTitleMax)
+      .optional()
       .describe(
         "The subtitle under its name, up to 120 characters. May be empty.",
       ),
     roleDescription: zod
       .string()
       .min(1)
-      .max(updateBotBodyOneRoleDescriptionMax)
+      .max(updateBotBodyRoleDescriptionMax)
+      .optional()
       .describe(
         "What it does, 1 to 5000 characters once trimmed. A Bot with no endpoint runs on these words.",
       ),
     visibility: zod
       .enum(["public", "private"])
+      .optional()
       .describe("Public Bots are shared with everybody in the organization."),
     endpoint: zod
       .union([
-        zod.string().max(updateBotBodyOneEndpointOneMax),
-        zod.url().regex(updateBotBodyOneEndpointTwoRegExp),
+        zod.string().max(updateBotBodyEndpointOneMax),
+        zod.url().regex(updateBotBodyEndpointTwoRegExp),
       ])
       .optional()
       .describe(
@@ -739,7 +912,7 @@ export const UpdateBotBody = zod
       .object({
         header: zod
           .string()
-          .regex(updateBotBodyOneAuthHeaderRegExp)
+          .regex(updateBotBodyAuthHeaderRegExp)
           .optional()
           .describe(
             "The header it is sent in. Blank or absent means Authorization.",
@@ -756,10 +929,16 @@ export const UpdateBotBody = zod
       .describe(
         "Whether it gets a computer of its own. Absent leaves it as it is. True needs the owner's Isolated Bots switch.",
       ),
+    computer: zod
+      .enum(["browser", "windows"])
+      .optional()
+      .describe(
+        "The computer it works on. browser unless set; windows, the Windows computer of the person it works for, wherever Windows computers are on. Absent leaves it as it is. Experimental.",
+      ),
     instructions: zod
       .string()
       .min(1)
-      .max(updateBotBodyOneInstructionsMax)
+      .max(updateBotBodyInstructionsMax)
       .optional()
       .describe(
         "New instructions for the starter Bot, 1 to 5000 characters once trimmed. Absent leaves them as they are; every other Bot ignores them.",
@@ -769,19 +948,19 @@ export const UpdateBotBody = zod
         model: zod
           .string()
           .min(1)
-          .max(updateBotBodyOneDefaultModelModelMax)
-          .regex(updateBotBodyOneDefaultModelModelRegExp),
+          .max(updateBotBodyDefaultModelModelMax)
+          .regex(updateBotBodyDefaultModelModelRegExp),
         effort: zod
           .string()
           .min(1)
-          .max(updateBotBodyOneDefaultModelEffortMax)
-          .regex(updateBotBodyOneDefaultModelEffortRegExp)
+          .max(updateBotBodyDefaultModelEffortMax)
+          .regex(updateBotBodyDefaultModelEffortRegExp)
           .nullable(),
         source: zod
           .string()
           .min(1)
-          .max(updateBotBodyOneDefaultModelSourceMax)
-          .regex(updateBotBodyOneDefaultModelSourceRegExp)
+          .max(updateBotBodyDefaultModelSourceMax)
+          .regex(updateBotBodyDefaultModelSourceRegExp)
           .optional()
           .describe(
             "Who serves the model, as the catalogue's connections name it (ModelCatalogueConnection source). The default applies for a person with a connection of that kind that can run. Omit for the default connection's.",
@@ -792,7 +971,9 @@ export const UpdateBotBody = zod
         "A model from the connected provider and its thinking level. Null resets to the deployment default. Omit to keep the current setting.",
       ),
   })
-  .describe("A Bot's fields after the change.");
+  .describe(
+    "What changes about a Bot: only the fields to change. A field left out keeps the value it has, so a change to one field never writes another back as an app last read it. Sending every field, as apps did before, still works and changes what it says. A server older than this needed name, title, roleDescription and visibility on every change; getDeployment says partialBotChanges where they may be left out.",
+  );
 
 export const UpdateBotResponse = zod.object({
   bot: zod
@@ -840,7 +1021,9 @@ export const UpdateBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -850,6 +1033,18 @@ export const UpdateBotResponse = zod.object({
         .boolean()
         .describe(
           "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+        ),
+      computer: zod
+        .string()
+        .optional()
+        .describe(
+          "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -871,11 +1066,32 @@ export const UpdateBotResponse = zod.object({
         .describe(
           "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
         ),
+      owner: zod
+        .object({
+          id: zod.string().describe("The person's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "What OpenBot calls them. Null when nothing has named them.",
+            ),
+          email: zod.string().describe("The address they sign in with."),
+          image: zod
+            .string()
+            .nullable()
+            .describe(
+              "The picture their identity provider gave, when it gave one.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+        ),
       withheld: zod
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -1065,6 +1281,242 @@ export const TestBotConnectionResponse = zod
   );
 
 /**
+ * Return the Bots named in the body that the caller can see, shown or hidden, as listBots returns each, for a screen that has ids and needs their names, avatars or owners without reading every Bot. A Bot the caller can't see, or that doesn't exist, is left out rather than refused, and the answer is in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. scope=organization reads them as Admin's list of every Bot does, for an admin of the organization only. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the Bots again.
+ * @summary Read some Bots by id
+ */
+
+export const ReadBotsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const readBotsHeaderIdempotencyKeyMax = 128;
+
+export const ReadBotsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(readBotsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const readBotsBodyIdsItemMax = 200;
+
+export const readBotsBodyIdsItemRegExp = new RegExp("^[^\\x00]*$");
+export const readBotsBodyIdsMax = 100;
+
+export const readBotsBodyScopeDefault = `caller`;
+
+export const ReadBotsBody = zod.object({
+  ids: zod
+    .array(
+      zod
+        .string()
+        .min(1)
+        .max(readBotsBodyIdsItemMax)
+        .regex(readBotsBodyIdsItemRegExp),
+    )
+    .min(1)
+    .max(readBotsBodyIdsMax)
+    .describe("The Bots to read, by id, at most 100."),
+  scope: zod
+    .enum(["caller", "organization"])
+    .default(readBotsBodyScopeDefault)
+    .describe(
+      "caller, as the caller's own list; organization, as Admin's list of every Bot, for an admin of the organization only.",
+    ),
+});
+
+export const ReadBotsResponse = zod.object({
+  bots: zod.array(
+    zod
+      .object({
+        id: zod.string().describe("The Bot's id."),
+        name: zod.string().describe("What the Bot is called."),
+        title: zod
+          .string()
+          .describe("The subtitle under its name. May be empty."),
+        roleDescription: zod
+          .string()
+          .describe("What it does, in its owner's words."),
+        avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+        visibility: zod
+          .enum(["public", "private"])
+          .describe(
+            "Public Bots are shared with everybody in the organization.",
+          ),
+        hidden: zod
+          .boolean()
+          .describe("Whether the caller hid it from their own list."),
+        pinned: zod
+          .boolean()
+          .describe(
+            "Whether the caller pinned it to the top of their own list.",
+          ),
+        systemOwned: zod
+          .boolean()
+          .describe(
+            "Whether it comes with OpenBot rather than belonging to a person.",
+          ),
+        ownerless: zod
+          .boolean()
+          .optional()
+          .describe(
+            "Whether nobody owns it, as with a Bot OpenBot made for everyone in the organization. Only an admin can give such a Bot apps. Absent or false for a Bot a person owns. Never accepted when a Bot is created or changed.",
+          ),
+        packageBotId: zod
+          .string()
+          .nullish()
+          .describe(
+            "Which of the Bots an OpenBot starts with this one is, so a client recognises it in whichever organization it is in. It is the id that Bot has in the install package: the same as id in the organization `default`, and the package's id on another organization's copy, whose own id is generated. Null for a Bot somebody made. Never accepted when a Bot is created or changed.",
+          ),
+        endpoint: zod
+          .string()
+          .nullable()
+          .describe(
+            "The AG-UI address it runs at, as it was stored. Null for a Bot that runs inside OpenBot. Every address saved through this API is an absolute http or https address (see the request's endpoint), but one saved by an older release is returned as it is, so this field states no format.",
+          ),
+        hasAuth: zod
+          .boolean()
+          .describe(
+            "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+          ),
+        hasCallbackToken: zod
+          .boolean()
+          .describe(
+            "Whether it holds a credential for calling OpenBot's tools back. Never the credential.",
+          ),
+        isolated: zod
+          .boolean()
+          .describe(
+            "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+          ),
+        computer: zod
+          .string()
+          .optional()
+          .describe(
+            "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+          ),
+        computerAccess: zod
+          .string()
+          .optional()
+          .describe(
+            "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
+          ),
+        instructions: zod
+          .string()
+          .optional()
+          .describe(
+            "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          ),
+        framework: zod
+          .string()
+          .optional()
+          .describe(
+            'What runs it, by the name a person reads ("LangChain", "OpenBot"). Absent when OpenBot doesn\'t know.',
+          ),
+        canManage: zod
+          .boolean()
+          .describe("Whether the caller may change and delete it."),
+        mine: zod
+          .boolean()
+          .describe(
+            "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
+          ),
+        owner: zod
+          .object({
+            id: zod.string().describe("The person's id."),
+            name: zod
+              .string()
+              .nullable()
+              .describe(
+                "What OpenBot calls them. Null when nothing has named them.",
+              ),
+            email: zod.string().describe("The address they sign in with."),
+            image: zod
+              .string()
+              .nullable()
+              .describe(
+                "The picture their identity provider gave, when it gave one.",
+              ),
+          })
+          .optional()
+          .describe(
+            "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+          ),
+        withheld: zod
+          .boolean()
+          .optional()
+          .describe(
+            "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          ),
+        assignedToMe: zod
+          .boolean()
+          .describe(
+            "Whether an administrator assigned this Bot to the caller.",
+          ),
+        lastConversationAt: zod.iso
+          .datetime({ offset: true })
+          .nullish()
+          .describe(
+            "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+          ),
+        builtIn: zod
+          .boolean()
+          .describe(
+            "Whether it runs at the deployment's own managed address, so it needs no callback credential of its own.",
+          ),
+        runsOnOpenBotModel: zod
+          .boolean()
+          .describe(
+            "Whether it runs on OpenBot's model, so a person can pick the model per conversation.",
+          ),
+        defaultModel: zod
+          .object({
+            model: zod.string(),
+            effort: zod.string().nullable(),
+            source: zod
+              .string()
+              .describe(
+                "The model connection source when the default was saved.",
+              ),
+          })
+          .nullish()
+          .describe(
+            "The Bot's saved default model and thinking level. Null follows the deployment default.",
+          ),
+        keyFromOpenBot: zod
+          .boolean()
+          .describe(
+            "Whether OpenBot gives it a key for its tools on every run, because OpenBot runs it.",
+          ),
+        isolationActive: zod
+          .boolean()
+          .describe("Whether its next run gets a computer of its own."),
+        isolationOffReason: zod
+          .union([
+            zod.literal("admin"),
+            zod.literal("deployment"),
+            zod.literal(null),
+          ])
+          .nullable()
+          .describe(
+            "Why an isolated Bot runs on a shared computer instead. admin: its owner no longer holds Isolated Bots. deployment: this deployment cannot make another computer. Null otherwise.",
+          ),
+      })
+      .describe(
+        "A Bot as the caller sees it. canManage, mine, systemOwned and the isolation fields are the server's verdicts for this caller; a client renders them and never recomputes them. No secret is ever part of a Bot: hasAuth and hasCallbackToken say whether one is set.",
+      ),
+  ),
+});
+
+/**
  * Make a private copy of a Bot the caller can see, owned by the caller, with its address and its key. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
  * @summary Duplicate a Bot
  */
@@ -1143,7 +1595,9 @@ export const DuplicateBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1153,6 +1607,18 @@ export const DuplicateBotResponse = zod.object({
         .boolean()
         .describe(
           "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+        ),
+      computer: zod
+        .string()
+        .optional()
+        .describe(
+          "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -1174,11 +1640,32 @@ export const DuplicateBotResponse = zod.object({
         .describe(
           "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
         ),
+      owner: zod
+        .object({
+          id: zod.string().describe("The person's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "What OpenBot calls them. Null when nothing has named them.",
+            ),
+          email: zod.string().describe("The address they sign in with."),
+          image: zod
+            .string()
+            .nullable()
+            .describe(
+              "The picture their identity provider gave, when it gave one.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+        ),
       withheld: zod
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -1316,7 +1803,9 @@ export const HideBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1326,6 +1815,18 @@ export const HideBotResponse = zod.object({
         .boolean()
         .describe(
           "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+        ),
+      computer: zod
+        .string()
+        .optional()
+        .describe(
+          "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -1347,11 +1848,32 @@ export const HideBotResponse = zod.object({
         .describe(
           "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
         ),
+      owner: zod
+        .object({
+          id: zod.string().describe("The person's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "What OpenBot calls them. Null when nothing has named them.",
+            ),
+          email: zod.string().describe("The address they sign in with."),
+          image: zod
+            .string()
+            .nullable()
+            .describe(
+              "The picture their identity provider gave, when it gave one.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+        ),
       withheld: zod
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -1489,7 +2011,9 @@ export const UnhideBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1499,6 +2023,18 @@ export const UnhideBotResponse = zod.object({
         .boolean()
         .describe(
           "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+        ),
+      computer: zod
+        .string()
+        .optional()
+        .describe(
+          "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -1520,11 +2056,32 @@ export const UnhideBotResponse = zod.object({
         .describe(
           "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
         ),
+      owner: zod
+        .object({
+          id: zod.string().describe("The person's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "What OpenBot calls them. Null when nothing has named them.",
+            ),
+          email: zod.string().describe("The address they sign in with."),
+          image: zod
+            .string()
+            .nullable()
+            .describe(
+              "The picture their identity provider gave, when it gave one.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+        ),
       withheld: zod
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -1662,7 +2219,9 @@ export const PinBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1672,6 +2231,18 @@ export const PinBotResponse = zod.object({
         .boolean()
         .describe(
           "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+        ),
+      computer: zod
+        .string()
+        .optional()
+        .describe(
+          "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -1693,11 +2264,32 @@ export const PinBotResponse = zod.object({
         .describe(
           "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
         ),
+      owner: zod
+        .object({
+          id: zod.string().describe("The person's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "What OpenBot calls them. Null when nothing has named them.",
+            ),
+          email: zod.string().describe("The address they sign in with."),
+          image: zod
+            .string()
+            .nullable()
+            .describe(
+              "The picture their identity provider gave, when it gave one.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+        ),
       withheld: zod
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -1835,7 +2427,9 @@ export const UnpinBotResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1845,6 +2439,18 @@ export const UnpinBotResponse = zod.object({
         .boolean()
         .describe(
           "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+        ),
+      computer: zod
+        .string()
+        .optional()
+        .describe(
+          "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -1866,11 +2472,32 @@ export const UnpinBotResponse = zod.object({
         .describe(
           "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
         ),
+      owner: zod
+        .object({
+          id: zod.string().describe("The person's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "What OpenBot calls them. Null when nothing has named them.",
+            ),
+          email: zod.string().describe("The address they sign in with."),
+          image: zod
+            .string()
+            .nullable()
+            .describe(
+              "The picture their identity provider gave, when it gave one.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+        ),
       withheld: zod
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -2050,7 +2677,9 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         ),
       hasAuth: zod
         .boolean()
-        .describe("Whether a key is set for its address. Never the key."),
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -2060,6 +2689,18 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .boolean()
         .describe(
           "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+        ),
+      computer: zod
+        .string()
+        .optional()
+        .describe(
+          "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -2081,11 +2722,240 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .describe(
           "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
         ),
+      owner: zod
+        .object({
+          id: zod.string().describe("The person's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "What OpenBot calls them. Null when nothing has named them.",
+            ),
+          email: zod.string().describe("The address they sign in with."),
+          image: zod
+            .string()
+            .nullable()
+            .describe(
+              "The picture their identity provider gave, when it gave one.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+        ),
       withheld: zod
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+        ),
+      assignedToMe: zod
+        .boolean()
+        .describe("Whether an administrator assigned this Bot to the caller."),
+      lastConversationAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      builtIn: zod
+        .boolean()
+        .describe(
+          "Whether it runs at the deployment's own managed address, so it needs no callback credential of its own.",
+        ),
+      runsOnOpenBotModel: zod
+        .boolean()
+        .describe(
+          "Whether it runs on OpenBot's model, so a person can pick the model per conversation.",
+        ),
+      defaultModel: zod
+        .object({
+          model: zod.string(),
+          effort: zod.string().nullable(),
+          source: zod
+            .string()
+            .describe(
+              "The model connection source when the default was saved.",
+            ),
+        })
+        .nullish()
+        .describe(
+          "The Bot's saved default model and thinking level. Null follows the deployment default.",
+        ),
+      keyFromOpenBot: zod
+        .boolean()
+        .describe(
+          "Whether OpenBot gives it a key for its tools on every run, because OpenBot runs it.",
+        ),
+      isolationActive: zod
+        .boolean()
+        .describe("Whether its next run gets a computer of its own."),
+      isolationOffReason: zod
+        .union([
+          zod.literal("admin"),
+          zod.literal("deployment"),
+          zod.literal(null),
+        ])
+        .nullable()
+        .describe(
+          "Why an isolated Bot runs on a shared computer instead. admin: its owner no longer holds Isolated Bots. deployment: this deployment cannot make another computer. Null otherwise.",
+        ),
+    })
+    .describe(
+      "A Bot as the caller sees it. canManage, mine, systemOwned and the isolation fields are the server's verdicts for this caller; a client renders them and never recomputes them. No secret is ever part of a Bot: hasAuth and hasCallbackToken say whether one is set.",
+    ),
+});
+
+/**
+ * Stop sending a key to the address a Bot runs at, and retire the key so it can't be read or used again. Its runs then reach the address with no key. Setting or replacing a key is updateBot's auth. Only whoever may manage the Bot may remove it. Removing a key that is not there changes nothing.
+ * @summary Remove a Bot's key
+ */
+
+export const removeBotKeyPathBotIdRegExp = new RegExp("\\S");
+
+export const RemoveBotKeyParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(removeBotKeyPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const removeBotKeyHeaderIdempotencyKeyMax = 128;
+
+export const RemoveBotKeyHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(removeBotKeyHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const RemoveBotKeyResponse = zod.object({
+  bot: zod
+    .object({
+      id: zod.string().describe("The Bot's id."),
+      name: zod.string().describe("What the Bot is called."),
+      title: zod
+        .string()
+        .describe("The subtitle under its name. May be empty."),
+      roleDescription: zod
+        .string()
+        .describe("What it does, in its owner's words."),
+      avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      visibility: zod
+        .enum(["public", "private"])
+        .describe("Public Bots are shared with everybody in the organization."),
+      hidden: zod
+        .boolean()
+        .describe("Whether the caller hid it from their own list."),
+      pinned: zod
+        .boolean()
+        .describe("Whether the caller pinned it to the top of their own list."),
+      systemOwned: zod
+        .boolean()
+        .describe(
+          "Whether it comes with OpenBot rather than belonging to a person.",
+        ),
+      ownerless: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether nobody owns it, as with a Bot OpenBot made for everyone in the organization. Only an admin can give such a Bot apps. Absent or false for a Bot a person owns. Never accepted when a Bot is created or changed.",
+        ),
+      packageBotId: zod
+        .string()
+        .nullish()
+        .describe(
+          "Which of the Bots an OpenBot starts with this one is, so a client recognises it in whichever organization it is in. It is the id that Bot has in the install package: the same as id in the organization `default`, and the package's id on another organization's copy, whose own id is generated. Null for a Bot somebody made. Never accepted when a Bot is created or changed.",
+        ),
+      endpoint: zod
+        .string()
+        .nullable()
+        .describe(
+          "The AG-UI address it runs at, as it was stored. Null for a Bot that runs inside OpenBot. Every address saved through this API is an absolute http or https address (see the request's endpoint), but one saved by an older release is returned as it is, so this field states no format.",
+        ),
+      hasAuth: zod
+        .boolean()
+        .describe(
+          "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
+      hasCallbackToken: zod
+        .boolean()
+        .describe(
+          "Whether it holds a credential for calling OpenBot's tools back. Never the credential.",
+        ),
+      isolated: zod
+        .boolean()
+        .describe(
+          "Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now.",
+        ),
+      computer: zod
+        .string()
+        .optional()
+        .describe(
+          "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
+        ),
+      instructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+        ),
+      framework: zod
+        .string()
+        .optional()
+        .describe(
+          'What runs it, by the name a person reads ("LangChain", "OpenBot"). Absent when OpenBot doesn\'t know.',
+        ),
+      canManage: zod
+        .boolean()
+        .describe("Whether the caller may change and delete it."),
+      mine: zod
+        .boolean()
+        .describe(
+          "Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.",
+        ),
+      owner: zod
+        .object({
+          id: zod.string().describe("The person's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "What OpenBot calls them. Null when nothing has named them.",
+            ),
+          email: zod.string().describe("The address they sign in with."),
+          image: zod
+            .string()
+            .nullable()
+            .describe(
+              "The picture their identity provider gave, when it gave one.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.",
+        ),
+      withheld: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -2512,7 +3382,7 @@ export const ResetBotResponse = zod.object({
 });
 
 /**
- * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. Each section holds at most its newest items, so this is one view rather than a list to page through. Only the caller's own work with the Bot is in it.
+ * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. In progress, scheduled and on demand hold everything that is under way, lined up or waiting on the caller. Completed holds the newest finished work; completedNextCursor, when it is a string, reads the rest with listBotCompletedActivity. Only the caller's own work with the Bot is in it.
  * @summary Read what a Bot is doing for the caller
  */
 
@@ -2696,6 +3566,109 @@ export const GetBotActivityResponse = zod.object({
     )
     .max(getBotActivityResponseCompletedMax)
     .describe("The most recently finished, newest first."),
+  completedNextCursor: zod
+    .string()
+    .nullish()
+    .describe(
+      "The cursor for listBotCompletedActivity that reads the finished work after the last item of completed. Null when completed holds all of it. Absent from a server older than it, which offers no more than completed.",
+    ),
+});
+
+/**
+ * Return one page of the work a Bot finished for the caller: its routine and goal runs, the tasks it handed to another Bot or was handed, and its follow-ups, newest first by when each ended, then by id. The first page is the completed section of getBotActivity, and its completedNextCursor is this list's cursor for the page after it. Only the caller's own work with the Bot is in it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the work a Bot finished for the caller
+ */
+
+export const listBotCompletedActivityPathBotIdRegExp = new RegExp("\\S");
+
+export const ListBotCompletedActivityParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(listBotCompletedActivityPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const listBotCompletedActivityQueryLimitDefault = 50;
+export const listBotCompletedActivityQueryLimitMax = 100;
+
+export const listBotCompletedActivityQueryCursorMax = 4096;
+
+export const listBotCompletedActivityQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListBotCompletedActivityQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(1)
+    .max(listBotCompletedActivityQueryLimitMax)
+    .default(listBotCompletedActivityQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listBotCompletedActivityQueryCursorMax)
+    .regex(listBotCompletedActivityQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const ListBotCompletedActivityResponse = zod.object({
+  completed: zod
+    .array(
+      zod.object({
+        id: zod
+          .string()
+          .describe(
+            "Unique in the activity. For a handoff, what stop-handoff takes; for a follow-up, what cancelling it takes.",
+          ),
+        kind: zod.enum([
+          "routine",
+          "responsibility",
+          "handoff",
+          "approval",
+          "question",
+          "follow_up",
+        ]),
+        title: zod.string(),
+        detail: zod.string().nullable(),
+        status: zod
+          .string()
+          .describe(
+            "A short state a person reads, such as running, waiting for you or queued.",
+          ),
+        at: zod.iso
+          .datetime({ offset: true })
+          .describe("When it started, is due, or ended, by section."),
+        channelId: zod
+          .string()
+          .nullable()
+          .describe("The conversation it belongs to, when one can be named."),
+        needsYou: zod
+          .boolean()
+          .describe("Whether it needs the caller to do something."),
+        stoppable: zod
+          .boolean()
+          .describe("A handoff that can still be stopped."),
+        cancellable: zod
+          .boolean()
+          .describe("A follow-up that can still be cancelled."),
+      }),
+    )
+    .describe("Finished work, newest first by when it ended, then by id."),
+  nextCursor: zod
+    .string()
+    .nullable()
+    .describe("The cursor for the next page, or null at the end."),
 });
 
 /**

@@ -1,15 +1,18 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { ListConnectionsResponse } from "@/lib/api/generated/connections/connections.zod";
 import { ListImportsResponse } from "@/lib/api/generated/moving-to-openbot-cloud/moving-to-openbot-cloud.zod";
 import { GetPreferencesResponse } from "@/lib/api/generated/people/people.zod";
 import { personBody } from "./accounts-api";
 import { type AppsFixture, answerAppsApi } from "./apps-api";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * In OpenBot Desktop on macOS the window's close, minimise and zoom buttons sit over the sidebar's
@@ -30,8 +33,8 @@ import { still } from "./page-still";
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/sidebar-window-buttons.test.tsx
  *
- * Chromium always, WebKit too (the engine OpenBot Desktop's Mac window draws with) when
- * `OPENBOT_APP_ENGINES` names it. With OPENBOT_APP_SHOTS=<dir> it saves each case's corner, with
+ * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit (the engine OpenBot Desktop's
+ * Mac window draws with) or both. With OPENBOT_APP_SHOTS=<dir> it saves each case's corner, with
  * the buttons' area outlined, as sidebar-window-buttons-<engine>-<case>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -215,6 +218,7 @@ function answer(path: string, banners = false): unknown {
           narration: null,
           skin: "openbot",
           proactive: "on",
+          modelPicker: null,
         });
     }
   }
@@ -372,16 +376,16 @@ beforeAll(async () => {
     readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`]+/),
   );
   css = await stylesheet([...new Set(sources)].sort());
-  const { chromium, webkit } = await import("playwright-core");
-  // The CI job installs full Chromium without the headless shell.
-  engines.push(["chromium", await chromium.launch({ channel: "chromium" })]);
-  if ((process.env.OPENBOT_APP_ENGINES ?? "").includes("webkit"))
-    engines.push(["webkit", await (webkit as BrowserType).launch()]);
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    engines,
+  );
 });
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The case's shell, in a window marked as the macOS desktop marks it, or not. */
 async function open(
@@ -427,6 +431,7 @@ async function open(
             narration: null,
             skin: "openbot",
             proactive: "on",
+            modelPicker: null,
           }),
         });
       }
@@ -832,7 +837,8 @@ async function corner(page: Page) {
       return { x: Math.round(box.left), y: Math.round(box.top) };
     };
     return {
-      orb: at('[data-slot="strip"] .bot-orb-still'),
+      // OpenBot's own orb, the strip's home link (`HomeOrb`, section-strip.tsx): an `AgentOrb`.
+      orb: at('[data-slot="strip"] .agent-orb'),
       firstSection: at('[data-slot="strip"] nav > *'),
       heading: at('[data-slot="section-panel"]:not([hidden]) h2'),
       back: at('[data-slot="sidebar-header"] a'),
@@ -898,7 +904,9 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
    * in OpenBot Desktop on a Mac: only the top of the sidebar moved it, and a press over the page
    * beside it (on the bars over the page, the page's top bar, the window's tint above them) did
    * nothing. The controls in the strip stay controls. Not the open sheet's case: there the scrim
-   * covers the page, and pressing it closes the sheet (`deadTop` covers the sheet's own top).
+   * covers the page, and pressing it closes the sheet (`deadTop` covers the sheet's own top), but
+   * for its top 48px, which move the window as over every view over the shell
+   * (window-drag-over-overlays.test.tsx).
    */
   for (const shown of CASES.filter((each) => !each.prepare)) {
     test(`${shown.name}: in the macOS desktop, the window's whole top strip moves the window, its controls stay controls`, async () => {
@@ -982,19 +990,26 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
 
   test("without the mark, on Windows or in a browser, every corner is where it has always been", async () => {
     // Measured on main without the mark, so a sidebar that moves outside the desktop fails. Measured
-    // again after the strip was redrawn wider (#2124), which moved its pieces on purpose.
+    // again after the strip was redrawn wider (#2124), which moved its pieces on purpose, and again
+    // when this test first ran in CI: the strip's orb is an `AgentOrb` now, whose sphere sits a pixel
+    // inside its box, and the panel's heading had come to sit a pixel higher on main by then. On the
+    // 15/16 type scale the heading's line is shorter, centred in the same row, so its top is 1px lower.
+    // Then the panel moved into the page's card: 8px clear of the strip and inside the card's 1px
+    // border, so its heading is 9px further right and 1px lower.
+    // Then Admin's and Settings' lists moved into the card too, so Back to app is 1px further in each
+    // way, inside the card's border.
     const before: Record<string, Awaited<ReturnType<typeof corner>>> = {
       "app-conversations": {
-        orb: { x: 22, y: 22 },
+        orb: { x: 23, y: 23 },
         firstSection: { x: 8, y: 64 },
-        heading: { x: 80, y: 21 },
+        heading: { x: 89, y: 22 },
         back: null,
       },
       admin: {
         orb: null,
         firstSection: null,
         heading: null,
-        back: { x: 16, y: 16 },
+        back: { x: 17, y: 17 },
       },
     };
     for (const [engine, browser] of engines) {
@@ -1008,7 +1023,21 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
           await page.close();
         }
       }
-      expect({ engine, seen }).toEqual({ engine, seen: before });
+      // WebKit draws the card's border at half a pixel on a 2x screen (`--hairline`), where Chromium
+      // draws a whole one, so the heading inside it sits half a pixel higher and rounds a pixel up.
+      const expected =
+        engine === "webkit"
+          ? {
+              ...before,
+              "app-conversations": {
+                ...(before["app-conversations"] as Awaited<
+                  ReturnType<typeof corner>
+                >),
+                heading: { x: 89, y: 21 },
+              },
+            }
+          : before;
+      expect({ engine, seen }).toEqual({ engine, seen: expected });
     }
   }, 120_000);
 

@@ -1,9 +1,14 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
+import {
+  APPROVAL_CHOICES,
+  answeredWords,
+} from "@openbot/shared/approval-choices";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
-import { approvalPhrase } from "@openbot/shared/tool-name";
+import { approvalPhrase, isAppToolAction } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useState } from "react";
+import { ActionDetails } from "@/components/approvals/action-details";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
@@ -13,12 +18,14 @@ import {
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
 import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
+import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
 import {
   type ApprovalDecision,
   type ApprovalRequest,
-  approvalInboxOptions,
+  approvalQueueOptions,
   conversationApprovalsQueryOptions,
   decideApproval,
+  markDecided,
 } from "@/lib/approvals";
 import { noteAnswered } from "@/lib/computers/activity";
 import { failureSaid } from "@/lib/load-failure";
@@ -37,55 +44,30 @@ import { EASE_OUT } from "@/lib/motion";
  * conversation again, nothing said a Bot had asked or what the person said; only Activity did.
  * However old the conversation is: its own approvals are read too (`useRequestsHere`).
  */
-/** What each answer does, as the row under it says it. */
-const CHOICE_WORDS: Record<
-  ApprovalDecision,
-  { label: string; description: string; done: string; tone: Tone }
-> = {
-  allow_once: {
-    label: "Allow once",
-    description: "The Bot does it this time. You're asked again next time.",
-    done: "Allowed once",
-    tone: "positive",
-  },
-  allow_conversation: {
-    label: "Allow for this conversation",
-    description:
-      "The Bot does it now, and again in this conversation without asking.",
-    done: "Allowed for this conversation",
-    tone: "positive",
-  },
-  allow_always: {
-    label: "Always allow here",
-    description: "The Bot does it now, and here without asking from now on.",
-    done: "Always allowed",
-    tone: "positive",
-  },
-  deny: {
-    label: "Deny",
-    description: "The Bot doesn't do it, and is told you said no.",
-    done: "Denied",
-    tone: "negative",
-  },
-  handled: {
-    label: "I did it myself",
-    description: "You've done it, so the Bot carries on from there.",
-    done: "Done by you",
-    tone: "positive",
-  },
+/**
+ * What each answer is called and does, from the one place every surface reads them
+ * (shared/approval-choices.ts), each naming how far it reaches as the server saves it.
+ */
+const CHOICE_WORDS = APPROVAL_CHOICES;
+const TONE: Record<ApprovalDecision, Tone> = {
+  allow_once: "positive",
+  allow_conversation: "positive",
+  allow_always: "positive",
+  deny: "negative",
+  handled: "positive",
 };
 
 /**
  * The requests a conversation's cards and answered lines are drawn from: the inbox, and the
  * conversation's own list.
  *
- * The inbox is read again every few seconds, so a decision made on the Approvals page shows here
- * too, but it keeps only the person's last hundred, across every conversation. In an older
+ * The inbox is read again when the server says it changed, so a decision made on the Approvals page
+ * shows here too, but it keeps only the person's last hundred, across every conversation. In an older
  * conversation those were all elsewhere and its answered lines never showed. The conversation's own
  * list reaches back past them. Where both hold a request, the inbox's copy is the newer.
  */
 function useRequestsHere(): ApprovalRequest[] {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   // The conversation this is drawn in, where it is drawn in one.
   const threadId = useCopilotChatConfiguration()?.threadId;
   const here = useQuery({
@@ -119,11 +101,15 @@ export function InlineApproval({
   const decision = useMutation({
     mutationFn: (choice: ApprovalDecision) =>
       decideApproval(request?.id ?? "", choice),
-    onSuccess: (_, choice) => {
+    /*
+     * Answered once the server says so, and not a refetch later: the server's answer goes into the
+     * lists the card is drawn from, and they are read again behind the screen.
+     */
+    onSuccess: (answer, choice) => {
       setAnswered(choice);
       // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.
       if (toolCallId) noteAnswered(toolCallId);
-      return cache.invalidateQueries({ queryKey: ["approvals"] });
+      if (request) markDecided(cache, request.id, answer);
     },
   });
   const request = toolCallId
@@ -160,10 +146,17 @@ export function InlineApproval({
       share?.caption ??
       (handOff ? "This one is yours to do." : undefined))
     : undefined;
+  // The Bot an Always allow is saved for, by name: a conversation can hold more than one.
+  const botName = useBotNames();
+  const named = request ? botName(request.action.botId) : "";
+  const doneWords = (choice: ApprovalDecision) => ({
+    label: answeredWords(choice, named === GONE_BOT ? undefined : named),
+    tone: TONE[choice],
+  });
   // What the person answered, once the inbox no longer has it waiting; a rule's own answer has none.
   const said =
     request && !pending && request.decision
-      ? CHOICE_WORDS[request.decision]
+      ? doneWords(request.decision)
       : undefined;
   return (
     <>
@@ -181,14 +174,7 @@ export function InlineApproval({
             }}
           >
             <DecisionCard
-              answer={
-                answered
-                  ? {
-                      label: CHOICE_WORDS[answered].done,
-                      tone: CHOICE_WORDS[answered].tone,
-                    }
-                  : undefined
-              }
+              answer={answered ? doneWords(answered) : undefined}
               caption={caption}
               error={decision.error}
               onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
@@ -219,6 +205,8 @@ export function InlineApproval({
                 </div>
               ) : share?.text || share?.files.length ? (
                 <ShareText files={share.files} text={share.text} />
+              ) : isAppToolAction(request.action) ? (
+                <ActionDetails args={request.action.args} />
               ) : null}
             </DecisionCard>
           </motion.section>
@@ -228,12 +216,12 @@ export function InlineApproval({
         <ToolLine
           bare
           detail={heading}
-          label={`${said.done}:`}
+          label={`${said.label}:`}
           openKey={`approval:${request.id}`}
         >
           {/* The card as it was answered: what was asked, why, and the answer in place of the choices. */}
           <DecisionCard
-            answer={{ label: said.done, tone: said.tone }}
+            answer={said}
             caption={caption}
             onSubmit={() => {}}
             options={[]}
@@ -270,7 +258,7 @@ export function InlineApproval({
  * the sheet draws them too. The same card, from the same inbox, so answering either answers both.
  */
 export function ConversationApprovals({ threadId }: { threadId: string }) {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   const ids = (inbox.data?.requests ?? []).flatMap((request) =>
     request.status === "pending" &&
     request.action.threadId === threadId &&

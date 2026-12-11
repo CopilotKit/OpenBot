@@ -31,6 +31,7 @@ import type {
   RegisterDeviceHeaders,
   RegisterDeviceRequest,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   TransportUnavailableResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -119,6 +120,7 @@ export const getListDevicesQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -170,6 +172,7 @@ export type ListDevicesQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -180,6 +183,7 @@ export function useListDevices<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -211,6 +215,7 @@ export function useListDevices<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -242,6 +247,7 @@ export function useListDevices<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -269,6 +275,7 @@ export function useListDevices<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -365,6 +372,7 @@ export const getRegisterDeviceMutationOptions = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | DeviceConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -420,6 +428,7 @@ export type RegisterDeviceMutationError =
   | OwnOnlyResponse
   | TransportUnavailableResponse
   | DeviceConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RegisterDeviceMutationVariables = {
@@ -440,6 +449,7 @@ export const useRegisterDevice = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | DeviceConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -521,6 +531,7 @@ export const getDeleteDeviceMutationOptions = <
     | OwnOnlyResponse
     | DeviceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -575,6 +586,7 @@ export type DeleteDeviceMutationError =
   | OwnOnlyResponse
   | DeviceNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteDeviceMutationVariables = {
@@ -594,6 +606,7 @@ export const useDeleteDevice = <
     | OwnOnlyResponse
     | DeviceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

@@ -48,6 +48,7 @@ import type {
   TeamOrPersonNotFoundResponse,
   TeamPage,
   TeamResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateTeamHeaders,
@@ -131,6 +132,7 @@ export const getListTeamsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -170,6 +172,7 @@ export type ListTeamsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -180,6 +183,7 @@ export function useListTeams<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -210,6 +214,7 @@ export function useListTeams<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -240,6 +245,7 @@ export function useListTeams<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -266,6 +272,7 @@ export function useListTeams<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -351,6 +358,7 @@ export const getCreateTeamMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | TeamConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -399,6 +407,7 @@ export type CreateTeamMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | TeamConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateTeamMutationVariables = {
@@ -417,6 +426,7 @@ export const useCreateTeam = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | TeamConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -469,6 +479,7 @@ export const getGetTeamQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -512,6 +523,7 @@ export type GetTeamQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | TeamNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -522,6 +534,7 @@ export function useGetTeam<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -552,6 +565,7 @@ export function useGetTeam<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -582,6 +596,7 @@ export function useGetTeam<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -608,6 +623,7 @@ export function useGetTeam<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -690,6 +706,7 @@ export const getUpdateTeamMutationOptions = <
     | TeamForbiddenResponse
     | TeamNotFoundResponse
     | TeamConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -738,6 +755,7 @@ export type UpdateTeamMutationError =
   | TeamForbiddenResponse
   | TeamNotFoundResponse
   | TeamConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateTeamMutationVariables = {
@@ -757,6 +775,7 @@ export const useUpdateTeam = <
     | TeamForbiddenResponse
     | TeamNotFoundResponse
     | TeamConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -830,6 +849,7 @@ export const getDeleteTeamMutationOptions = <
     | TeamForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -878,6 +898,7 @@ export type DeleteTeamMutationError =
   | TeamForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteTeamMutationVariables = {
@@ -896,6 +917,7 @@ export const useDeleteTeam = <
     | TeamForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -975,6 +997,7 @@ export const getListTeamMembersQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1030,6 +1053,7 @@ export type ListTeamMembersQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | TeamNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1040,6 +1064,7 @@ export function useListTeamMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1075,6 +1100,7 @@ export function useListTeamMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1110,6 +1136,7 @@ export function useListTeamMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1141,6 +1168,7 @@ export function useListTeamMembers<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1241,6 +1269,7 @@ export const getPutTeamMemberMutationOptions = <
     | TeamForbiddenResponse
     | TeamOrPersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1296,6 +1325,7 @@ export type PutTeamMemberMutationError =
   | TeamForbiddenResponse
   | TeamOrPersonNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PutTeamMemberMutationVariables = {
@@ -1316,6 +1346,7 @@ export const usePutTeamMember = <
     | TeamForbiddenResponse
     | TeamOrPersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1398,6 +1429,7 @@ export const getRemoveTeamMemberMutationOptions = <
     | TeamForbiddenResponse
     | TeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1452,6 +1484,7 @@ export type RemoveTeamMemberMutationError =
   | TeamForbiddenResponse
   | TeamNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RemoveTeamMemberMutationVariables = {
@@ -1471,6 +1504,7 @@ export const useRemoveTeamMember = <
     | TeamForbiddenResponse
     | TeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1528,6 +1562,7 @@ export const getGetTeamModelsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1573,6 +1608,7 @@ export type GetTeamModelsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | TeamNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1583,6 +1619,7 @@ export function useGetTeamModels<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1613,6 +1650,7 @@ export function useGetTeamModels<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1643,6 +1681,7 @@ export function useGetTeamModels<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1669,6 +1708,7 @@ export function useGetTeamModels<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TeamNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1762,6 +1802,7 @@ export const getReplaceTeamModelsMutationOptions = <
     | TeamModelsAdminOnlyResponse
     | TeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1816,6 +1857,7 @@ export type ReplaceTeamModelsMutationError =
   | TeamModelsAdminOnlyResponse
   | TeamNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceTeamModelsMutationVariables = {
@@ -1835,6 +1877,7 @@ export const useReplaceTeamModels = <
     | TeamModelsAdminOnlyResponse
     | TeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1912,6 +1955,7 @@ export const getDeleteTeamModelsMutationOptions = <
     | TeamModelsAdminOnlyResponse
     | TeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1960,6 +2004,7 @@ export type DeleteTeamModelsMutationError =
   | TeamModelsAdminOnlyResponse
   | TeamNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteTeamModelsMutationVariables = {
@@ -1978,6 +2023,7 @@ export const useDeleteTeamModels = <
     | TeamModelsAdminOnlyResponse
     | TeamNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

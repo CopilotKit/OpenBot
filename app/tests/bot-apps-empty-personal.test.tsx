@@ -111,7 +111,7 @@ function draw() {
   );
 }
 
-test("in the personal edition, a Bot with no apps points to Connections, not Your apps or an admin", async () => {
+test("in the personal edition, a Bot with no apps points to Apps in the sidebar, not Your apps or an admin", async () => {
   servePersonal();
   const view = draw();
 
@@ -119,12 +119,12 @@ test("in the personal edition, a Bot with no apps points to Connections, not You
   const empty = title.closest("[data-slot='empty']");
   expect(empty).not.toBeNull();
   const text = empty?.textContent ?? "";
-  expect(text).toContain("Connect one on Connections.");
+  expect(text).toContain("Connect one under Apps in the sidebar.");
   expect(text).not.toContain("Your apps");
   expect(text).not.toMatch(/admin/i);
 
   const link = within(empty as HTMLElement).getByRole("link", {
-    name: "Connections",
+    name: "Apps",
   });
   expect(link.getAttribute("href")).toBe("/connections");
 

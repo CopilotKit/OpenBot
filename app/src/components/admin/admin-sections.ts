@@ -1,21 +1,29 @@
+import { useQuery } from "@tanstack/react-query";
+import type { LinkOptions } from "@tanstack/react-router";
+import type * as React from "react";
 import {
   IconBrain,
   IconBuildingBank,
   IconBulb,
+  IconChartBar,
   IconCloudCog,
   IconCode,
+  IconFileText,
+  IconHistory,
   IconLayoutGrid,
   IconLockAccess,
+  IconRadar,
   IconShieldCheck,
   IconUsers,
   IconUsersGroup,
   IconZoomQuestion,
-} from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
-import type { LinkOptions } from "@tanstack/react-router";
-import type * as React from "react";
+} from "@/components/icons";
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  HISTORY_SYNC_SENTENCE,
+  HISTORY_SYNC_TITLE,
+} from "@/lib/import-sync/format";
 import { managePaths } from "@/lib/manage-paths";
 import { MANAGEMENT_SENTENCE } from "@/lib/management/format";
 import {
@@ -53,10 +61,15 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     title: primitive("routines").label,
     items: [
       {
-        title: primitive("routines").label,
+        /*
+         * Named for what it sets. Routines and goals are each person's own, so the one page under
+         * Routines is Proactivity, and an entry titled "Routines" here opened a page with no routine
+         * on it. The address is the one it always had.
+         */
+        title: "Proactivity",
         description:
-          "Turn check-ins on or off, limit them, and see how often people start what Bots raise.",
-        icon: primitive("routines").icon,
+          "Turn proactivity on or off, limit it, and see how often people start what Bots raise.",
+        icon: IconRadar,
         linkOptions: { to: "/admin/proactive" },
       },
     ],
@@ -191,6 +204,19 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         linkOptions: { to: "/admin/permissions" },
       },
       {
+        title: "Artifacts",
+        description:
+          "Choose whether artifacts can have public links or be shared outside the organization, and how long versions are kept.",
+        icon: IconFileText,
+        linkOptions: { to: "/admin/artifacts" },
+      },
+      {
+        title: HISTORY_SYNC_TITLE,
+        description: HISTORY_SYNC_SENTENCE,
+        icon: IconHistory,
+        linkOptions: { to: "/admin/history-sync" },
+      },
+      {
         title: "Identity providers",
         description:
           "Configure your company’s sign-in provider for each email domain, and require SSO.",
@@ -221,16 +247,36 @@ export const MANAGEMENT_ENTRY: AdminEntry = {
 };
 
 /**
- * Admin's pages, with Managed updates at the end of the organization's when it applies, and without
+ * Usage: how many tokens the organization's model calls used. Not in {@link ADMIN_SECTIONS},
+ * because only an OpenBot that keeps the counts answers it (`tokenUsage` on the deployment);
+ * {@link adminSections} adds it to Activity there, after the trail: both are the record of what
+ * Bots did.
+ */
+export const USAGE_ENTRY: AdminEntry = {
+  title: "Usage",
+  description:
+    "See how many tokens people, teams, Bots and models used, by day, week or month.",
+  icon: IconChartBar,
+  linkOptions: { to: "/admin/usage" },
+};
+
+/**
+ * Admin's pages, with Managed updates at the end of the organization's when it applies, without
  * Identity providers on OpenBot by CopilotKit (`hostedSignIn`): people sign in there with their
- * CopilotKit account, so an organization has no identity provider of its own to set up.
+ * CopilotKit account, so an organization has no identity provider of its own to set up. And with
+ * Usage under Activity where the server keeps token counts.
  */
 export function adminSections(
   management: boolean,
   hosted = false,
+  tokenUsage = false,
 ): readonly AdminSection[] {
-  if (!management && !hosted) return ADMIN_SECTIONS;
+  if (!management && !hosted && !tokenUsage) return ADMIN_SECTIONS;
   return ADMIN_SECTIONS.map((section) => {
+    if (section.title === primitive("activity").label)
+      return tokenUsage
+        ? { ...section, items: [...section.items, USAGE_ENTRY] }
+        : section;
     if (section.title !== "Organization") return section;
     const items = hosted
       ? section.items.filter(
@@ -250,7 +296,8 @@ export function adminSections(
  * The sections the rail and the overview draw. Management is left out while its answer is loading
  * or failed, and wherever the server answers that it doesn't apply. Identity providers is left out
  * where the server says people sign in through OpenBot by CopilotKit; Admin's route has read that
- * answer before any of its pages draws (`admin/route.tsx`).
+ * answer before any of its pages draws (`admin/route.tsx`). Usage is there only where the server says
+ * it keeps token counts.
  */
 export function useAdminSections(): readonly AdminSection[] {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
@@ -259,5 +306,6 @@ export function useAdminSections(): readonly AdminSection[] {
   return adminSections(
     asks && management.data?.applies === true,
     capabilities.data?.hostedSignIn === true,
+    capabilities.data?.tokenUsage === true,
   );
 }

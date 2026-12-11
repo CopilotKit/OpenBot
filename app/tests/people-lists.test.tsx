@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import {
   answer,
@@ -156,7 +157,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** One request the page sent to the API. */
 type Sent = { method: string; url: URL; body: unknown };
@@ -305,7 +306,7 @@ const LISTS: PagedList[] = [
     total: 55,
     search: "Search members",
     found: SARS,
-    nothing: 'Nobody matches "zzz".',
+    nothing: 'Nobody matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
   },
   {
@@ -320,29 +321,30 @@ const LISTS: PagedList[] = [
       "sara.berg@northwind.example",
       "sarita.mendes@northwind.example",
     ],
-    nothing: 'No invitation matches "zzz".',
+    nothing: 'No invitation matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText("aaron.blake@northwind.example").waitFor(),
   },
   {
     name: "teams",
-    path: "/teams",
+    path: "/settings/teams",
     rows: (page) => page,
     api: `${ORGANIZATION}/teams`,
     total: 58,
     search: "Search teams",
     found: ["Sarasota office", "Sarajevo desk", "Sarah's launch crew"],
-    nothing: 'No team matches "zzz".',
+    nothing: 'No team matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText("Sales EMEA").first().waitFor(),
   },
   {
     name: "team-people",
-    path: `/teams/${SALES_EMEA}`,
+    path: `/settings/teams/${SALES_EMEA}`,
     rows: (page) => section(page, "People"),
     api: `${ORGANIZATION}/teams/${SALES_EMEA}/members`,
     total: 55,
     search: "Search people in this team",
     found: SARS,
-    nothing: 'Nobody in this team matches "zzz".',
+    nothing:
+      'Nobody in this team matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
   },
 ];
@@ -364,7 +366,7 @@ describe.skipIf(!asked)("lists of people page and search", () => {
         await until(() => more.count(), 0);
 
         // What is typed is sent to the server, which finds them anywhere in the name or address.
-        const box = page.getByRole("textbox", { name: list.search });
+        const box = page.getByRole("searchbox", { name: list.search });
         await box.fill("sar");
         await until(
           async () => (await rowTitles(rows)).sort(),
@@ -411,7 +413,7 @@ type Picker = {
 const PICKERS: Picker[] = [
   {
     name: "a team's Add person",
-    path: `/teams/${SUPPORT_NORDICS}`,
+    path: `/settings/teams/${SUPPORT_NORDICS}`,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     openBox: async (page) => {
       await page.getByRole("button", { name: "Add person" }).first().click();
@@ -547,17 +549,17 @@ const LOOKS: {
   },
   {
     name: "teams-list",
-    path: "/teams",
+    path: "/settings/teams",
     ready: (page) => page.getByText("Sales EMEA").first().waitFor(),
   },
   {
     name: "team-people",
-    path: `/teams/${SALES_EMEA}`,
+    path: `/settings/teams/${SALES_EMEA}`,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
   },
   {
     name: "team-typeahead",
-    path: `/teams/${SUPPORT_NORDICS}`,
+    path: `/settings/teams/${SUPPORT_NORDICS}`,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
       await page.getByRole("button", { name: "Add person" }).first().click();
@@ -600,7 +602,7 @@ const LOOKS: {
   // The foot of a list, where Show more is, and a search's answer.
   {
     name: "teams-list-end",
-    path: "/teams",
+    path: "/settings/teams",
     ready: (page) => page.getByText("Sales EMEA").first().waitFor(),
     act: (page) =>
       page.evaluate(() => {
@@ -614,19 +616,19 @@ const LOOKS: {
     afterOnly: true,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
-      await page.getByRole("textbox", { name: "Search members" }).fill("sar");
+      await page.getByRole("searchbox", { name: "Search members" }).fill("sar");
       await page.getByText(SARITA.name).waitFor();
       await rowsAre(section(page, "Members"), 3);
     },
   },
   {
     name: "team-people-no-match",
-    path: `/teams/${SALES_EMEA}`,
+    path: `/settings/teams/${SALES_EMEA}`,
     afterOnly: true,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
       await page
-        .getByRole("textbox", { name: "Search people in this team" })
+        .getByRole("searchbox", { name: "Search people in this team" })
         .fill("zzz");
       await page.getByText("No matches", { exact: true }).waitFor();
     },

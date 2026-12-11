@@ -6,7 +6,7 @@ import { appListenHosts, isLoopbackHost } from "@openbot/shared/this-machine";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig, loadEnv, type Plugin } from "vite";
+import { defineConfig, loadEnv, normalizePath, type Plugin } from "vite";
 
 /*
  * Announce the server's port to the two runtimes that serve the app through Vite, and to no other.
@@ -37,7 +37,7 @@ function announceServerPort(port: number): Plugin {
       return ctx.server ? inject(html) : html;
     },
     configurePreviewServer(server) {
-      const indexPath = path.resolve(__dirname, "dist", "index.html");
+      const indexPath = path.resolve(import.meta.dirname, "dist", "index.html");
       server.middlewares.use((request, response, next) => {
         const requestPath = (request.url ?? "/").split("?")[0];
         // Only the SPA entry, and this middleware runs before Vite's own — so everything Vite must
@@ -119,6 +119,35 @@ export function thisMachineOnly(
   };
 }
 
+/**
+ * An idle connection is closed by the client, never by this server.
+ *
+ * Node's http.Agent with keepAlive (Playwright's request context, most Node clients) keeps an idle
+ * connection until the server closes it: without a timeout of its own it ignores the server's
+ * `Keep-Alive: timeout=` hint. Vite's server, under bun, closed a connection 6 s after its last
+ * answer (keepAliveTimeout 5 s and bun's 1 s buffer), so a request sent on it about 6 s after the
+ * one before raced the close and died with `socket hang up` or `read ECONNRESET`, never reaching the
+ * server. Whatever timeout the server picks, a client that waits that long meets the same race; only
+ * none is safe, and a browser closes its own idle connections. 0 is "never", under Node and under bun.
+ * tests/dev-server-keep-alive.test.ts holds it on a real connection.
+ */
+export function clientClosesIdleConnections(): Plugin {
+  const keepOpen = (httpServer: object | null) => {
+    if (httpServer && "keepAliveTimeout" in httpServer) {
+      httpServer.keepAliveTimeout = 0;
+    }
+  };
+  return {
+    name: "openbot-client-closes-idle-connections",
+    configureServer(server) {
+      keepOpen(server.httpServer);
+    },
+    configurePreviewServer(server) {
+      keepOpen(server.httpServer);
+    },
+  };
+}
+
 const serving = {
   // Both loopbacks, which is what `::` gets you: Node opens a dual-stack socket, so 127.0.0.1 and
   // ::1 both answer. Left to itself Vite binds whichever one this runtime resolves `localhost`
@@ -185,7 +214,123 @@ function routeComponentSplitPath(id: string): string | undefined {
   return filePath.slice(routesIndex + routesMarker.length);
 }
 
-export function selectOpenBotManualChunk(id: string): string | undefined {
+/** The module that makes the Trusted Types policies (src/lib/trusted-types.ts). */
+function isTrustedTypesModule(id: string): boolean {
+  return normalizedModuleId(id)
+    .split("?")[0]
+    .endsWith("/src/lib/trusted-types.ts");
+}
+
+const OWN_ZOD_SETTINGS = "export const globalConfig = {};";
+
+/*
+ * ONE ZOD SETTING FOR EVERY COPY OF ZOD. Zod 4.4 and later keep their settings in one object on
+ * `globalThis` (`__zod_globalConfig`), so the `jitless` src/lib/trusted-types.ts sets holds for each
+ * of them. An older copy keeps settings of its own: the `zod/v4` inside Zod 3.25, which AG-UI's core
+ * (under CopilotKit) uses, could not be told, and asked to compile code the first time it made a
+ * schema, a Trusted Types violation on every page load. In the build its settings are made the
+ * shared object, as Zod itself later made them (colinhacks/zod#5889). A copy that already shares
+ * them is left as it is.
+ */
+export function shareZodSettings(code: string, id: string): string | null {
+  const file = normalizedModuleId(id).split("?")[0];
+  if (
+    !file.endsWith("/zod/v4/core/core.js") ||
+    !code.includes(OWN_ZOD_SETTINGS)
+  )
+    return null;
+  return code.replace(
+    OWN_ZOD_SETTINGS,
+    "export const globalConfig = (globalThis.__zod_globalConfig ??= {});",
+  );
+}
+
+function sharedZodSettings(): Plugin {
+  return {
+    name: "openbot-shared-zod-settings",
+    transform(code, id) {
+      const shared = shareZodSettings(code, id);
+      return shared === null ? null : { code: shared, map: null };
+    },
+  };
+}
+
+/** mdast-util-gfm-autolink-literal's email finder, a lookbehind Safari reads only from 16.4. */
+const LOOKBEHIND_EMAIL =
+  "/(?<=^|\\s|\\p{P}|\\p{S})([-.\\w+]+)@([-\\w]+(?:\\.[-\\w]+)+)/gu";
+
+/*
+ * NO LOOKBEHIND IN THE EMAIL LINKS OF A BOT'S WORDS. GitHub-flavoured Markdown finds an email
+ * address with a lookbehind, on every reply and document, and Safari 16.0 to 16.3 refuse it: none of
+ * them drew. In the build it finds them with src/lib/markdown-email-links.ts, the same matches
+ * without one. A release of the package without this finder is left as it is, and
+ * app/tests/older-safari-build.test.ts fails on any lookbehind it brings.
+ */
+export function lookbehindFreeEmailLinks(
+  code: string,
+  id: string,
+): string | null {
+  const file = normalizedModuleId(id).split("?")[0];
+  if (
+    !file.endsWith("/mdast-util-gfm-autolink-literal/lib/index.js") ||
+    !code.includes(LOOKBEHIND_EMAIL)
+  )
+    return null;
+  const finder = normalizedModuleId(
+    path.resolve(import.meta.dirname, "src/lib/markdown-email-links.ts"),
+  );
+  return `import { emailAfterBoundary } from ${JSON.stringify(finder)};\n${code.replace(
+    LOOKBEHIND_EMAIL,
+    "emailAfterBoundary()",
+  )}`;
+}
+
+function lookbehindFreeMarkdown(): Plugin {
+  return {
+    name: "openbot-lookbehind-free-markdown",
+    transform(code, id) {
+      const changed = lookbehindFreeEmailLinks(code, id);
+      return changed === null ? null : { code: changed, map: null };
+    },
+  };
+}
+
+/** Vite's own modules, which it puts ahead of everything in a module that loads another. */
+function isViteHelper(id: string): boolean {
+  return (
+    id.includes("vite/preload-helper") ||
+    id.includes("vite/modulepreload-polyfill")
+  );
+}
+
+/*
+ * TRUSTED TYPES' POLICIES RUN BEFORE ANY OTHER CODE. A chunk an entry imports runs before the entry's
+ * own code, so `main.tsx` importing src/lib/trusted-types.ts first is not enough by itself. Left in the
+ * entry chunk, it ran after the chunk both pages share, whose Zod schemas asked to compile code before
+ * the policies or Zod's `jitless` existed: a Trusted Types violation on every page load. Vite also
+ * puts its preload helper and modulepreload polyfill ahead of the entry's own first import, and they
+ * sat in that shared chunk too, which made it the entry's first import.
+ *
+ * So src/lib/trusted-types.ts goes in a chunk of its own with what it imports (DOMPurify) and Vite's
+ * two helpers. The chunk imports nothing; the entry imports it first, after only Rolldown's runtime
+ * (a chunk of its own, of helpers that run nothing); and every chunk that loads another imports it
+ * for the helper, so it has run before any of them. The print page loads it for
+ * the helper too, which only makes policies a page without Trusted Types never asks for.
+ * app/tests/trusted-types-build.test.ts holds the built app to it.
+ */
+const TRUSTED_TYPES_CHUNK = "trusted-types";
+
+export function selectOpenBotManualChunk(
+  id: string,
+  meta?: {
+    getModuleInfo: (
+      moduleId: string,
+    ) => { importers: readonly string[] } | null;
+  },
+): string | undefined {
+  if (isTrustedTypesModule(id) || isViteHelper(id)) return TRUSTED_TYPES_CHUNK;
+  if (meta?.getModuleInfo(id)?.importers.some(isTrustedTypesModule))
+    return TRUSTED_TYPES_CHUNK;
   const routePath = routeComponentSplitPath(id);
   if (!routePath) {
     return undefined;
@@ -215,14 +360,148 @@ export function selectOpenBotManualChunk(id: string): string | undefined {
   return undefined;
 }
 
-export const routeBuildRollupOutputOptions = {
-  onlyExplicitManualChunks: true,
-  manualChunks: selectOpenBotManualChunk,
+/** The module graph as the bundler shows it while it splits the build into chunks. */
+type ModuleGraph = {
+  getModuleInfo: (moduleId: string) => {
+    importedIds: readonly string[];
+  } | null;
+};
+
+/** Every module `page` imports, statically: what the page loads as it starts. */
+function startOf(graph: ModuleGraph, page: string): Set<string> {
+  const seen = new Set<string>();
+  const stack = [normalizePath(page)];
+  while (stack.length > 0) {
+    const id = stack.pop() as string;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...(graph.getModuleInfo(id)?.importedIds ?? []));
+  }
+  return seen;
+}
+
+/** Each page's start, worked out once for each split: the graph's objects are new for each one. */
+const starts = new WeakMap<object, { app: Set<string>; print: Set<string> }>();
+
+/**
+ * A module the app page loads as it starts goes in the app's start chunk, or in the one it shares
+ * with the print page when that page loads it as it starts too.
+ */
+export function startChunk(id: string, graph: ModuleGraph): string | null {
+  const appPage = graph.getModuleInfo(normalizePath(buildPages.main));
+  if (!appPage) return null;
+  let pages = starts.get(appPage);
+  if (!pages) {
+    pages = {
+      app: startOf(graph, buildPages.main),
+      print: startOf(graph, buildPages["artifact-print"]),
+    };
+    starts.set(appPage, pages);
+  }
+  if (!pages.app.has(id)) return null;
+  return pages.print.has(id) ? "shared" : "app";
+}
+
+/*
+ * THE APP PAGE STARTS WITH A FEW SCRIPTS, AS IT DID UNDER ROLLUP. Only the modules named above go in a
+ * named chunk, and what they import is not pulled in after them (`includeDependenciesRecursively:
+ * false`, what Rollup called `onlyExplicitManualChunks`): pulled in, the admin chunk took 6 MB of
+ * shared libraries into the start.
+ *
+ * Once any group is named Rolldown no longer folds what a page starts with into a few chunks, and the
+ * app page started with 210 scripts rather than Rollup's 8. So a second group puts the start back in
+ * one chunk, and one more for what the print page also starts with. Neither can make a cycle: a page's
+ * start imports only its own start, and what the print page starts with imports only that.
+ *
+ * What a route loads later is left to Rolldown, which splits it more finely than Rollup did: the chat
+ * page then loads about 170 small scripts where it loaded 21. Grouping those the same way made chunks
+ * that import each other, and a page then ran code before what it needs (an Admin page failed to
+ * draw). app/tests/trusted-types-build.test.ts and app/tests/older-safari-build.test.ts hold the built
+ * app to all of this.
+ */
+export const routeBuildOutputOptions = {
+  codeSplitting: {
+    includeDependenciesRecursively: false,
+    groups: [
+      {
+        debugName: "named chunks",
+        name: selectOpenBotManualChunk,
+        priority: 2,
+      },
+      {
+        debugName: "start of each page",
+        name: startChunk,
+        tags: ["$initial" as const],
+        priority: 1,
+      },
+    ],
+  },
+};
+
+/*
+ * A PACKAGE LOADED WHOLE, LATER, GETS A COPY OF ITS OWN. CopilotKit's generative UI loads all of
+ * lucide-react with `import("lucide-react")`, to draw any icon by name, while its own components
+ * import a few icons by name. Rolldown puts a module and everything it re-exports in the same place,
+ * so the whole icon set (440 KB) joined the start of the app page, where Rollup left it for the moment
+ * an icon was asked for. That `import()` now loads a copy of the package of its own, and the start
+ * keeps only the icons it uses.
+ *
+ * Recharts is the same: CopilotKit's chart and the app's A2UI chart load it whole when a chart is
+ * drawn, and the usage report imports a few charts by name, so every chart Recharts has (Sankey,
+ * Treemap, Funnel...) joined what the chat page loads. Recharts keeps state in React contexts, so a
+ * copy works only where everything one chart is built from comes from the same copy: both whole loads
+ * build their chart from the module they loaded, and nothing passes a part of one copy into the other.
+ * Before adding a package here, check that of each of its `import()`s.
+ */
+const PACKAGES_LOADED_WHOLE = ["lucide-react", "recharts"];
+const OWN_COPY = "?loaded-whole";
+
+export function ownCopyForWholeLoads(packages: readonly string[]): Plugin {
+  return {
+    name: "openbot-own-copy-for-whole-loads",
+    apply: "build",
+    enforce: "pre",
+    async resolveId(source, importer, options) {
+      const fromCopy = importer?.endsWith(OWN_COPY) ?? false;
+      const loadedWhole =
+        (options as { kind?: string }).kind === "dynamic-import" &&
+        packages.includes(source);
+      if (!fromCopy && !loadedWhole) return null;
+      const resolved = await this.resolve(
+        source,
+        importer?.slice(0, fromCopy ? -OWN_COPY.length : undefined),
+        { ...options, skipSelf: true },
+      );
+      if (
+        !resolved ||
+        resolved.external ||
+        resolved.id.includes("?") ||
+        !packages.some((name) =>
+          normalizedModuleId(resolved.id).includes(`/node_modules/${name}/`),
+        )
+      )
+        return resolved;
+      return { ...resolved, id: `${resolved.id}${OWN_COPY}` };
+    },
+  };
+}
+
+/*
+ * The pages the build writes. `index.html` is the app. `artifact-print.html` is the page the export
+ * worker draws one artifact with, for a PDF, PNG or SVG (src/artifact-print/contract.ts): it loads
+ * from the built files alone and makes no request. It imports no route, so the route chunks chosen
+ * above stay as they were; modules both pages use (the gallery, the Markdown renderer) go in chunks
+ * the bundler shares between them.
+ */
+export const buildPages = {
+  main: path.resolve(import.meta.dirname, "index.html"),
+  "artifact-print": path.resolve(import.meta.dirname, "artifact-print.html"),
 };
 
 export default defineConfig({
   plugins: [
-    thisMachineOnly(loadEnv("", path.resolve(__dirname, ".."), "")),
+    thisMachineOnly(loadEnv("", path.resolve(import.meta.dirname, ".."), "")),
+    clientClosesIdleConnections(),
     announceServerPort(apiPort.port),
     tanstackRouter({
       autoCodeSplitting: true,
@@ -230,27 +509,38 @@ export default defineConfig({
     }),
     react(),
     tailwindcss(),
+    sharedZodSettings(),
+    lookbehindFreeMarkdown(),
+    ownCopyForWholeLoads(PACKAGES_LOADED_WHOLE),
   ],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
+    /*
+     * ONE AG-UI IN THE PAGE. Since 1.0.3 @ag-ui/client takes zod as a peer, and @copilotkit/core
+     * depends on zod 3 where the app is on zod 4, so the install holds a copy of AG-UI for each and
+     * the page would carry both, one for CopilotKit's core and one for the rest of react-core. Every
+     * import of AG-UI is the app's own (`@ag-ui/client` in package.json, the version react-core
+     * ships), as tsconfig.json types it.
+     */
+    dedupe: ["@ag-ui/client", "@ag-ui/core"],
   },
-  /*
-   * The release this build is made for, which an error report from the app carries
-   * (lib/error-reporting.tsx). An image built for a release sets OPENBOT_BUILD_VERSION; any other
-   * build leaves it empty, and the report then says no version.
-   */
-  define: {
-    __OPENBOT_APP_VERSION__: JSON.stringify(
-      process.env.OPENBOT_BUILD_VERSION ?? "",
-    ),
-  },
+  // No release version is built in: one build serves as any release, and the page reads the
+  // release from the server that serves it (appVersion in lib/error-details.ts).
   server: serving,
   preview: serving,
   build: {
-    rollupOptions: {
-      output: routeBuildRollupOutputOptions,
+    /*
+     * The oldest browsers OpenBot works in: Safari 16.0 (and OpenBot Desktop's window, which draws
+     * with the Mac's own Safari), Chrome and Edge 107, Firefox 104. Vite's own default, written out
+     * so the promise is ours: code
+     * that needs a newer browser fails app/tests/older-safari-build.test.ts rather than a person.
+     */
+    target: ["chrome107", "edge107", "firefox104", "safari16"],
+    rolldownOptions: {
+      input: buildPages,
+      output: routeBuildOutputOptions,
     },
   },
 });

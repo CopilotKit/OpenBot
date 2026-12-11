@@ -1,5 +1,11 @@
 import type * as React from "react";
+import { useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "../ui/collapsible";
 import {
   Empty,
   EmptyContent,
@@ -20,8 +26,16 @@ import {
  * at the pane's left edge, lined up with the table's first column rather than centred above a table
  * that is not, and the children fill what is left, so the table can be the one thing that scrolls.
  * It is not a licence for anything else to be wide. It is no column, so `PageShell` draws it itself.
+ *
+ * `wide` is `max-w-4xl`, 896px, for a gallery of cards that a person picks out by how they look
+ * (Artifacts). In the prose column such a gallery holds two cards a row with empty space beside
+ * them; this column holds three on a desktop window. It is for a grid of cards, not for rows or
+ * forms, which keep `prose`. `PageShell` widens the column with its class (`WIDE_COLUMN`).
  */
-export type ShellWidth = "prose" | "full";
+export type ShellWidth = "prose" | "wide" | "full";
+
+/** The `wide` column's measure, over the column's own `max-w-3xl`. */
+export const WIDE_COLUMN = "max-w-4xl";
 
 /**
  * The scroller and the centred `prose` column every configuration screen sits in, without the bar. The
@@ -32,11 +46,26 @@ export function PageColumn({
   bar,
   children,
   className,
+  page,
 }: {
   bar: boolean;
   children: React.ReactNode;
   className?: string;
+  /**
+   * Which page this is, by its address. Another one opens at its top, as a browser opens a new
+   * page: two Bots, two teams or two routines are one route with other params, so React keeps this
+   * scroller between them, and once the next page is drawn at once from what is already known (a
+   * duplicated Bot, a page preloaded on hover) it kept the last page's place, half way down a page
+   * the person had never seen. A change of search alone (a sheet opening over the page) keeps it.
+   */
+  page?: string;
 }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (page === undefined) return;
+    const element = scroller.current;
+    if (element && element.scrollTop !== 0) element.scrollTop = 0;
+  }, [page]);
   return (
     <>
       {/*
@@ -51,7 +80,7 @@ export function PageColumn({
        * Separate from the centred column below so the scrollbar rides the pane's edge instead of
        * appearing inside the measure with content either side of it.
        */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto" ref={scroller}>
         <div
           className={cn(
             /*
@@ -78,31 +107,85 @@ export function PageColumn({
   );
 }
 
+/**
+ * One short sentence under a title, and the longer explanation behind "Learn more".
+ *
+ * A page or a section says what it is for in one sentence. Anything longer (how the rules combine,
+ * what happens in each case) is there for the person who asks for it, so it opens below the sentence
+ * on demand rather than standing between the title and the rows every time. While closed it is
+ * hidden until found: find-in-page still reaches it and opens it.
+ */
+export function PageIntro({
+  children,
+  className,
+  learnMore,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  /** The longer explanation. Shown under the sentence after "Learn more" is pressed. */
+  learnMore?: React.ReactNode;
+}) {
+  const text = "text-pretty text-muted-foreground text-sm leading-relaxed";
+  if (!learnMore) return <p className={cn(text, className)}>{children}</p>;
+  return (
+    <Collapsible className={className}>
+      <p className={text}>
+        {children}{" "}
+        <CollapsibleTrigger className="cursor-pointer whitespace-nowrap rounded-md text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50">
+          Learn more
+        </CollapsibleTrigger>
+      </p>
+      <CollapsibleContent className={cn(text, "mt-2")} hiddenUntilFound>
+        {learnMore}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 /** The page's title, its one primary action and its description. */
 export function PageHeader({
   action,
   description,
+  learnMore,
+  media,
   title,
 }: {
   action?: React.ReactNode;
   description?: React.ReactNode;
+  learnMore?: React.ReactNode;
+  /** A mark before the title, such as an app's logo tile. */
+  media?: React.ReactNode;
   title: string;
 }) {
+  /*
+   * A title is often a name somebody chose (a Bot's, a team's, an app's). It wraps, and a name with
+   * nowhere to break (one 80-character word) breaks where it reaches the edge, never past it.
+   */
+  const heading = (
+    <h1
+      className="min-w-0 text-balance font-semibold text-2xl tracking-tight [overflow-wrap:anywhere]"
+      data-slot="page-title"
+    >
+      {title}
+    </h1>
+  );
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
       <div className="flex flex-row items-center justify-between gap-4">
-        <h1
-          className="font-semibold text-2xl tracking-tight"
-          data-slot="page-title"
-        >
-          {title}
-        </h1>
-        {action}
+        {/* A title with no spaces in it, a site's address on Sign in to…, wraps where it must
+            instead of pushing the page sideways on a phone. */}
+        {media ? (
+          <div className="flex min-w-0 items-center gap-3">
+            {media}
+            {heading}
+          </div>
+        ) : (
+          heading
+        )}
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
       {description ? (
-        <p className="text-pretty text-muted-foreground text-sm leading-relaxed">
-          {description}
-        </p>
+        <PageIntro learnMore={learnMore}>{description}</PageIntro>
       ) : null}
     </header>
   );
@@ -114,39 +197,65 @@ export function PageHeader({
  * The gap above a section is deliberately large. These pages are lists of unrelated decisions, and
  * the space is what stops the eye running two of them together — it is doing the work a divider
  * would otherwise do, without drawing a line.
+ *
+ * The title is a small label above the group, as Claude and Grok draw theirs: the rows are what a
+ * person reads, and a bold heading over every group made each page a stack of titles. It keeps the
+ * text color, so it reads as a title over the grey description. A count of what the section lists
+ * goes in `count`, after the title. The description is one sentence. A longer explanation goes in
+ * `learnMore`.
  */
 export function PageSection({
   action,
   children,
   className,
+  count,
   description,
   id,
+  learnMore,
   title,
 }: {
   action?: React.ReactNode;
   children?: React.ReactNode;
   className?: string;
+  /** How many things the section lists, drawn after the title ("Skills 22"). The one way to show a count. */
+  count?: number;
+  /** One sentence. */
   description?: React.ReactNode;
   /** For an address that opens the page at this section, as its hash. */
   id?: string;
+  /** The longer explanation, behind "Learn more" after the description. */
+  learnMore?: React.ReactNode;
   title?: string;
 }) {
   return (
     <section className={cn("mt-12", className)} id={id}>
       {title ? (
-        <div className="flex min-h-8 flex-row items-center justify-between gap-4">
-          {/*
-           * Close to body size and lighter than the page title, so the sections read as parts of
-           * the page rather than as a second row of titles competing with it.
-           */}
-          <h2 className="font-semibold text-base">{title}</h2>
+        <div
+          className={cn(
+            "flex flex-row items-center justify-between gap-4",
+            // Tall enough for the action's button; a label on its own sits close to its rows.
+            action ? "min-h-8" : null,
+          )}
+        >
+          <h2
+            className="text-balance font-medium text-foreground text-sm"
+            data-slot="page-section-title"
+          >
+            {title}
+            {count === undefined ? null : (
+              <span
+                className="ml-2 font-normal text-muted-foreground tabular-nums"
+                data-slot="page-section-count"
+              >
+                {count}
+              </span>
+            )}
+          </h2>
           {action}
         </div>
       ) : null}
       {description ? (
-        <p className="mt-1 text-pretty text-muted-foreground text-sm leading-relaxed">
-          {description}
-        </p>
+        <PageIntro learnMore={learnMore}>{description}</PageIntro>
       ) : null}
       {children}
     </section>
@@ -154,11 +263,40 @@ export function PageSection({
 }
 
 /**
- * The card that rows live in.
+ * ROWS THAT SAY ALL THEY HOLD, for a screen whose rows are settings: each row's title and
+ * description wrap, however narrow the window, instead of stopping at a line or two with "…", and a
+ * row with a description keeps its switch, picker or chevron at the top, beside the title. Put it on
+ * the screen's frame (`PageShell`'s `className`), so every row on the screen keeps it, whichever file
+ * draws the row.
  *
- * Rows are `<Item size="sm">` with a `<Separator />` between them; this is only the border around
- * them. Rendering nothing when there is nothing is deliberate — an empty bordered box reads as a
- * thing that failed to load, where absence reads as nothing to see yet.
+ * FOUND AT 390PX (Proactivity 2): the Chief of Staff's settings cut "Which Bot is your Chief of
+ * Staff" and "Proactivity from all your Bots" mid-sentence, and the titles of what it closed. A
+ * description is the row's meaning; on a settings screen it is never cut.
+ */
+export const WHOLE_ROWS = cn(
+  "[&_[data-slot=item-description]]:line-clamp-none",
+  "[&_[data-slot=item-title]]:[-webkit-line-clamp:unset] [&_[data-slot=item-title]]:overflow-visible",
+  "[&_[data-slot=item-title]_.truncate]:whitespace-normal [&_[data-slot=item-title]_.truncate]:overflow-visible",
+  "[&_[data-slot=item]:has([data-slot=item-description])]:items-start",
+);
+
+/**
+ * The page's one card, for a list of rows (`PageRows`) and a form (`PageCard`): a hairline border
+ * with a lit top edge, as `Card` draws one, on `card`.
+ */
+const PAGE_CARD = "rounded-lg border border-border border-t-border-lit bg-card";
+
+/**
+ * The rows of a list, in a card, split by hairline dividers.
+ *
+ * Rows are `<Item size="sm">` with a `<Separator />` between them. The card is drawn as Linear draws
+ * its settings: a hairline border with a lit top edge on `card`, each row padded 16px in and 12px
+ * up and down, and the dividers stopping 16px short of either side, where the text starts. A row that
+ * is a link fills edge to edge on hover. Rendering nothing when there is nothing is deliberate: an
+ * empty list reads as nothing to see yet.
+ *
+ * A row gives itself a leading icon (`ItemMedia variant="icon"`) only where the icon tells rows
+ * apart: an app's mark, a file's kind. A glyph beside every row repeats what its title says.
  */
 export function PageRows({
   children,
@@ -168,24 +306,29 @@ export function PageRows({
   className?: string;
 }) {
   return (
-    /*
-     * The rows are squared off and the card clips them. `Item` carries `rounded-lg` of its own, which
-     * inside a card of divided rows painted a hover as a floating pill: a middle row has no corners,
-     * and the first and last cannot be concentric with the card while sitting a border inside it.
-     *
-     * Every row is at least 56px, whatever it holds. A title over a description is 65px; a lone
-     * line would be 48px and look stunted beside it, so it is held up to the floor. A description
-     * that wraps to a second line still grows the row rather than being clipped.
-     */
     <div
       className={cn(
-        "mt-4 overflow-hidden rounded-lg border border-border bg-card",
-        "[&_[data-slot=item]]:rounded-none [&_[data-slot=item]]:min-h-14",
-        // Dividers stop 16px short of each edge, lined up with the rows' text, as Linear draws them.
-        // Any depth: a screen may wrap each row and its divider, as Admin does to stagger them in.
+        /*
+         * The card clips its rows, so a hover fill keeps to its rounded corners, and a row's focus
+         * ring is drawn inside the row where the clip can't cut it. The dividers stop at the text at
+         * any depth: a screen may wrap each row and its divider, as Admin does to stagger them in.
+         *
+         * A title over a description comes to about 60px, a lone line is held up to 60px too so a
+         * list of short rows keeps an even rhythm, and a description that wraps grows the row.
+         * `Item` itself keeps its sizes for rows outside a list.
+         */
+        "mt-2 overflow-hidden",
+        PAGE_CARD,
+        "[&_[data-slot=item]]:rounded-none [&_[data-slot=item]]:px-4 [&_[data-slot=item]]:py-3 [&_[data-slot=item]]:min-h-15 [&_[data-slot=item]:focus-visible]:ring-inset",
+        // A row's words keep at least 128px, so on a phone the actions wrap onto a line of their own.
+        "[&_[data-slot=item-content]]:min-w-32",
         "[&_[data-slot=separator][data-orientation=horizontal]]:mx-4 [&_[data-slot=separator][data-orientation=horizontal]]:w-auto",
+        // A list right under another reads as one card, with a divider where the two meet.
+        "[&:has(+[data-slot=page-rows])]:rounded-b-none [&:has(+[data-slot=page-rows])]:border-b-0",
+        "[[data-slot=page-rows]+&]:mt-0 [[data-slot=page-rows]+&]:rounded-t-none [[data-slot=page-rows]+&]:border-t-0 [[data-slot=page-rows]+&]:before:mx-4 [[data-slot=page-rows]+&]:before:block [[data-slot=page-rows]+&]:before:h-(--hairline) [[data-slot=page-rows]+&]:before:bg-border",
         className,
       )}
+      data-slot="page-rows"
     >
       {children}
     </div>
@@ -196,8 +339,8 @@ export function PageRows({
  * The card a page-sized form sits in: the fields, then its buttons on the right.
  *
  * For a screen that exists to fill something in, reached from a list by its Add button, with
- * `PageShell`'s back button returning to it. The same border and fill as `PageRows`, so a form and
- * a list read as the same kind of surface, padded rather than divided because it holds fields.
+ * `PageShell`'s back button returning to it. A form has a card as a list does: its fields need an edge
+ * to sit in.
  */
 export function PageCard({
   children,
@@ -210,12 +353,10 @@ export function PageCard({
   footer?: React.ReactNode;
 }) {
   return (
-    <div
-      className={cn("rounded-lg border border-border bg-card p-4", className)}
-    >
+    <div className={cn(PAGE_CARD, "p-4", className)}>
       {children}
       {footer ? (
-        <div className="mt-6 flex justify-end gap-2">{footer}</div>
+        <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>
       ) : null}
     </div>
   );
@@ -224,7 +365,7 @@ export function PageCard({
 /**
  * What a section says when it has nothing to list, drawn as shadcn's empty state.
  *
- * A dashed box where the rows would be, so the section keeps its shape: the icon says what kind of
+ * The dashed outline marks the space where rows will appear. The icon says what kind of
  * thing would be here, the title says that there is none, the description says how one arrives, and
  * `action` is the button that adds the first one when the page has one to offer.
  *
@@ -244,10 +385,10 @@ export function PageEmpty({
 }) {
   return (
     // `isolate` gives the pattern its own stacking context, so it sits behind the text, not on it.
-    <Empty className="relative isolate mt-4 overflow-hidden rounded-lg border border-border">
+    <Empty className="relative isolate mt-2 overflow-hidden rounded-lg border border-border">
       {/* The pattern is decoration: see `.empty-pattern` in styles.css and its tokens in theme.css. */}
       <div aria-hidden className="empty-pattern" />
-      <EmptyHeader>
+      <EmptyHeader className={title || Icon ? undefined : "max-w-prose"}>
         {Icon ? (
           <EmptyMedia variant="icon">
             <Icon />

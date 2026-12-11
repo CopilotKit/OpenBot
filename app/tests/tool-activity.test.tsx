@@ -9,15 +9,21 @@ import {
   dropRepeatedAppCards,
   groupToolSteps,
   type StepDetails,
+  StepOutput,
   stepDetails,
   summarise,
   ToolActivity,
   type ToolGroup,
   useDrawnTool,
 } from "../src/components/channels/tool-activity";
+import { forgetOpenedLines } from "../src/components/channels/tool-line";
 
 beforeAll(() => GlobalRegistrator.register());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
+});
 afterAll(() => GlobalRegistrator.unregister());
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
@@ -69,7 +75,7 @@ test("adjacent connector calls fold into one row named after the first", () => {
   });
 });
 
-test("a subtask folds into the same line as the searches beside it, even though the app draws it", () => {
+test("a subtask reads as one of the turn's steps beside the searches, even though the app draws it", () => {
   const subtask = call(
     "subtask",
     "run_subagent",
@@ -84,8 +90,6 @@ test("a subtask folds into the same line as the searches beside it, even though 
     fetch(["https://a.example/1"]),
     text("answer"),
   ];
-  const grouped = groupToolSteps(items, () => true);
-  expect(grouped.map((item) => item.kind)).toEqual(["tools", "text"]);
   const steps = items.slice(0, 3).map((item) => stepDetails(item as ToolItem));
   expect(steps[0]).toMatchObject({
     kind: "subtask",
@@ -195,6 +199,29 @@ test("a tool step is named in words and counted as tools", () => {
       ].map(stepDetails),
     ),
   ).toBe("Searched the web and used 2 tools");
+});
+
+/*
+ * FOUND ON A CHIEF OF STAFF'S FIRST LOOK: its progress row read "Used 2 apps and used 1 tool". Two
+ * phrases in a row with the same verb say it once.
+ */
+test("apps and tools used together say 'used' once", () => {
+  const step = (kind: string, connector?: string) =>
+    ({ kind, label: kind, ...(connector ? { connector } : {}) }) as never;
+  expect(
+    summarise([
+      step("connector", "Gmail"),
+      step("connector", "Slack"),
+      step("tool"),
+    ]),
+  ).toBe("Used 2 apps and 1 tool");
+  expect(summarise([step("connector", "Gmail"), step("tool")])).toBe(
+    "Used Gmail and 1 tool",
+  );
+  // A different verb between them keeps each its own.
+  expect(
+    summarise([step("connector", "Gmail"), step("subtask"), step("tool")]),
+  ).toBe("Used Gmail, ran a subtask and used 1 tool");
 });
 
 test("the tools CopilotKit has a renderer for are the ones the app draws", () => {
@@ -316,7 +343,7 @@ test("the summary says what was done, never which provider searched", () => {
         call("n", "mcp__notion__search", {}, '"x"'),
       ].map(stepDetails),
     ),
-  ).toBe("Used 2 connectors");
+  ).toBe("Used 2 apps");
   expect(
     summarise(
       [call("d", "mcp__google-drive__search_files", {}, '"x"')].map(
@@ -358,6 +385,8 @@ test("a refusal and a failure each count as an issue on the folded line", () => 
     </QueryClientProvider>,
   );
   expect(view.getByText("2 issues")).toBeDefined();
+  // Opened, each step says what became of it.
+  fireEvent.click(view.getByText("2 issues"));
   expect(view.getByText("Blocked")).toBeDefined();
   expect(view.getByText("Didn't work")).toBeDefined();
 });
@@ -413,6 +442,8 @@ test("the computer asking the Bot to look again after a handback never reaches t
       <ToolActivity group={grouped[0] as ToolGroup} active={false} />
     </QueryClientProvider>,
   );
+  // Read with the line opened, where its steps are.
+  fireEvent.click(view.container.querySelector("summary") as HTMLElement);
   expect(view.queryByText(/fresh browser snapshot/)).toBeNull();
   expect(view.queryByText("Didn't work")).toBeNull();
   expect(view.queryByText(/issue/)).toBeNull();
@@ -449,6 +480,8 @@ test("while running, the line names the step in progress; opened, a step shows i
     </QueryClientProvider>,
   );
   expect(view.getByText("Read web pages…")).toBeDefined();
+  // The line, then the step in it.
+  fireEvent.click(view.getByText("Read web pages…"));
   fireEvent.click(view.getAllByText("Search the web")[0] as HTMLElement);
   expect(view.getByText("query")).toBeDefined();
   expect(view.getAllByText("top 5 GDP 2025").length).toBeGreaterThan(0);
@@ -545,4 +578,42 @@ test("the same app's card for two different Bots in one conversation is two card
     "scout",
     "writer",
   ]);
+});
+
+test("Show all follows output that grows after the first render", () => {
+  const prototypes = [Element.prototype, HTMLElement.prototype];
+  const saved = prototypes.map((prototype) => ({
+    prototype,
+    scroll: Object.getOwnPropertyDescriptor(prototype, "scrollHeight"),
+    client: Object.getOwnPropertyDescriptor(prototype, "clientHeight"),
+  }));
+  let tall = false;
+  for (const prototype of prototypes) {
+    Object.defineProperty(prototype, "scrollHeight", {
+      configurable: true,
+      get: () => (tall ? 400 : 100),
+    });
+    Object.defineProperty(prototype, "clientHeight", {
+      configurable: true,
+      get: () => 160,
+    });
+  }
+  try {
+    const view = render(<StepOutput output="short" verbatim />);
+    expect(view.queryByRole("button", { name: "Show all" })).toBeNull();
+    tall = true;
+    view.rerender(
+      <StepOutput output="an answer that grew much longer" verbatim />,
+    );
+    expect(view.getByRole("button", { name: "Show all" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Show all" })!);
+    expect(view.getByRole("button", { name: "Show less" })).toBeTruthy();
+  } finally {
+    for (const { prototype, scroll, client } of saved) {
+      if (scroll) Object.defineProperty(prototype, "scrollHeight", scroll);
+      else delete (prototype as { scrollHeight?: number }).scrollHeight;
+      if (client) Object.defineProperty(prototype, "clientHeight", client);
+      else delete (prototype as { clientHeight?: number }).clientHeight;
+    }
+  }
 });

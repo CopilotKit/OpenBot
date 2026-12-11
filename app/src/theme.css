@@ -1,4 +1,11 @@
-@custom-variant dark (&:is(.dark *));
+/*
+ * Dark under the app's `.dark`, and inside anything marked `data-color-scheme="dark"`; never inside
+ * something marked `data-color-scheme="light"`. A themed artifact whose own surface is light (a
+ * cream deck) is drawn light in the dark app, its code and controls included, and the other way
+ * round (components/artifacts/kinds/theme.tsx). One line: the artifacts kit copies it as one.
+ */
+/* biome-ignore format: the artifacts kit reads this rule as one line */
+@custom-variant dark (&:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *));
 
 :root {
   color-scheme: light;
@@ -7,43 +14,48 @@
    * light and dark value and what it means live. Change a color there, never here.
    */
   /* tokens/src/scheme.ts, light: all (bun run tokens:generate) */
-  --background: oklch(0.983 0.003 247.9);
-  --foreground: oklch(0.108 0.042 264.7);
+  --background: oklch(0.986 0 0);
+  --foreground: oklch(0.179 0.0108 272);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.108 0.042 264.7);
+  --card-foreground: oklch(0.179 0.0108 272);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.108 0.042 264.7);
-  --primary: oklch(0.108 0.042 264.7);
+  --popover-foreground: oklch(0.179 0.0108 272);
+  --primary: oklch(0.179 0.0108 272);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.956 0.009 250.2);
-  --secondary-foreground: oklch(0.108 0.042 264.7);
-  --muted: oklch(0.956 0.009 250.2);
-  --muted-foreground: oklch(0.506 0.045 257.4);
-  --accent: oklch(0.956 0.009 250.2);
-  --accent-foreground: oklch(0.108 0.042 264.7);
-  --destructive: oklch(0.504 0.178 22.9);
-  --success: oklch(0.514 0.1 167.2);
-  --warning: oklch(0.555 0.163 49);
-  --border: oklch(0.108 0.042 264.7 / 20%);
-  --input: oklch(0.108 0.042 264.7 / 20%);
-  --ring: oklch(0.644 0.167 276.1);
-  --chart-1: oklch(0.869 0.022 252.894);
-  --chart-2: oklch(0.554 0.046 257.417);
-  --chart-3: oklch(0.446 0.043 257.281);
-  --chart-4: oklch(0.372 0.044 257.287);
-  --chart-5: oklch(0.279 0.041 260.031);
-  --empty-pattern-color: oklch(0.746 0.117 279.9);
-  --sidebar: oklch(0.948 0.01 251.8);
-  --sidebar-foreground: oklch(0.108 0.042 264.7);
-  --sidebar-primary: oklch(0.108 0.042 264.7);
+  --secondary: oklch(0.963 0.006 272);
+  --secondary-foreground: oklch(0.179 0.0108 272);
+  --muted: oklch(0.937 0.0054 272);
+  --muted-foreground: oklch(0.46 0.0078 272);
+  --accent: oklch(0.963 0.006 272);
+  --accent-foreground: oklch(0.179 0.0108 272);
+  --destructive: oklch(0.46 0.173 22.6);
+  --success: oklch(0.451 0.0903 168.6);
+  --warning: oklch(0.477 0.143 44);
+  --in-progress: oklch(0.448 0.189 261.7);
+  --border: oklch(0.179 0.0108 272 / 10%);
+  --input: oklch(0.179 0.0108 272 / 10%);
+  --border-lit: oklch(0.179 0.0108 272 / 6%);
+  --ring: oklch(0.567 0.1585 275.2);
+  --chart-1: oklch(0.46 0.2 264);
+  --chart-2: oklch(0.66 0.146 66);
+  --chart-3: oklch(0.62 0.122 170);
+  --chart-4: oklch(0.5 0.2 18);
+  --chart-5: oklch(0.6 0.2 286);
+  --empty-pattern-color: oklch(0.746 0.1268 275.2);
+  --sidebar: oklch(0.911 0.006 272);
+  --sidebar-foreground: oklch(0.179 0.0108 272);
+  --sidebar-primary: oklch(0.179 0.0108 272);
   --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.832 0.085 281.4 / 30%);
-  --sidebar-accent-foreground: oklch(0.108 0.042 264.7);
-  --sidebar-border: oklch(0.108 0.042 264.7 / 20%);
-  --sidebar-ring: oklch(0.644 0.167 276.1);
+  --sidebar-accent: oklch(0.767 0.0951 275.2 / 30%);
+  --sidebar-accent-foreground: oklch(0.179 0.0108 272);
+  --sidebar-border: oklch(0.179 0.0108 272 / 10%);
+  --sidebar-ring: oklch(0.567 0.1585 275.2);
   /* end of tokens/src/scheme.ts */
-  /* Every corner comes from this (docs/app-guidelines.md, "The look"): 8px cards, 6.4px controls. */
-  --radius: 0.5rem;
+  /*
+   * Every corner comes from this (docs/app-guidelines.md, "The look"), the design's radius base:
+   * 12px cards, 9.6px controls, 16.8px menus and dialogs.
+   */
+  --radius: 0.75rem;
   /*
    * The pattern behind empty states, in three parts so a customer can change each without touching
    * a component: the tile (an SVG used as a mask, so only its shapes' opacity matters), its colour
@@ -57,40 +69,42 @@
 .dark {
   color-scheme: dark;
   /* tokens/src/scheme.ts, dark: all (bun run tokens:generate) */
-  --background: oklch(0.182 0.017 252);
-  --foreground: oklch(0.956 0.004 252);
-  --card: oklch(0.212 0.017 252);
-  --card-foreground: oklch(0.956 0.004 252);
-  --popover: oklch(0.212 0.017 252);
-  --popover-foreground: oklch(0.956 0.004 252);
-  --primary: oklch(0.956 0.004 252);
-  --primary-foreground: oklch(0.108 0.017 252);
-  --secondary: oklch(0.253 0.017 252);
-  --secondary-foreground: oklch(0.956 0.004 252);
-  --muted: oklch(0.253 0.017 252);
-  --muted-foreground: oklch(0.69 0.016 252);
-  --accent: oklch(0.28 0.016 252);
-  --accent-foreground: oklch(0.956 0.004 252);
-  --destructive: oklch(0.792 0.121 16.4);
-  --success: oklch(0.832 0.13 170.1);
-  --warning: oklch(0.828 0.189 84.4);
-  --border: oklch(0.956 0.004 252 / 16%);
-  --input: oklch(0.956 0.004 252 / 16%);
-  --ring: oklch(0.713 0.151 277.7);
-  --chart-1: oklch(0.869 0.022 252.894);
-  --chart-2: oklch(0.554 0.046 257.417);
-  --chart-3: oklch(0.446 0.043 257.281);
-  --chart-4: oklch(0.372 0.044 257.287);
-  --chart-5: oklch(0.279 0.041 260.031);
-  --empty-pattern-color: oklch(0.832 0.085 281.4);
-  --sidebar: oklch(0.156 0.017 252);
-  --sidebar-foreground: oklch(0.956 0.004 252);
-  --sidebar-primary: oklch(0.956 0.004 252);
-  --sidebar-primary-foreground: oklch(0.108 0.017 252);
-  --sidebar-accent: oklch(0.832 0.085 281.4 / 12%);
-  --sidebar-accent-foreground: oklch(0.956 0.004 252);
-  --sidebar-border: oklch(0.956 0.004 252 / 16%);
-  --sidebar-ring: oklch(0.713 0.151 277.7);
+  --background: oklch(0.172 0.0032 286);
+  --foreground: oklch(0.962 0.002 286);
+  --card: oklch(0.203 0.0031 286);
+  --card-foreground: oklch(0.962 0.002 286);
+  --popover: oklch(0.203 0.0031 286);
+  --popover-foreground: oklch(0.962 0.002 286);
+  --primary: oklch(0.962 0.002 286);
+  --primary-foreground: oklch(0.172 0.0032 286);
+  --secondary: oklch(0.246 0.0028 286);
+  --secondary-foreground: oklch(0.962 0.002 286);
+  --muted: oklch(0.323 0.0026 286);
+  --muted-foreground: oklch(0.719 0.0022 286);
+  --accent: oklch(0.323 0.0026 286);
+  --accent-foreground: oklch(0.962 0.002 286);
+  --destructive: oklch(0.77 0.135 22);
+  --success: oklch(0.782 0.1307 173);
+  --warning: oklch(0.783 0.156 60.7);
+  --in-progress: oklch(0.821 0.089 262.1);
+  --border: oklch(0.962 0.002 286 / 12%);
+  --input: oklch(0.962 0.002 286 / 12%);
+  --border-lit: oklch(0.962 0.002 286 / 20%);
+  --ring: oklch(0.61 0.1585 275.2);
+  --chart-1: oklch(0.58 0.2 264);
+  --chart-2: oklch(0.76 0.168 66);
+  --chart-3: oklch(0.86 0.17 170);
+  --chart-4: oklch(0.6 0.2 18);
+  --chart-5: oklch(0.76 0.128 286);
+  --empty-pattern-color: oklch(0.832 0.0951 275.2);
+  --sidebar: oklch(0.14 0.002 286);
+  --sidebar-foreground: oklch(0.962 0.002 286);
+  --sidebar-primary: oklch(0.962 0.002 286);
+  --sidebar-primary-foreground: oklch(0.172 0.0032 286);
+  --sidebar-accent: oklch(0.832 0.0951 275.2 / 14%);
+  --sidebar-accent-foreground: oklch(0.962 0.002 286);
+  --sidebar-border: oklch(0.962 0.002 286 / 12%);
+  --sidebar-ring: oklch(0.61 0.1585 275.2);
   /* end of tokens/src/scheme.ts */
   --empty-pattern-opacity: 0.15;
 }
@@ -106,8 +120,12 @@ body {
   min-height: 100vh;
   background: var(--background);
   color: var(--foreground);
-  /* "Inter Variable" is the face @fontsource-variable/inter loads; plain Inter matches only one installed locally. */
-  font-family: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+  /*
+   * "Inter Variable" is the face @fontsource-variable/inter loads. It covers Latin, Cyrillic, Greek
+   * and Vietnamese, each subset fetched only when a page uses its letters; every other script falls
+   * through to the system's face, letter by letter.
+   */
+  font-family: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
 /*
@@ -128,24 +146,31 @@ body {
  * Text is sized on a 15px base while everything else is on Tailwind's 16px rem.
  *
  * The root stays at the browser's 16px so spacing, sizes and radii land on Tailwind's 4px grid
- * (`p-4` is 16px, `h-8` is 32px). Only type keeps the scale it had under the old 15px root: each
- * size below is Tailwind's default multiplied by 15/16, so `text-sm` is still 13.125px. Line
- * heights are Tailwind's own unitless ratios and scale with them. `body` reads `--text-base`, so
+ * (`p-4` is 16px, `h-8` is 32px). Only type is smaller: each step below is Tailwind's default times
+ * 15/16, so `text-sm` is 13.125px, `text-xs` 11.25px and `text-2xl` 22.5px. Inter's tall lowercase
+ * reads a size larger than most faces, and on Tailwind's own steps the app felt a size too big.
+ * Line heights are Tailwind's unitless ratios and scale with them. `body` reads `--text-base`, so
  * unclassed text is 15px too.
+ *
+ * `--text-conversation` is ours: the size a conversation's messages are set in. `--text-composer-touch`
+ * is the message box's on a touch screen.
  */
 @theme inline {
   --text-xs: 0.703125rem; /* 11.25px */
   --text-sm: 0.8203125rem; /* 13.125px */
   --text-base: 0.9375rem; /* 15px */
-  --text-conversation: 1rem;
-  --text-conversation--line-height: 1.5;
   --text-lg: 1.0546875rem; /* 16.875px */
   --text-xl: 1.171875rem; /* 18.75px */
   --text-2xl: 1.40625rem; /* 22.5px */
   --text-3xl: 1.7578125rem; /* 28.125px */
   --text-4xl: 2.109375rem; /* 33.75px */
+  --text-conversation: 0.9375rem; /* 15px */
+  --text-conversation--line-height: 1.5;
+  /* The message box on a touch screen: iPhone Safari zooms the page into a field under 16px. */
+  --text-composer-touch: 1rem; /* 16px */
+  --text-composer-touch--line-height: 1.5;
   --font-heading: var(--font-sans);
-  --font-sans: "Inter Variable", sans-serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -162,9 +187,11 @@ body {
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
+  --color-border-lit: var(--border-lit);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-in-progress: var(--in-progress);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -188,6 +215,28 @@ body {
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/*
+ * A line is one pixel of the screen, not one CSS pixel. On a sharp screen (two device pixels to the
+ * CSS pixel, every Mac and phone) a 1px border is drawn two device pixels thick and reads as a
+ * stroke; Linear's lines are half that, and that is most of why they look fine. `--hairline` is 1px,
+ * and half a pixel from 2x up. Tailwind's `border`, `border-t`, `divide-y` and the rest take it as
+ * their width, and the drawn lines (`Separator`, a menu's separator) are `h-(--hairline)`.
+ *
+ * A checkbox's and a radio's edge is the control itself, at 3:1, so they ask for `border-1` and keep
+ * the full pixel. A number (`border-2`) is always what it says.
+ */
+:root {
+  --hairline: 1px;
+}
+@media (min-resolution: 2x) {
+  :root {
+    --hairline: 0.5px;
+  }
+}
+@theme inline {
+  --default-border-width: var(--hairline);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -199,15 +248,6 @@ body {
     @apply font-sans;
   }
 
-  /*
-   * Tabler draws every outline icon with a `stroke-width="2"` attribute unless it is given a
-   * `stroke`, and a CSS property outranks an SVG attribute. So this lightens the default line only;
-   * an icon given its own `stroke` keeps it (docs/app-guidelines.md, "The look").
-   */
-  .tabler-icon[stroke-width="2"] {
-    stroke-width: 1.75;
-  }
-
   ::-webkit-scrollbar {
     width: 5px;
   }
@@ -216,14 +256,19 @@ body {
     background: transparent;
   }
 
+  /*
+   * The thumb is `muted-foreground`, not `border`. A line is about 1.25:1, too faint for the one
+   * mark that says a list scrolls and where you are in it. `muted-foreground` is 4.5:1 or more on
+   * every surface, in light and dark.
+   */
   ::-webkit-scrollbar-thumb {
-    background: var(--border);
+    background: var(--muted-foreground);
     border-radius: 5px;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
+    scrollbar-color: var(--muted-foreground) transparent;
   }
 }
 

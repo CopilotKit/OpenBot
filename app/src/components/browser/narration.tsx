@@ -1,16 +1,15 @@
 import type { LauncherState } from "@openbot/shared/openbot-browser";
+import { useId } from "react";
 import {
   IconInfoCircle,
   IconMicrophone,
   IconMicrophoneOff,
-} from "@tabler/icons-react";
-import { useId } from "react";
+} from "@/components/icons";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -85,9 +84,6 @@ export function NativeNarrationRow({
     const known = choice.narration !== undefined;
     return (
       <Item size="sm">
-        <ItemMedia variant="icon">
-          {on ? <IconMicrophone /> : <IconMicrophoneOff />}
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Narration</ItemTitle>
           <ItemDescription className="line-clamp-none">
@@ -109,12 +105,8 @@ export function NativeNarrationRow({
       </Item>
     );
   }
-  const hearing = voice !== "muted" && voice !== "unavailable";
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {hearing ? <IconMicrophone /> : <IconMicrophoneOff />}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>Narration</ItemTitle>
         <ItemDescription className="line-clamp-none">
@@ -305,13 +297,6 @@ export function NarrationRow({
     (narration.supported && narration.on ? NARRATION_ON : NARRATION_OFF);
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {narration.supported && narration.on ? (
-          <IconMicrophone />
-        ) : (
-          <IconMicrophoneOff />
-        )}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle id={labelId}>Narration</ItemTitle>
         <ItemDescription className="line-clamp-none" role="status">

@@ -69,3 +69,22 @@ export function takeFirstMessage(channelId: string): FirstMessage | null {
   firstMessages.delete(channelId);
   return message;
 }
+
+/**
+ * What the transcript draws: the agent's messages, or, while a conversation opened again still
+ * reads its history, what it showed the last time it was open (`lib/copilot/kept-transcripts.ts`).
+ * `fromKept` is whether that picture is up, which is not a loading transcript.
+ */
+export function shownTranscript({
+  live,
+  kept,
+  loading,
+}: {
+  live: readonly Message[];
+  kept: readonly Message[] | null;
+  loading: boolean;
+}): { messages: readonly Message[]; fromKept: boolean } {
+  return loading && kept !== null
+    ? { messages: kept, fromKept: true }
+    : { messages: live, fromKept: false };
+}

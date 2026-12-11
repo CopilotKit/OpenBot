@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The caller is not an administrator, or the app is one every Bot always has.
+ * The caller is not an administrator, and either didn't add the app or the organization's apps are locked down. Or the app is one every Bot always has.
  */
 export type AppRemovalForbiddenResponse = Problem;

@@ -1,6 +1,6 @@
 # Don't break the API. Don't break the database.
 
-OpenBot is live. People run released apps (the web app, OpenBot Desktop, the phone app, the
+OpenBot is live. People run released apps (the web app, OpenBot Desktop, OpenBot Mobile, the
 Recorder) against released servers, and they don't all upgrade on the same day. Every change has to
 keep working for them.
 
@@ -38,7 +38,8 @@ This page is the rules. The detail behind them is in [api-versioning.md](api-ver
    `enum`; the answer gets its own open copy (`PersonRoleAnswer` for `PersonRole`).
 6. **Replace beside the old, then deprecate the old.** Mark it `deprecated: true` with
    `x-deprecation-date` and `x-sunset` (both `YYYY-MM-DD`), the sunset at least 365 days out. Say
-   in its description what to use instead. List it in `CHANGELOG.md`'s Deprecated list. How:
+   in its description what to use instead. Name it in the pull request's release note, under
+   `## Changelog` in its description; the release writes it into `CHANGELOG.md`. How:
    [api/README.md, "Deprecating"](../api/README.md#deprecating).
 
    ```yaml
@@ -91,9 +92,20 @@ git show origin/main:api/asyncapi.yaml > /tmp/base-asyncapi.yaml
 bun run api:live:diff /tmp/base-asyncapi.yaml api/asyncapi.yaml
 ```
 
+A change to the spec, or to anything else the server is built from or tested against, also has to be
+served before it merges: the required `server compatibility` check fails on the pull request until
+the server serves it. Land the server half first, then this ([CONTRIBUTING.md, "Changes the server
+must serve"](../CONTRIBUTING.md#changes-the-server-must-serve)).
+
 CI's `API spec` job runs all of these, and also holds the spec to every release of the last 12
 months and to the 12-month window (`scripts/support-window.ts`). What each failure means, and the
 right fix: [api-versioning.md, "What CI enforces"](api-versioning.md#what-ci-enforces).
+
+`api:live:diff` judges every message in `api/asyncapi.yaml` as one the app reads, since it doesn't
+know which way a message goes. So a new value in an enum the app sends (a Bot's screen's mouse and
+keys) fails it, though the table above allows it in a request: list that change in
+`api/accepted-live-breaking-changes.md`, saying the app sends it. A new value of an
+`x-extensible-enum` may go anywhere in its list; taking one out fails.
 
 **Never make CI pass by listing a change in `api/accepted-breaking-changes.md` that takes something
 from a client.** A line there is only for a change no client can notice: the server already refused
@@ -133,7 +145,12 @@ Each release's `release-policy.json` says which releases and databases it upgrad
   when it takes this one, release candidates people installed included.
 
 Publishing checks `to` and `from` against the migrations themselves, and a refusal names the value
-to write. When a candidate is installed, its version joins `fromVersions` and its last migration
+to write.
+
+A pull request that changes `compatibility.database` must be up to date with `main` before it merges:
+run `bun scripts/database-guard.ts write` and commit `.github/database-guard` with it. Two such pull
+requests change that one line, so the second conflicts until it is brought up to date with `main`, and
+CI's `changes` job fails when the line doesn't match the block. When a candidate is installed, its version joins `fromVersions` and its last migration
 joins `database.from` (1.2.0 added `v1.2.0-rc.1` and `0161_ai_connection_shared_sign_in`).
 
 ### What a managed upgrade refuses
@@ -162,11 +179,14 @@ or a migration runs twice. Fix the change, never the list of releases.
 - [ ] I read this page.
 - [ ] Nothing a released app uses is removed, renamed, retyped or tightened in place.
 - [ ] New request inputs are optional; a response enum that will grow is `x-extensible-enum`.
-- [ ] Anything replaced is deprecated with an `x-sunset` at least 365 days out, and listed in the
-      changelog.
+- [ ] Anything replaced is deprecated with an `x-sunset` at least 365 days out, and named in the
+      release note under `## Changelog` in this pull request's description.
 - [ ] Nothing new in `api/accepted-breaking-changes.md` takes anything from a client.
 - [ ] `bun run api:generate` run, and sources, bundle and clients committed together.
 - [ ] Every database change is an expand, or a contract of what a release already out stopped
       using. No merged migration is edited, renumbered or deleted.
 - [ ] `release-policy.json` names the right `database.to`, `database.from` and `fromVersions`.
+- [ ] A change to `compatibility.database` is up to date with `main` and carries its
+      `.github/database-guard` line.
 - [ ] CI's `API spec` job is green on the exact head.
+- [ ] `server compatibility` is green on the exact head, with the server change paired if it needs one.

@@ -14,8 +14,17 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+from empty_turns import without_empty_turns
+from progress_reminder import with_litellm_reminders
+from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
+import gemini_signatures
+
+# A tool call handed back to Gemini 3 by a process that did not make it goes with Google's
+# placeholder for its thought signature: `ag_ui_adk` sends no signature out with a client tool's
+# call, so the thread has none to bring back. The process that made the call keeps the real one
+# in its session. See gemini_signatures.py.
+gemini_signatures.install()
 
 from ag_ui.core import (
     AssistantMessage,
@@ -31,11 +40,27 @@ from fastapi.responses import JSONResponse
 from google.adk.agents import Agent
 from google.adk.apps.app import App, EventsCompactionConfig
 from google.adk.events import Event
-from google.adk.models.lite_llm import LiteLlm
+from google.adk.models.lite_llm import LiteLlm, LiteLLMClient
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 TOKEN_HEADER = "x-openbot-agent-token"
+
+
+class RemindingLiteLLMClient(LiteLLMClient):
+    """Sends each step with only the words the model said, and reminds the model to say a line
+    after five silent tool steps in a row.
+
+    Applied to the messages each call sends, after ADK has built them from the session: a step
+    with no words goes as no words, never as LiteLLM's "[System: Empty message content sanitised
+    to satisfy protocol]" (shared/empty_turns.py), and then the reminder is placed
+    (shared/progress_reminder.py). The session, the run's events and the thread the person sees
+    never hold either.
+    """
+
+    async def acompletion(self, model, messages, tools, **kwargs):
+        sent = with_litellm_reminders(without_empty_turns(messages), model)
+        return await super().acompletion(model=model, messages=sent, tools=tools, **kwargs)
 
 
 class CompleteToolCallsLiteLlm(LiteLlm):
@@ -66,14 +91,14 @@ class CompleteToolCallsLiteLlm(LiteLlm):
 
 
 # The ids of the system messages the server writes for a remote Bot: `standingRoleMessage` and
-# `holdingsMessageFor` in server/src/copilot.ts. The server drops every incoming message whose id
+# `holdingsMessageFor` in the server. The server drops every incoming message whose id
 # starts with one of these before it adds its own, so in a run only its own carry one. These two
 # are the Bot's instructions; no other system message is.
 SERVER_INSTRUCTION_ID_PREFIXES = ("standing-role:", "granted-tools:")
 
 # The other system rows the server writes, afresh on every run, ahead of the thread: the person's
-# quoted personal-memory records (`PersonalMemoryMiddleware`, server/src/memory/tools.ts) and the
-# learned-skills catalog (server/src/learning/remote.ts). They describe this run, not a point in
+# quoted personal-memory records (`PersonalMemoryMiddleware`, the server) and the
+# learned-skills catalog (the server). They describe this run, not a point in
 # the conversation, so they go with the turn being answered.
 SERVER_RUN_CONTEXT_ID_PREFIX = "openbot:"
 
@@ -347,7 +372,7 @@ def _model_id() -> str:
     settings = bot_settings("agent-adk")
     provider = settings.provider
     model = settings.model
-    return f"{provider}/{model}"
+    return litellm_model_id(provider, model)
 
 
 app = FastAPI()
@@ -388,7 +413,9 @@ def _app() -> App:
         root_agent=Agent(
             name="openbot",
             tools=[AGUIToolset()],
-            model=CompleteToolCallsLiteLlm(model=_model_id()),
+            model=CompleteToolCallsLiteLlm(
+                model=_model_id(), llm_client=RemindingLiteLLMClient()
+            ),
             instruction="Answer the question you are asked, briefly and correctly.",
         ),
         events_compaction_config=EventsCompactionConfig(

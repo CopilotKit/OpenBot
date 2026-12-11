@@ -34,6 +34,7 @@ import {
   setRoutineEnabledMutationOptions,
 } from "@/lib/routines/mutations";
 import { routinesQueryOptions } from "@/lib/routines/queries";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -129,7 +130,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const freshClient = () =>
   new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -244,7 +245,11 @@ test("a check-in is turned on, changed, run and removed, and an item started or 
     { line: `PATCH ${ORG}/check-ins/p1`, body: { enabled: false } },
     { line: `POST ${ORG}/check-ins/p1/run`, body: undefined },
     { line: `DELETE ${ORG}/check-ins/p1`, body: undefined },
-    { line: `POST ${ORG}/check-in-items/s1/work-on`, body: undefined },
+    // The server starts the Bot on it: nothing is sent in the person's name.
+    {
+      line: `POST ${ORG}/check-in-items/s1/work-on`,
+      body: { startInConversation: true },
+    },
     { line: `POST ${ORG}/check-in-items/s1/dismiss`, body: undefined },
   ]);
 });

@@ -8,17 +8,28 @@ the charts published from the release after v1.1.2; earlier charts install no ag
 ## When it connects
 
 The `openbot` chart (and `openbot-bundle`, which installs it) installs the management agent into the
-namespace `openbot-system` (`management.enabled`, on by default). The OpenBot server then connects
-the install by itself, with its CopilotKit licence. There is no enrollment step and nobody approves a
-code: CopilotKit's service accepts a valid team licence at once. The server tries when it starts and
-again every hour until it is connected.
+namespace `openbot-system` (`management.enabled`, on by default). The OpenBot server then asks to
+connect the install by itself, with its CopilotKit licence, when it starts, and again every hour
+until it is connected. Either way there is nothing to install: the agent finishes by itself.
+
+Whether an admin approves the install first depends on the OpenBot server's version:
+
+- **A server that asks for approval.** A licence alone connects nothing: an admin of the
+  organization the licence belongs to approves the install once, at CopilotKit's approval page.
+  Admin → Managed updates shows the code and a link to the page, and the page also lists every
+  install of the organization that is waiting, with its name and address. The request waits a day
+  for that approval; OpenBot then asks again with a new code.
+- **A server that doesn't (1.2.16 and earlier).** CopilotKit's service accepts a valid team licence
+  at once. There is no code to approve, and Admin → Managed updates goes straight to Connecting.
 
 It never connects:
 
 - on OpenBot Desktop, whose own install runs OpenBot with Docker Compose, not the chart, and has
   no agent;
 - on the personal edition (`OPENBOT_EDITION=personal`), where the server never enrolls;
-- on OpenBot Cloud, which CopilotKit runs itself (the chart refuses `management.enabled` there);
+- on OpenBot Cloud by itself: CopilotKit's operators enroll it and run its agent as an `openbot-agent`
+  release of its own (the chart refuses the agent inside the product release there, so set
+  `management.agent.enabled=false`), and its admins are not offered Managed updates;
 - without a licence (`COPILOTKIT_LICENSE_TOKEN`, the chart's `secrets.licenseToken`), or with one
   that isn't a team licence: the service refuses it and nothing connects;
 - once you opt out with `management.enabled=false`, or an admin presses Disconnect (see
@@ -50,9 +61,11 @@ over mutual TLS. Its fields are fixed in [`shared/management-contract.ts`](../sh
   OpenBot.
 
 **Command results.** The service can send two commands to the default agent: restart a workload,
-and write a support bundle. A command runs only if CopilotKit's Ed25519 signature on it verifies and
-it hasn't expired. The agent answers with the command's id, whether it worked, and one line saying
-why. A support bundle is written to a volume in your cluster and is never uploaded.
+and write a support bundle. A command runs only if CopilotKit's Ed25519 signature on it verifies, it
+names your install under that signature, and it hasn't expired. A command runs once: the agent keeps
+the id of every command it ran until that command expires, at most 7 days after it was issued. The
+agent answers with the command's id, whether it worked, and one line saying why. A support bundle is
+written to a volume in your cluster and is never uploaded.
 
 **The server's enrollment calls**, to `https://enroll.bot.copilotkit.ai`: your licence token, a name
 for the install (the host of OpenBot's address), OpenBot's address, and a random id the server makes
@@ -112,9 +125,10 @@ these states:
 | State | What it means | What you can do |
 | --- | --- | --- |
 | **Not connected** | Nothing is connected yet. With the chart's agent, OpenBot tries again every hour. | Connect, to try now. |
-| **Connecting** | OpenBot is connecting with its licence. The page updates itself. | Stop. OpenBot then doesn't try again by itself. |
+| **Approve the code** | Only on a server that asks for approval. OpenBot asked to connect. An admin of the organization your licence belongs to approves the code at CopilotKit's page. | Open the approval page. Stop, and OpenBot doesn't ask again by itself. |
+| **Connecting** | OpenBot is connecting. After a code was approved, it says so. The page updates itself. | Stop. OpenBot then doesn't try again by itself. |
 | **Connected** | Status (Connected, or Not reporting when the agent has gone quiet), last heartbeat, agent version, whether upgrades are on or not set up (with a link to this page), the maintenance window, and the install id. | Disconnect, under Turn off managed updates. |
-| **Turned off** | An admin disconnected or stopped. OpenBot doesn't connect by itself. | Connect, to turn managed updates back on. |
+| **Turned off** | An admin disconnected or stopped, or, on a server that asks for approval, declined the code at CopilotKit's page. OpenBot doesn't connect by itself. | Connect, to turn managed updates back on. |
 | **Not in your licence** | The licence doesn't include managed updates. | Get in touch with CopilotKit. |
 
 With `management.enabled=false`, Connect takes two steps instead: **Step 1 of 2: approve the code**,
@@ -133,6 +147,11 @@ window: the one agreed with CopilotKit (by default Tuesdays, 14:00 to 18:00 UTC)
 you set one in the agent's `window` value. Before an upgrade that changes the database, it checks
 that the backup settings name the database OpenBot actually uses, then takes a verified backup. If
 the check fails, it changes nothing and stops for a person. It never rolls back by itself.
+
+**OpenBot keeps serving during an upgrade.** The backup runs while OpenBot serves, and the new
+release replaces the servers one by one, its database changes first: every release keeps working on
+the database the next one leaves. Only a release that says it needs downtime (rare, and named in its
+changelog) stops OpenBot for the backup and the upgrade.
 
 **Every chart is signature-checked first.** OpenBot signs each release's charts with its own cosign
 key (the public key is [`docs/cosign.pub`](cosign.pub)), and the `openbot-agent` chart carries that
@@ -155,9 +174,28 @@ stays small however long a manifest grows. The agent acts on it only if:
 - its counter isn't below the last one the agent accepted. The agent keeps that counter in its
   state ConfigMap (`desired.json`).
 
+The manifest crosses once. Each heartbeat names the SHA-256 of the manifest the agent already holds
+(the `openbot-held-release-manifest` header), and while the desired release keeps that manifest,
+replies leave its text out: the signed digest still binds it, and the agent uses the copy it holds.
+A changed manifest, or an agent that has just started, gets the full text again.
+
 The agent never moves to a release older than the one it runs: going back is the signed rollback
 command, to the release it ran before. A refusal shows on the agent's status line in the heartbeat
 and in its log.
+
+**The agent upgrades itself first.** Each release names its own `openbot-agent` chart, and before
+the product moves, inside the window, the agent moves its own release to it, so the release's agent
+and metrics collector run the upgrade. Flux pulls that chart by its exact digest and checks its
+signature with the same key as the product's. Then a short Job runs the command you would run by
+hand, `helm upgrade openbot-agent <that chart> --reset-then-reuse-values --rollback-on-failure`, so
+your values are kept exactly as you set them. A new agent that doesn't come up is put back as it was,
+and the agent stops with its status at recovery-required and Helm's reason, until you clear it as
+for a failed product upgrade. Nothing of OpenBot is touched by it. The Job runs as
+`openbot-agent-upgrader`, namespace admin in `openbot-system` and the product namespace, with
+nothing cluster-wide. Set `selfUpgrade.enabled=false` to keep the agent on the chart you installed.
+An agent installed before this release names no chart, so it is never sent one: upgrade it once by
+hand (`helm upgrade openbot-agent oci://ghcr.io/copilotkit/charts/openbot-agent -n openbot-system
+--version <release> --reset-then-reuse-values`), and it looks after itself from then on.
 
 1. **Your product values in a Secret.** Flux installs your release from these values, not from the
    ones Helm keeps, so put the values you install OpenBot with in a Secret in `openbot-system`

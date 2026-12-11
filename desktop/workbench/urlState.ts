@@ -27,6 +27,11 @@ export type WorkbenchState = {
   scene: string;
   /** The app router path captured by a shared link. */
   route?: string;
+  /**
+   * A setup view's fake native state, in place of its preset's: the frame's search and hash, as
+   * `src/fakeNative/states.ts` reads them (`#update-short`, `?stopped#status`).
+   */
+  fake?: string;
   answers: Record<string, Answer>;
   env: EnvValues;
   window: WindowSettings;
@@ -71,6 +76,7 @@ export function encodeState(state: WorkbenchState): string {
   const params = new URLSearchParams();
   params.set("scene", state.scene);
   if (state.route) params.set("route", state.route);
+  if (state.fake) params.set("fake", state.fake);
   params.set("w", String(state.window.width));
   params.set("h", String(state.window.height));
   params.set("os", state.window.os);
@@ -93,6 +99,19 @@ export function encodeState(state: WorkbenchState): string {
   if (app.skin !== null) params.set("skin", app.skin);
   if (app.sidebar !== null) params.set("sidebar", app.sidebar);
   return params.toString();
+}
+
+/** `?search`, `#hash` or `?search#hash`, with no spaces: what a fake state is named by. */
+export function isFake(text: string): boolean {
+  return /^(\?[^\s#]+)?(#\S+)?$/.test(text) && text.length > 1;
+}
+
+/** A fake state's search and hash, as the frame's URL carries them. */
+export function splitFake(fake: string): { search: string; hash: string } {
+  const at = fake.indexOf("#");
+  return at < 0
+    ? { search: fake, hash: "" }
+    : { search: fake.slice(0, at), hash: fake.slice(at) };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -165,6 +184,16 @@ export function decodeState(
     rawRoute?.startsWith("/") && !rawRoute.startsWith("//")
       ? rawRoute
       : undefined;
+
+  const rawFake = params.get("fake");
+  let fake: string | undefined;
+  if (rawFake !== null) {
+    if (isFake(rawFake)) fake = rawFake;
+    else
+      notices.push(
+        `The fake state "${rawFake}" is not valid. Write a hash, a search or both, for example #update-short or ?stopped#status. The workbench uses the view's own.`,
+      );
+  }
 
   const win: WindowSettings = { ...DEFAULT_WINDOW };
 
@@ -322,7 +351,7 @@ export function decodeState(
   }
 
   return {
-    state: { scene, route, answers, env, window: win, api, app },
+    state: { scene, route, fake, answers, env, window: win, api, app },
     notices,
   };
 }

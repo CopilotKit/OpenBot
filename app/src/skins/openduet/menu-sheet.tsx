@@ -1,4 +1,17 @@
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { type ReactNode, useId, useRef, useState } from "react";
+import { isUnread, pinnedFirst } from "@/components/app-sidebar/app-sidebar";
+import { ChannelPagination } from "@/components/app-sidebar/channel-pagination";
+import { waitingAcross } from "@/components/bot-profile/attention";
+import { ChannelAvatar } from "@/components/channels/avatar";
+import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
+import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
+import { useNeedsYouCount } from "@/components/chief-of-staff/needs-you-count";
+import { BrandName } from "@/components/edition/brand-name";
+import { NavigationTarget } from "@/components/edition/team-features-dialog";
 import {
+  IconArrowsExchange,
   IconChevronRight,
   IconLogout,
   IconPin,
@@ -8,17 +21,7 @@ import {
   IconSearch,
   IconStack2,
   IconTrash,
-} from "@tabler/icons-react";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { type ReactNode, useId, useRef, useState } from "react";
-import { isUnread, pinnedFirst } from "@/components/app-sidebar/app-sidebar";
-import { ChannelPagination } from "@/components/app-sidebar/channel-pagination";
-import { waitingAcross } from "@/components/bot-profile/attention";
-import { ChannelAvatar } from "@/components/channels/avatar";
-import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
-import { BrandName } from "@/components/edition/brand-name";
-import { NavigationTarget } from "@/components/edition/team-features-dialog";
+} from "@/components/icons";
 import {
   COMMAND_MENU_KEYS,
   CommandMenuKeys,
@@ -39,16 +42,21 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  openSignedOutPage,
+  signOutMutationOptions,
+} from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
+import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import {
   type ChannelSummary,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
+import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
@@ -213,7 +221,7 @@ export function MenuSheet({
                  */
                 <ul
                   aria-label="Conversations"
-                  className="ml-[21px] flex flex-col border-openduet-ink-3/40 border-l pl-1.5"
+                  className="ml-[21px] flex flex-col border-openduet-ink-2/40 border-l pl-1.5"
                 >
                   {conversations.map((channel) => (
                     <li key={channel.id}>
@@ -278,7 +286,11 @@ export function MenuSheet({
                 >
                   <place.icon size={22} stroke={1.8} />
                   {place.label}
-                  {place.id === "bots" ? <AccentBadge /> : null}
+                  {place.id === "bots" ? (
+                    <AccentBadge />
+                  ) : place.id === "chief-of-staff" ? (
+                    <NeedsYouAccentBadge />
+                  ) : null}
                 </NavigationTarget>
               ))}
             </div>
@@ -300,7 +312,7 @@ export function MenuSheet({
                 onClick={async () => {
                   const { leaving } = await signOut.mutateAsync();
                   close();
-                  if (!leaving) await navigate({ to: "/sign" });
+                  if (!leaving) await openSignedOutPage(navigate);
                 }}
                 type="button"
               >
@@ -312,6 +324,24 @@ export function MenuSheet({
         </nav>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/**
+ * What is under the Chief of Staff's Needs you, OpenBot's own count (`useNeedsYouCount`, the number
+ * its sidebar's Chief of Staff entry shows), in OpenDuet's badge style. Nothing when nothing is.
+ */
+function NeedsYouAccentBadge() {
+  const count = useNeedsYouCount();
+  if (count === 0) return null;
+  return (
+    <span
+      aria-label={`${count} ${count === 1 ? "thing needs" : "things need"} you`}
+      className="openduet-type-caption ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-openduet-accent px-1.5 font-semibold text-openduet-on-accent tabular-nums"
+      role="img"
+    >
+      {count}
+    </span>
   );
 }
 
@@ -402,6 +432,14 @@ function ConversationRow({
   const unread = isUnread(channel, isOpen ? channel.id : undefined);
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const movable = mayMoveConversation({
+    offered: useChangesConversationBots(),
+    botCount: channel.agentIds.length,
+    startedByYou: channel.canRename,
+    task: channel.task,
+  });
+  const botId = channel.agentIds[0];
   const [problem, setProblem] = useState<Failure | null>(null);
   const title = channel.summary || untitledLine(channel) || "New conversation";
   const when = channel.lastMessageAt
@@ -432,7 +470,7 @@ function ConversationRow({
             {channel.pinned ? (
               <IconPinFilled
                 aria-label="Pinned"
-                className="shrink-0 text-openduet-ink-3"
+                className="shrink-0 text-openduet-ink-2"
                 size={14}
               />
             ) : null}
@@ -458,6 +496,12 @@ function ConversationRow({
             {channel.pinned ? <IconPinnedOff /> : <IconPin />}
             {channel.pinned ? "Unpin conversation" : "Pin conversation"}
           </ContextMenuItem>
+          {movable && botId ? (
+            <ContextMenuItem onClick={() => setMoving(true)}>
+              <IconArrowsExchange />
+              Move to…
+            </ContextMenuItem>
+          ) : null}
           <ContextMenuItem
             onClick={() => setConfirming(true)}
             variant="destructive"
@@ -474,6 +518,15 @@ function ConversationRow({
         >
           {failureSaid(problem)}
         </p>
+      ) : null}
+      {movable && botId ? (
+        <MoveConversationDialog
+          botId={botId}
+          busy={busy}
+          channelId={channel.id}
+          onOpenChange={setMoving}
+          open={moving}
+        />
       ) : null}
       <DeleteConversationDialog
         channelId={channel.id}

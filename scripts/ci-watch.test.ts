@@ -1,16 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type Budgets,
-  budgetFor,
   failingTests,
   flakyAcrossRuns,
   flakyInRun,
+  type Issue,
   type Job,
-  overBudget,
+  keeperOf,
   quiet,
 } from "./ci-watch";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * The rules scripts/ci-watch.ts files issues by, held to real CI output: the jobs of a run of this
@@ -65,6 +67,14 @@ describe("the tests a failed job's log names", () => {
     ]);
   });
 
+  test("leave out the go a retry adds, as the notes of a run name a test", () => {
+    expect(
+      failingTests(
+        "2026-12-04T10:00:00.0000000Z (fail) a group > a test (attempt 2) [12.00ms]\n",
+      ),
+    ).toEqual(["a group > a test"]);
+  });
+
   test("are none in a log with no failed test", () => {
     expect(
       failingTests(
@@ -74,44 +84,33 @@ describe("the tests a failed job's log names", () => {
   });
 });
 
-describe("budgets", () => {
-  const budgets: Budgets = {
-    CI: {
-      run: 15,
-      jobs: {
-        "app (real browser, WebKit)": 6,
-        "tests (shard N of N)": 7,
-        "component dockerfile (*)": 10,
-      },
-    },
-  };
-
-  test("a job over its budget is named with how long it took", () => {
-    const over = overBudget("CI", rerun, 2, budgets);
-    expect(over.map((o) => o.job)).toEqual(["app (real browser, WebKit)"]);
-    expect(over[0]?.minutes).toBeCloseTo(7.88, 1);
-  });
-
-  test("the whole run is held to its budget on a first attempt only", () => {
-    const firstAttempt = rerun.filter((job) => job.run_attempt === 1);
-    expect(
-      overBudget("CI", firstAttempt, 1, {
-        CI: { run: 5, jobs: {} },
-      }).map((o) => o.job),
-    ).toEqual(["(whole run)"]);
-    expect(overBudget("CI", rerun, 2, { CI: { run: 5, jobs: {} } })).toEqual(
-      [],
-    );
-  });
-
-  test("every shard shares one budget, and a matrix read at run time shares its wildcard", () => {
-    expect(budgetFor(budgets.CI?.jobs ?? {}, "tests (shard 3 of 5)")).toBe(7);
-    expect(
-      budgetFor(budgets.CI?.jobs ?? {}, "component dockerfile (agent-adk)"),
-    ).toBe(10);
-  });
-});
-
 test("text from a log pings nobody and closes no code span", () => {
   expect(quiet("@octocat said `hi`")).toBe("@​octocat said 'hi'");
+});
+
+describe("one issue per title", () => {
+  // Three runs of CI Watch for the runs of 2 December each found no "CI / verify" issue and each
+  // opened one: #2740, #2741 and #2742.
+  const title = "CI over budget: CI / verify";
+  const issues: Issue[] = [
+    { number: 2742, title, state: "open" },
+    { number: 2739, title: "CI over budget: CI / native types", state: "open" },
+    { number: 2741, title, state: "open" },
+    { number: 2740, title, state: "open" },
+  ];
+
+  test("every run writes to the oldest issue with the title, so runs that raced settle on one", () => {
+    expect(keeperOf(issues, title)?.number).toBe(2740);
+    expect(keeperOf(issues.slice(0, 1), title)?.number).toBe(2742);
+  });
+
+  test("a closed issue with the title is still the one written to, and reopened", () => {
+    expect(
+      keeperOf([{ number: 12, title, state: "closed" }, ...issues], title),
+    ).toEqual({ number: 12, title, state: "closed" });
+  });
+
+  test("no issue with the title is none", () => {
+    expect(keeperOf(issues, "CI over budget: CI / build")).toBeUndefined();
+  });
 });

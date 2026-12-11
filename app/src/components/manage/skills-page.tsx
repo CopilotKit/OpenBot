@@ -1,13 +1,15 @@
-import { IconChevronRight, IconFileText, IconPlus } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
+import { IconChevronRight, IconFileText, IconPlus } from "@/components/icons";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { reachWords, useRosterGlance } from "@/components/manage/paged-bots";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -18,9 +20,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { grantRoster } from "@/lib/agents/grant-roster";
-import { grantSummary } from "@/lib/agents/grant-summary";
 import { useBotListScope } from "@/lib/agents/list-scope";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { skillListQueryOptions } from "@/lib/skills/queries";
@@ -41,17 +41,19 @@ import { skillListQueryOptions } from "@/lib/skills/queries";
 export function SkillsPage() {
   const paths = useManagePaths();
   const skillList = useQuery(skillListQueryOptions());
-  // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx).
-  const scope = useBotListScope();
-  const { data: agents } = useQuery(agentListQueryOptions(false, scope));
-  const { data: hiddenAgents } = useQuery(agentListQueryOptions(true, scope));
+  /*
+   * Under Admin, every Bot in the organization (lib/agents/list-scope.tsx), which can be tens of
+   * thousands: only the first page is read, which in most organizations holds them all.
+   */
+  const roster = useRosterGlance(useBotListScope());
 
   const skills = skillList.data ?? [];
-  const newSkill = (size: "lg" | "sm") => (
+  // The empty state's; the page's own is `PageAddButton`, so the page has one filled button.
+  const newSkill = () => (
     <Button
       render={(props) => <Link {...props} {...paths.newSkill()} />}
-      size={size}
-      variant={size === "lg" ? "default" : "outline"}
+      size="sm"
+      variant="outline"
     >
       <IconPlus />
       New skill
@@ -60,7 +62,7 @@ export function SkillsPage() {
 
   return (
     <PageShell
-      action={newSkill("lg")}
+      action={<PageAddButton link={paths.newSkill()}>New skill</PageAddButton>}
       description="Write instructions a Bot follows when someone picks a skill from the / menu. A skill only uses what a Bot can already do, and you choose which Bots offer it."
       title="Skills"
     >
@@ -76,7 +78,7 @@ export function SkillsPage() {
           </p>
         ) : skills.length === 0 ? (
           <PageEmpty
-            action={newSkill("sm")}
+            action={newSkill()}
             icon={IconFileText}
             title="No skills yet"
           >
@@ -88,15 +90,26 @@ export function SkillsPage() {
               /*
                * Counted over the same Bots the skill's page draws a switch for, so the number here
                * and the switches there always agree. See `grantRoster` for why hidden holders count.
+               * Where there are more Bots than one page, the total isn't known without reading them
+               * all, so it says how many offer it: "12 Bots".
                */
-              const bots = grantRoster({
-                roster: agents ?? [],
-                hidden: hiddenAgents ?? [],
-                holders: skill.grantedTo,
-              });
-              const held = bots.filter((bot) =>
-                skill.grantedTo.includes(bot.id),
-              ).length;
+              const whole = roster.whole;
+              const bots = whole
+                ? grantRoster({
+                    roster: whole.shown,
+                    hidden: whole.hidden,
+                    holders: skill.grantedTo,
+                  })
+                : null;
+              const reach = roster.pending
+                ? null
+                : bots
+                  ? reachWords(
+                      bots.filter((bot) => skill.grantedTo.includes(bot.id))
+                        .length,
+                      bots.length,
+                    )
+                  : reachWords(skill.grantedTo.length, null);
               return (
                 <React.Fragment key={skill.slug}>
                   {/* A real link with no children: children passed to `render` replace the row's own. */}
@@ -115,9 +128,11 @@ export function SkillsPage() {
                       ) : null}
                     </ItemContent>
                     <ItemActions>
-                      <span className="text-muted-foreground text-xs">
-                        {grantSummary(held, bots.length)}
-                      </span>
+                      {reach ? (
+                        <span className="text-muted-foreground text-xs">
+                          {reach}
+                        </span>
+                      ) : null}
                       <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
                     </ItemActions>
                   </Item>

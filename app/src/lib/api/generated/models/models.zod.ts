@@ -111,14 +111,14 @@ export const GetModelCatalogueResponse = zod
             provider: zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             login: zod
               .union([
                 zod
                   .enum(["plan", "api-key", "endpoint", "oauth"])
                   .describe(
-                    "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                    "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
                   ),
                 zod.null(),
               ])
@@ -141,7 +141,7 @@ export const GetModelCatalogueResponse = zod
                     code: zod
                       .string()
                       .describe(
-                        "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
+                        "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can't find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
                       ),
                     detail: zod
                       .string()
@@ -199,6 +199,40 @@ export const GetModelCatalogueResponse = zod
       .optional()
       .describe(
         "Every AI connection the person's runs can use, each with its own models, the default first: their own connections where they have any, the organization's otherwise. The fields above describe the default connection. Absent from an OpenBot older than several connections; a client then offers the models above.",
+      ),
+    imageModels: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .describe("What a call sends upstream, such as gpt-image-2."),
+            label: zod
+              .string()
+              .describe("What a person reads, such as GPT Image 2."),
+            vendor: zod
+              .string()
+              .describe(
+                "Who makes it, as a brand id such as openai or google, in the same words as ModelOption's vendor.",
+              ),
+            edits: zod
+              .boolean()
+              .describe(
+                "Whether it takes a picture in as well as a prompt, so it can change an earlier picture or one the person attached.",
+              ),
+          })
+          .describe(
+            "One model a Bot can make pictures with (the generate_image tool). Never one of the models a Bot runs on.",
+          ),
+      )
+      .describe(
+        "The models Bots can make pictures with now, across the organization's AI connections: each one a connection lists, says it outputs images, and is reached by a way of calling OpenBot has proven. Newest first. Empty when none can, and then no Bot is offered generate_image.",
+      ),
+    imageModel: zod
+      .string()
+      .nullable()
+      .describe(
+        "The id of the image model OpenBot uses when the person names none. Always one of imageModels. Null when imageModels is empty.",
       ),
   })
   .describe("The models Bots can run on, and which one a run uses by default.");
@@ -280,7 +314,7 @@ export const GetModelChoiceResponse = zod
                 code: zod
                   .string()
                   .describe(
-                    "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
+                    "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can't find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
                   ),
                 detail: zod
                   .string()
@@ -298,6 +332,23 @@ export const GetModelChoiceResponse = zod
       .optional()
       .describe(
         "The connection the conversation's next run would use (the choice's, or the default with no choice) when it is connected but can't run now, and why; or, with no choice and no default, that a default has to be chosen (connection null, code no-default). Null when it can run. A client shows this after a refused run instead of reading the refusal's words.",
+      ),
+    fallback: zod
+      .object({
+        from: zod.string().describe("The model that declined, by id."),
+        to: zod
+          .string()
+          .describe("The model the conversation runs on now, by id."),
+        category: zod
+          .string()
+          .optional()
+          .describe(
+            "The provider's word for why it declined, such as `cyber` or `bio`, where it named one.",
+          ),
+      })
+      .optional()
+      .describe(
+        "The model this conversation moved to after the model it ran on declined a message (a provider's safety classifier refused it), the one the provider recommends for the refusal's category. Later messages stay on it until the person picks a model, which puts the conversation back on what they pick. Absent while the conversation runs on its choice or its default.",
       ),
   })
   .describe(
@@ -441,7 +492,7 @@ export const ReplaceModelChoiceResponse = zod
                 code: zod
                   .string()
                   .describe(
-                    "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
+                    "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can't find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
                   ),
                 detail: zod
                   .string()
@@ -459,6 +510,23 @@ export const ReplaceModelChoiceResponse = zod
       .optional()
       .describe(
         "The connection the conversation's next run would use (the choice's, or the default with no choice) when it is connected but can't run now, and why; or, with no choice and no default, that a default has to be chosen (connection null, code no-default). Null when it can run. A client shows this after a refused run instead of reading the refusal's words.",
+      ),
+    fallback: zod
+      .object({
+        from: zod.string().describe("The model that declined, by id."),
+        to: zod
+          .string()
+          .describe("The model the conversation runs on now, by id."),
+        category: zod
+          .string()
+          .optional()
+          .describe(
+            "The provider's word for why it declined, such as `cyber` or `bio`, where it named one.",
+          ),
+      })
+      .optional()
+      .describe(
+        "The model this conversation moved to after the model it ran on declined a message (a provider's safety classifier refused it), the one the provider recommends for the refusal's category. Later messages stay on it until the person picks a model, which puts the conversation back on what they pick. Absent while the conversation runs on its choice or its default.",
       ),
   })
   .describe(
@@ -486,7 +554,7 @@ export const GetAiConnectionResponse = zod
         zod
           .string()
           .describe(
-            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
           ),
         zod.null(),
       ])
@@ -496,7 +564,7 @@ export const GetAiConnectionResponse = zod
         zod
           .enum(["plan", "api-key", "endpoint", "oauth"])
           .describe(
-            "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+            "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
           ),
         zod.null(),
       ])
@@ -538,12 +606,12 @@ export const GetAiConnectionResponse = zod
             provider: zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             login: zod
               .enum(["plan", "api-key", "endpoint", "oauth"])
               .describe(
-                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
               ),
             endpointHost: zod
               .string()
@@ -638,17 +706,21 @@ export const ReplaceAiConnectionBody = zod
         "anthropic",
         "google",
         "xai",
+        "cloudflare",
         "trustedrouter",
         "privatemode",
+        "openrouter",
+        "litellm",
+        "bedrock",
         "openai-compatible",
       ])
       .describe(
-        "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given.",
+        "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. bedrock: Amazon Bedrock, at its address in the AWS Region chosen. openai-compatible: any server that speaks OpenAI's API, at an address given.",
       ),
     login: zod
       .enum(["plan", "api-key", "endpoint", "oauth"])
       .describe(
-        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
       ),
     apiKey: zod
       .string()
@@ -683,7 +755,7 @@ export const ReplaceAiConnectionBody = zod
       ),
   })
   .describe(
-    "The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; google, trustedrouter, privatemode and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.",
+    "The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; cloudflare takes oauth; google, trustedrouter, privatemode, openrouter, litellm, bedrock and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.",
   );
 
 export const ReplaceAiConnectionResponse = zod
@@ -693,7 +765,7 @@ export const ReplaceAiConnectionResponse = zod
         zod
           .string()
           .describe(
-            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
           ),
         zod.null(),
       ])
@@ -703,7 +775,7 @@ export const ReplaceAiConnectionResponse = zod
         zod
           .enum(["plan", "api-key", "endpoint", "oauth"])
           .describe(
-            "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+            "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
           ),
         zod.null(),
       ])
@@ -745,12 +817,12 @@ export const ReplaceAiConnectionResponse = zod
             provider: zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             login: zod
               .enum(["plan", "api-key", "endpoint", "oauth"])
               .describe(
-                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
               ),
             endpointHost: zod
               .string()
@@ -833,7 +905,7 @@ export const DeleteAiConnectionResponse = zod
         zod
           .string()
           .describe(
-            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
           ),
         zod.null(),
       ])
@@ -843,7 +915,7 @@ export const DeleteAiConnectionResponse = zod
         zod
           .enum(["plan", "api-key", "endpoint", "oauth"])
           .describe(
-            "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+            "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
           ),
         zod.null(),
       ])
@@ -885,12 +957,12 @@ export const DeleteAiConnectionResponse = zod
             provider: zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             login: zod
               .enum(["plan", "api-key", "endpoint", "oauth"])
               .describe(
-                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
               ),
             endpointHost: zod
               .string()
@@ -941,7 +1013,7 @@ export const DeleteAiConnectionResponse = zod
   );
 
 /**
- * Return the AI connection a person set for themselves, never its key, and which AI their runs use: their own, the organization's, or none yet. On OpenBot Cloud each person brings their own AI, and it is theirs alone: it follows them into every organization they are in, no administrator can read or use it, and the organization's Bots never run on it for anybody else. Where an organization's AI is the only one (a self-hosted OpenBot, OpenBot Desktop on its own), available is false and the person's runs use the organization's. Where the person connected several of their own (listPersonalAiConnections), connection is the default one. Only the person themselves may read it.
+ * Return the AI connection a person set for themselves, never its key, and which AI their runs use: their own, the organization's, or none yet. On OpenBot Cloud each person brings their own AI, and so may each person on a self-hosted OpenBot that allows it (OPENBOT_PERSONAL_AI), where anyone who connects none keeps using the organization's. It is theirs alone: it follows them into every organization they are in, no administrator can read or use it, and the organization's Bots never run on it for anybody else. Where an organization's AI is the only one (a self-hosted OpenBot that doesn't allow it, OpenBot Desktop on its own), available is false and the person's runs use the organization's. Where the person connected several of their own (listPersonalAiConnections), connection is the default one. Only the person themselves may read it.
  * @summary Read a person's own AI connection
  */
 
@@ -975,7 +1047,7 @@ export const GetPersonalAiConnectionResponse = zod
             zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             zod.null(),
           ])
@@ -985,7 +1057,7 @@ export const GetPersonalAiConnectionResponse = zod
             zod
               .enum(["plan", "api-key", "endpoint", "oauth"])
               .describe(
-                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
               ),
             zod.null(),
           ])
@@ -1031,12 +1103,12 @@ export const GetPersonalAiConnectionResponse = zod
                 provider: zod
                   .string()
                   .describe(
-                    "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                    "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
                   ),
                 login: zod
                   .enum(["plan", "api-key", "endpoint", "oauth"])
                   .describe(
-                    "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                    "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
                   ),
                 endpointHost: zod
                   .string()
@@ -1095,7 +1167,7 @@ export const GetPersonalAiConnectionResponse = zod
             zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             zod.null(),
           ])
@@ -1124,7 +1196,7 @@ export const GetPersonalAiConnectionResponse = zod
         zod
           .string()
           .describe(
-            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
           ),
       )
       .describe(
@@ -1192,17 +1264,21 @@ export const ReplacePersonalAiConnectionBody = zod
         "anthropic",
         "google",
         "xai",
+        "cloudflare",
         "trustedrouter",
         "privatemode",
+        "openrouter",
+        "litellm",
+        "bedrock",
         "openai-compatible",
       ])
       .describe(
-        "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given.",
+        "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. bedrock: Amazon Bedrock, at its address in the AWS Region chosen. openai-compatible: any server that speaks OpenAI's API, at an address given.",
       ),
     login: zod
       .enum(["plan", "api-key", "endpoint", "oauth"])
       .describe(
-        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
       ),
     apiKey: zod
       .string()
@@ -1237,7 +1313,7 @@ export const ReplacePersonalAiConnectionBody = zod
       ),
   })
   .describe(
-    "The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; google, trustedrouter, privatemode and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.",
+    "The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; cloudflare takes oauth; google, trustedrouter, privatemode, openrouter, litellm, bedrock and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.",
   );
 
 export const ReplacePersonalAiConnectionResponse = zod
@@ -1249,7 +1325,7 @@ export const ReplacePersonalAiConnectionResponse = zod
             zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             zod.null(),
           ])
@@ -1259,7 +1335,7 @@ export const ReplacePersonalAiConnectionResponse = zod
             zod
               .enum(["plan", "api-key", "endpoint", "oauth"])
               .describe(
-                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
               ),
             zod.null(),
           ])
@@ -1305,12 +1381,12 @@ export const ReplacePersonalAiConnectionResponse = zod
                 provider: zod
                   .string()
                   .describe(
-                    "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                    "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
                   ),
                 login: zod
                   .enum(["plan", "api-key", "endpoint", "oauth"])
                   .describe(
-                    "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                    "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
                   ),
                 endpointHost: zod
                   .string()
@@ -1369,7 +1445,7 @@ export const ReplacePersonalAiConnectionResponse = zod
             zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             zod.null(),
           ])
@@ -1398,7 +1474,7 @@ export const ReplacePersonalAiConnectionResponse = zod
         zod
           .string()
           .describe(
-            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
           ),
       )
       .describe(
@@ -1456,7 +1532,7 @@ export const DeletePersonalAiConnectionResponse = zod
             zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             zod.null(),
           ])
@@ -1466,7 +1542,7 @@ export const DeletePersonalAiConnectionResponse = zod
             zod
               .enum(["plan", "api-key", "endpoint", "oauth"])
               .describe(
-                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
               ),
             zod.null(),
           ])
@@ -1512,12 +1588,12 @@ export const DeletePersonalAiConnectionResponse = zod
                 provider: zod
                   .string()
                   .describe(
-                    "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                    "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
                   ),
                 login: zod
                   .enum(["plan", "api-key", "endpoint", "oauth"])
                   .describe(
-                    "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                    "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
                   ),
                 endpointHost: zod
                   .string()
@@ -1576,7 +1652,7 @@ export const DeletePersonalAiConnectionResponse = zod
             zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             zod.null(),
           ])
@@ -1605,7 +1681,7 @@ export const DeletePersonalAiConnectionResponse = zod
         zod
           .string()
           .describe(
-            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+            "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
           ),
       )
       .describe(
@@ -1664,12 +1740,16 @@ export const StartPersonalAiSignInBody = zod.object({
       "anthropic",
       "google",
       "xai",
+      "cloudflare",
       "trustedrouter",
       "privatemode",
+      "openrouter",
+      "litellm",
+      "bedrock",
       "openai-compatible",
     ])
     .describe(
-      "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given.",
+      "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. bedrock: Amazon Bedrock, at its address in the AWS Region chosen. openai-compatible: any server that speaks OpenAI's API, at an address given.",
     ),
   method: zod
     .enum(["browser", "device"])
@@ -1704,7 +1784,7 @@ export const StartPersonalAiSignInResponse = zod
     provider: zod
       .string()
       .describe(
-        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
       ),
     url: zod
       .url()
@@ -1786,7 +1866,7 @@ export const GetPersonalAiSignInResponse = zod
     provider: zod
       .string()
       .describe(
-        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
       ),
     status: zod
       .string()
@@ -1889,7 +1969,7 @@ export const FinishPersonalAiSignInResponse = zod
     provider: zod
       .string()
       .describe(
-        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
       ),
     status: zod
       .string()
@@ -1967,12 +2047,12 @@ export const ListAiConnectionsResponse = zod
             provider: zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             login: zod
               .enum(["plan", "api-key", "endpoint", "oauth"])
               .describe(
-                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
               ),
             model: zod
               .string()
@@ -1997,7 +2077,7 @@ export const ListAiConnectionsResponse = zod
                     code: zod
                       .string()
                       .describe(
-                        "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
+                        "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can't find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
                       ),
                     detail: zod
                       .string()
@@ -2111,17 +2191,21 @@ export const ConnectAiConnectionBody = zod
         "anthropic",
         "google",
         "xai",
+        "cloudflare",
         "trustedrouter",
         "privatemode",
+        "openrouter",
+        "litellm",
+        "bedrock",
         "openai-compatible",
       ])
       .describe(
-        "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given.",
+        "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. bedrock: Amazon Bedrock, at its address in the AWS Region chosen. openai-compatible: any server that speaks OpenAI's API, at an address given.",
       ),
     login: zod
       .enum(["plan", "api-key", "endpoint", "oauth"])
       .describe(
-        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
       ),
     apiKey: zod
       .string()
@@ -2156,7 +2240,7 @@ export const ConnectAiConnectionBody = zod
       ),
   })
   .describe(
-    "The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; google, trustedrouter, privatemode and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.",
+    "The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; cloudflare takes oauth; google, trustedrouter, privatemode, openrouter, litellm, bedrock and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.",
   );
 
 export const ConnectAiConnectionResponse = zod
@@ -2169,12 +2253,12 @@ export const ConnectAiConnectionResponse = zod
     provider: zod
       .string()
       .describe(
-        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
       ),
     login: zod
       .enum(["plan", "api-key", "endpoint", "oauth"])
       .describe(
-        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
       ),
     model: zod
       .string()
@@ -2197,7 +2281,7 @@ export const ConnectAiConnectionResponse = zod
             code: zod
               .string()
               .describe(
-                "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
+                "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can't find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
               ),
             detail: zod
               .string()
@@ -2332,12 +2416,12 @@ export const MakeAiConnectionDefaultResponse = zod
     provider: zod
       .string()
       .describe(
-        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
       ),
     login: zod
       .enum(["plan", "api-key", "endpoint", "oauth"])
       .describe(
-        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
       ),
     model: zod
       .string()
@@ -2360,7 +2444,128 @@ export const MakeAiConnectionDefaultResponse = zod
             code: zod
               .string()
               .describe(
-                "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
+                "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can't find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
+              ),
+            detail: zod
+              .string()
+              .describe("One sentence a person reads, saying what to do."),
+          })
+          .describe(
+            "Why an AI connection can't run now, in OpenBot's own words.",
+          ),
+        zod.null(),
+      ])
+      .describe("Why it can't run now. Null while ready."),
+    connectedAt: zod.iso
+      .datetime({ offset: true })
+      .describe("When it was connected or last changed."),
+    sharedSignIn: zod
+      .union([
+        zod
+          .object({
+            personId: zod.string().describe("The person's id."),
+            name: zod
+              .string()
+              .describe(
+                "Their name as OpenBot shows it, or their email address where they have none.",
+              ),
+            ready: zod
+              .boolean()
+              .describe(
+                "Whether their sign-in is still kept and can run a Bot. False once they removed it or the provider stopped renewing it.",
+              ),
+          })
+          .describe(
+            "The person whose own sign-in the organization's AI shares. Never a token.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "Whose plan or provider sign-in it shares, for an organization's connection on OpenBot Cloud. Null otherwise.",
+      ),
+  })
+  .describe("One AI connection in a list. Never a key.");
+
+/**
+ * Ask the provider again whether this AI connection works, with one small model call on its own key and model, and answer the connection as it stands after. A connection the provider's answers marked (problem key-refused, out-of-credit or model-not-found) that now works is cleared, and the next run on it starts (a refused message is sent again by the person, never by the server): what a person does once they have added credit, raised a limit or fixed the model with the provider. One that still doesn't keeps its problem, which may now say something else. A connection with no such problem is answered as it is, with no call. OpenBot also asks by itself a while after a mark, so a fixed connection runs again with nobody checking. Any member of the organization may check one, and reads it as listAiConnections answers a member.
+ * @summary Check one of the organization's AI connections again
+ */
+
+export const checkAiConnectionPathConnectionIdMax = 200;
+
+export const checkAiConnectionPathConnectionIdRegExp = new RegExp(
+  "^[A-Za-z0-9_.:-]+$",
+);
+
+export const CheckAiConnectionParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  connectionId: zod
+    .string()
+    .min(1)
+    .max(checkAiConnectionPathConnectionIdMax)
+    .regex(checkAiConnectionPathConnectionIdRegExp)
+    .describe(
+      "The AI connection's id, as listAiConnections or listPersonalAiConnections gave it. Opaque.",
+    ),
+});
+
+export const checkAiConnectionHeaderIdempotencyKeyMax = 128;
+
+export const CheckAiConnectionHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(checkAiConnectionHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const CheckAiConnectionResponse = zod
+  .object({
+    id: zod
+      .string()
+      .describe(
+        "The connection's id. Opaque; clients never read anything into it. Unique within its list only: a person's own connection and the organization's may share an id, so a client says whose it means.",
+      ),
+    provider: zod
+      .string()
+      .describe(
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+      ),
+    login: zod
+      .enum(["plan", "api-key", "endpoint", "oauth"])
+      .describe(
+        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+      ),
+    model: zod
+      .string()
+      .nullable()
+      .describe(
+        "The model named for an endpoint or a sign-in. Null for an API key or a plan.",
+      ),
+    endpointHost: zod
+      .string()
+      .nullable()
+      .describe(
+        "The host of the endpoint's address, never its path or anything that signs in. Null unless the login is endpoint.",
+      ),
+    isDefault: zod.boolean().describe("Whether a run with no pick uses it."),
+    ready: zod.boolean().describe("Whether a run can use it now."),
+    problem: zod
+      .union([
+        zod
+          .object({
+            code: zod
+              .string()
+              .describe(
+                "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can't find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
               ),
             detail: zod
               .string()
@@ -2439,12 +2644,16 @@ export const StartAiSignInBody = zod.object({
       "anthropic",
       "google",
       "xai",
+      "cloudflare",
       "trustedrouter",
       "privatemode",
+      "openrouter",
+      "litellm",
+      "bedrock",
       "openai-compatible",
     ])
     .describe(
-      "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given.",
+      "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. bedrock: Amazon Bedrock, at its address in the AWS Region chosen. openai-compatible: any server that speaks OpenAI's API, at an address given.",
     ),
   method: zod
     .enum(["browser", "device"])
@@ -2477,7 +2686,7 @@ export const StartAiSignInResponse = zod
     provider: zod
       .string()
       .describe(
-        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
       ),
     url: zod
       .url()
@@ -2544,7 +2753,7 @@ export const GetAiSignInResponse = zod
     provider: zod
       .string()
       .describe(
-        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
       ),
     status: zod
       .string()
@@ -2632,7 +2841,7 @@ export const FinishAiSignInResponse = zod
     provider: zod
       .string()
       .describe(
-        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
       ),
     status: zod
       .string()
@@ -2722,12 +2931,12 @@ export const ListPersonalAiConnectionsResponse = zod
             provider: zod
               .string()
               .describe(
-                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
               ),
             login: zod
               .enum(["plan", "api-key", "endpoint", "oauth"])
               .describe(
-                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+                "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
               ),
             model: zod
               .string()
@@ -2752,7 +2961,7 @@ export const ListPersonalAiConnectionsResponse = zod
                     code: zod
                       .string()
                       .describe(
-                        "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
+                        "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can't find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
                       ),
                     detail: zod
                       .string()
@@ -2878,17 +3087,21 @@ export const ConnectPersonalAiConnectionBody = zod
         "anthropic",
         "google",
         "xai",
+        "cloudflare",
         "trustedrouter",
         "privatemode",
+        "openrouter",
+        "litellm",
+        "bedrock",
         "openai-compatible",
       ])
       .describe(
-        "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given.",
+        "The AI provider OpenBot's Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter, at its own address. litellm: a LiteLLM proxy, at the address given. bedrock: Amazon Bedrock, at its address in the AWS Region chosen. openai-compatible: any server that speaks OpenAI's API, at an address given.",
       ),
     login: zod
       .enum(["plan", "api-key", "endpoint", "oauth"])
       .describe(
-        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
       ),
     apiKey: zod
       .string()
@@ -2923,7 +3136,7 @@ export const ConnectPersonalAiConnectionBody = zod
       ),
   })
   .describe(
-    "The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; google, trustedrouter, privatemode and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.",
+    "The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; cloudflare takes oauth; google, trustedrouter, privatemode, openrouter, litellm, bedrock and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.",
   );
 
 export const ConnectPersonalAiConnectionResponse = zod
@@ -2936,12 +3149,12 @@ export const ConnectPersonalAiConnectionResponse = zod
     provider: zod
       .string()
       .describe(
-        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
       ),
     login: zod
       .enum(["plan", "api-key", "endpoint", "oauth"])
       .describe(
-        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
       ),
     model: zod
       .string()
@@ -2964,7 +3177,7 @@ export const ConnectPersonalAiConnectionResponse = zod
             code: zod
               .string()
               .describe(
-                "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
+                "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can't find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
               ),
             detail: zod
               .string()
@@ -3123,12 +3336,12 @@ export const MakePersonalAiConnectionDefaultResponse = zod
     provider: zod
       .string()
       .describe(
-        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
       ),
     login: zod
       .enum(["plan", "api-key", "endpoint", "oauth"])
       .describe(
-        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person's xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
       ),
     model: zod
       .string()
@@ -3151,7 +3364,139 @@ export const MakePersonalAiConnectionDefaultResponse = zod
             code: zod
               .string()
               .describe(
-                "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
+                "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can't find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
+              ),
+            detail: zod
+              .string()
+              .describe("One sentence a person reads, saying what to do."),
+          })
+          .describe(
+            "Why an AI connection can't run now, in OpenBot's own words.",
+          ),
+        zod.null(),
+      ])
+      .describe("Why it can't run now. Null while ready."),
+    connectedAt: zod.iso
+      .datetime({ offset: true })
+      .describe("When it was connected or last changed."),
+    sharedSignIn: zod
+      .union([
+        zod
+          .object({
+            personId: zod.string().describe("The person's id."),
+            name: zod
+              .string()
+              .describe(
+                "Their name as OpenBot shows it, or their email address where they have none.",
+              ),
+            ready: zod
+              .boolean()
+              .describe(
+                "Whether their sign-in is still kept and can run a Bot. False once they removed it or the provider stopped renewing it.",
+              ),
+          })
+          .describe(
+            "The person whose own sign-in the organization's AI shares. Never a token.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "Whose plan or provider sign-in it shares, for an organization's connection on OpenBot Cloud. Null otherwise.",
+      ),
+  })
+  .describe("One AI connection in a list. Never a key.");
+
+/**
+ * Ask the provider again whether this connection of the person's own works, as checkAiConnection does for the organization's, and answer it as it stands after. Only the person themselves may check it.
+ * @summary Check one of a person's own AI connections again
+ */
+
+export const checkPersonalAiConnectionPathPersonIdMax = 200;
+
+export const checkPersonalAiConnectionPathPersonIdRegExp = new RegExp("\\S");
+export const checkPersonalAiConnectionPathConnectionIdMax = 200;
+
+export const checkPersonalAiConnectionPathConnectionIdRegExp = new RegExp(
+  "^[A-Za-z0-9_.:-]+$",
+);
+
+export const CheckPersonalAiConnectionParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(checkPersonalAiConnectionPathPersonIdMax)
+    .regex(checkPersonalAiConnectionPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+  connectionId: zod
+    .string()
+    .min(1)
+    .max(checkPersonalAiConnectionPathConnectionIdMax)
+    .regex(checkPersonalAiConnectionPathConnectionIdRegExp)
+    .describe(
+      "The AI connection's id, as listAiConnections or listPersonalAiConnections gave it. Opaque.",
+    ),
+});
+
+export const checkPersonalAiConnectionHeaderIdempotencyKeyMax = 128;
+
+export const CheckPersonalAiConnectionHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(checkPersonalAiConnectionHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const CheckPersonalAiConnectionResponse = zod
+  .object({
+    id: zod
+      .string()
+      .describe(
+        "The connection's id. Opaque; clients never read anything into it. Unique within its list only: a person's own connection and the organization's may share an id, so a client says whose it means.",
+      ),
+    provider: zod
+      .string()
+      .describe(
+        "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+      ),
+    login: zod
+      .enum(["plan", "api-key", "endpoint", "oauth"])
+      .describe(
+        "How OpenBot signs in to the provider. plan: the person's Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openrouter, litellm, bedrock, openai-compatible). oauth: the person's xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.",
+      ),
+    model: zod
+      .string()
+      .nullable()
+      .describe(
+        "The model named for an endpoint or a sign-in. Null for an API key or a plan.",
+      ),
+    endpointHost: zod
+      .string()
+      .nullable()
+      .describe(
+        "The host of the endpoint's address, never its path or anything that signs in. Null unless the login is endpoint.",
+      ),
+    isDefault: zod.boolean().describe("Whether a run with no pick uses it."),
+    ready: zod.boolean().describe("Whether a run can use it now."),
+    problem: zod
+      .union([
+        zod
+          .object({
+            code: zod
+              .string()
+              .describe(
+                "sign-in-ended: the provider stopped renewing the sign-in, so it has to be signed in to again. key-refused: the provider refuses its key (a 401, or its code for a wrong key). out-of-credit: the provider says the account is out of credit, over a spending limit or at a daily quota; adding credit or raising the limit with the provider fixes it. model-not-found: the provider can't find the model the connection names, or there is nothing at the address it calls. key-refused, out-of-credit and model-not-found come from what the provider answered a run, and the next call that works clears them (checkAiConnection asks at once). not-connected: no AI is connected at all, so a run has nothing to use until one is connected. A run of a Bot that runs on OpenBot, on a connection with any problem but unreachable, is refused before it starts as AI_CONNECTION_STOPPED, and a model call through OpenBot on it is refused in the same words. unreachable: its address doesn't answer. no-key: its key is no longer kept. no-default: several connections are connected and none is the default, so a run with no pick has nothing to use until one is made default. sign-in-retired: OpenBot no longer offers this provider's sign-in (a Google sign-in for Gemini), so it can't run, and signing in again isn't offered. Saving a key on the same connection fixes it: its id stays, so every Bot that used it runs on the key with nothing else to change. provider-retired: OpenBot no longer offers the connection's provider at all, so it can't run and nothing on it fixes it. It is removed, and another AI connected in its place.",
               ),
             detail: zod
               .string()

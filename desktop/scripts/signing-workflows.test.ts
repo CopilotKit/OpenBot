@@ -7,9 +7,12 @@
  *
  * Plain file reads only, so it runs on the Windows signing runner as well as the Mac one.
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "../..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
@@ -46,17 +49,27 @@ const workflow = (path: string) => Bun.YAML.parse(read(path)) as Workflow;
 /** A workflow expression, as the YAML holds it. */
 const expression = (body: string) => `\${{ ${body} }}`;
 
-test("the publish workflow hands the Latest decision to both signing runs", () => {
-  const steps = workflow(".github/workflows/publish-release.yml").jobs[
-    "github-release"
-  ]?.steps;
+test("the publish workflow hands the Latest decision to both signing runs, or to its own attach", () => {
+  const job = workflow(".github/workflows/publish-release.yml").jobs[
+    "signed-installers"
+  ];
+  expect(job?.env?.BECOMES_LATEST).toBe(
+    expression("needs.verify.outputs.becomes_latest"),
+  );
   for (const name of [
     "Start signing the Mac build",
     "Start signing the Windows build",
   ]) {
-    const step = steps?.find((candidate) => candidate.name === name);
+    const step = job?.steps?.find((candidate) => candidate.name === name);
     expect(step?.run).toContain('-f make-latest="$BECOMES_LATEST"');
-    expect(step?.env?.BECOMES_LATEST).toBe(
+  }
+  // Installers signed at the cut are attached by the same scripts, with the same decision.
+  for (const script of [
+    "desktop/scripts/publish-signed-windows.sh",
+    "desktop/scripts/publish-signed-mac.sh",
+  ]) {
+    const step = job?.steps?.find((candidate) => candidate.run === script);
+    expect(step?.env?.MAKE_LATEST).toBe(
       expression("needs.verify.outputs.becomes_latest"),
     );
   }
@@ -131,21 +144,24 @@ test("Windows signing signs its installer for the updater with the Mac's key, th
   expect(build?.run).toContain("src-tauri/tauri.windows-signing.conf.json");
 
   const update = windows.jobs["sign-update"];
-  expect(update?.needs).toBe("sign");
+  // It needs no job, so its approval is asked for with `sign`'s, and it waits for `sign` itself
+  // (scripts/release-signing-approval.test.ts).
+  expect(update?.needs).toBeUndefined();
   expect(update?.environment).toBe("macos-signing");
-  expect(update?.permissions).toEqual({ contents: "read" });
-  // Only a run that attaches to a release, and only a build with the updater.
+  expect(update?.permissions).toEqual({ contents: "read", actions: "read" });
+  // Only a run that attaches to a release, or signs one at its cut.
   expect(update?.if).toContain("inputs.release-tag != ''");
-  expect(update?.if).toContain("needs.sign.outputs.updater == 'true'");
   const steps = update?.steps ?? [];
   const download = steps.find((step) =>
     step.uses?.startsWith("actions/download-artifact@"),
   );
   // The bytes the signing job verified, Authenticode signature and all.
-  expect(download?.with?.name).toBe(expression("needs.sign.outputs.artifact"));
+  expect(download?.with?.name).toBe(sign?.outputs?.artifact);
+  // Only a build with the updater is signed for it.
   const signing = steps.find((step) =>
     step.run?.includes("desktop/scripts/sign-windows-update.sh"),
   );
+  expect(signing?.if).toBe("steps.updater.outputs.signed == 'true'");
   expect(signing?.env?.TAURI_SIGNING_PRIVATE_KEY).toBe(
     expression("secrets.TAURI_SIGNING_PRIVATE_KEY"),
   );
@@ -160,15 +176,15 @@ test("Windows signing signs its installer for the updater with the Mac's key, th
   }
 
   const publish = windows.jobs.publish;
-  expect(publish?.needs).toEqual(["sign", "sign-update"]);
-  // A pinned build skips sign-update and is still attached.
-  expect(publish?.if).toContain("needs.sign-update.result == 'skipped'");
+  expect(publish?.needs).toEqual(["reuse", "checks", "sign", "sign-update"]);
+  // A pinned build's sign-update signs nothing, and it is still attached.
+  expect(publish?.if).toContain("needs.sign-update.result == 'success'");
   expect(
     publish?.steps?.find(
       (step) =>
         step.with?.name === expression("needs.sign-update.outputs.artifact"),
     )?.if,
-  ).toBe("needs.sign-update.result == 'success'");
+  ).toBe("needs.sign-update.outputs.signed == 'true'");
   expect(read("desktop/scripts/publish-signed-windows.sh")).toContain(
     '"$root/scripts/release-update-feed.sh" "windows-x86_64=$installer"',
   );
@@ -246,4 +262,224 @@ test("every release and internal build that bundles on Windows or Linux fetches 
     "desktop-signing.yml:sign",
   ]);
   expect(macOnly).toEqual(["desktop-macos-signing.yml:sign"]);
+});
+
+// Signed Mac builds build the 1Password helper (signed-build.ts), so the job installs Go beside Bun
+// and Rust. Go comes from an action pinned to a commit, as every action here is, with no cache: this
+// job builds from the tree and the lockfiles alone.
+test("Mac signing installs Go 1.26 for the 1Password helper before it builds, pinned and uncached", () => {
+  const steps =
+    workflow(".github/workflows/desktop-macos-signing.yml").jobs.sign?.steps ??
+    [];
+  const go = steps.findIndex((step) =>
+    step.uses?.startsWith("actions/setup-go@"),
+  );
+  const build = steps.findIndex(
+    (step) => step.name === "Build, sign and notarize",
+  );
+  expect(go).toBeGreaterThan(-1);
+  expect(build).toBeGreaterThan(go);
+  const step = steps[go] as Step;
+  expect(step.uses).toMatch(/^actions\/setup-go@[0-9a-f]{40}$/);
+  expect(read(".github/workflows/desktop-macos-signing.yml")).toContain(
+    `uses: ${step.uses} # v`,
+  );
+  expect(String(step.with?.["go-version"])).toMatch(/^1\.26\.\d+$/);
+  expect(String(step.with?.cache)).toBe("false");
+});
+
+// Signed Windows builds build the 1Password helper too (signed-build.ts), so the job installs Go
+// beside Bun and Rust, the same way as on the Mac: pinned to a commit, a 1.26 release, no cache.
+// The Windows helper is built with CGO_ENABLED=0, so no C compiler is installed.
+test("Windows signing installs Go 1.26 for the 1Password helper before it builds, pinned and uncached, and no C compiler", () => {
+  const steps =
+    workflow(".github/workflows/desktop-signing.yml").jobs.sign?.steps ?? [];
+  const go = steps.findIndex((step) =>
+    step.uses?.startsWith("actions/setup-go@"),
+  );
+  const build = steps.findIndex((step) => step.name === "Build and sign");
+  expect(go).toBeGreaterThan(-1);
+  expect(build).toBeGreaterThan(go);
+  const step = steps[go] as Step;
+  expect(step.uses).toMatch(/^actions\/setup-go@[0-9a-f]{40}$/);
+  expect(read(".github/workflows/desktop-signing.yml")).toContain(
+    `uses: ${step.uses} # v`,
+  );
+  expect(String(step.with?.["go-version"])).toMatch(/^1\.26\.\d+$/);
+  expect(String(step.with?.cache)).toBe("false");
+  // The same Go as the Mac's signed build.
+  const mac = (
+    workflow(".github/workflows/desktop-macos-signing.yml").jobs.sign?.steps ??
+    []
+  ).find((candidate) => candidate.uses?.startsWith("actions/setup-go@"));
+  expect(step.uses).toBe(mac?.uses);
+  expect(String(step.with?.["go-version"])).toBe(
+    String(mac?.with?.["go-version"]),
+  );
+  for (const candidate of steps) {
+    expect(`${candidate.uses ?? ""} ${candidate.run ?? ""}`).not.toMatch(
+      /mingw|msys2|llvm|clang|gcc|zig/i,
+    );
+  }
+});
+
+// The installer a release first carries (desktop-build.yml) and the signed ones that replace it
+// build the 1Password helper with one Go: the same action at the same commit, and the same release.
+test("every workflow that builds the 1Password helper uses the same Go", () => {
+  const setups = [
+    ".github/workflows/desktop-build.yml",
+    ".github/workflows/desktop-macos-signing.yml",
+    ".github/workflows/desktop-signing.yml",
+  ].flatMap((path) =>
+    Object.values(workflow(path).jobs)
+      .flatMap((job) => job.steps ?? [])
+      .filter((step) => step.uses?.startsWith("actions/setup-go@"))
+      .map((step) => ({
+        path,
+        uses: step.uses,
+        version: String(step.with?.["go-version"]),
+      })),
+  );
+  expect(setups.map(({ path }) => path)).toEqual([
+    ".github/workflows/desktop-build.yml",
+    ".github/workflows/desktop-macos-signing.yml",
+    ".github/workflows/desktop-signing.yml",
+  ]);
+  const [first] = setups;
+  expect(first?.version).toMatch(/^1\.26\.\d+$/);
+  for (const setup of setups) {
+    expect({ ...setup, path: first?.path }).toEqual({
+      path: first?.path,
+      uses: first?.uses,
+      version: first?.version,
+    });
+  }
+});
+
+// signed-build.ts reads its signing settings from the job (signingFromEnv): a renamed variable on
+// either side would build a helper that is signed ad hoc on a Mac, or not at all on Windows.
+test("the signed builds hand signed-build.ts its signing settings", () => {
+  const mac = workflow(
+    ".github/workflows/desktop-macos-signing.yml",
+  ).jobs.sign?.steps?.find((step) => step.name === "Build, sign and notarize");
+  expect(mac?.run).toContain("desktop/scripts/signed-build.ts darwin");
+  expect(mac?.env?.APPLE_SIGNING_IDENTITY).toBe(
+    expression("secrets.APPLE_SIGNING_IDENTITY"),
+  );
+  const windows = workflow(
+    ".github/workflows/desktop-signing.yml",
+  ).jobs.sign?.steps?.find((step) => step.name === "Build and sign");
+  expect(windows?.run).toContain("scripts/signed-build.ts win32");
+  expect(windows?.env?.WINDOWS_SIGNING).toBe("keyvault");
+});
+
+// The helper's release tests need a Mac (codesign, cc, lipo) and are skipped elsewhere, so the Mac
+// regression job must name them or they run nowhere.
+test("the Mac regression job runs the 1Password helper's tests", () => {
+  const steps = workflow(".github/workflows/desktop-macos-signing.yml").jobs
+    .checks?.steps;
+  const run =
+    steps?.find((step) => step.name === "Signed release regressions")?.run ??
+    "";
+  for (const file of [
+    "scripts/release-onepassword-helper.test.ts",
+    "scripts/onepassword-helper.test.ts",
+  ]) {
+    expect(run.split(/\s+/)).toContain(file);
+  }
+});
+
+/**
+ * Whether GitHub's `paths` filter starts a run for a change to this file: the last pattern that
+ * matches decides, a `!` pattern excluding and any other including.
+ */
+function watched(patterns: string[], path: string): boolean {
+  let included = false;
+  for (const pattern of patterns) {
+    const negated = pattern.startsWith("!");
+    if (new Bun.Glob(negated ? pattern.slice(1) : pattern).match(path)) {
+      included = !negated;
+    }
+  }
+  return included;
+}
+
+test("the Mac signing checks start for every desktop file they read, and not for the app's own source", () => {
+  const mac = Bun.YAML.parse(
+    read(".github/workflows/desktop-macos-signing.yml"),
+  ) as {
+    on: { pull_request: { paths: string[] }; push: { paths: string[] } };
+  };
+  const filters = {
+    "Mac pull request": mac.on.pull_request.paths,
+    "Mac push": mac.on.push.paths,
+  };
+  // Every desktop file the Mac checks job names in its steps (the updater's wiring among them), and
+  // the update banner whose test it runs.
+  const steps = workflow(".github/workflows/desktop-macos-signing.yml")
+    .jobs.checks?.steps?.map((step) => step.run ?? "")
+    .join("\n");
+  const named = [
+    ...new Set(steps?.match(/desktop\/[A-Za-z0-9_./-]+\.[a-z]+/g) ?? []),
+  ];
+  expect(named).toContain("desktop/src-tauri/src/main.rs");
+  expect(named).toContain("desktop/src-tauri/capabilities/default.json");
+  const readHere = [
+    ...named,
+    "desktop/src/UpdateOffer.tsx",
+    "desktop/src/UpdateOffer.test.tsx",
+    "desktop/scripts/signed-build.ts",
+    "desktop/scripts/test-windows-signing.ps1",
+    "desktop/onepassword-helper/main.go",
+    "desktop/src-tauri/Entitlements.plist",
+    "desktop/src-tauri/Cargo.lock",
+    "desktop/package.json",
+    "desktop/bun.lock",
+  ];
+  // The app's own source: Desktop CI builds and tests it, and nothing here reads it.
+  const source = [
+    "desktop/src/App.tsx",
+    "desktop/src/styles.css",
+    "desktop/src-tauri/src/setup.rs",
+    "desktop/src-tauri/tests/setup.rs",
+  ];
+  for (const [name, paths] of Object.entries(filters)) {
+    for (const path of readHere) {
+      expect({ name, path, watched: watched(paths, path) }).toEqual({
+        name,
+        path,
+        watched: true,
+      });
+    }
+    for (const path of source) {
+      expect({ name, path, watched: watched(paths, path) }).toEqual({
+        name,
+        path,
+        watched: false,
+      });
+    }
+  }
+});
+
+test("the windows-signing label signs any desktop pull request's build, source-only ones too", () => {
+  // A path filter applies to the `labeled` event as well, so a filter that left out the app's source
+  // would stop the label from starting a signed build of a pull request that changes only it
+  // (docs/windows-signing.md).
+  const windows = Bun.YAML.parse(
+    read(".github/workflows/desktop-signing.yml"),
+  ) as { on: { pull_request: { types: string[]; paths: string[] } } };
+  expect(windows.on.pull_request.types).toContain("labeled");
+  for (const path of [
+    "desktop/src/App.tsx",
+    "desktop/src-tauri/src/setup.rs",
+    "desktop/src-tauri/src/main.rs",
+  ]) {
+    expect({
+      path,
+      watched: watched(windows.on.pull_request.paths, path),
+    }).toEqual({
+      path,
+      watched: true,
+    });
+  }
 });

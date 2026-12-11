@@ -1,13 +1,8 @@
-import {
-  IconBrain,
-  IconChevronRight,
-  IconCube,
-  IconSearch,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { allowlistNarrows } from "@/components/admin/controls/model-sections";
 import { HarnessMark } from "@/components/agents/harness-mark";
+import { IconChevronRight, IconCube, IconSearch } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,7 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -29,6 +23,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
@@ -144,9 +139,6 @@ export function TeamModelsRow({ team }: { team: TeamSummary }) {
         }
         size="sm"
       >
-        <ItemMedia variant="icon">
-          <IconBrain />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Models</ItemTitle>
           <ItemDescription
@@ -258,14 +250,18 @@ function TeamModelsDialog({
             </p>
           ) : (
             <>
-              <Input
+              <SearchInput
                 aria-label="Search models"
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search models"
                 value={search}
               />
               {rows.length === 0 ? (
-                <PageEmpty icon={IconSearch} title="No matches" />
+                <PageEmpty icon={IconSearch} title="No matches">
+                  {needle
+                    ? `No model matches "${search.trim()}". Clear the search to see them all.`
+                    : null}
+                </PageEmpty>
               ) : (
                 <div className="flex flex-col gap-px">
                   {rows.map((model) => (
@@ -287,18 +283,16 @@ function TeamModelsDialog({
                           />
                         )}
                       </ItemMedia>
-                      <ItemContent
-                        className={model.withdrawn ? "opacity-60" : undefined}
-                      >
+                      <ItemContent>
                         <ItemTitle>{model.label}</ItemTitle>
                         {/* By its name, as the Allowed models dialog lists it: the id is nobody's to read. */}
                         {model.withdrawn ? (
-                          <ItemDescription className="text-xs">
+                          <ItemDescription>
                             The organization no longer allows it, so nobody runs
                             it. Saving takes it off.
                           </ItemDescription>
                         ) : model.efforts?.length ? (
-                          <ItemDescription className="text-xs">
+                          <ItemDescription>
                             Thinking:{" "}
                             {model.efforts.map(effortLabel).join(", ")}
                           </ItemDescription>

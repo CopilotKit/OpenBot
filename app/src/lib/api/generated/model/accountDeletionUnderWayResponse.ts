@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The account is already being deleted, so it's too late to cancel (ACCOUNT_DELETION_UNDER_WAY). Or the Idempotency-Key was already used for a different request.
+ * Deleting an account is immediate, so it can't be cancelled (ACCOUNT_DELETION_UNDER_WAY). Or the Idempotency-Key was already used for a different request.
  */
 export type AccountDeletionUnderWayResponse = Problem;

@@ -135,6 +135,26 @@ export function intervalLabel(minutes: number): string {
 }
 
 /**
+ * What a check-in that follows the person's Chief of Staff says in place of how often it looks: it
+ * looks when the Chief of Staff runs, on the Chief of Staff's schedule, not its own.
+ */
+export const ON_CHIEF_OF_STAFF_SCHEDULE = "On your Chief of Staff's schedule";
+
+/**
+ * How often a check-in looks, as a Routines row says it: "Checks every hour", or, while its Bot
+ * reports to the person's Chief of Staff, "Checks on your Chief of Staff's schedule". A server from
+ * before Chief of Staff schedules sends no `followsChiefOfStaff`, which is its own schedule.
+ */
+export function checkInWhen(checkIn: {
+  intervalMinutes: number;
+  followsChiefOfStaff?: boolean;
+}): string {
+  return checkIn.followsChiefOfStaff
+    ? "Checks on your Chief of Staff's schedule"
+    : `Checks ${intervalLabel(checkIn.intervalMinutes).toLowerCase()}`;
+}
+
+/**
  * Whether a goal can end, so its row may say until when. One that ends when met can. Any other goal
  * ends only if nothing makes it run again and again: it isn't recurring, it listens for no events,
  * and no enabled schedule or trigger runs it. The server's `repeatsOf` reads the same four.
@@ -171,15 +191,22 @@ export function goalStarts(
   sourceLabel: (
     source: ResponsibilityRecord["subscriptions"][number],
   ) => string,
+  /**
+   * Whether a subscription starts it here (`subscriptionStarts` in events.ts). One that never does
+   * is not named as a start: nothing sends its events.
+   */
+  starts: (
+    subscription: ResponsibilityRecord["subscriptions"][number],
+  ) => boolean = () => true,
 ): string | null {
-  const starts = [
+  const said = [
     ...(routines ?? [])
       .filter((routine) => routine.enabled)
       .map((routine) => routine.schedule),
-    ...goal.subscriptions.map(sourceLabel),
+    ...goal.subscriptions.filter(starts).map(sourceLabel),
     ...(triggerWords ?? []),
   ];
-  if (starts.length) return starts.join(", ");
+  if (said.length) return said.join(", ");
   if (!triggerWords || !routines) return null;
   return routines.length > 0 ? "Schedule off" : "When you ask";
 }

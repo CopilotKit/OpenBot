@@ -1,5 +1,6 @@
 import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
 import type { ReactNode } from "react";
+import type { CardPlace } from "@/lib/copilot/carry-on";
 import {
   asText,
   refusalOf,
@@ -41,6 +42,11 @@ export type SettingsToolCardProps<
   state: SettingsToolCallState;
   /** Why it was refused or failed, in the person's words. */
   reason?: string;
+  /**
+   * Where the call sits in its conversation, for a card that draws an app's live state and carries
+   * the task on once the app is ready (`AppAccessCard`). Absent outside a conversation.
+   */
+  place?: CardPlace;
 };
 
 /** A card for one tool. */
@@ -68,6 +74,19 @@ export type SettingsApprovalBodies = Readonly<
 export function settingsToolOf(name: string): string | null {
   return name.startsWith(SETTINGS_TOOL_PREFIX)
     ? name.slice(SETTINGS_TOOL_PREFIX.length)
+    : null;
+}
+
+/**
+ * How the model names a tool of OpenBot's Routines app. The Routines tools that do what a Routines
+ * screen does draw the same kind of card as a settings tool, from the same kind of JSON answer.
+ */
+export const ROUTINES_TOOL_PREFIX = "mcp__routines__";
+
+/** The Routines tool a call is for, or null when it isn't one. */
+export function routinesToolOf(name: string): string | null {
+  return name.startsWith(ROUTINES_TOOL_PREFIX)
+    ? name.slice(ROUTINES_TOOL_PREFIX.length)
     : null;
 }
 

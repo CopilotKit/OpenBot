@@ -8,6 +8,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -19,7 +20,9 @@ import { test } from "./renderer-crash";
  * opened itself, and on a narrow window it opens as a sheet over the whole conversation. The Bot
  * then stopped and asked the person to take over ("The Bot needs you", with Take control), and that
  * card sat in the conversation under the sheet, where the person could neither see it nor press it.
- * The Computer still opens itself while the Bot browses; a card that waits on the person closes it.
+ * The Computer no longer opens itself while the Bot browses: its button shows that the Bot is using
+ * it, and the person opens it. It still opens itself for what only it can show (the masked box for a
+ * password), and a card that waits on the person closes it on a narrow window.
  *
  * The real conversation route is drawn in the app's frame, bundled from the fixture beside this
  * file, with the app's stylesheet, against a real HTTP server on this machine that answers at the
@@ -392,7 +395,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -478,9 +481,20 @@ const fits = (page: Page) =>
 describe.skipIf(!asked)("a Bot asking something of the person", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const) {
-      test(`while the Bot browses, on a phone: the Computer still opens itself, in ${engine}, ${theme}`, async () => {
+      test(`while the Bot browses, on a phone: the Computer stays shut and its button says it is in use, in ${engine}, ${theme}`, async () => {
         const page = await asking("nothing", engine, theme, PHONE);
         try {
+          // The button marks the Bot using its computer, and nothing covers the conversation.
+          const computer = page.getByRole("button", { name: "Open Computer" });
+          // Drawn inside the button, so not a role of its own to a screen reader: found by its label.
+          const inUse = computer.locator('[aria-label="In use"]');
+          await inUse.waitFor({ state: "attached", timeout: 20_000 });
+          // It arrived after the page was styled, so style what it draws with, then it is seen.
+          await style(page);
+          expect(await inUse.isVisible()).toBe(true);
+          expect(await page.getByRole("dialog").count()).toBe(0);
+          // Opened by the person, it is the sheet it was.
+          await computer.click();
           const sheet = page.getByRole("dialog", { name: "Computer" });
           await sheet
             .getByRole("region", { name: "Computer sidebar" })
@@ -502,12 +516,11 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
       test(`to take over, on a phone: the Computer gives way to the card, and opens again when asked, in ${engine}, ${theme}`, async () => {
         const page = await asking("takeOver", engine, theme, PHONE);
         try {
+          // The card's own Take control is what says the Bot is asking, not the sentence beside it.
           const takeOver = card(page).getByRole("button", {
             name: "Take control",
           });
-          await card(page)
-            .getByText("The Bot needs you.")
-            .waitFor({ timeout: 20_000 });
+          await takeOver.waitFor({ timeout: 20_000 });
           // Long enough for a Computer opening itself to have opened.
           await page.waitForTimeout(1_500);
           await shoot(page, `computer-panel-take-over-${engine}-${theme}-390`);
@@ -584,7 +597,7 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
         const page = await asking("takeOver", engine, theme, WIDE);
         try {
           await card(page)
-            .getByText("The Bot needs you.")
+            .getByRole("button", { name: "Take control" })
             .waitFor({ timeout: 20_000 });
           const pane = page.locator('[data-slot="detail-pane"]');
           await pane

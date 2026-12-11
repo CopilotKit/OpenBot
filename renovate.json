@@ -1,5 +1,141 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["local>CopilotKit/renovate"],
-  "dependencyDashboard": false
+  "dependencyDashboard": false,
+  "enabledManagers": ["github-actions", "bun", "dockerfile", "docker-compose"],
+  "constraints": { "bun": "1.4.5" },
+  "prConcurrentLimit": 6,
+  "prBodyTemplate": "{{{header}}}{{{table}}}{{{warnings}}}{{{notes}}}\n\n## Changelog\n\nnone\n\n## Upstream release notes\n\n{{{changelogs}}}{{{configDescription}}}{{{controls}}}{{{footer}}}",
+  "packageRules": [
+    {
+      "description": "The shared preset turns on automerge for GitHub Actions, which makes Renovate rebase the branch every time main moves. main needs a review and dismisses it on every push, so the pull request never merged and ran full CI on every push to main: 1,087 rebases of one pull request in November. Rebase only on a conflict, touch the branch only inside the preset's schedule, and let GitHub's auto-merge merge it once it has its review and its checks pass.",
+      "matchManagers": ["github-actions"],
+      "rebaseWhen": "conflicted",
+      "updateNotScheduled": false,
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "A new runner image (macos-15 to 26, ubuntu-24.04 to 26.04) changes the toolchain every job runs on, so it gets a pull request of its own and is never merged automatically.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["github-runner"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "GitHub runner images",
+      "groupSlug": "github-runner-images",
+      "automerge": false
+    },
+    {
+      "description": "The shared preset leaves npm packages alone. Here the bun manager is on for one thing only, the group below: every other package stays as it is.",
+      "matchManagers": ["bun"],
+      "enabled": false
+    },
+    {
+      "description": "One pull request that moves the CopilotKit and AG-UI packages to their newest minor or patch release, three days old at least so we are never the first to take one, with bun.lock. Every AG-UI package, not two of them: AG-UI moves with the CopilotKit runtime. Proposed any night, not once a week: the daily Behind upstream check (.github/workflows/behind-upstream.yml) is red once a newer release has been out 7 days, which leaves 4 to land it after the 3-day wait, and a weekly proposal can come 10 days late. On its own, apart from the AI SDK: on 2 December one pull request carried both and sat red for 9 days, holding CopilotKit back with it. Labelled full-ci so CI plans every job, and main's push runs everything again once it lands. Majors stay a decision for a person.",
+      "matchManagers": ["bun"],
+      "matchFileNames": [
+        "package.json",
+        "app/package.json",
+        "shared/package.json",
+        "extension/package.json",
+        "management-agent/package.json",
+        "tokens/package.json"
+      ],
+      "matchPackageNames": ["@copilotkit/**", "@ag-ui/**"],
+      "enabled": true,
+      "groupName": "CopilotKit and AG-UI",
+      "groupSlug": "copilotkit-and-ag-ui",
+      "schedule": ["* 20-23 * * *", "* 0-3 * * *"],
+      "minimumReleaseAge": "3 days",
+      "internalChecksFilter": "strict",
+      "rebaseWhen": "conflicted",
+      "updateNotScheduled": false,
+      "labels": ["full-ci"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "One pull request a week that moves the Vercel AI SDK to its newest minor or patch release, three days old at least, with bun.lock. Labelled full-ci. Majors stay a decision for a person: ai 7 needs @ai-sdk/* 4 and code changes. prConcurrentLimit is 6 (the shared preset's is 2), one for each pull request this file can open (GitHub Actions, runner images, CopilotKit and AG-UI, the AI SDK, container images, the PostgreSQL image), so one sitting red never keeps another from being proposed.",
+      "matchManagers": ["bun"],
+      "matchFileNames": [
+        "package.json",
+        "app/package.json",
+        "shared/package.json",
+        "extension/package.json",
+        "management-agent/package.json",
+        "tokens/package.json"
+      ],
+      "matchPackageNames": ["ai", "@ai-sdk/**"],
+      "enabled": true,
+      "groupName": "AI SDK",
+      "groupSlug": "ai-sdk",
+      "schedule": ["* 20-23 * * 2", "* 0-3 * * 3"],
+      "minimumReleaseAge": "3 days",
+      "internalChecksFilter": "strict",
+      "rebaseWhen": "conflicted",
+      "updateNotScheduled": false,
+      "labels": ["full-ci"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Majors stay a decision for a person. This is its own rule because the one above has to enable the packages before their releases are looked up, and an update type is only known after.",
+      "matchManagers": ["bun"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "EVERY CONTAINER IMAGE IS PINNED BY DIGEST, AND A NEW ONE COMES AS A PULL REQUEST. A tag is a label its publisher can move: `pgvector/pgvector:pg17` went from pgvector 0.8 on Debian 12 to pgvector 1.0 on Debian 13 under every OpenBot Desktop install with no change here, and Debian 13 has no old IANA zone names, so PostgreSQL refused India's (11 December 2026). Docker's build guide (docs.docker.com/build/building/best-practices, 'Pin base image versions') and Renovate's Docker docs (docs.renovatebot.com/docker, 'Digest Pinning') both say to pin to a digest and take each new one as a reviewable pull request. Renovate keeps the tag beside the digest, so the pull request says what changed. One pull request a week for the images, three days after a release where the registry gives a time (minimumReleaseAgeBehaviour timestamp-optional: Docker Hub gives none for a digest, and since Renovate 42 a release with no time never passes minimumReleaseAge). Labelled full-ci. Never merged automatically: a person takes each image, as they would a dependency.",
+      "matchDatasources": ["docker"],
+      "pinDigests": true,
+      "groupName": "container images",
+      "groupSlug": "container-images",
+      "schedule": ["* 20-23 * * 1", "* 0-3 * * 2"],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "rebaseWhen": "conflicted",
+      "updateNotScheduled": false,
+      "labels": ["full-ci"],
+      "automerge": false
+    },
+    {
+      "description": "The database every Desktop and Compose install runs is a pull request of its own, never grouped with the rest: a new PostgreSQL or pgvector, or a new Debian under them, changes what every person's data lives in.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["pgvector/pgvector"],
+      "groupName": "PostgreSQL image",
+      "groupSlug": "postgresql-image"
+    },
+    {
+      "description": "A new major of an image (Python 4, Node 24 for a Node 22 image, pgvector 2) is a decision for a person, not a weekly pull request.",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "A new Python (3.12 to 3.13) changes the interpreter every Bot image's packages run on: a decision for a person, as a major is. Its patches and rebuilt digests still come weekly.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python"],
+      "matchUpdateTypes": ["minor"],
+      "enabled": false
+    },
+    {
+      "description": "Bun's images move with the Bun pin (package.json's packageManager, held by scripts/bun-pins.test.ts): never proposed on their own.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["oven/bun"],
+      "enabled": false
+    },
+    {
+      "description": "CopilotKit's own images (OpenBot's, Intelligence's) are pinned by each release, by digest, and move with it: never proposed here.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/copilotkit/**"],
+      "enabled": false
+    },
+    {
+      "description": "Desktop's test fixtures are earlier releases' Compose files, kept as they shipped so an upgrade from them is tested: never pinned or moved.",
+      "matchFileNames": ["desktop/src-tauri/test-fixtures/**"],
+      "enabled": false
+    }
+  ]
 }

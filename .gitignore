@@ -19,6 +19,8 @@ egress.env
 # leaves three links git will happily commit. That happened.
 node_modules
 **/dist/
+# The artifacts kit, built by `bun run artifacts:kit` (app/scripts/build-artifacts-kit.ts).
+app/dist-artifacts-kit/
 app/src/lib/generated/application-config.ts
 .logs/
 .demo-logs/

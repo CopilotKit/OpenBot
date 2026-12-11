@@ -265,7 +265,7 @@ test("no line has a Dismiss or a close button", async () => {
     const view = draw(line);
     await view.findByRole("status");
     expect(view.queryByRole("button", { name: /dismiss|close/i })).toBeNull();
-    expect(view.container.querySelector("svg.tabler-icon-x")).toBeNull();
+    expect(view.container.querySelector("svg.icon-x")).toBeNull();
     cleanup();
   }
 });

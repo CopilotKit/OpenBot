@@ -7,6 +7,10 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  CHIEF_OF_STAFF_DEFAULT,
+  scheduleWords,
+} from "@openbot/shared/chief-of-staff-schedule";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -19,6 +23,7 @@ import type { ReactNode } from "react";
 import { CheckInsSection } from "@/components/settings/check-ins";
 import { ProactiveResearchSettings } from "@/components/suggestions/proactive-panel";
 import { authKeys } from "@/lib/auth/queries";
+import { chiefOfStaffKeys } from "@/lib/chief-of-staff/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
@@ -43,6 +48,15 @@ const originalFetch = global.fetch;
 afterEach(() => {
   global.fetch = originalFetch;
 });
+
+/*
+ * How often it looks, said by the switch: the person's own Chief of Staff schedule, or the one default
+ * before there is one, never a cadence of the row's own. It said "at most once an hour" while the
+ * Chief of Staff's Schedule said every 4 hours (found on the test box, Proactivity 2).
+ */
+const ON_AT_DEFAULT = `On. Your Chief of Staff looks ${scheduleWords(
+  CHIEF_OF_STAFF_DEFAULT.intervalMinutes,
+)} and tells you when something needs you.`;
 
 let proactive: "on" | "off" = "on";
 let allowed = true;
@@ -125,14 +139,10 @@ test("turning check-ins off for all Bots saves it and says so", async () => {
   serving();
   const view = await draw(<CheckInsSection />);
   const toggle = await view.findByRole("switch", {
-    name: "Check-ins for all your Bots",
+    name: "Proactivity for all your Bots",
   });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
-  expect(
-    view.getByText(
-      "On. Your Bots check what they can read and tell you when something needs you, at most once an hour.",
-    ),
-  ).toBeTruthy();
+  expect(view.getByText(ON_AT_DEFAULT)).toBeTruthy();
   fireEvent.click(toggle);
   await waitFor(() =>
     expect(writes).toEqual([
@@ -143,7 +153,7 @@ test("turning check-ins off for all Bots saves it and says so", async () => {
     ]),
   );
   expect(
-    await view.findByText("Off. None of your Bots check in for you."),
+    await view.findByText("Off. None of your Bots look for what needs you."),
   ).toBeTruthy();
   expect(toggle.getAttribute("aria-checked")).toBe("false");
 });
@@ -158,12 +168,23 @@ test("in the personal edition, the switch reads the same and names no page", asy
     edition: "personal",
   });
   const view = await draw(<CheckInsSection />);
+  expect(await view.findByText(ON_AT_DEFAULT)).toBeTruthy();
+  expect(view.queryByText(/Memory page|What it can do/)).toBeNull();
+});
+
+test("on, the switch says the person's own Chief of Staff schedule, not a cadence of its own", async () => {
+  serving();
+  queryClient.setQueryData(chiefOfStaffKeys.state, {
+    chiefOfStaff: { intervalMinutes: 720 },
+    off: null,
+  } as never);
+  const view = await draw(<CheckInsSection />);
   expect(
     await view.findByText(
-      "On. Your Bots check what they can read and tell you when something needs you, at most once an hour.",
+      "On. Your Chief of Staff looks twice a day and tells you when something needs you.",
     ),
   ).toBeTruthy();
-  expect(view.queryByText(/Memory page|What it can do/)).toBeNull();
+  expect(view.queryByText(/once an hour/)).toBeNull();
 });
 
 test("turned off by an admin, the switch says who and can't be turned back on", async () => {
@@ -172,7 +193,7 @@ test("turned off by an admin, the switch says who and can't be turned back on", 
   const view = await draw(<CheckInsSection />);
   expect(await view.findByText("Turned off by your admin.")).toBeTruthy();
   const toggle = view.getByRole("switch", {
-    name: "Check-ins for all your Bots",
+    name: "Proactivity for all your Bots",
   });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
   expect(toggle.hasAttribute("data-disabled")).toBe(true);
@@ -183,7 +204,7 @@ test("a Bot's own check-ins say they are off for all your Bots, and won't run no
   serving();
   const view = await draw(<ProactiveResearchSettings agentId="expenses" />);
   expect(
-    await view.findByText(/You turned off check-ins for all your Bots in/),
+    await view.findByText(/You turned off proactivity for all your Bots in/),
   ).toBeTruthy();
   const link = view.getByRole("link", { name: "Notifications" });
   expect(link.getAttribute("href")).toBe("/settings/notifications");
@@ -197,7 +218,7 @@ test("a Bot's own check-ins say an admin turned them off", async () => {
   serving();
   const view = await draw(<ProactiveResearchSettings agentId="expenses" />);
   expect(
-    await view.findByText("Your admin turned off check-ins for you."),
+    await view.findByText("Your admin turned off proactivity for you."),
   ).toBeTruthy();
   expect(
     view.getByText("Every hour · Tells you · Turned off by your admin"),

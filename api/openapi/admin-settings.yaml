@@ -92,6 +92,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -160,6 +162,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: '#/components/responses/SettingsConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -211,6 +215,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -252,6 +258,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -311,6 +319,121 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/windows-allowlist:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getWindowsAllowlist
+      summary: Read the programs Bots may use on Windows computers
+      description: >-
+        Return the organization's list of the programs Bots may use on its
+        Windows computers, and whether this OpenBot has Windows computers at
+        all (WindowsAllowlist). Kept apart from the organization's other
+        settings, whose answer the apps already released hold closed to new
+        fields. Only an administrator of the organization may read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The list, and whether it applies here.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsAllowlist'
+              examples:
+                off:
+                  value:
+                    enabled: false
+                    apps: []
+                    available: true
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Organization settings]
+      operationId: updateWindowsAllowlist
+      summary: Choose the programs Bots may use on Windows computers
+      description: >-
+        Turn OpenBot's list of the programs Bots may use on Windows computers
+        on or off, and set what is on it (WindowsAllowlist). On, it replaces
+        every Windows computer's own list, even when empty, and reaches each
+        computer at once and whenever its link opens. Off, each computer goes
+        back to the list it was installed with. Each name is sent lower case,
+        as the computer compares it, and is saved trimmed and once. The change
+        is recorded on the audit trail. Only an
+        administrator of the organization may change it, and the personal
+        edition keeps it off.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWindowsAllowlistRequest'
+            examples:
+              notepad:
+                value:
+                  enabled: true
+                  apps: [notepad.exe]
+      responses:
+        '200':
+          description: The list, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsAllowlist'
+              examples:
+                notepad:
+                  value:
+                    enabled: true
+                    apps: [notepad.exe]
+                    available: true
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -359,6 +482,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -418,6 +543,8 @@ paths:
           $ref: '#/components/responses/CapabilityNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -475,6 +602,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -532,6 +661,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -592,6 +723,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -637,6 +770,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonForbidden'
         '404':
           $ref: './common.yaml#/components/responses/PersonNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -687,6 +822,8 @@ paths:
           $ref: './common.yaml#/components/responses/PersonNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -735,6 +872,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -798,6 +937,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -833,6 +974,8 @@ paths:
           $ref: '#/components/responses/NetworkPolicyNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -891,6 +1034,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -947,6 +1092,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -1001,6 +1148,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1048,6 +1197,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1094,6 +1245,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1139,6 +1292,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1205,6 +1360,99 @@ components:
         voice:
           type: boolean
           description: Whether a person can talk to a Bot.
+        bugReports:
+          type: boolean
+          description: >-
+            Whether a person can report a bug from an app (createBugReport).
+            A report goes to OpenBot by CopilotKit, the people who make
+            OpenBot, and nowhere else. False where whoever runs this OpenBot has switched
+            bug reporting off: an app then offers no way to report a bug, and
+            createBugReport answers 404 with BUG_REPORTS_OFF. Absent from a
+            server older than it, where a person can report a bug.
+        runStop:
+          type: boolean
+          description: >-
+            Whether a person can stop a Bot's run from an app with
+            stopConversationRun. Absent from a server older than it.
+        conversationBotChange:
+          type: boolean
+          description: >-
+            Whether the person who started a conversation with one Bot can
+            change which Bot carries it on (botId on updateConversation), the
+            whole conversation so far going to the new Bot. Absent from a
+            server older than it, which refuses botId.
+        partialBotChanges:
+          type: boolean
+          description: >-
+            Whether updateBot takes only the fields that change, leaving every
+            absent one as it is, so an app sends just what the person changed.
+            Absent from a server older than it, which needs name, title,
+            roleDescription and visibility on every change: an app there sends
+            those four as it last read them.
+        conversationSearchWords:
+          type: boolean
+          description: >-
+            Whether listConversations takes match=words, finding a conversation
+            by its own words and not by its Bots' names. An app's Bots search
+            lists the conversations that match beside the Bots only where it is
+            true. Absent from a server older than it, where that search finds
+            Bots alone.
+        midTurnMessages:
+          type: boolean
+          description: >-
+            Whether a message typed while a Bot works reaches it at its next
+            step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a
+            server older than it, where an app holds such a message until the
+            turn ends and sends it then.
+        eventWakeUps:
+          type: boolean
+          description: >-
+            Whether an event from an app can wake a Bot's check-in
+            (createEventWakeUp and the rest of the Event wake-ups tag).
+            Absent from a server older than it, where a check-in only looks
+            on its schedule and an app offers no event wake-ups.
+        auditSearch:
+          type: boolean
+          description: >-
+            Whether listAuditEvents and exportAuditEvents take search, so text
+            typed to search the audit trail is matched over the whole trail
+            and the export holds the same events as the list. Absent from a
+            server older than it, which ignores search: an app there searches
+            only the events it has loaded, and its export is not searched.
+        auditFacets:
+          type: boolean
+          description: >-
+            Whether listAuditEvents and exportAuditEvents take outcome,
+            startedBy and noBot, so the audit trail can be narrowed by how an
+            event came out, what started it, and events about no Bot, over
+            the whole trail, with the export holding the same events as the
+            list. Absent from a server older than them, which ignores them: an
+            app there narrows only the events it has loaded by these, and its
+            export is not narrowed by them.
+        mobileConnections:
+          type: boolean
+          description: >-
+            Whether an app's sign-in page can send the person back to OpenBot
+            Mobile (returnTo mobile on connectApp), so the phone can connect
+            their apps. Absent from a server older than it.
+        windowConnections:
+          type: boolean
+          description: >-
+            Whether an app's sign-in page can send the person back to a page
+            that closes the window it ran in (returnTo window on connectApp,
+            connectSharedApp and authorizeAction), so OpenBot embedded in
+            another app's page can open the sign-in in a window of its own and
+            stay where it is. Absent from a server older than it.
+        hostTokenApps:
+          type: boolean
+          description: >-
+            Whether an administrator can mark a server added by its address to
+            be reached as the signed-in person through the app OpenBot is part
+            of (hostToken on replaceApp): embedded sign-in is set up and the
+            deployment has the key it signs its assertions with
+            (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint
+            only where it is true. An organization that requires single sign-on
+            still refuses it. Absent from a server older than it.
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -1213,7 +1461,13 @@ components:
           description: The social sign-ins offered, by id.
           items:
             type: string
-            enum: [google, microsoft, okta]
+            enum: [google, microsoft, okta, apple]
+        tokenUsage:
+          type: boolean
+          description: >-
+            Whether this OpenBot keeps how many tokens its model calls used,
+            and answers getTokenUsage and exportTokenUsage. Absent or false,
+            it keeps no token counts.
         hostedSignIn:
           type: boolean
           description: >-
@@ -1253,8 +1507,145 @@ components:
             computers answer 503 to every call. Not isolatedBots: an OpenBot
             whose Bots share one computer has computers (true) and cannot give
             a Bot one of its own (isolatedBots false).
+        botBrowserSignIns:
+          type: boolean
+          description: >-
+            Whether this OpenBot lists the sites a person signed a Bot's
+            browser in to, and signs it out of one
+            (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a
+            server older than it, where neither is offered.
+        signInBackToForm:
+          type: boolean
+          description: >-
+            Whether a person who took over a Bot's browser to sign in can go
+            back to the private sign-in form (backToSignInForm). Absent from a
+            server older than it, where the take-over is answered only by
+            signing in by hand or cancelling.
+        goalEventSources:
+          type: array
+          description: >-
+            The event sources whose events this OpenBot matches to a goal's
+            subscriptions: what a screen may offer under "When something
+            happens". Events from any other source reach a goal only through a
+            trigger registered on it (createGoalTrigger), or not at all, so a
+            subscription to one never wakes the goal. Absent from a server
+            older than it, where only github is matched.
+          items:
+            type: string
+            x-extensible-enum:
+              - manual
+              - slack
+              - github
+              - schedule
+              - connector
+              - webhook
+              - linear
+              - sentry
+              - pagerduty
+              - email
+        computerStepsByReference:
+          type: boolean
+          description: >-
+            Whether a computer step (runComputerStep) may be sent by
+            reference: its run, its call and the call's arguments, without
+            the conversation, which the server reads from what it kept of the
+            run. Absent or false, send the whole conversation, as an OpenBot
+            from before this answers any other body with VALIDATION_ERROR.
+        runPartsByReference:
+          type: boolean
+          description: >-
+            Whether a run sent to the chat runtime
+            (`/api/copilotkit/agent/{botId}/run`), or a join of a conversation
+            (`/api/copilotkit/agent/{botId}/connect`), may carry its large
+            parts by reference: its tools, its context and its generative UI
+            catalog
+            (`forwardedProps.copilotkit.ui["1.0"].inlineCatalogs`), each named
+            by the SHA-256, in hex, of its JSON. In that form `tools` is empty,
+            the catalog is left out, and `context` is an object, not a list:
+            `{ "openbotRunParts": { "tools": { "hash", "value"? }, "context":
+            {...}, "catalog": {...} } }`, with each part's `value` while the
+            server may not hold it yet. The server puts every part back before
+            the run goes anywhere, so the run, and what each Bot is sent, is
+            the run as it would have been sent whole. A request naming a part
+            the server doesn't hold is answered 409 with the problem code
+            RUN_PARTS_NEEDED (type
+            https://open.bot/errors/run-parts-needed) and nothing runs: send
+            it again with every part's value. Absent or false, send every run
+            whole, as an OpenBot from before this refuses a run whose context
+            is not a list (400).
+        runStateByReference:
+          type: boolean
+          description: >-
+            Whether, where `runPartsByReference` is true, a run or a join of a
+            conversation may also send the large pieces of its `state` by
+            reference: each one under `openbotRunParts.state`, a list of `{
+            "path", "hash", "value"? }` where `path` is the keys that lead to
+            the piece from the top of `state` (none for the whole state) and
+            `hash` is the SHA-256, in hex, of the piece's JSON, with `null`
+            sent in `state` where each piece sits. Which pieces go is the
+            shared rule in `shared/run-parts.ts` (`stateParts`). The server
+            keeps the state every run ends on, so the pieces of a state the
+            server's own runs left may be named by hash from the next run on;
+            it puts each piece back where it sat before the run goes anywhere,
+            so the state each Bot is sent is the state as it would have been
+            sent whole. A piece it doesn't hold is refused like any part, 409
+            RUN_PARTS_NEEDED, and nothing runs: send the run again with every
+            value. Absent or false, send `state` whole, as an OpenBot from
+            before this refuses a run that names its state's pieces (400).
+        runHistoryByReference:
+          type: boolean
+          description: >-
+            Whether, where `runPartsByReference` is true, a run may leave out
+            the older part of its conversation, so a client that holds only
+            the newest messages of a long conversation (the newest page of
+            the thread's messages, and the older pages the person scrolled
+            back to) need not read and send the rest. The run then sends
+            `openbotRunParts.history`, `{ "before": "<id>" }`, where the id is
+            its first message's, and that message is one the conversation's
+            stored history holds. The server puts every stored message before
+            it back in front of the run's messages before the run goes
+            anywhere, so the conversation each Bot is sent is the one the
+            client would have sent whole. A message the stored history
+            doesn't hold is refused like a part the server doesn't hold, 409
+            RUN_PARTS_NEEDED, and nothing runs: read the whole history and
+            send the run again with every message. Absent or false, send
+            every message, as an OpenBot from before this refuses a run that
+            names its history (400).
+        managedWindowsComputers:
+          type: boolean
+          description: >-
+            Whether this OpenBot keeps the Windows computers it makes for
+            people (listWindowsComputers and the operations beside it): true
+            even while it can't make one right now, which the list's creation
+            says. Absent or false, those operations answer 404, so an app
+            shows nothing about them and doesn't ask.
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
+        attachmentUploadsInParts:
+          type: boolean
+          description: >-
+            Whether a file can be uploaded in parts (createAttachmentUpload,
+            uploadAttachmentPart and completeAttachmentUpload), so that no one
+            request has to carry the whole file over a slow connection. Absent
+            or false, as from an older OpenBot, send each file in one request
+            with uploadConversationAttachment.
+        attachmentsReadWhole:
+          type: boolean
+          description: >-
+            Whether a Bot can read the whole of an attached text file or
+            document, page by page, past the first 120000 characters it is
+            shown with the message. Absent or false, as from an older OpenBot,
+            a Bot reads only those first 120000 characters.
+        attachmentsSentWithMessage:
+          type: boolean
+          description: >-
+            Whether the files a person holds for their next message in a
+            conversation (uploaded with uploadConversationAttachment, or in
+            parts, with no uploadGroup) go to the Bots with the message
+            sendConversationMessage sends there. Absent or false, as from an
+            older OpenBot, sendConversationMessage sends the text alone and
+            the files stay where they are, so an app that sends messages with
+            it doesn't offer attaching files.
         api:
           type: array
           description: >-
@@ -1286,6 +1677,58 @@ components:
           type: integer
           minimum: 1
           description: The version of what the OpenBot Recorder and this OpenBot exchange.
+        desktopSignIns:
+          type: array
+          description: >-
+            The model providers whose sign-in OpenBot Desktop runs on the
+            person's computer and this OpenBot then serves model calls on
+            (replaceAiConnection with the login oauth). OpenBot Desktop offers
+            a provider's sign-in only where it is named here, so a Desktop
+            newer than the OpenBot it started never signs a person in to a
+            provider whose calls would then be refused. Empty where this
+            OpenBot is not run by OpenBot Desktop. Absent from a release
+            before it was published, which serves xai alone: a client then
+            offers xai's sign-in as it did, and no other.
+          items:
+            type: string
+            x-extensible-enum: [xai, cloudflare]
+        artifactsUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: >-
+            The artifacts host's address, where an artifact's link opens
+            (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011
+            in OpenBot Desktop): an origin, with no path. A client opens a link
+            to an artifact on it in its own window, as the person who is signed
+            in there, rather than sending it to a browser that may not know
+            them. Absent where this OpenBot has no artifacts host, where an
+            artifact's link is the app's own address, and from a server older
+            than it.
+        dataChanged:
+          type: array
+          description: >-
+            The kinds of change this OpenBot sends as a hint on the
+            conversation events socket (dataChanged in api/asyncapi.yaml), to
+            a socket opened with the capability data-changed. A client may
+            stop polling a list whose kind is named here and read it again on
+            the hint instead; a list whose kind is missing is polled as
+            before, slowly. Absent from a release before it was published: a
+            client then takes none as sent.
+          items:
+            type: string
+            x-extensible-enum:
+              - approvals
+              - needsYou
+              - bots
+              - activity
+              - routines
+              - computers
+              - artifacts
+              - components
+              - grants
+              - deliveries
+              - memory
     MinimumClients:
       type: object
       description: >-
@@ -1406,10 +1849,23 @@ components:
           type: integer
           minimum: 1
           maximum: 1440
-          description: How many check-ins each Bot may run for one person in a day.
+          description: >-
+            Looks per person per day: how many times, over any 24 hours, each
+            person's Chief of Staff, and each Bot on its own schedule, may look
+            for them. A Chief of Staff's round counts once, with every Bot that
+            looks on its schedule. Run now has as many again, so it never uses
+            a scheduled look.
         modelSelection:
           type: boolean
-          description: Whether people may pick the model a built-in Bot answers on, per conversation.
+          deprecated: true
+          x-deprecation-date: 2026-12-07
+          x-sunset: 2027-12-08
+          description: >-
+            Deprecated, and it changes nothing: people can always pick the
+            model a built-in Bot answers on, per conversation. A value sent is
+            saved and read back, and has no effect. To limit which models
+            people may pick, set modelAllowlist (or a team's models,
+            replaceTeamModels) instead.
     AppsSetting:
       type: object
       description: >-
@@ -1451,8 +1907,49 @@ components:
             itself while the organization was open, which is a person's
             connected apps on their own Bots and the apps that need no sign-in
             on every Bot. What an administrator or a Bot's owner gave by hand
-            stays. Recorded on the audit trail. Ignored with lockedDown false:
-            open apps would give it all again.
+            stays, and so does every action left on a Bot whose actions on an
+            app they changed by hand, such as through batchUpdateBotGrants.
+            Recorded on the audit trail. Ignored with lockedDown false: open
+            apps would give it all again.
+    WindowsAllowlistApps:
+      type: array
+      maxItems: 200
+      description: >-
+        The programs, by executable file name, lower case, such as
+        notepad.exe: a file name Windows allows, with no folder. Name the
+        executable that owns the window, not a launcher.
+      items:
+        type: string
+        pattern: '^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$'
+    WindowsAllowlist:
+      type: object
+      description: >-
+        The programs Bots may use on Windows computers. Off, the default, each
+        Windows computer keeps the list it was installed with. On, this list
+        replaces every computer's own, even when empty.
+      required: [enabled, apps, available]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether OpenBot's list is used.
+        apps:
+          $ref: '#/components/schemas/WindowsAllowlistApps'
+        available:
+          type: boolean
+          readOnly: true
+          description: >-
+            Whether this OpenBot has Windows computers. False, the list is
+            kept but reaches nothing.
+    UpdateWindowsAllowlistRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled, apps]
+      properties:
+        enabled:
+          type: boolean
+          description: True uses OpenBot's list, false hands each computer back its own.
+        apps:
+          $ref: '#/components/schemas/WindowsAllowlistApps'
     OrganizationSettings:
       allOf:
         - $ref: '#/components/schemas/OrganizationSettingValues'
@@ -2468,6 +2965,7 @@ components:
         selfHostBanner: false
         transcription: true
         voice: false
+        bugReports: true
         durableHistory: true
         authProviders: [google, microsoft]
         ssoConfigured: true
@@ -2475,15 +2973,25 @@ components:
         builtInBots: true
         isolatedBots: false
         botComputers: true
+        computerStepsByReference: true
+        runPartsByReference: true
+        runStateByReference: true
+        runHistoryByReference: true
+        managedWindowsComputers: false
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600
           fileBytes: 104857600
+        attachmentUploadsInParts: true
+        attachmentsReadWhole: true
+        attachmentsSentWithMessage: true
         api: [v2]
         minimumClients:
           desktop: 1.2.0
         launcherApi: 1
         extensionApi: 1
+        desktopSignIns: []
+        artifactsUrl: https://artifacts.example.com
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:

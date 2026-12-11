@@ -1,6 +1,6 @@
 [package]
 name = "openbot-desktop"
-version = "1.2.1"
+version = "1.2.18"
 description = "OpenBot Desktop"
 edition = "2021"
 rust-version = "1.90"
@@ -29,7 +29,6 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 # The app's folders for a run with no app around it (the uninstaller's stop), found as Tauri 2 finds
 # them: the `dirs` it already builds. See `headless_local_data_dir` in main.rs.
 dirs = "7"
-tauri-plugin-shell = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rand = "0.9"
@@ -39,7 +38,21 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 flate2 = "1"
 # Checking the digest of an installer before running it. See `install.rs`.
 sha2 = "0.10"
+# A password 1Password hands over, and the helper answer line that carries it, wiped from memory
+# when dropped. `serde`: the password is read straight into it. See `onepassword/mod.rs`.
+zeroize = { version = "1", features = ["serde"] }
+# Whether a 1Password login belongs to a sign-in's site: the registrable domain (eTLD+1), from the
+# Public Suffix List compiled into the crate. The list moves with the crate's releases, which Renovate
+# already proposes. See `onepassword/site.rs`.
+psl = "2"
 tar = "0.4"
+# Reading Cursor's chats out of its own SQLite database, read-only, by key: Cursor keeps them in
+# `state.vscdb` and documents no other way. `bundled`: the SQLite compiled in, the same on every
+# platform. See `agent_sync/cursor.rs`.
+rusqlite = { version = "0.43", features = ["bundled"] }
+# Codex's `config.toml`, whose MCP servers the coding agents' sync carries (cleaned of every key).
+# The version the build already has through Tauri. See `agent_sync/codex.rs`.
+toml = "1"
 # Comparing the app's release with its deployment's. See `follow.rs`.
 semver = "1"
 # Verifying the signed security floor, strictly (RFC 8032, no malleable signatures). Default
@@ -80,8 +93,9 @@ tauri-plugin-log = "2.10.1"
 log = "0.4"
 # Redacting anything shaped like a key or a token before a line reaches that file.
 regex = "1"
-# The log's UTC timestamps, and the local offset its first line says. The version Tauri already uses.
-time = { version = "0.3", features = ["formatting", "macros", "local-offset"] }
+# The log's UTC timestamps, and the local offset its first line says; and reading a sign-in request's
+# `expiresAt` (`onepassword/fill.rs`). The version Tauri already uses.
+time = { version = "0.3", features = ["formatting", "parsing", "macros", "local-offset"] }
 # The sign-in to an OpenBot that runs elsewhere, kept in the system's own credential store: Keychain
 # on macOS, Credential Manager on Windows, the Secret Service on Linux. See `connected/credentials.rs`.
 keyring = "4.2"
@@ -90,11 +104,13 @@ keyring = "4.2"
 keyring-core = "1"
 # The loopback relay between the window and that OpenBot: an HTTP/1 server on 127.0.0.1, with the
 # runtime, bodies and streams reqwest and Tauri already build. See `connected/relay.rs`.
+# `bytes` 1.9 or later for `Bytes::from_owner`: the submit body's copy that zeroes itself when
+# its last handle is dropped (`json_or_problem` in `move_to_cloud.rs`).
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
-bytes = "1"
+bytes = "1.9"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # Verifying the ChatGPT sign-in's ID token (RS256) against OpenAI's published keys. The version
 # rustls already builds. See `chatgpt_sign_in.rs`.
@@ -114,7 +130,9 @@ objc2 = { version = "0.6", features = ["exception"] }
 # Narration on the Mac: on-device speech recognition from the microphone. See `speech/macos.rs`.
 # The same objc2 generation Tauri and wry already use.
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSError", "NSLocale", "NSOperation", "NSString"] }
+# `NSFileManager` and `NSURL`: the copy of OpenBot a move to Applications replaces, put in the Trash
+# (`app_location`).
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSError", "NSFileManager", "NSLocale", "NSOperation", "NSString", "NSURL"] }
 objc2-speech = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-avf-audio", "SFSpeechRecognizer", "SFSpeechRecognitionRequest", "SFSpeechRecognitionResult", "SFSpeechRecognitionTask", "SFTranscription"] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "block2", "AVAudioEngine", "AVAudioNode", "AVAudioIONode", "AVAudioFormat", "AVAudioBuffer", "AVAudioTime", "AVAudioTypes"] }
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
@@ -132,6 +150,9 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalizati
 # Where WSL keeps a Podman machine's disk, so its drive's free space is checked before Start. See
 # `windows::podman_machine_drive`. The version reqwest already uses.
 windows-registry = "0.6"
+# Clearing the window's history, which WebView2 keeps on disk, before it enters OpenBot. See
+# `install_token::forget_window_history`. The version Tauri's wry already uses.
+webview2-com = "0.39"
 
 [[test]]
 # On the main thread, which AppKit needs, so without the test harness. See the file.

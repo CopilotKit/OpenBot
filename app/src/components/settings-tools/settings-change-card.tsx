@@ -1,11 +1,11 @@
+import type { ReactNode } from "react";
+import { Badge, type Tone } from "@/components/gallery/frame";
 import {
+  type Icon,
   IconArrowDown,
   IconSettings,
   IconUsers,
-  type TablerIcon,
-} from "@tabler/icons-react";
-import type { ReactNode } from "react";
-import { Badge, type Tone } from "@/components/gallery/frame";
+} from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { ScreenLink, type SettingsScreenLink } from "./screen-link";
 
@@ -38,6 +38,11 @@ export type SettingsChange = {
   after?: unknown;
   changes?: SettingsChangeRow[];
   affected?: string | SettingsAffected;
+  /**
+   * Which way a change to a security control moves protection, and why, for the tool's own approval
+   * body to lead with (the governance tools). Carried as the server sent it.
+   */
+  protection?: unknown;
 };
 
 /** How one person is affected by a change. */
@@ -134,6 +139,9 @@ export function settingsChangeOf(value: unknown): SettingsChange | null {
     after: change.after,
     ...(rows ? { changes: rows } : {}),
     ...(affected ? { affected } : {}),
+    ...(change.protection !== undefined
+      ? { protection: change.protection }
+      : {}),
   };
 }
 
@@ -296,10 +304,16 @@ export function SettingsChangeCard({
   link,
   lead,
   children,
+  stateLabels,
 }: {
   /** What was changed, as its screen is titled: "Your settings", "Organization settings". */
   title: string;
-  icon?: TablerIcon;
+  /**
+   * The badge's words where a card's change is not a change to a setting: an app added reads
+   * "Added", not "Changed". Each state left out keeps the shared word.
+   */
+  stateLabels?: Partial<Record<SettingsChangeState, string>>;
+  icon?: Icon;
   /** What the rows are about, drawn over them: the app a Bot's actions are in. */
   lead?: ReactNode;
   /** Null while it runs, or when it was refused before a change was worked out. */
@@ -310,13 +324,16 @@ export function SettingsChangeCard({
   link?: SettingsScreenLink;
   children?: ReactNode;
 }) {
-  const badge = STATE[state];
+  const badge = {
+    ...STATE[state],
+    label: stateLabels?.[state] ?? STATE[state].label,
+  };
   // Nothing under the header yet (a change still running): the header is the whole card.
   const body = Boolean(reason || change || lead || children || link);
   return (
     <figure
       aria-busy={state === "running"}
-      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
+      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
       data-settings-card
       data-state={state}
     >
@@ -331,7 +348,11 @@ export function SettingsChangeCard({
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <p className="truncate font-medium text-sm">{title}</p>
+            {/* Wraps rather than cut off: a title like "Change which Bots your Chief of Staff
+                hears from" is the whole of what the card did, and a phone's chat column is narrow. */}
+            <p className="min-w-0 font-medium text-sm [overflow-wrap:anywhere]">
+              {title}
+            </p>
             <Badge tone={badge.tone}>{badge.label}</Badge>
           </div>
           {change?.summary ? (

@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, render } from "@testing-library/react";
+import { StrictMode } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { settleReactWork } from "./settle-react-work";
 
@@ -207,3 +208,49 @@ test("a row that arrives after opening does not take the opening stagger", () =>
 
   expect(openingDelays(view.container)).toEqual(["0ms", "30ms", null]);
 });
+
+/** The rows the scroller would lift to the top of the view, as it reads them off the DOM. */
+function anchored(container: HTMLElement): (string | null)[] {
+  return [...container.querySelectorAll('[data-scroll-anchor="true"]')].map(
+    (row) => row.getAttribute("data-message-id"),
+  );
+}
+
+/*
+ * The 1.2.4 Windows upgrade test: a long conversation opened partway up its history. The scroller
+ * lifts a person's message appended to it as if just sent, and a turn that came in with history
+ * after the conversation was drawn (a read a moment behind, what was said on a phone meanwhile)
+ * was lifted, its answer below the fold. History is never an anchor; a send still is. Under
+ * StrictMode too, which renders each update twice. conversation-reopen-end.test.tsx is the same
+ * in a real browser.
+ */
+for (const strict of [false, true])
+  test(`only a send is lifted: never what the conversation opens with or history arriving${strict ? ", under StrictMode" : ""}`, () => {
+    const wrap = (element: React.ReactElement) =>
+      strict ? <StrictMode>{element}</StrictMode> : element;
+    const opened = [user("u1", "one"), assistant("a1", "two")];
+    const view = render(
+      wrap(<ChatTranscript messages={opened} restoring={false} />),
+    );
+    expect(anchored(view.container)).toEqual([]);
+
+    // A turn the read brought in, the person's message and the Bot's answer together.
+    const read = [
+      ...opened,
+      user("u2", "from my phone"),
+      assistant("a2", "ok"),
+    ];
+    view.rerender(wrap(<ChatTranscript messages={read} restoring={false} />));
+    expect(anchored(view.container)).toEqual([]);
+
+    // The person sends: that one is lifted.
+    view.rerender(
+      wrap(
+        <ChatTranscript
+          messages={[...read, user("u3", "and now?")]}
+          restoring={false}
+        />,
+      ),
+    );
+    expect(anchored(view.container)).toEqual(["u3"]);
+  });

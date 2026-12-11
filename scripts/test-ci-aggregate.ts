@@ -1,5 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { cancelledBy } from "./cancelled-by";
 import { mergeTimings, totalOfShards } from "./test-floor";
 
 /**
@@ -64,4 +65,20 @@ const counts = await read(
 );
 const verdict = totalOfShards(process.env.SHARDS_RESULT ?? "", counts);
 await writeStderr(verdict.report);
+// Shards that were cancelled failed nothing: name what stopped them, from the commit's other checks.
+if (process.env.SHARDS_RESULT === "cancelled") {
+  try {
+    await writeStderr(
+      `${cancelledBy({
+        repository: process.env.GITHUB_REPOSITORY ?? "",
+        sha: process.env.HEAD_SHA || process.env.GITHUB_SHA || "",
+        runId: process.env.GITHUB_RUN_ID ?? "",
+      })}\n`,
+    );
+  } catch (error) {
+    await writeStderr(
+      `Could not read which check cancelled the shards: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+  }
+}
 if (!verdict.pass) process.exitCode = 1;

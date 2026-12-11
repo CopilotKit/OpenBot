@@ -1,4 +1,3 @@
-import { IconFingerprint, IconShieldLock } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { PageRows } from "@/components/layout/page-shell";
 import {
@@ -6,7 +5,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -23,8 +21,8 @@ import { ControlsSection } from "./controls-section";
  */
 function deprovisioning(severalOrganizations: boolean): string {
   return severalOrganizations
-    ? "Deprovisioning removes the person from this organization, retires the connector credentials they granted here and stops their computers. They keep any other organization they're in."
-    : "Deprovisioning ends sessions, blocks the address, retires connector credentials and stops their computers.";
+    ? "Deprovisioning removes the person from this organization, disconnects the app accounts they connected here and stops their computers. They keep any other organization they're in."
+    : "Deprovisioning ends sessions, blocks the address, disconnects their app accounts and stops their computers.";
 }
 
 /**
@@ -43,23 +41,22 @@ export function SignInSection({
   const words = identityProviderWords(organizationOnly, hosted);
   return (
     <ControlsSection description={words.signInDescription} title="Sign-in">
-      {({ data, setSetting, saving }) => (
+      {({ data, setSetting, savingSetting, pressed }) => (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconShieldLock />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Require SSO</ItemTitle>
+              {/* What is in force, as the server last said: never claimed before it is so. */}
               <ItemDescription>
                 {data.settings.ssoRequired ? words.ssoOn : words.ssoOff}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
+              {/* The pressed value at once, dimmed until the server has changed it. */}
               <Switch
                 aria-label="Require SSO"
-                checked={data.settings.ssoRequired}
-                disabled={saving}
+                checked={pressed("ssoRequired") ?? data.settings.ssoRequired}
+                disabled={savingSetting("ssoRequired")}
                 onCheckedChange={(checked) =>
                   setSetting("ssoRequired", checked)
                 }
@@ -68,9 +65,6 @@ export function SignInSection({
           </Item>
           <Separator />
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconFingerprint />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>SCIM provisioning</ItemTitle>
               <ItemDescription className="line-clamp-none">

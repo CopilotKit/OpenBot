@@ -17,7 +17,9 @@
  *
  * 1. The OpenBot is asked which build it serves now (its `index.html`, never cached), up to three
  *    times over a few seconds. No answer means the OpenBot can't be reached: loading the page again
- *    would trade this screen for the browser's own "can't connect", so the error screen shows.
+ *    would trade this screen for the browser's own "can't connect", so the error screen shows. Any
+ *    answer, even one that isn't the app's page (a Cloudflare challenge), means a page load gets
+ *    somewhere.
  * 2. An answer: the page loads again, once, and gets the build the OpenBot serves, the new one when
  *    a release replaced this page's. Loading the page again is the only retry there is: once an
  *    import of a file failed, Chromium and WebKit fail every later import of it in the same page
@@ -26,6 +28,9 @@
  *    same way (a file that is gone for good, a stale cache in front of the OpenBot) shows the error
  *    screen and does not loop.
  */
+
+import type { AnyRouter } from "@tanstack/react-router";
+import { parseHTMLDocument } from "@/lib/trusted-types";
 
 /** How each engine words an import whose file didn't load, and Vite's for a stylesheet's. */
 const CHUNK_LOAD_MESSAGES = [
@@ -71,26 +76,44 @@ export function thisBuild(): string | null {
 }
 
 /**
- * The build the OpenBot serves now, from its `index.html`, or null when that couldn't be read. The
+ * Whether the OpenBot answered, and the build it serves now when its answer is its `index.html`. The
  * page's own origin: in OpenBot Desktop's window that is the desktop app's relay, which passes it on.
+ *
+ * ANY ANSWER IS AN ANSWER. Only no answer at all (the request failed) means loading the page again
+ * would end on the browser's "can't connect". An answer that is not the app's page still means a page
+ * load gets somewhere: OpenBot Cloud sits behind Cloudflare, which can answer a request with its own
+ * challenge (403, `cf-mitigated: challenge`) where a page load passes the challenge and lands on the
+ * app. Taken for no answer, that left the person on the error screen.
  */
-export async function servedBuild(): Promise<string | null> {
+export async function askServedBuild(): Promise<{
+  build: string | null;
+} | null> {
+  let response: Response;
   try {
-    const response = await fetch("/", {
+    response = await fetch("/", {
       cache: "no-store",
       credentials: "same-origin",
       headers: { accept: "text/html" },
     });
-    if (!response.ok) return null;
-    if (!(response.headers.get("content-type") ?? "").includes("text/html"))
-      return null;
-    const html = await response.text();
-    return entryScriptOf(
-      new DOMParser().parseFromString(html, "text/html"),
-      response.url || window.location.href,
-    );
   } catch {
     return null;
+  }
+  try {
+    if (
+      !response.ok ||
+      !(response.headers.get("content-type") ?? "").includes("text/html")
+    )
+      return { build: null };
+    const html = await response.text();
+    // Parsed through OpenBot's own policy: the default one would clean the scripts this reads.
+    return {
+      build: entryScriptOf(
+        parseHTMLDocument(html),
+        response.url || window.location.href,
+      ),
+    };
+  } catch {
+    return { build: null };
   }
 }
 
@@ -164,10 +187,10 @@ export async function recoverChunk(
   stillWanted: () => boolean = () => true,
 ): Promise<"reloading" | "stuck"> {
   for (let attempt = 0; ; attempt += 1) {
-    const served = await servedBuild();
+    const served = await askServedBuild();
     if (!stillWanted()) return "stuck";
     if (served) {
-      const current = thisBuild() ?? served;
+      const current = thisBuild() ?? served.build ?? window.location.origin;
       return reloadOnceFrom(current, sessionStore(), () =>
         window.location.reload(),
       )
@@ -178,4 +201,49 @@ export async function recoverChunk(
     if (delay === undefined) return "stuck";
     await pause(delay);
   }
+}
+
+/** Vite's event for an import of the app's own code that failed (vite.dev/guide/build, "Load Error Handling"). */
+export const PRELOAD_ERROR = "vite:preloadError";
+
+/**
+ * A PART OF A PAGE THAT DIDN'T LOAD: THE NEXT PAGE IS THE NEW BUILD.
+ *
+ * A route's file that didn't load is the route's error screen, which loads the page again at once
+ * (`RouteError`). A part of a page loaded by itself is not: a chart in a conversation, a provider's
+ * mark in Settings, the code a reply's code block is coloured with. Its failure is caught where it is
+ * drawn (a card's own boundary shows its plain line) or nowhere, and the page went on with the old
+ * build, failing again on every part it had not loaded yet.
+ *
+ * Every import of the app's own code goes through Vite's preload helper, which tells the window when
+ * one fails (`vite:preloadError`), whatever imported it. From then on, the next time the person goes
+ * to another page, the page loads again there, through `recoverChunk`: the new build when a release
+ * replaced this one, once per build per ten minutes, and never while the OpenBot can't be reached.
+ * That is when Nuxt (`emitRouteChunkError: 'automatic'`), Next.js and SvelteKit load a new build;
+ * loading it at once would take the person's page away mid-sentence. The error itself goes on to
+ * whatever caught it, as before. Returns how to stop.
+ */
+export function loadNewBuildOnNextPage(router: AnyRouter): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  let stale = false;
+  const onPreloadError = (event: Event) => {
+    if (isChunkLoadError((event as Event & { payload?: unknown }).payload))
+      stale = true;
+  };
+  window.addEventListener(PRELOAD_ERROR, onPreloadError);
+  let navigations = 0;
+  const stop = router.subscribe("onBeforeNavigate", ({ hrefChanged }) => {
+    navigations += 1;
+    if (!stale || !hrefChanged) return;
+    stale = false;
+    const at = navigations;
+    // The address is already the new page's: loading again loads it, unless the person went on.
+    void recoverChunk(() => navigations === at).then((next) => {
+      if (next === "stuck") stale = true;
+    });
+  });
+  return () => {
+    window.removeEventListener(PRELOAD_ERROR, onPreloadError);
+    stop();
+  };
 }

@@ -1,0 +1,35 @@
+{
+  "$comment": "CI pieces kept here once, for this repository and for any other repository that runs the same CI process, pinned to a full commit sha of this one. A workflow is called (`uses: <owner>/<repo>/.github/workflows/<file>@<sha>`) from a file of the same name in the caller, which keeps the triggers and holds no steps of its own. An action is used as `<owner>/<repo>/.github/actions/<name>@<sha>` and brings the scripts it runs. A script listed here runs only through those, so a caller keeps no copy of it. A module is a library a caller that carries this repository as a git submodule imports or runs from the submodule (`<submodule>/scripts/<name>.ts`), at its pin; `pending` names a module's pull request until it is on main. scripts/shared-ci.test.ts holds every entry to that; CONTRIBUTING.md, \"One CI process\", says how to add one.",
+  "workflows": ["stop-run.yml"],
+  "actions": [
+    "flaky-tests-watch",
+    "ci-watch",
+    "ci-budget",
+    "flaky-tests-quarantine",
+    "flaky-tests-list",
+    "stop-on-failure",
+    "date-bomb",
+    "date-bomb-file",
+    "behind-upstream"
+  ],
+  "scripts": [
+    "scripts/date-bomb.ts",
+    "scripts/behind-upstream.ts",
+    "scripts/flaky-tests-watch.ts",
+    "scripts/ci-watch.ts",
+    "scripts/ci-budget.ts"
+  ],
+  "modules": [
+    "scripts/flaky-tests.ts",
+    "scripts/real-clock-bounds.ts",
+    "scripts/ci-affected.ts",
+    "scripts/fake-gh-runs.ts",
+    "scripts/required-checks.ts",
+    "scripts/fetch-retry.ts",
+    "scripts/gh.ts"
+  ],
+  "pending": {
+    "scripts/real-clock-bounds.ts": 3401,
+    "scripts/ci-affected.ts": 3375
+  }
+}

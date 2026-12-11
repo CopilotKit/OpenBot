@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
  * @summary List components
  */
 
@@ -18,6 +18,7 @@ export const ListComponentsParams = zod.object({
 });
 
 export const listComponentsQueryKindRegExp = new RegExp("\\S");
+export const listComponentsQueryViewDefault = `full`;
 export const listComponentsQueryLimitDefault = 50;
 export const listComponentsQueryLimitMax = 100;
 
@@ -33,6 +34,12 @@ export const ListComponentsQueryParams = zod.object({
     .optional()
     .describe(
       "List only components of this kind: chart, card and so on, or playground for the ones an admin wrote in Playground.",
+    ),
+  view: zod
+    .enum(["full", "summary", "published"])
+    .default(listComponentsQueryViewDefault)
+    .describe(
+      "How much of each component to send. full, the default, sends everything the caller may see, as before this parameter. summary sends no source and no draft: both are null, for an admin too. published sends no draft (null, for an admin too) and the source of each published Playground component, which is all a conversation draws from.",
     ),
   limit: zod
     .int()
@@ -1188,7 +1195,7 @@ export const RevokeComponentFunctionHeader = zod.object({
 export const RevokeComponentFunctionResponse = zod.void();
 
 /**
- * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged.
  * @summary List the components a Bot may draw
  */
 

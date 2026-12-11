@@ -1,12 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import type { GoAhead } from "./SetupProgress";
+import { type GoAhead, systemPromptAsks } from "./SetupProgress";
 
 /** The heading over the explanation before macOS asks for the person's password. */
 export const PASSWORD_NEXT = "Your Mac will ask for your password";
 
 /** The heading over a password prompt the person closed. */
 export const PASSWORD_AGAIN = "Your password is needed";
+
+/** The heading over Windows' approval prompt the person closed. */
+export const APPROVAL_AGAIN = "Your approval is needed";
 
 /**
  * Keep a card that waits on the person in view in a step that scrolls. Nothing goes on until they
@@ -47,9 +50,8 @@ function useKeptInView(offered: RefObject<HTMLElement | null>) {
 
 /**
  * The button that lets Install go on (`allow_podman_install`): Continue before macOS's password
- * prompt, Try again after the person closed it. Install also asks again by itself a short while
- * after a closed prompt (`install::ASK_AGAIN_AFTER`), so nobody has to find Try again. Before the
- * first prompt nothing goes on until Continue.
+ * prompt, Try again after the person closed it. Nothing goes on until the person chooses one: a
+ * closed prompt is their answer, and Install never raises it again by itself.
  *
  * Give it `key={line}`: asked again after the prompt was closed again, the button works again.
  */
@@ -93,7 +95,11 @@ export function GoAheadButton({ label }: { label: "Continue" | "Try again" }) {
 export function PodmanGoAhead({ goAhead }: { goAhead: GoAhead }) {
   const offered = useRef<HTMLElement>(null);
   useKeptInView(offered);
-  const heading = goAhead.beforePrompt ? PASSWORD_NEXT : PASSWORD_AGAIN;
+  const heading = goAhead.beforePrompt
+    ? PASSWORD_NEXT
+    : systemPromptAsks() === "approval"
+      ? APPROVAL_AGAIN
+      : PASSWORD_AGAIN;
   return (
     <section ref={offered} className="local-alert needs" aria-label={heading}>
       <h2>{heading}</h2>

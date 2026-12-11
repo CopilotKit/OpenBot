@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   existsSync,
   readdirSync,
@@ -8,6 +8,9 @@ import {
 } from "node:fs";
 import { join, relative } from "node:path";
 import { offences, type Rule } from "./ui-look-rules";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * Guard: screens keep the web app's look (docs/app-guidelines.md, "The web app's look").
@@ -218,14 +221,15 @@ const CLEAN = [
   "components/app-sidebar/conversations-panel.tsx",
   "components/app-sidebar/bots-panel.tsx",
   "components/app-sidebar/channel.tsx",
-  // Not channel-item-content.tsx: its time, Working label and preview line keep their 12px, which
-  // no step on this scale draws (text-xs is 11.25px, text-sm 13.1px). They stay on the allowlist
-  // with that reason, held by conversation-row-text.test.ts.
+  // Not channel-item-content.tsx: its time, Working label and preview line keep their 12px, written
+  // by hand from when no step drew 12px. text-xs is 12px now, so they can move to it and come off
+  // the allowlist. Until then conversation-row-text.test.ts holds them at 12px.
   // The message box.
   "components/channels/composer/composer.tsx",
-  // Home, and a Bot's tile on it and on Bots.
+  // Home, a Bot's tile on it and on Bots, and its note about a Bot at work.
   "routes/_authed/_app/index.tsx",
   "components/agents/agent-card.tsx",
+  "components/channels/working-now.tsx",
   // Choosing a Bot for a new conversation.
   "routes/_authed/_app/channel/new.tsx",
   "components/channels/recipient-field.tsx",

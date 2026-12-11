@@ -17,13 +17,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type * as React from "react";
 import { PluginBotPage } from "@/components/manage/plugin-bot-page";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { PluginToolPage } from "@/components/manage/plugin-tool-page";
-import { agentKeys } from "@/lib/agents/queries";
+import type { Bot } from "@/lib/api/generated/model";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
 import {
@@ -36,7 +36,7 @@ import {
   type TodayCatalogueItem,
   type TodayServer,
 } from "./apps-api";
-import { settleReactWork } from "./settle-react-work";
+import { answerBotsPage, listedBot } from "./bots-list-server";
 import {
   connectionPage,
   disconnectionResponse,
@@ -45,6 +45,7 @@ import {
   startResponse,
   type TodayConnection,
 } from "./connections-api";
+import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -118,6 +119,8 @@ const exaServer: TodayServer = {
  */
 const writes: string[] = [];
 let servers: TodayServer[] = [];
+/** The Bots listBots answers with, a page at a time. */
+let bots: Bot[] = [];
 /** Your accounts, as listConnections answers them. A disconnect empties it. */
 let connections: TodayConnection[] = [];
 const originalFetch = global.fetch;
@@ -127,6 +130,9 @@ beforeEach(() => {
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const path = String(input).split("?")[0];
+      // listBots and readBots (a POST that writes nothing) are reads.
+      const listed = answerBotsPage(input, init, bots);
+      if (listed) return listed;
       if (init?.method && init.method !== "GET") {
         writes.push(`${init.method} ${path}`);
         if (init.method === "POST" && path === APPS_PATH) {
@@ -162,9 +168,10 @@ function draw(
   drawn: TodayServer[],
   pluginKey = "notion",
   page: () => React.ReactNode = () => <PluginPage pluginKey={pluginKey} />,
-  bots: unknown[] = [],
+  listed: Bot[] = [],
 ) {
   servers = drawn;
+  bots = listed;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -176,8 +183,6 @@ function draw(
   });
   seedAppReads(client, pageWith(drawn));
   client.setQueryData(pluginKeys.connections(), { connections: [] });
-  client.setQueryData(agentKeys.list(false), bots);
-  client.setQueryData(agentKeys.list(true), bots);
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({
@@ -249,7 +254,7 @@ describe("an app's page in the personal edition", () => {
 
   test("goes back to Connections", async () => {
     const view = draw("personal", [notionServer]);
-    const back = await view.findByRole("button", { name: /Connections/ });
+    const back = await view.findByRole("button", { name: /Apps/ });
     expect(back.getAttribute("href")).toBe("/connections");
   });
 });
@@ -352,9 +357,11 @@ describe("Gmail's page in the personal edition", () => {
     expect(text).not.toContain("Composio");
   });
 
-  test("team Admin keeps the stored names, and names Gmail's account", async () => {
+  test("team Admin names the tools in words too, and names Gmail's account", async () => {
     const view = draw("team", [gmailServer], "composio-gmail");
-    expect(await view.findByText("GMAIL_ADD_LABEL_TO_EMAIL")).toBeTruthy();
+    // Every list of tools reads in words (dogfooding, 9 Dec 2026); the stored name is on the tool's page.
+    expect(await view.findByText("Add label to email")).toBeTruthy();
+    expect(view.queryByText("GMAIL_ADD_LABEL_TO_EMAIL")).toBeNull();
     expect(
       view.getByText(
         /Setup is complete without it, and it reaches only your own Gmail account\./,
@@ -434,13 +441,18 @@ test("Gmail's page says what each tool does as a person would, not as its descri
   expect(view.getAllByText("changes things")).toHaveLength(6);
 });
 
-test("team Admin keeps the descriptions as the app wrote them", async () => {
+test("team Admin says what each tool does in the same plain sentence, not the text written for a model", async () => {
   const view = draw("team", [gmailToolsForModels], "composio-gmail");
-  expect(
-    await view.findByText(
-      /^Tool to permanently delete a Gmail filter by its ID\./,
-    ),
-  ).toBeTruthy();
+  const said = (name: string) =>
+    (view.getByText(name).closest("[data-slot=item]") as HTMLElement)
+      .textContent;
+  await view.findByText("Delete filter");
+  expect(said("Delete filter")).toContain(
+    "Permanently deletes a Gmail filter.",
+  );
+  expect(view.container.textContent ?? "").not.toMatch(
+    /Tool to|DELETES|by (its )?ID/,
+  );
 });
 
 /**
@@ -460,8 +472,7 @@ function drawAtConnections(drawn: TodayServer[], pluginKey: string) {
   });
   seedAppReads(client, pageWith(drawn));
   client.setQueryData(pluginKeys.connections(), { connections });
-  client.setQueryData(agentKeys.list(false), []);
-  client.setQueryData(agentKeys.list(true), []);
+  bots = [];
   const root = createRootRoute({ component: Outlet });
   const list = createRoute({
     getParentRoute: () => root,
@@ -499,6 +510,13 @@ describe("turning an app off from its own page", () => {
     await user.click(
       await view.findByRole("switch", { name: "Exa on for your Bots" }),
     );
+    // Off asks first, and nothing is removed until it's confirmed.
+    expect(writes.filter((write) => write.startsWith("DELETE"))).toEqual([]);
+    await user.click(
+      within(await view.findByRole("dialog")).getByRole("button", {
+        name: "Turn it off",
+      }),
+    );
     expect(await view.findByText("The Connections list")).toBeTruthy();
     expect(router.state.location.pathname).toBe("/connections");
     expect(writes.filter((write) => write.startsWith("DELETE"))).toEqual([
@@ -512,6 +530,11 @@ describe("turning an app off from its own page", () => {
     const user = userEvent.setup({ document });
     await user.click(
       await view.findByRole("switch", { name: "Notion on for your Bots" }),
+    );
+    await user.click(
+      within(await view.findByRole("dialog")).getByRole("button", {
+        name: "Turn it off",
+      }),
     );
     expect(
       await view.findByRole("button", { name: "Connect Notion" }),
@@ -571,12 +594,14 @@ test("Routines' tool and per-Bot pages say always on, rather than offer a switch
       },
     ],
   } as TodayServer;
-  const bots = [{ id: "bot-1", name: "Expenses", hidden: false }];
+  const expenses = [
+    listedBot("bot-1", { name: "Expenses", mine: true, withheld: false }),
+  ];
   for (const page of [
     () => <PluginToolPage pluginKey="routines" toolName="schedule" />,
     () => <PluginBotPage agentId="bot-1" pluginKey="routines" />,
   ]) {
-    const view = draw("team", [routines], "routines", page, bots);
+    const view = draw("team", [routines], "routines", page, expenses);
     expect(await view.findByText("Always on")).toBeTruthy();
     expect(view.queryByRole("switch")).toBeNull();
     cleanup();

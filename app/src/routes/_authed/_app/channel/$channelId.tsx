@@ -1,19 +1,31 @@
-import { IconListDetails, IconSettings } from "@tabler/icons-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
+import {
+  ARTIFACT_PANEL_WIDTH,
+  ArtifactPanelViewer,
+  artifactPanelSearch,
+} from "@/components/artifacts/artifact-panel";
+import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
+import {
+  CanvasButton,
+  CanvasContext,
+  CanvasTitle,
+} from "@/components/channels/canvas";
+import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
-import { useAutoWatchScreen } from "@/components/computer/use-auto-watch-screen";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
+import { IconListDetails, IconSettings } from "@/components/icons";
+import { ImportedFromBadge } from "@/components/imports/imported-from";
 import {
   DetailPanel,
   detailFitsBeside,
@@ -21,6 +33,7 @@ import {
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
+import { agentQueryOptions } from "@/lib/agents/queries";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import {
@@ -31,7 +44,9 @@ import {
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import { useNoBotComputers } from "@/lib/deployment/queries";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
+import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFailure } from "@/lib/load-failure";
+import { EASE_OUT } from "@/lib/motion";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
@@ -42,9 +57,10 @@ const chatSearchSchema = z.object({
   watch: z.boolean().optional(),
   /** Opens a task's details (who ran it, what it read and made) in the shared detail pane. */
   details: z.boolean().optional(),
+  /** Opens the canvas: the Bot's newest answer drawn beside the conversation (canvas.tsx). */
+  canvas: z.boolean().optional(),
+  ...artifactPanelSearch,
 });
-
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 const HEADING_ENTRANCE_SECONDS = 0.18;
 const HEADING_ENTRANCE_OFFSET = "translateY(4px)";
@@ -69,7 +85,8 @@ export const Route = createFileRoute("/_authed/_app/channel/$channelId")({
 
 function RouteComponent() {
   const { channelId } = Route.useParams();
-  const { settings, watch, details } = Route.useSearch();
+  const { settings, watch, details, canvas, artifact, artifactVersion } =
+    Route.useSearch();
   const channel = useQuery(channelQueryOptions(channelId));
   /*
    * While the conversation's own read is on its way, it is named from the sidebar's list when the
@@ -88,8 +105,22 @@ function RouteComponent() {
         )?.name
       : undefined;
   const navigate = Route.useNavigate();
+  const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
   const prefersReducedMotion = useReducedMotion();
+  // The heading eases in only when its name arrives after the conversation opened (a cold load).
+  // Moving between conversations whose names are already known, often from the keyboard, shows the
+  // new name at once: an entrance on every switch reads as the app catching up.
+  const [arrival, setArrival] = useState({
+    channelId,
+    nameKnown: Boolean(named?.name),
+  });
+  if (arrival.channelId !== channelId) {
+    setArrival({ channelId, nameKnown: Boolean(named?.name) });
+  }
+  const nameKnownOnArrival =
+    arrival.channelId === channelId ? arrival.nameKnown : Boolean(named?.name);
+  const headingEnters = !nameKnownOnArrival;
   const isWatching = watch === true;
   // A task's own conversation: its details open beside it.
   const { data: task } = useQuery({
@@ -100,13 +131,20 @@ function RouteComponent() {
   /** Channel routing currently supports one coworker. */
   const agentId = channel.data?.agentIds[0];
   const noComputers = useNoBotComputers() === true;
+  // Read with the conversation, as the deployment is: the Computer waits for the Bot to say which
+  // computer it works on (Bot.computer), and on a phone a sheet whose content arrives after it opened
+  // is drawn below the screen in WebKit.
+  useQuery({
+    ...agentQueryOptions(agentId ?? ""),
+    enabled: agentId !== undefined,
+  });
 
   useMarkOpenChannelRead(channelId);
 
   // Whether the Computer has room beside the conversation, or would be a sheet over it.
   const [computerFits, setComputerFits] = useState(false);
   // Over the conversation, a card waiting on the person closes the Computer and keeps it shut.
-  const { cardWaiting } = useCardsFirst({
+  useCardsFirst({
     botId: agentId,
     threadId: channel.data?.threadId,
     covers: !computerFits,
@@ -115,174 +153,232 @@ function RouteComponent() {
     computers: !noComputers,
   });
 
-  // Browser activity may auto-open the screen once per run unless this run was dismissed.
-  const autoWatch = useAutoWatchScreen({
-    botId: agentId,
-    watching: isWatching,
-    busy: isSettingsOpen,
-    covers: !computerFits && cardWaiting,
-    open: () =>
-      navigate({
-        search: (previous) => ({
-          ...previous,
-          settings: undefined,
-          watch: true,
-        }),
-      }),
-    close: () =>
-      navigate({ search: (previous) => ({ ...previous, watch: undefined }) }),
-  });
+  /*
+   * A Bot using its browser no longer opens the screen: the Computer button marks it
+   * (`ComputerChatControls`), and the person opens it to watch.
+   */
 
   // A command in the chat clicked opens the Computer on its terminal.
   useOpenComputerOnRequest(agentId, () => show("watch"));
 
-  // Settings, watch and a task's details share one pane; opening one clears the others' URL flags.
-  const show = (next: "settings" | "watch" | "details" | null) => {
-    // Dismissal applies only to the current browser-activity run.
-    if (next !== "watch" && isWatching) autoWatch.dismiss();
+  // An artifact opened from a card in the conversation, in the same pane.
+  const isShowingArtifact = artifact !== undefined;
+  // The Bot's drawn analysis, beside the conversation; an artifact opened over it wins the pane.
+  const threadId = channel.data?.threadId;
+  const isShowingCanvas =
+    canvas === true && !isShowingArtifact && threadId !== undefined;
+
+  // Settings, watch, a task's details, the canvas and an artifact share one pane; opening one clears the others' URL flags.
+  const show = (next: "settings" | "watch" | "details" | "canvas" | null) => {
     return navigate({
       search: (previous) => ({
         ...previous,
         settings: next === "settings" ? true : undefined,
         watch: next === "watch" ? true : undefined,
         details: next === "details" ? true : undefined,
+        canvas: next === "canvas" ? true : undefined,
+        artifact: undefined,
+        artifactVersion: undefined,
       }),
     });
   };
+  // One object while the router is the same, so the cards that open the canvas don't draw again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `show` reads the newest search when called.
+  const canvasControls = useMemo(
+    () => ({ open: () => void show("canvas") }),
+    [navigate],
+  );
 
   return (
-    <DetailPanel
-      onClose={() => show(null)}
-      open={
-        (isSettingsOpen || isWatching || isShowingDetails) &&
-        agentId !== undefined
-      }
-      detailWidth={isWatching ? SCREEN_PANEL_WIDTH : undefined}
-      onRoomChange={(room) =>
-        setComputerFits(detailFitsBeside(room, SCREEN_PANEL_WIDTH))
-      }
-      title={
-        isWatching ? "Computer" : isShowingDetails ? "Task details" : undefined
-      }
-      waiting={
-        channel.data ? (
-          <ConversationApprovals threadId={channel.data.threadId} />
-        ) : null
-      }
-      detail={
-        agentId === undefined ? null : isShowingDetails && task ? (
-          <TaskDetails task={task} />
-        ) : isWatching ? (
-          // Manual watch remains active even when there is no current browser action.
-          <ComputerViewPanel agentId={agentId} name={channel?.data?.name} />
-        ) : (
-          <AgentProfile
-            agentId={agentId}
-            footer={
-              channel.data ? (
-                <ConversationActions
-                  channelId={channelId}
-                  leave={() => navigate({ to: "/" })}
+    <CanvasContext.Provider value={canvasControls}>
+      {/*
+       * A page opened by a press in here (a card, a reply's menu, a notice, the Bot's panel) goes
+       * back to this conversation (lib/history-trail.ts). `contents`: no box, so no layout.
+       */}
+      <div className="contents" onClickCapture={opensFromHere}>
+        <DetailPanel
+          onClose={() => show(null)}
+          open={
+            isShowingArtifact ||
+            isShowingCanvas ||
+            ((isSettingsOpen || isWatching || isShowingDetails) &&
+              agentId !== undefined)
+          }
+          detailWidth={
+            isShowingArtifact || isShowingCanvas
+              ? ARTIFACT_PANEL_WIDTH
+              : isWatching
+                ? SCREEN_PANEL_WIDTH
+                : undefined
+          }
+          onRoomChange={(room) =>
+            setComputerFits(detailFitsBeside(room, SCREEN_PANEL_WIDTH))
+          }
+          title={
+            isShowingArtifact ? (
+              <ArtifactPanelTitle artifactId={artifact} />
+            ) : isShowingCanvas ? (
+              <CanvasTitle threadId={threadId} />
+            ) : isWatching ? (
+              "Computer"
+            ) : isShowingDetails ? (
+              "Task details"
+            ) : undefined
+          }
+          waiting={
+            channel.data ? (
+              <ConversationApprovals threadId={channel.data.threadId} />
+            ) : null
+          }
+          detail={
+            isShowingArtifact ? (
+              <ArtifactPanelViewer
+                artifactId={artifact}
+                onVersionChange={(next) =>
+                  navigate({
+                    search: (previous) => ({
+                      ...previous,
+                      artifactVersion: next,
+                    }),
+                    replace: true,
+                  })
+                }
+                version={artifactVersion}
+              />
+            ) : isShowingCanvas ? (
+              <CanvasPanel threadId={threadId} />
+            ) : agentId === undefined ? null : isShowingDetails && task ? (
+              <TaskDetails task={task} />
+            ) : isWatching ? (
+              // Manual watch remains active even when there is no current browser action.
+              <ComputerViewPanel agentId={agentId} name={channel?.data?.name} />
+            ) : (
+              <AgentProfile
+                agentId={agentId}
+                footer={
+                  channel.data ? (
+                    <ConversationActions
+                      botIds={channel.data.agentIds}
+                      channelId={channelId}
+                      leave={() => navigate({ to: "/" })}
+                    />
+                  ) : null
+                }
+              />
+            )
+          }
+        >
+          <div className="flex flex-col">
+            <div
+              // A container, so what sits beside the name can give way to it when the header is narrow.
+              className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
+              data-slot="conversation-header"
+            >
+              {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <SidebarToggle />
+                <motion.div
+                  animate={{ opacity: 1 }}
+                  className="shrink-0"
+                  initial={headingEnters ? { opacity: 0 } : false}
+                  key={`avatar:${named?.name ?? channelId}`}
+                  transition={{
+                    duration: HEADING_ENTRANCE_SECONDS,
+                    ease: EASE_OUT,
+                  }}
+                >
+                  <ChannelAvatar
+                    participantIds={named?.agentIds ?? []}
+                    size={22}
+                  />
+                </motion.div>
+                <motion.span
+                  animate={
+                    prefersReducedMotion
+                      ? { opacity: 1 }
+                      : { opacity: 1, transform: "translateY(0px)" }
+                  }
+                  className="min-w-0 text-sm tracking-tight truncate"
+                  title={named?.name}
+                  initial={
+                    !headingEnters
+                      ? false
+                      : prefersReducedMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
+                  }
+                  key={`name:${named?.name ?? channelId}`}
+                  transition={{
+                    duration: HEADING_ENTRANCE_SECONDS,
+                    ease: EASE_OUT,
+                  }}
+                >
+                  {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
+                  {named?.name ?? (channel.error ? "Conversation" : null)}
+                </motion.span>
+                {/* Where it came from, for a conversation imported from another assistant. */}
+                {channel.data?.importedFrom ? (
+                  <ImportedFromBadge importedFrom={channel.data.importedFrom} />
+                ) : null}
+              </div>
+              <div className="flex shrink-0 flex-row gap-1.5">
+                {task ? (
+                  <Button
+                    aria-label="Task details"
+                    aria-pressed={isShowingDetails}
+                    className={isShowingDetails ? "bg-foreground/5" : undefined}
+                    onClick={() => show(isShowingDetails ? null : "details")}
+                    variant="ghost"
+                    size="icon"
+                  >
+                    <IconListDetails className="size-4.5" />
+                  </Button>
+                ) : null}
+                <CanvasButton
+                  threadId={threadId}
+                  open={isShowingCanvas}
+                  onOpenChange={(open) => show(open ? "canvas" : null)}
                 />
-              ) : null
+                <ComputerChatControls
+                  computerId={agentId}
+                  noComputers={noComputers}
+                  fitsBeside={computerFits}
+                  open={isWatching}
+                  onOpenChange={(open) => show(open ? "watch" : null)}
+                />
+                <Button
+                  aria-label="This conversation's Bot"
+                  aria-pressed={isSettingsOpen}
+                  className={isSettingsOpen ? "bg-foreground/5" : undefined}
+                  disabled={agentId === undefined}
+                  onClick={() => show(isSettingsOpen ? null : "settings")}
+                  variant="ghost"
+                  size="icon"
+                >
+                  <IconSettings className="size-4.5" />
+                </Button>
+              </div>
+            </div>
+          </div>
+          {agentId && channel.data?.agentIds.length === 1 ? (
+            <BotPausedBanner agentId={agentId} />
+          ) : null}
+          <ChannelBody
+            channel={channel.data}
+            isPending={channel.isPending}
+            waitingForOpenBot={lost}
+            failure={
+              channel.error
+                ? loadFailure(
+                    channel.error,
+                    conversationLoadFailure(channel.error, organization),
+                  )
+                : null
             }
           />
-        )
-      }
-    >
-      <div className="flex flex-col">
-        <div
-          className="min-h-12 border-b border-border sticky top-0 flex flex-row flex-wrap items-center justify-between px-3 py-2 gap-2"
-          data-slot="conversation-header"
-        >
-          {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
-          <div className="flex min-w-0 items-center gap-1.5">
-            <SidebarToggle />
-            <motion.div
-              animate={{ opacity: 1 }}
-              className="shrink-0"
-              initial={{ opacity: 0 }}
-              key={`avatar:${named?.name ?? channelId}`}
-              transition={{
-                duration: HEADING_ENTRANCE_SECONDS,
-                ease: EASE_OUT,
-              }}
-            >
-              <ChannelAvatar participantIds={named?.agentIds ?? []} size={22} />
-            </motion.div>
-            <motion.span
-              animate={
-                prefersReducedMotion
-                  ? { opacity: 1 }
-                  : { opacity: 1, transform: "translateY(0px)" }
-              }
-              className="min-w-0 text-sm tracking-tight truncate"
-              initial={
-                prefersReducedMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
-              }
-              key={`name:${named?.name ?? channelId}`}
-              transition={{
-                duration: HEADING_ENTRANCE_SECONDS,
-                ease: EASE_OUT,
-              }}
-            >
-              {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
-              {named?.name ?? (channel.error ? "Conversation" : null)}
-            </motion.span>
-          </div>
-          <div className="flex flex-row gap-1.5">
-            {task ? (
-              <Button
-                aria-label="Task details"
-                aria-pressed={isShowingDetails}
-                className={isShowingDetails ? "bg-foreground/5" : undefined}
-                onClick={() => show(isShowingDetails ? null : "details")}
-                variant="ghost"
-                size="icon"
-              >
-                <IconListDetails className="size-4.5" />
-              </Button>
-            ) : null}
-            <ComputerChatControls
-              computerId={agentId}
-              noComputers={noComputers}
-              fitsBeside={computerFits}
-              open={isWatching}
-              onOpenChange={(open) => show(open ? "watch" : null)}
-            />
-            <Button
-              aria-label="This conversation's Bot"
-              aria-pressed={isSettingsOpen}
-              className={isSettingsOpen ? "bg-foreground/5" : undefined}
-              disabled={agentId === undefined}
-              onClick={() => show(isSettingsOpen ? null : "settings")}
-              variant="ghost"
-              size="icon"
-            >
-              <IconSettings className="size-4.5" />
-            </Button>
-          </div>
-        </div>
+        </DetailPanel>
       </div>
-      {agentId && channel.data?.agentIds.length === 1 ? (
-        <BotPausedBanner agentId={agentId} />
-      ) : null}
-      <ChannelBody
-        channel={channel.data}
-        isPending={channel.isPending}
-        waitingForOpenBot={lost}
-        failure={
-          channel.error
-            ? loadFailure(
-                channel.error,
-                conversationLoadFailure(channel.error, organization),
-              )
-            : null
-        }
-      />
-    </DetailPanel>
+    </CanvasContext.Provider>
   );
 }
 
@@ -337,11 +433,15 @@ function ChannelBody({
     );
   }
 
-  // Remount on channel changes so CopilotKit agent/thread state cannot leak between channels.
+  /*
+   * Remount on channel changes so CopilotKit agent/thread state cannot leak between channels. And on
+   * a change of its Bot, which moves it to the new Bot's thread: the chat starts over there, with the
+   * whole conversation read from that thread and sent to the new Bot.
+   */
   return (
     <ChannelChat
       channel={channel}
-      key={channel.id}
+      key={`${channel.id}:${channel.threadId}`}
       runtimeAgentId={runtimeAgentId}
     />
   );

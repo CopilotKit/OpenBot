@@ -30,6 +30,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
   computer_write_file: "Save a file",
   computer_run_command: "Run a command",
   computer_download_file: "Download a file",
+  computer_send_file: "Send a file",
   computer_handoff: "Hand the computer to a person",
   computer_request_help: "Ask a person for help",
   computer_request_secret: "Ask a person to fill in a field",
@@ -44,7 +45,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Every event the trail records, by the type it is stored under. `server/tests/audit-words.test.ts`
+ * Every event the trail records, by the type it is stored under. The server's own test
  * fails on a type the server registers without words here, so a new one cannot reach the screen as
  * its stored name.
  */
@@ -79,8 +80,15 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "agent.handoff_delivered": "Hand work to another Bot",
   "agent.handoff_failed": "Hand work to another Bot",
   "agent.handoff_retried": "Hand work to another Bot",
+  // A Bot giving part of its own work to a fresh run of itself: the chat's Subtask card.
+  "agent.subagent_started": "Start a subtask",
+  "agent.subagent_finished": "Do a subtask",
+  "agent.subagent_handed_back": "Do a subtask",
+  "agent.subagent_failed": "Do a subtask",
   "agent.escalated": "Pass work to a person",
   "agent.escalation_failed": "Pass work to a person",
+  "agent.question_answered": "Answer a Bot's question",
+  "agent.question_dismissed": "Answer a Bot's question",
   "mcp.tools_discovered": "Choose tools for a run",
   "mcp.call_succeeded": "Use an app",
   "mcp.call_rejected": "Use an app",
@@ -105,6 +113,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "app_access.cancelled": "Cancel a request for an app",
   "app_access.approved": "Approve a request for an app",
   "app_access.dismissed": "Dismiss a request for an app",
+  "app_access.superseded": "Close a request for an app nobody needs to answer",
   "app_access.refused": "Ask for an app",
   // A Bot's owner switching an app on or off for their own Bot: nothing is shared with anybody.
   "app_access.owner_granted": "Give a Bot an app",
@@ -115,10 +124,28 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.action_refused": "Use the computer",
   "computer.action_failed": "Use the computer",
   "computer.action_stopped": "Use the computer",
+  // A file a Bot pulled from its computer to send to the person, which never reached them.
+  "file.send_refused": "Send a file",
+  "file.send_failed": "Send a file",
   "computer.help_requested": "Ask a person for help",
   "computer.help_cancelled": "Cancel a request for help",
   "computer.control_taken": "Take control of the computer",
   "computer.control_released": "Hand the computer back",
+  // A person's Windows computer, which they and their Bot take turns on.
+  "computer.desktop_interference": "Use the Windows computer while the Bot was",
+  "computer.desktop_unavailable": "Reach the Windows computer",
+  "computer.desktop_recording_started":
+    "Start recording on the Windows computer",
+  "computer.desktop_recording_stopped":
+    "Stop recording on the Windows computer",
+  "computer.desktop_recording_gap": "Record on the Windows computer",
+  "computer.desktop_connected": "Connect a Windows computer",
+  "computer.desktop_connect_refused": "Connect a Windows computer",
+  "computer.windows_created": "Create a Windows computer",
+  "computer.windows_create_failed": "Windows computer creation failed",
+  "computer.windows_removed": "Remove a Windows computer",
+  "computer.windows_slept": "Put a Windows computer to sleep",
+  "computer.windows_woken": "Wake a Windows computer",
   "computer.secret_requested": "Ask a person to fill in a field",
   "computer.secret_supplied": "Fill in a field for a Bot",
   "computer.sign_in_requested": "Ask a person to sign in",
@@ -126,21 +153,29 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.sign_in_completed": "Sign in on the computer",
   "computer.sign_in_failed": "Sign in on the computer",
   "computer.sign_in_cancelled": "Cancel a sign-in",
+  "computer.sign_in_back_to_form": "Go back to the private sign-in",
   "computer.stopped": "Stop the computer",
   "computer.reset": "Reset the computer",
   "computer.browser_cleared": "Clear the browser",
+  "computer.browser_signed_out": "Sign the browser out of a site",
   "computer.updated": "Update the computer",
   "computer.restore_requested": "Restore the computer from a saved copy",
   "computer.restore_finished": "Finish restoring the computer",
   "computer.suspended": "Turn off an idle computer",
   "computer.resumed": "Start a computer again",
+  "computer.replaced": "Replace a broken computer",
+  "computer.network_refused": "Reach a site from the computer",
+  "computer.terminal_command": "Run a command in the terminal",
+  "computer.reports_dropped": "Keep a record of the computer",
   "computer.limit_reached": "Start a new computer",
   "computer.policy_loaded": "Start the computer",
   "computer.policy_changed": "Change the boundaries",
   "computer.policy_translated": "Write a boundary from a description",
+  "computer.policy_converted": "Move a boundary to the new rule language",
   "computer.isolation_loaded": "Start the computer",
   "computer.terminated": "Shut down a computer",
   "computer.terminated_inactive": "Shut down an idle computer",
+  "computer.removed_unused": "Remove an unused computer",
   "password.saved": "Save a login",
   "password.deleted": "Delete a login",
   "bot.declined": "Decline a request",
@@ -161,6 +196,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot_agent.callback_token_revoked": "Revoke an agent's callback token",
   "bot.delegation_changed": "Change how a Bot hands out work",
   "bot.isolation_refused": "Give a Bot its own computer",
+  // A member opening a Bot that runs on their own server to everyone, which only an admin may do.
+  "bot.share_refused": "Share a Bot with everyone",
   "bot.paused": "Pause a Bot",
   "bot.resumed": "Resume a Bot",
   "bot.reset": "Reset a Bot",
@@ -168,6 +205,13 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot.follow_up_scheduled": "Schedule a follow-up",
   "bot.follow_up_cancelled": "Cancel a follow-up",
   "bot.handoff_stopped": "Stop handing work on",
+  // A Bot working a task thread for the person, from their conversation.
+  "task.delegated": "Start a task",
+  "task.followed_up": "Tell a task more",
+  "task.stopped": "Stop a task",
+  "task.delegate_refused": "Start a task",
+  "task.follow_up_refused": "Tell a task more",
+  "task.stop_refused": "Stop a task",
   "component.granted": "Give a component to a Bot",
   "component.revoked": "Take a component from a Bot",
   "component.published": "Publish a component",
@@ -204,7 +248,14 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "team.member_role_changed": "Change a person's role in a team",
   "team.member_removed": "Remove a person from a team",
   "team.models_changed": "Change a team's models",
+  "artifact.created": "Create an artifact",
+  "artifact.edited": "Edit an artifact",
+  "artifact.renamed": "Rename an artifact",
+  "artifact.restored": "Restore an artifact's version",
+  "artifact.duplicated": "Duplicate an artifact",
+  "artifact.deleted": "Delete an artifact",
   "audit.exported": "Export events",
+  "audit.retention_swept": "Delete old activity",
   "audit.asked": "Ask the audit trail",
   "what_if.asked": "Ask what would happen",
   "what_if.checked": "Check what would happen",
@@ -213,7 +264,19 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "session.break_glass": "Use emergency sign-in",
   "auth.sessions_revoked": "Sign a person out everywhere",
   "identity_provider.registered": "Add an identity provider",
+  "identity_provider.updated": "Change an identity provider",
   "identity_provider.removed": "Remove an identity provider",
+  // The ways in that last past a sign-in: a key a script holds, and OpenBot's own apps.
+  "api_key.created": "Create an API key",
+  "api_key.revoked": "Delete an API key",
+  "app_sign_in.approved": "Let an OpenBot app sign in",
+  "app_sign_in.declined": "Turn down an OpenBot app's sign-in",
+  "app_sign_in.tokens_issued": "Sign in to an OpenBot app",
+  "app_sign_in.revoked": "Sign out of an OpenBot app",
+  "session.revoked": "End a session",
+  "sign_in_method.added": "Add a way to sign in",
+  "sign_in_method.removed": "Remove a way to sign in",
+  "person.directory_updated": "Change a person's groups",
   "identity.linked": "Link an account",
   "identity.unlinked": "Unlink an account",
   "identity.link_retired": "Retire a linked account",
@@ -227,6 +290,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "approval.evaluated": "Check an action",
   "approval.person_decided": "Decide on an action",
   "approval.withdrawn": "Withdraw a request",
+  "approval.requested": "Ask before an action",
+  "approval.not_carried_out": "Carry out an approved action",
   "approval.rule_changed": "Change an approval rule",
   "approval.rules_translated": "Write approval rules from a description",
   "approval.guidance_changed": "Change guidance for auto-review",
@@ -239,6 +304,39 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "network_policy.removed": "Remove a network policy",
   "network_policy.translated": "Write a network allowlist from a description",
   "model.refused": "Use a model",
+  // A person deleting their own account. Each row is on an organization's trail and outlives them.
+  "account.deletion_refused": "Delete an account",
+  "account.deletion_started": "Delete an account",
+  "account.deleted": "Finish deleting an account",
+  // Moving to OpenBot Cloud: what was packed up here, and what was brought in there.
+  "move.export_started": "Export your Bots to move them",
+  "move.exported": "Finish exporting your Bots",
+  "move.export_failed": "Export your Bots to move them",
+  "move.import_started": "Bring in Bots from a move",
+  "move.imported": "Finish bringing in Bots",
+  "move.import_failed": "Bring in Bots from a move",
+  // An organization's Claude Enterprise or ChatGPT Enterprise history, kept in step every hour.
+  "import_sync.connected": "Connect an enterprise history sync",
+  "import_sync.paused": "Pause an enterprise history sync",
+  "import_sync.resumed": "Resume an enterprise history sync",
+  "import_sync.disconnected": "Disconnect an enterprise history sync",
+  "import_sync.run_requested": "Sync enterprise history now",
+  "team_bot.published": "Publish a Team Bot",
+  "team_bot.unpublished": "Unpublish a Team Bot",
+  "team_bot.assigned": "Assign a Team Bot",
+  "team_bot.unassigned": "Unassign a Team Bot",
+  "team_bot.consent_changed": "Answer a Team Bot asking to use your account",
+  "team_bot.consents_cleared": "Forget your answers to Team Bots",
+  "conversation.created": "Start a conversation",
+  "conversation.renamed": "Rename a conversation",
+  "conversation.member_added": "Add a person to a conversation",
+  "conversation.member_removed": "Remove a person from a conversation",
+  "conversation.model_changed": "Choose a conversation's model",
+  "conversation.bot_changed": "Choose which Bot carries a conversation on",
+  "attachment.deleted": "Remove a file from a message",
+  // A person at the wheel of a Bot's browser: Activity says they drove it, never what they typed.
+  "computer.browser_steered": "Use a Bot's browser",
+  "delivery.link_refused": "Connect a messaging app",
   "recorder.bearer_refused": "Use the Recorder",
   "recorder.connected": "Connect the Recorder",
   "recorder.connect_refused": "Connect the Recorder",
@@ -250,6 +348,28 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "learning.skill_closed": "Close a skill review",
   "learning.sharing_requested": "Ask to share a learned skill",
   "learning.sharing_decided": "Answer a request to share a learned skill",
+  "artifact.shared": "Share an artifact",
+  "artifact.unshared": "Stop sharing an artifact",
+  "artifact.visibility_changed": "Change who an artifact is open to",
+  "artifact.invited": "Invite someone outside to an artifact",
+  "artifact.invite_revoked": "Take back an artifact invitation",
+  "artifact.invite_redeemed": "Open an artifact with an invitation",
+  "artifact.access_requested": "Ask for access to an artifact",
+  "artifact.access_request_dismissed": "Turn down a request for access",
+  "artifact.policy_changed": "Change the artifact policy",
+  "artifact.comment_created": "Comment on an artifact",
+  "artifact.comment_deleted": "Delete a comment on an artifact",
+  "artifact.comment_resolved": "Resolve a comment on an artifact",
+  "artifact.comment_reopened": "Reopen a comment on an artifact",
+  "artifact.comment_sent_to_bot": "Send a comment to a Bot",
+  "artifact.page_permission_set": "Allow or refuse a page",
+  "artifact.page_model_asked": "Ask the model from a page",
+  "memory.remembered": "Remember something about you",
+  "memory.confirmed": "Confirm a memory",
+  "memory.declined": "Turn down a memory",
+  "memory.updated": "Change a memory",
+  "memory.forgotten": "Forget a memory",
+  "memory.imported": "Read memories in from an app",
 };
 
 /**
@@ -312,12 +432,40 @@ const CHANGES: Readonly<Record<string, string>> = {
   host_folder_granted: "Give a Bot a folder",
   host_folder_revoked: "Take a folder from a Bot",
   host_access_stopped: "Stop folder access",
+  // OpenBot Desktop handing back the folders it still held after OpenBot restarted.
+  host_folder_restored: "Give a Bot its folder back",
   // OpenBot choosing the Learning space every Bot learns into, at its first start.
   default_container_assigned_automatically: "Set up Learning",
 };
 
 /**
- * What each of a component's data functions reads, in a person's words. `server/tests/audit-words.test.ts`
+ * Why a Bot's task action was refused, by the code its row records (`payload.reason` on
+ * `task.delegate_refused`, `task.follow_up_refused` and `task.stop_refused`), in a person's words.
+ * The row never holds the sentence the Bot was told: that one is written for the model.
+ */
+export const TASK_REFUSAL_WORDS: Readonly<Record<string, string>> = {
+  missing_brief: "The Bot didn't say what the task should do.",
+  missing_message: "The Bot didn't say what to tell the task.",
+  missing_task: "The Bot didn't say which task to stop.",
+  cap_reached: "The Bot had already started as many tasks as one reply can.",
+  cannot_follow_up: "Tasks here can't be told more once they start.",
+  no_tasks: "This conversation hasn't started any tasks.",
+  no_match: "No task in this conversation matched.",
+  several_match: "More than one task matched, so nothing changed.",
+  words_fit_other:
+    "The person's words fit a different task, so nothing was stopped.",
+  already_over: "The task had already ended.",
+};
+
+/** A refused task action's reason in words, or nothing for a code this has no words for. */
+export function taskRefusalWords(reason: unknown): string | undefined {
+  return typeof reason === "string" && Object.hasOwn(TASK_REFUSAL_WORDS, reason)
+    ? TASK_REFUSAL_WORDS[reason]
+    : undefined;
+}
+
+/**
+ * What each of a component's data functions reads, in a person's words. The server's own test
  * fails on a function the server ships without words here.
  */
 export const DATA_FUNCTION_WORDS: Readonly<Record<string, string>> = {
@@ -380,6 +528,52 @@ export function auditEventWords(eventType: string): string {
           .replace(/^agent\./, "bot.")
           .replace(/\./g, " "),
       );
+}
+
+/**
+ * The stored names whose words, as a row's What says them, hold what somebody typed: what the
+ * server's search of the trail (`search` on listAuditEvents) matches beside the stored text, so
+ * "save a file" finds `computer_write_file` and `host/write_file` over the whole trail, as the search
+ * box found them in the rows it had loaded. Ignoring case; blank names nothing.
+ *
+ * - `eventTypes`: types whose words hold it (`auditEventWords`).
+ * - `actions`: action names as a row stores them in `action`, an approval's `tool` or an app call's
+ *   target: `computer_write_file`, the bare `write_file` an older row records, `host/write_file`.
+ * - `changes`: a `configuration.changed` row's `change` whose words hold it (`auditChangeWords`).
+ */
+export function storedNamesWorded(typed: string): {
+  eventTypes: string[];
+  actions: string[];
+  changes: string[];
+} {
+  const wanted = typed.trim().toLowerCase();
+  if (wanted === "") return { eventTypes: [], actions: [], changes: [] };
+  const holds = (words: string | undefined) =>
+    words?.toLowerCase().includes(wanted) === true;
+  const eventTypes = Object.keys(AUDIT_EVENT_WORDS).filter((type) =>
+    holds(auditEventWords(type)),
+  );
+  const actions = Object.keys(ACTIONS)
+    .filter((name) => holds(ACTIONS[name]))
+    .flatMap((name) =>
+      name.startsWith("host_")
+        ? [name, `host/${name.slice("host_".length)}`]
+        : name.startsWith("computer_")
+          ? [name, name.slice("computer_".length)]
+          : [name],
+    );
+  // Every way a plugin change is said, by what it gave or took; the rest by their own words.
+  const changes = ["plugin_granted", "plugin_revoked", ...Object.keys(CHANGES)]
+    .filter((change) =>
+      [
+        { change },
+        { change, kind: "skill" },
+        { change, kind: "bot" },
+        { change, refs: ["a/b", "a/c"] },
+      ].some((payload) => holds(auditChangeWords(payload))),
+    )
+    .filter((change, index, all) => all.indexOf(change) === index);
+  return { eventTypes, actions, changes };
 }
 
 /**

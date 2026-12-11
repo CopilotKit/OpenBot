@@ -1,5 +1,19 @@
-import { describe, expect, test } from "bun:test";
-import { type Facts, plan, type Run, WAIT_MINUTES } from "./contributor-ci";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  type Facts,
+  OWN_WORKFLOW,
+  POLL_SECONDS,
+  plan,
+  planWatching,
+  type Run,
+  teamMayWaitSoon,
+  WAIT_MINUTES,
+} from "./contributor-ci";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const REPO = "CopilotKit/OpenBot";
 const NOW = Date.parse("2026-11-20T03:30:00Z");
@@ -238,5 +252,182 @@ describe("contributor CI resumes when the runners are free", () => {
         }),
       ).rerun,
     ).toEqual([]);
+  });
+});
+
+describe("contributor CI looks every tick of the CI sweep, on a small runner of its own", () => {
+  type Workflow = {
+    on: { workflow_run?: unknown; schedule?: { cron: string }[] };
+    jobs: Record<
+      string,
+      { "runs-on": string; steps: { name?: string; run?: string }[] }
+    >;
+  };
+  const ROOT = join(import.meta.dir, "..");
+  const workflow = Bun.YAML.parse(
+    readFileSync(join(ROOT, OWN_WORKFLOW), "utf8"),
+  ) as Workflow;
+
+  // It ran on every run of CI and Desktop requested and completed (over 5,000 runs in a week of
+  // December 2026), each waiting for a runner like CI itself. Now one tick every ten minutes, off
+  // the top of the hour, on Depot's smallest runner.
+  test("it runs on a schedule, never per run, on the small runner", () => {
+    expect(workflow.on.workflow_run).toBeUndefined();
+    for (const job of Object.values(workflow.jobs))
+      expect(job["runs-on"]).toBe("depot-ubuntu-24.04-4");
+    const crons = (workflow.on.schedule ?? []).map(({ cron }) => cron);
+    expect(crons).toHaveLength(1);
+    const [minute, ...rest] = (crons[0] ?? "").split(" ");
+    expect(rest).toEqual(["*", "*", "*", "*"]);
+    const minutes = (minute ?? "").split(",").map(Number);
+    expect(minutes).not.toContain(0);
+    const sorted = [...minutes].sort((a, b) => a - b);
+    const gaps = sorted.map((m, i) =>
+      i + 1 < sorted.length
+        ? (sorted[i + 1] as number) - m
+        : (sorted[0] as number) + 60 - m,
+    );
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(10);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(10);
+  });
+
+  test("each tick watches a team job that has just queued, as a requested run did", () => {
+    const step = Object.values(workflow.jobs)
+      .flatMap((job) => job.steps)
+      .find((s) => s.run?.includes("scripts/contributor-ci.ts"));
+    expect(step?.run).toContain("--watch");
+  });
+
+  test("its own run waiting behind another is never the team waiting", () => {
+    const own = run({
+      id: 2,
+      path: OWN_WORKFLOW,
+      event: "schedule",
+      status: "queued",
+      created_at: minutesAgo(WAIT_MINUTES + 2),
+    });
+    const result = plan(
+      facts({
+        active: [own, fork({ id: 3 })],
+        jobsOf: () => [
+          { status: "queued", created_at: minutesAgo(WAIT_MINUTES + 2) },
+        ],
+      }),
+    );
+    expect(result.cancel).toEqual([]);
+  });
+});
+
+describe("watching a requested team run", () => {
+  /** A team job queued at `queuedAt`, with a contributor run active, seen at `now`. */
+  const at = (now: number, queuedAt: number, started = false): Facts =>
+    facts({
+      now,
+      active: [
+        run({
+          id: 2,
+          event: "push",
+          created_at: new Date(queuedAt).toISOString(),
+        }),
+        fork({ id: 3 }),
+      ],
+      jobsOf: (r) =>
+        r.id === 2
+          ? [
+              {
+                status: started ? "in_progress" : "queued",
+                created_at: new Date(queuedAt).toISOString(),
+              },
+            ]
+          : [],
+    });
+
+  test("a team job that goes on waiting pauses the contributor runs as soon as it has waited too long", () => {
+    let clock = NOW;
+    const slept: number[] = [];
+    const result = planWatching(() => at(clock, NOW), {
+      watch: true,
+      sleep: (seconds) => {
+        slept.push(seconds);
+        clock += seconds * 1000;
+      },
+    });
+    expect(result.cancel.map((r) => r.id)).toEqual([3]);
+    // Paused within one poll of the limit, not at the next scheduled look.
+    expect(clock - NOW).toBeGreaterThan(WAIT_MINUTES * 60_000);
+    expect(clock - NOW).toBeLessThanOrEqual(
+      WAIT_MINUTES * 60_000 + POLL_SECONDS * 1000,
+    );
+    expect(new Set(slept)).toEqual(new Set([POLL_SECONDS]));
+  });
+
+  test("a team job that gets a runner ends the watch with nothing paused", () => {
+    let clock = NOW;
+    let looks = 0;
+    const result = planWatching(
+      () => {
+        looks++;
+        return at(clock, NOW, looks > 2);
+      },
+      {
+        watch: true,
+        sleep: (seconds) => {
+          clock += seconds * 1000;
+        },
+      },
+    );
+    expect(result.cancel).toEqual([]);
+    expect(looks).toBe(3);
+  });
+
+  test("without --watch, or with no contributor run active, it looks once", () => {
+    let looks = 0;
+    const once = (f: Facts) => () => {
+      looks++;
+      return f;
+    };
+    planWatching(once(at(NOW, NOW)), { watch: false, sleep: () => {} });
+    expect(looks).toBe(1);
+    looks = 0;
+    const noContributor = facts({
+      active: [run({ id: 2, event: "push" })],
+      jobsOf: () => [{ status: "queued", created_at: minutesAgo(0) }],
+    });
+    expect(teamMayWaitSoon(noContributor)).toBe(false);
+    planWatching(once(noContributor), { watch: true, sleep: () => {} });
+    expect(looks).toBe(1);
+  });
+
+  test("the watch always ends, even if the clock seems not to move", () => {
+    let looks = 0;
+    planWatching(
+      () => {
+        looks++;
+        return at(NOW, NOW);
+      },
+      { watch: true, sleep: () => {} },
+    );
+    expect(looks).toBeLessThanOrEqual(
+      Math.ceil(((WAIT_MINUTES + 1) * 60) / POLL_SECONDS) + 1,
+    );
+  });
+
+  test("a team run just requested, its jobs not yet listed, is worth watching", () => {
+    expect(
+      teamMayWaitSoon(
+        facts({
+          active: [
+            run({
+              id: 2,
+              event: "push",
+              status: "queued",
+              created_at: minutesAgo(0),
+            }),
+            fork({ id: 3 }),
+          ],
+          jobsOf: () => [],
+        }),
+      ),
+    ).toBe(true);
   });
 });

@@ -199,8 +199,8 @@ function PutItOnABot({ slug }: { slug: string }) {
   return (
     <Link
       className="mt-2 inline-block text-sm underline underline-offset-4"
-      search={{ edit: slug }}
-      to="/skills"
+      params={{ slug }}
+      to="/skills/$slug"
     >
       Put it on a Bot
     </Link>

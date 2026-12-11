@@ -1,6 +1,6 @@
-import { IconChevronRight, IconNotes } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,7 +15,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Textarea } from "@/components/ui/textarea";
@@ -53,14 +52,14 @@ export function StandingInstructionsRow() {
         render={<button onClick={() => setOpen(true)} type="button" />}
         size="sm"
       >
-        <ItemMedia variant="icon">
-          <IconNotes />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Standing instructions</ItemTitle>
           <ItemDescription>
             {stored.error
-              ? loadFailure(stored.error, "Couldn't load your instructions.")
+              ? loadFailure(
+                  stored.error,
+                  "Couldn't load your instructions. Try again in a moment.",
+                )
               : written || "None yet. Tell every Bot how you want things done."}
           </ItemDescription>
         </ItemContent>
@@ -95,14 +94,11 @@ function StandingInstructionsEditor() {
   /*
    * The box holds the stored text until somebody types, and their typing after that.
    *
-   * Null is "has not been edited", which is not the same as "is empty": seeding the state with ""
-   * and then filling it in when the read lands would overwrite whatever they had already started
-   * typing into a box that was ready before the network was.
+   * Null is "has not been edited", which is not the same as "is empty". Until they type, the box
+   * follows the stored text as it is read again: copied into the draft once, it froze, and after
+   * another tab saved newer instructions an untouched box still held the old ones, Save lit up, and
+   * pressing it wrote the old text back (changed-fields.ts).
    */
-  useEffect(() => {
-    if (stored.data !== undefined && draft === null) setDraft(stored.data);
-  }, [stored.data, draft]);
-
   const text = draft ?? stored.data ?? "";
   const over = text.trim().length > INSTRUCTIONS_LIMIT;
   const unchanged = stored.data !== undefined && text === stored.data;
@@ -112,9 +108,12 @@ function StandingInstructionsEditor() {
     setSaved(false);
     save.mutate(text, {
       onError: (thrown: Error) => setProblem(thrown),
-      /* The server trims, so the box settles to what was actually stored rather than what was sent. */
-      onSuccess: (asStored) => {
-        setDraft(asStored);
+      /*
+       * The server trims, so the box settles to what was actually stored rather than what was sent:
+       * the read it keeps, which the save just set. Unedited again, it follows what is stored.
+       */
+      onSuccess: () => {
+        setDraft(null);
         setSaved(true);
       },
     });
