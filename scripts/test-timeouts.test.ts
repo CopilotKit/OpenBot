@@ -30,6 +30,34 @@ describe("a test file that starts processes sets its tests' time", () => {
     expect(allTimeoutProblems()).toEqual([]);
   }, 60_000);
 
+  // Another repository imports this file from its pinned OpenBot submodule and hands it its own test
+  // files (scripts/test-timeouts.ts, at the top): a file outside this tree is checked, and named.
+  test("another repository's test files, handed to it by path, are checked as this tree's are", () => {
+    const other = mkdtempSync(join(tmpdir(), "openbot-test-timeouts-other-"));
+    try {
+      const bad = join(other, "slow.test.ts");
+      writeFileSync(
+        bad,
+        `import { expect, test } from "bun:test";
+test("lists", () => {
+  expect(Bun.spawnSync(["git", "ls-files"]).exitCode).toBe(0);
+});`,
+      );
+      const good = join(other, "plain.test.ts");
+      writeFileSync(
+        good,
+        `import { expect, test } from "bun:test";
+test("adds", () => expect(1 + 1).toBe(2));`,
+      );
+      const problems = allTimeoutProblems([bad, good]);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain("slow.test.ts:");
+      expect(problems[0]).toContain("1 test(s) (line 2)");
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
   test("one that runs git on the 5-second default fails, and names its tests", () => {
     const why = check(`import { expect, test } from "bun:test";
 test("lists", () => {

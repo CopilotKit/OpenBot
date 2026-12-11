@@ -89,6 +89,9 @@ Every pull request meets the same gates, in this order:
 3. **A flaky test is set aside**, not retried until green: a test that failed and then passed opens
    a `flaky-test` issue, and stays set aside while it is open (`scripts/flaky-tests.ts`).
 4. **A run over its time or cost budget fails** (`.github/ci-budgets.json`, `scripts/ci-budget.ts`).
+   A budget is held to the median of the runs since its last change, or its job's: lower a budget
+   in the pull request that makes its job faster, and the runs from before it never count against
+   it.
 5. **Main's own run is the gate for what ships.** A pull request merges on its own run's
    `verify`; every push to `main` runs everything, and every release, publish, signing and deploy
    workflow first checks that CI is green at its exact commit (`.github/actions/main-green`).

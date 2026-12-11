@@ -168,18 +168,29 @@ test("Told to stop part way through a run, the engine finishes the run, then lea
   }
 });
 
-/** A port nothing listens on now. */
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
+/**
+ * The port the engine says it holds once it listens. It is started on PORT=0 and binds a port the
+ * system gives it: a port picked before it starts is free only until something else takes it, and on
+ * a busy runner something does ("EADDRINUSE"). Rejects if it exits before saying.
+ */
+function announcedPort(engine: ReturnType<typeof spawn>): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let said = "";
+    engine.stdout?.on("data", (chunk: Buffer) => {
+      said += chunk.toString();
+      const port = /engine listening on port (\d+)/.exec(said)?.[1];
+      if (port) resolve(Number(port));
+    });
+    engine.on("exit", (code) =>
+      reject(
+        new Error(`the engine exited (${code}) before it listened:\n${said}`),
+      ),
+    );
+  });
 }
 
 test("The engine's own process, sent SIGTERM part way through a run, finishes the run and exits 0", async () => {
   const model = await slowModel();
-  const port = await freePort();
   const engine = spawn(
     process.execPath,
     ["--disable-warning=ExperimentalWarning", "src/main.ts"],
@@ -187,7 +198,7 @@ test("The engine's own process, sent SIGTERM part way through a run, finishes th
       cwd: join(import.meta.dirname, ".."),
       env: {
         ...process.env,
-        PORT: String(port),
+        PORT: "0",
         MANAGED_AGENT_TOKEN: TOKEN,
         BOT_PROVIDER: "openai",
         BOT_MODEL: "gpt-5.2",
@@ -202,17 +213,10 @@ test("The engine's own process, sent SIGTERM part way through a run, finishes th
   const exited = new Promise<number | null>((resolve) =>
     engine.on("exit", (code) => resolve(code)),
   );
-  const base = `http://127.0.0.1:${port}`;
+  const listening = announcedPort(engine);
   try {
-    for (let tries = 0; ; tries += 1) {
-      const up = await fetch(`${base}/health`).then(
-        (response) => response.ok,
-        () => false,
-      );
-      if (up) break;
-      if (tries > 200) throw new Error("the engine never started");
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    const base = `http://127.0.0.1:${await listening}`;
+    assert.ok((await fetch(`${base}/health`)).ok);
     const running = startRun(base).catch((error: unknown) => error);
     await model.asked;
     engine.kill("SIGTERM");
