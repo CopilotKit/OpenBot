@@ -262,9 +262,28 @@ function listener(at: number): string {
 async function expectDown(stack: Stack) {
   const statuses = await status(stack);
   const still = SERVICES.filter((_, i) => statuses[i]);
+  let records = "";
+  if (still.length)
+    for (const project of await readdir(dockerState).catch(() => []))
+      for (const file of await readdir(join(dockerState, project)).catch(
+        () => [],
+      )) {
+        const text = (
+          await readFile(join(dockerState, project, file), "utf8")
+        ).trim();
+        let alive = "";
+        if (file.endsWith(".pid"))
+          try {
+            process.kill(Number(text), 0);
+            alive = " (alive)";
+          } catch {
+            alive = " (gone)";
+          }
+        records += `${project}/${file}: ${text}${alive}\n`;
+      }
   expect(
     still,
-    `still answering after stop.sh in ${stack.root}:\n${still.map((s) => listener(port(stack, s))).join("\n")}\nstop.sh said:\n${said.get(stack.root) ?? "(nothing)"}`,
+    `still answering after stop.sh in ${stack.root}:\n${still.map((s) => listener(port(stack, s))).join("\n")}\nfake docker's records:\n${records}stop.sh said:\n${said.get(stack.root) ?? "(nothing)"}`,
   ).toEqual([]);
 }
 
