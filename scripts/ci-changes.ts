@@ -330,7 +330,31 @@ export const CI_RULES: Rule[] = [
         )(path)) ||
       ciInputs(path),
   },
+  {
+    // release-policy.json, checked against the databases the releases it upgrades from left
+    // (scripts/release-manifest.ts --validate-policy --before-publish). Before, only publishing
+    // checked it, so 1.2.16's starting database, written on its own pull request, first failed at
+    // the publish. Everything that check reads: the policy and its schema, the script, the backend
+    // tag whose release files it reads, and how those are fetched and verified.
+    output: "release_policy",
+    // Steps of `API spec` (ci.yml), which runs whenever this does: no job of their own, with a pull
+    // request's job count at its budget.
+    checks: ["API spec"],
+    reads: (path) => RELEASE_POLICY_INPUTS(path) || ciInputs(path),
+  },
 ];
+
+/** What the release policy check reads (the `release_policy` rule). */
+export const RELEASE_POLICY_INPUTS = matcher(
+  "release-policy.json",
+  "shared/release-policy.schema.json",
+  "shared/release-manifest.ts",
+  "scripts/release-manifest.ts",
+  "scripts/release-files.sh",
+  "scripts/retry.sh",
+  "backend-images.env",
+  "docs/cosign.pub",
+);
 
 /** The suite: every shard and the aggregate count/floor check must have passed. */
 export const SUITE_RULE: Rule = {
@@ -1319,6 +1343,9 @@ function releaseDecision(
     // deprecation is held only to having a sunset, so this is the first run that counts its days.
     // v1.2.8's skipped it, and two sunsets 364 days after its release failed main once it was out.
     run.api = true;
+    // The release PR pins backend-images.env to its own version: the first run that can hold the
+    // policy to the database its images publish, before publishing does.
+    run.release_policy = true;
     decision.tests = deps
       .mentions(RELEASE_FILES_READ_BY_TESTS)
       .filter(isBunTest)
