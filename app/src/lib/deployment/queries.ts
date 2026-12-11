@@ -202,6 +202,24 @@ export type DeploymentCapabilities = {
    */
   partialBotChanges?: boolean;
   /**
+   * Whether a network policy can be changed in part (`partialNetworkPolicyChanges`, updateNetworkPolicy),
+   * every part a change leaves out keeping its value. False from a server that doesn't say: a change
+   * there sets the whole policy, as the dialog holds it.
+   */
+  partialNetworkPolicyChanges?: boolean;
+  /**
+   * Whether the Windows programs list takes only what changes (`partialWindowsAllowlistChanges`): the
+   * switch alone, or one program added or taken off. False from a server that doesn't say, which
+   * needs the switch and the whole list on every change: a change there sends both as last read.
+   */
+  partialWindowsAllowlistChanges?: boolean;
+  /**
+   * Whether a component's draft can be changed in part (`partialComponentDraftChanges`,
+   * updateComponentDraft). False from a server that doesn't say: a change there saves the whole
+   * draft, as last read.
+   */
+  partialComponentDraftChanges?: boolean;
+  /**
    * Whether a conversation search can leave out its Bots' names (`match=words` on
    * listConversations), so the Bots search lists the conversations that match by their own words
    * beside the Bots. False from a server that doesn't say: there the Bots search finds Bots alone.
@@ -575,6 +593,11 @@ export function deploymentCapabilitiesQueryOptions() {
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
         partialBotChanges: body.partialBotChanges === true,
+        partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
+        partialWindowsAllowlistChanges:
+          body.partialWindowsAllowlistChanges === true,
+        partialComponentDraftChanges:
+          body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
