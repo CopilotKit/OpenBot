@@ -540,8 +540,7 @@ async function main() {
         readFileSync(output, "utf8"),
       )?.[1];
       // Empty: measured and within budget. Kept, so a later run's word replaces an earlier one's.
-      if (verdict !== undefined)
-        overRun.push({ workflow: run.name, verdict });
+      if (verdict !== undefined) overRun.push({ workflow: run.name, verdict });
     }
 
     // Flaky tests, on a push's run: its own GitHub client, so its own cap of requests.
