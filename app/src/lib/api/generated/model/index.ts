@@ -1485,6 +1485,7 @@ export * from "./managementServiceFailedResponse";
 export * from "./managementUnavailableResponse";
 export * from "./managementWindow";
 export * from "./markConversationReadHeaders";
+export * from "./markConversationReadRequest";
 export * from "./memberStaysResponse";
 export * from "./memory";
 export * from "./memoryFormedBy";

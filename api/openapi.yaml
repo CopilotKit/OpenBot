@@ -3807,7 +3807,7 @@ paths:
         - Conversations
       operationId: markConversationRead
       summary: Mark a conversation read
-      description: Record that the caller has the conversation open now, so nothing in it counts as unread for them.
+      description: Record that the caller has the conversation open now, so nothing in it counts as unread for them. With messageId, also where they read to, which the caller's list then gives as lastReadMessageId, so the conversation can open again at the first message after it. Without it, the list's lastReadMessageId becomes null. The body may be left out, as before messageId; a body that names no message reads as no messageId.
       security:
         - webSession: []
         - appOAuth:
@@ -3815,6 +3815,16 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkConversationReadRequest'
+            examples:
+              request:
+                value:
+                  messageId: msg_01JD8Q2X4N7K
       responses:
         '204':
           description: The conversation is read.
@@ -39359,6 +39369,12 @@ components:
             - 'null'
           format: date-time
           description: When the caller last had it open. Null for never.
+        lastReadMessageId:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: 'The newest message the caller had on screen when they last read it, as their app named it to markConversationRead: where they left off. A conversation with something new opens at the first message after it. Null when that read named no message (never read, or read by an app that doesn''t say). Absent from a server that predates it. An app reads null and absence alike, and opens as it did before.'
         canRename:
           type: boolean
           description: Whether the caller started it, and so may rename it.
@@ -39558,6 +39574,15 @@ components:
         threadId:
           type: string
           description: The caller's own thread in the conversation now, when its Bot was changed. The new Bot's history is on it, so its messages, approvals and reactions name this one from here on.
+    MarkConversationReadRequest:
+      type: object
+      description: Where the caller read to, when their app knows.
+      properties:
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The newest message the caller has on screen in the conversation, by the id its transcript gives it. The caller's list gives it back as lastReadMessageId until their next read.
     ConversationActivity:
       type: object
       additionalProperties: false
@@ -70995,6 +71020,7 @@ components:
             createdAt: '2026-11-13T09:00:00.000Z'
             pinned: false
             lastReadAt: '2026-11-14T12:00:05.000Z'
+            lastReadMessageId: msg_01JD8Q2X4N7K
             canRename: true
             task: false
             work: []

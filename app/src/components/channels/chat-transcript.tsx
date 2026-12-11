@@ -234,8 +234,10 @@ import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
 import {
+  firstUnreadAfter,
   newestAnswerStart,
   openOnRow,
+  readThroughOf,
   untilThePersonMoves,
 } from "./opening-place";
 import { usePacedReveal } from "./paced-reveal";
@@ -325,6 +327,18 @@ type ChatTranscriptProps = {
    * starts rather than at its end (`opening-place.ts`). Absent, it opens at its end.
    */
   unreadOnOpen?: () => boolean;
+  /**
+   * The newest message the person had on screen when they last read the conversation (the list's
+   * `lastReadMessageId`), asked with `unreadOnOpen`. With something unread it opens on the first
+   * thing a Bot said after it, the oldest unread (`firstUnreadAfter`). Null or absent, or not among
+   * the rows, it opens where the newest answer starts, as before.
+   */
+  readThroughOnOpen?: () => string | null;
+  /**
+   * Told the newest message on screen (`readThroughOf`) once history is drawn and no turn is going,
+   * and again whenever that changes: what the conversation is marked read through (`mark-read.ts`).
+   */
+  onReadThrough?: (messageId: string) => void;
   /**
    * The message rows are for reading only: a press on anything in them, by pointer, key or form,
    * goes nowhere, whatever drew it. Only the rows: queued messages, notices and the working rows
@@ -3483,6 +3497,8 @@ export function ChatTranscript({
   queued = EMPTY_QUEUE,
   restoring = false,
   unreadOnOpen,
+  readThroughOnOpen,
+  onReadThrough,
   readOnly = false,
   kept = false,
   older,
@@ -3766,6 +3782,8 @@ export function ChatTranscript({
    */
   const openPlaceRef = useRef<{
     unread: boolean;
+    /** The message the person last read through, when the list said and it opened unread. */
+    readThrough: string | null;
     untouched: boolean;
     landed: boolean;
     id: string | null;
@@ -4054,12 +4072,19 @@ export function ChatTranscript({
    * they came for below. Not while a turn goes: what arrives then is that turn, written below the
    * place it opened on. Only a row drawn: an answer longer than the opening page opens on the first
    * of its rows that is.
+   *
+   * SEVERAL ANSWERS UNREAD OPEN ON THE OLDEST OF THEM. Where the list says which message the person
+   * last had on screen (`readThroughOnOpen`), it opens on the first thing a Bot said after that, as
+   * Slack and Teams open where you left off (`firstUnreadAfter`). Where it doesn't (a server from
+   * before it, a read that named no message, a message not among the rows), on the newest answer.
    */
   if (restoring) {
     openPlaceRef.current = null;
   } else if (openPlaceRef.current === null) {
+    const unseen = unreadOnOpen?.() === true;
     openPlaceRef.current = {
-      unread: landing === null && (busy || unreadOnOpen?.() === true),
+      unread: landing === null && (busy || unseen),
+      readThrough: unseen ? (readThroughOnOpen?.() ?? null) : null,
       untouched: true,
       landed: false,
       id: null,
@@ -4071,7 +4096,11 @@ export function ChatTranscript({
     openPlace.untouched &&
     (openPlace.id === null || !busy)
   ) {
-    const start = newestAnswerStart(items);
+    const left =
+      openPlace.readThrough === null
+        ? undefined
+        : firstUnreadAfter(items, openPlace.readThrough);
+    const start = left === undefined ? newestAnswerStart(items) : left;
     const index =
       start === null ? -1 : items.findIndex((item) => item.id === start);
     openPlace.id =
@@ -4089,6 +4118,16 @@ export function ChatTranscript({
     if (openPlaceRef.current) openPlaceRef.current.landed = false;
     dispatchFollow({ type: "opened-at-end" });
   }, [dispatchFollow]);
+
+  /*
+   * WHAT THE CONVERSATION IS READ THROUGH: the newest message on screen, said once history is drawn
+   * and again when a turn ends with something newer. Not while a turn goes, so a reply being written
+   * isn't marked a step at a time (Slack asks the same of its read cursor: not too often).
+   */
+  const shownThrough = restoring || busy ? null : readThroughOf(items);
+  useEffect(() => {
+    if (shownThrough !== null) onReadThrough?.(shownThrough);
+  }, [shownThrough, onReadThrough]);
 
   /*
    * NOTHING BUT THE PLACEHOLDER UNTIL HISTORY IS COMPLETE, AND THE SCROLLER MOUNTED FRESH AFTER IT.

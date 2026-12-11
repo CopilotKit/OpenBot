@@ -810,7 +810,11 @@ paths:
       operationId: markConversationRead
       summary: Mark a conversation read
       description: Record that the caller has the conversation open now, so nothing
-        in it counts as unread for them.
+        in it counts as unread for them. With messageId, also where they read
+        to, which the caller's list then gives as lastReadMessageId, so the
+        conversation can open again at the first message after it. Without it,
+        the list's lastReadMessageId becomes null. The body may be left out, as
+        before messageId; a body that names no message reads as no messageId.
       security:
         - webSession: []
         - appOAuth:
@@ -818,6 +822,16 @@ paths:
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkConversationReadRequest'
+            examples:
+              request:
+                value:
+                  messageId: msg_01JD8Q2X4N7K
       responses:
         '204':
           description: The conversation is read.
@@ -3265,6 +3279,16 @@ components:
             - 'null'
           format: date-time
           description: When the caller last had it open. Null for never.
+        lastReadMessageId:
+          type: [string, 'null']
+          maxLength: 500
+          description: >-
+            The newest message the caller had on screen when they last read it,
+            as their app named it to markConversationRead: where they left off.
+            A conversation with something new opens at the first message after
+            it. Null when that read named no message (never read, or read by an
+            app that doesn't say). Absent from a server that predates it. An app
+            reads null and absence alike, and opens as it did before.
         canRename:
           type: boolean
           description: Whether the caller started it, and so may rename it.
@@ -3406,6 +3430,18 @@ components:
           type: string
           format: date-time
           description: When it was said.
+    MarkConversationReadRequest:
+      type: object
+      description: Where the caller read to, when their app knows.
+      properties:
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: >-
+            The newest message the caller has on screen in the conversation,
+            by the id its transcript gives it. The caller's list gives it back
+            as lastReadMessageId until their next read.
     ConversationBusy:
       type: object
       additionalProperties: false
@@ -5297,7 +5333,7 @@ components:
           state: returned
     ConversationPageExample:
       summary: "One page of conversations, and the last."
-      value: {"conversations": [{"id": "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10", "name": "General Assistant", "botIds": ["general-assistant"], "threadId": "6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a", "active": true, "lastMessageAt": "2026-11-14T12:00:00.000Z", "summary": "Quarterly forecast", "opening": "Can you draft the quarterly forecast?", "lastMessage": "Here is the first draft.", "lastMessageBotId": "general-assistant", "createdAt": "2026-11-13T09:00:00.000Z", "pinned": false, "lastReadAt": "2026-11-14T12:00:05.000Z", "canRename": true, "task": false, "work": []}], "nextCursor": null}
+      value: {"conversations": [{"id": "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10", "name": "General Assistant", "botIds": ["general-assistant"], "threadId": "6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a", "active": true, "lastMessageAt": "2026-11-14T12:00:00.000Z", "summary": "Quarterly forecast", "opening": "Can you draft the quarterly forecast?", "lastMessage": "Here is the first draft.", "lastMessageBotId": "general-assistant", "createdAt": "2026-11-13T09:00:00.000Z", "pinned": false, "lastReadAt": "2026-11-14T12:00:05.000Z", "lastReadMessageId": "msg_01JD8Q2X4N7K", "canRename": true, "task": false, "work": []}], "nextCursor": null}
     ConversationResponseExample:
       summary: "A conversation with one Bot."
       value: {"conversation": {"id": "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10", "name": "General Assistant", "botIds": ["general-assistant"], "threadId": "6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a", "active": true, "lastMessageAt": "2026-11-14T12:00:00.000Z", "work": []}}

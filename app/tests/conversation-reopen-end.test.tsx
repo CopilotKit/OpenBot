@@ -282,6 +282,72 @@ const BRIEF_STORED: unknown[] = [
 /** What the brief's conversation does: see the tests that open it. */
 const brief = { unread: false, lagOnce: false, live: false };
 
+const REPLIES_THREAD = "replies-thread";
+
+/** A tall reply from the Inbox Bot: a line saying what it found, then each thing. */
+function inboxReply(found: string, count: number): string {
+  return [
+    found,
+    ...Array.from(
+      { length: count },
+      (_, index) =>
+        `**${index + 1}. Item ${index + 1}.** Someone is waiting on your answer about the budget, the review moved to Thursday, and a draft reply is ready for you to read and send before noon.`,
+    ),
+  ].join("\n\n");
+}
+
+/** The reply the person last had on screen: what the list's `lastReadMessageId` names. */
+const REPLIES_READ = "replies-brief";
+/** The Bot's three replies since, each taller than the view at 480px. */
+const REPLIES_UNREAD = ["replies-1", "replies-2", "replies-3"] as const;
+const REPLIES_NEWEST = REPLIES_UNREAD[2];
+
+/**
+ * One Bot, one person. The person asked something and read the long answer and the morning brief
+ * that followed; then the Bot spoke three times on its own (its looks, nobody typing), each reply
+ * taller than the view, and the person hasn't been back since. As the Chief of Staff's chat is.
+ */
+const REPLIES_STORED: unknown[] = [
+  {
+    id: "replies-asked",
+    role: "user",
+    content: "Walk me through what needs me today.",
+  },
+  {
+    id: "replies-answer",
+    role: "assistant",
+    content: inboxReply("Here's everything that needs you today.", 10),
+  },
+  {
+    id: REPLIES_READ,
+    role: "assistant",
+    content: inboxReply("Here's your morning brief.", 4),
+  },
+  {
+    id: REPLIES_UNREAD[0],
+    role: "assistant",
+    content: inboxReply("I found 2 things that need you.", 8),
+  },
+  {
+    id: REPLIES_UNREAD[1],
+    role: "assistant",
+    content: inboxReply("I found 4 things that need you.", 8),
+  },
+  {
+    id: REPLIES_UNREAD[2],
+    role: "assistant",
+    content: inboxReply("I found 3 more things that need you.", 8),
+  },
+];
+
+/** What the replies conversation's list row says: see `REPLIES_LIST` in the fixture. */
+const replies: { list: "marker" | "older-server" | "read" } = {
+  list: "read",
+};
+
+/** Every mark-read the page sent, with the body it sent: where it said the person read to. */
+const marks: { path: string; body: unknown }[] = [];
+
 const SHORT_STORED: unknown[] = [
   { id: "notes-asked", role: "user", content: "Notes from the meeting?" },
   {
@@ -336,6 +402,7 @@ const longThread = { phone: false, lagOnce: false };
 
 function storedMessages(threadId: string): unknown[] {
   if (threadId === BRIEF_THREAD) return BRIEF_STORED;
+  if (threadId === REPLIES_THREAD) return REPLIES_STORED;
   if (threadId !== LONG_THREAD) return SHORT_STORED;
   return longThread.phone ? [...LONG_STORED, ...PHONE_TURN] : LONG_STORED;
 }
@@ -535,6 +602,7 @@ const BOTS = [
   { ...BOT, id: "plan-bot", name: "Plan Bot" },
   { ...BOT, id: "notes-bot", name: "Notes Bot" },
   { ...BOT, id: "brief-bot", name: "Brief Bot" },
+  { ...BOT, id: "inbox-bot", name: "Inbox Bot" },
 ];
 
 const threadOfBot = (botId: string) =>
@@ -542,13 +610,17 @@ const threadOfBot = (botId: string) =>
     ? LONG_THREAD
     : botId === "brief-bot"
       ? BRIEF_THREAD
-      : SHORT_THREAD;
+      : botId === "inbox-bot"
+        ? REPLIES_THREAD
+        : SHORT_THREAD;
 const threadOfConversation = (conversationId: string) =>
   conversationId === "long-conversation"
     ? LONG_THREAD
     : conversationId === "brief-conversation"
       ? BRIEF_THREAD
-      : SHORT_THREAD;
+      : conversationId === "replies-conversation"
+        ? REPLIES_THREAD
+        : SHORT_THREAD;
 
 let port = 0;
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -748,7 +820,7 @@ let css = "";
 let theme: "light" | "dark" = "light";
 
 function html(): string {
-  return `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div><script>window.newest = ${JSON.stringify(NEWEST)}; window.briefUnread = ${brief.unread};</script><script type="module" src="/conversation.js"></script></body></html>`;
+  return `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div><script>window.newest = ${JSON.stringify(NEWEST)}; window.briefUnread = ${brief.unread}; window.repliesList = ${JSON.stringify(replies.list)}; window.repliesRead = ${JSON.stringify(REPLIES_READ)}; window.repliesNewest = ${JSON.stringify(REPLIES_NEWEST)};</script><script type="module" src="/conversation.js"></script></body></html>`;
 }
 
 async function reply(request: Request, url: URL): Promise<Response> {
@@ -775,6 +847,10 @@ async function reply(request: Request, url: URL): Promise<Response> {
     });
   }
   if (path.startsWith("/api/")) {
+    if (path.endsWith("/mark-read") && request.method === "POST") {
+      const text = await request.text();
+      marks.push({ path, body: text === "" ? undefined : JSON.parse(text) });
+    }
     const thread = path.match(/\/threads\/([^/]+)\/messages$/);
     if (thread) {
       const threadId = decodeURIComponent(thread[1] ?? "");
@@ -1236,12 +1312,15 @@ function answerPlace(page: Page, id = BRIEF_ANSWER): Promise<AnswerPlace> {
 }
 
 /** The answer's place once the view has held still for half a second. */
-async function restingAnswer(page: Page): Promise<AnswerPlace> {
+async function restingAnswer(
+  page: Page,
+  id = BRIEF_ANSWER,
+): Promise<AnswerPlace> {
   let last = "";
   let same = 0;
   const deadline = Date.now() + 10_000;
   for (;;) {
-    const place = await answerPlace(page);
+    const place = await answerPlace(page, id);
     const now = JSON.stringify(place);
     same = now === last ? same + 1 : 0;
     last = now;
@@ -1387,6 +1466,117 @@ describe.skipIf(!asked)("a conversation with an answer not read yet", () => {
         expectOnTheAnswersStart(place);
       } finally {
         brief.live = false;
+        await page.close();
+      }
+    }, 60_000);
+  }
+});
+
+/** The replies conversation's rows have drawn and the view has held still. */
+async function openReplies(
+  engine: string,
+  list: typeof replies.list,
+  size: { width: number; height: number } = SIZES[0],
+): Promise<Page> {
+  replies.list = list;
+  marks.length = 0;
+  const page = await open(engine, "replies-conversation", size);
+  await page
+    .locator(`[data-message-id="${REPLIES_NEWEST}"]`)
+    .waitFor({ timeout: 20_000 });
+  await still(page);
+  return page;
+}
+
+/** The marks the page sent for the replies conversation, until one names `messageId`. */
+async function markedThrough(messageId: string): Promise<unknown[]> {
+  const deadline = Date.now() + 10_000;
+  const bodies = () =>
+    marks
+      .filter((mark) => mark.path.includes("/replies-conversation/"))
+      .map((mark) => mark.body);
+  while (Date.now() < deadline) {
+    if (
+      bodies().some(
+        (body) => (body as { messageId?: string })?.messageId === messageId,
+      )
+    )
+      break;
+    await sleep(100);
+  }
+  return bodies();
+}
+
+/**
+ * SEVERAL REPLIES UNREAD OPEN ON THE OLDEST OF THEM.
+ *
+ * A one-Bot conversation opened on its newest answer's start, decided from what was unread; with no
+ * time on a one-Bot conversation's messages, "the newest answer" was everything since the person's
+ * last message. Where a Bot spoke several times since (the Chief of Staff's looks and briefs, a
+ * routine's runs), that opened on replies the person had already read, or past the first one they
+ * hadn't. Teams opens a chat on the last message read and Slack "where you left off": the list now
+ * says which message the person last had on screen (`lastReadMessageId`), and the conversation opens
+ * on the first thing the Bot said after it. Every Bot, built-in or connected: it is the transcript and
+ * the person's own read, nothing a Bot sends.
+ *
+ * Asserted on the row's position by its message id and the scroll-to-end button's state, not words.
+ */
+describe.skipIf(!asked)("a conversation with several replies not read yet", () => {
+  for (const engine of engines) {
+    for (const size of SIZES)
+      for (const pageTheme of ["light", "dark"] as const)
+        test(`opens on the oldest unread reply, in ${engine}, ${pageTheme}, at ${size.width}px`, async () => {
+          theme = pageTheme;
+          const page = await openReplies(engine, "marker", size);
+          try {
+            const place = await restingAnswer(page, REPLIES_UNREAD[0]);
+            await shoot(
+              page,
+              `oldest-unread-${engine}-${pageTheme}-${size.width}`,
+            );
+            expectOnTheAnswersStart(place);
+            // Not on what was read before it.
+            expect((await answerPlace(page, REPLIES_READ)).top).toBeLessThan(0);
+          } finally {
+            theme = "light";
+            await page.close();
+          }
+        }, 60_000);
+
+    test(`marks the conversation read through the newest reply on screen, in ${engine}`, async () => {
+      const page = await openReplies(engine, "marker");
+      try {
+        const bodies = await markedThrough(REPLIES_NEWEST);
+        expect(bodies).toContainEqual({ messageId: REPLIES_NEWEST });
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`with nothing new, opens at its newest message, in ${engine}`, async () => {
+      const page = await openReplies(engine, "read");
+      try {
+        const place = await restingAnswer(page, REPLIES_NEWEST);
+        await shoot(page, `oldest-unread-read-${engine}`);
+        expect(place.fromEnd).toBeLessThanOrEqual(8);
+        expect(place.button).toBe(false);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    /*
+     * A server from before `lastReadMessageId` says nothing of where the person left off: the
+     * conversation opens as it did before, where the Bot's newest answer starts (everything since the
+     * person's last message), with the way to the end offered.
+     */
+    test(`from a server that doesn't say where the person left off, opens as before, in ${engine}`, async () => {
+      const page = await openReplies(engine, "older-server");
+      try {
+        const place = await restingAnswer(page, "replies-answer");
+        await shoot(page, `oldest-unread-older-server-${engine}`);
+        expectOnTheAnswersStart(place);
+      } finally {
         await page.close();
       }
     }, 60_000);

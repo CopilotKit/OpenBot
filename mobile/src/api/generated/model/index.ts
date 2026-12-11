@@ -721,6 +721,7 @@ export * from "./listTeamBotsParams";
 export * from "./listTeamMembersParams";
 export * from "./listTeamsParams";
 export * from "./liveChannelsUnavailableResponse";
+export * from "./markConversationReadRequest";
 export * from "./memberStaysResponse";
 export * from "./memory";
 export * from "./memoryFormedBy";
