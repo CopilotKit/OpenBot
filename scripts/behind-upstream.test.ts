@@ -53,7 +53,8 @@ const runtime = npmReleases(fixture("npm-copilotkit-runtime.json"));
 const cli = npmReleases(fixture("npm-copilotkit-cli.json"));
 
 const bundle: Pin = {
-  file: "charts/openbot-bundle/Chart.yaml",
+  // The back end's bundle chart; any Chart.yaml's `intelligence` dependency is watched.
+  file: "charts/bundle/Chart.yaml",
   name: "intelligence",
   version: "0.17.22",
 };
