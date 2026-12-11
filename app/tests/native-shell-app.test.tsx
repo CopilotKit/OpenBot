@@ -50,6 +50,7 @@ import { forgetNativeShellForTests } from "@/lib/native-shell/shell";
 import {
   forgetTabStacksForTests,
   goBackInShell,
+  NAVIGATE_OK_MS,
   shellTabState,
   useTabNavigation,
 } from "@/lib/native-shell/use-tab-navigation";
@@ -791,19 +792,53 @@ describe("the app's swipe back", () => {
     expect(announced[1]?.showing).toContain("A conversation");
   });
 
-  test("on iOS with no answer the page goes ahead after 120 ms; with an answer, at once", async () => {
+  /**
+   * The waits for the app's answer that the page starts, and which of them ran out. What the page
+   * asked for and what ended the wait are read here, never how long it took: an upper bound on a
+   * real clock fails on a slow machine (`scripts/real-clock-bounds.ts`).
+   */
+  function answerWaits(): { ranOut: boolean }[] {
+    const real = globalThis.setTimeout;
+    const waits: { ranOut: boolean }[] = [];
+    stopWatching = () => {
+      globalThis.setTimeout = real;
+    };
+    globalThis.setTimeout = ((
+      run: () => void,
+      ms?: number,
+      ...rest: unknown[]
+    ) => {
+      if (ms !== NAVIGATE_OK_MS) return real(run, ms, ...rest);
+      const wait = { ranOut: false };
+      waits.push(wait);
+      return real(() => {
+        wait.ranOut = true;
+        run();
+      }, ms);
+    }) as typeof setTimeout;
+    return waits;
+  }
+  let stopWatching: (() => void) | undefined;
+  afterEach(() => {
+    stopWatching?.();
+    stopWatching = undefined;
+  });
+
+  test("on iOS with no answer the page goes ahead when its 120 ms wait runs out; with an answer, at once", async () => {
+    expect(NAVIGATE_OK_MS).toBe(120);
     inShell(true);
     const silent = hear("ios");
     serve([]);
+    const waits = answerWaits();
     const first = renderApp("/conversations");
     await first.view.findByText("No conversations yet");
     const asked = performance.now();
     await act(() => first.router.navigate(toConversation("c-1")));
     await first.view.findByText("A conversation");
-    const waited = performance.now() - asked;
     expect(of(silent, "will-navigate")).toHaveLength(1);
-    expect(waited).toBeGreaterThanOrEqual(110);
-    expect(waited).toBeLessThan(1000);
+    // One wait, and it is what let the page go.
+    expect(waits).toEqual([{ ranOut: true }]);
+    expect(performance.now() - asked).toBeGreaterThanOrEqual(110);
     cleanup();
 
     inShell(true);
@@ -811,24 +846,24 @@ describe("the app's swipe back", () => {
     serve([]);
     const second = renderApp("/conversations");
     await second.view.findByText("No conversations yet");
-    const askedAgain = performance.now();
     await act(() => second.router.navigate(toConversation("c-1")));
     await second.view.findByText("A conversation");
     expect(of(answering, "will-navigate")).toHaveLength(1);
-    expect(performance.now() - askedAgain).toBeLessThan(110);
+    // A second wait was started, and the answer ended it: it never ran out.
+    expect(waits).toEqual([{ ranOut: true }, { ranOut: false }]);
   });
 
   test("on Android it is said and never waited for", async () => {
     inShell(true);
     const heard = hear("android");
     serve([]);
+    const waits = answerWaits();
     const { view, router } = renderApp("/conversations");
     await view.findByText("No conversations yet");
-    const asked = performance.now();
     await act(() => router.navigate(toConversation("c-1")));
     await view.findByText("A conversation");
-    expect(performance.now() - asked).toBeLessThan(110);
     expect(of(heard, "will-navigate")).toHaveLength(1);
+    expect(waits).toHaveLength(0);
   });
 
   test("in a browser nothing is said or waited for", async () => {
