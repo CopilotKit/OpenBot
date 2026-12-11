@@ -4850,6 +4850,7 @@ mod tests {
         let telemetry = sending_to("rate-limited", &sink);
         telemetry.stop_clock();
         telemetry.record(EventData::Activated).unwrap();
+        let asked = Instant::now();
         telemetry.flush().unwrap();
         assert_eq!(sink.taken(), 1);
 
@@ -4862,11 +4863,28 @@ mod tests {
             !telemetry.snapshot().unwrap().queue.is_empty(),
             "and nothing is lost"
         );
+        // The wait runs on the real clock, and each event above is written to disk before it is
+        // flushed, which takes seconds on a slow runner. What is left of the wait is the 120
+        // seconds asked for less exactly the time that has passed since: no fixed slack for it.
         let waiting = telemetry.waiting_for().expect("the queue waits");
-        assert!(waiting > Duration::from_secs(115) && waiting <= Duration::from_secs(120));
+        let passed = asked.elapsed();
+        assert!(waiting <= Duration::from_secs(120), "{waiting:?} left");
+        assert!(
+            waiting + passed >= Duration::from_secs(120),
+            "{waiting:?} left after {passed:?}"
+        );
 
         telemetry.pass_time(Duration::from_secs(121));
-        telemetry.flush().unwrap();
+        // A flush sends for at most `FLUSH_BUDGET` of real time, and every event sent is another
+        // write to disk: on a slow runner the queue takes more than one flush. Each flush sends
+        // at least one event, so as many flushes as there are events always empty it.
+        let queued = telemetry.snapshot().unwrap().queue.len();
+        for _ in 0..queued {
+            telemetry.flush().unwrap();
+            if telemetry.snapshot().unwrap().queue.is_empty() {
+                break;
+            }
+        }
         assert!(telemetry.snapshot().unwrap().queue.is_empty());
         assert_eq!(telemetry.waiting_for(), None, "a success ends the wait");
     }
