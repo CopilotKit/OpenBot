@@ -371,10 +371,7 @@ export function fromExtension(
 ): boolean {
   if (typeof window === "undefined") return false;
   const thrownIn = where?.replace(/:\d+(?::\d+)?$/, "");
-  const lines = [
-    ...(thrownIn ? [thrownIn] : []),
-    ...stackFiles(report.stack),
-  ];
+  const lines = [...(thrownIn ? [thrownIn] : []), ...stackFiles(report.stack)];
   const page = pageAddresses();
   if (lines.some((line) => ownFile(line, page))) return false;
   if (INJECTED_SCRIPT_WORDS.test(report.message)) return true;
