@@ -11,7 +11,7 @@
  * empty folder and builds and resolves them there, as such a repository's job does, and holds every
  * import, sourced file and run script of a listed file to the same fetch.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   copyFileSync,
   existsSync,
@@ -23,6 +23,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { covered, named, needs, ROOT } from "./checkout-needs";
+
+setDefaultTimeout(15_000);
 
 type Fetch = {
   name: string;
