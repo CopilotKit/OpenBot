@@ -133,26 +133,14 @@ exec "$REAL_BUN" "$TEST_ROOT/service.ts" "$role"`,
       REAL_BUN: process.execPath,
     },
   });
-  const deadline = Date.now() + 10_000;
-  while (
-    !(
-      await Promise.all(
-        ["app"].map((role) => Bun.file(join(root, `${role}.pid`)).exists()),
-      )
-    ).every(Boolean)
-  ) {
-    if (Date.now() > deadline)
-      throw new Error("Background service did not launch");
-    await Bun.sleep(20);
-  }
-  const completed = await Promise.race([
-    invocation.then((stdout) => ({ stdout })),
-    Bun.sleep(1000).then(() => undefined),
-  ]);
+  // The service lives 30 s, past this test's 15 s timeout. A start.sh that left it holding the
+  // updater's pipes would not finish while it lives, so the test would time out here; one that
+  // closed them finishes while the service is still running.
+  const stdout = await invocation;
+  expect(stdout).toContain("Ready. http://localhost:3010");
   for (const role of ["app"]) {
     const pid = Number(await readFile(join(root, `${role}.pid`), "utf8"));
     pids.push(pid);
     expect(() => process.kill(pid, 0)).not.toThrow();
   }
-  expect(completed?.stdout).toContain("Ready. http://localhost:3010");
 }, 15_000);
