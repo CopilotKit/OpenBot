@@ -27,7 +27,9 @@ import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import {
   decide,
   lifts,
+  lsRemoteRefs,
   markerVersion,
+  rateLimitWait,
   type Pull,
   type Run,
   stale,
@@ -213,8 +215,17 @@ const path = args[args.indexOf("-X") + 2];
 const body = args.includes("--input") ? JSON.parse(readFileSync(0, "utf8")) : undefined;
 appendFileSync(process.env.FAKE_LOG, JSON.stringify({ method, path, body }) + "\\n");
 const save = () => writeFileSync(statePath, JSON.stringify(state));
-const out = (value) => { process.stdout.write(value === undefined ? "" : JSON.stringify(value)); process.exit(0); };
-const err = (status, message) => { process.stderr.write("gh: " + message + " (HTTP " + status + ")\\n"); process.exit(1); };
+// As \`gh api -i\` prints a response, on an error too: status line, headers, a blank line, the body.
+const head = (status, headers) => "HTTP/2.0 " + status + " X\\n" + Object.entries({ "Content-Type": "application/json; charset=utf-8", ...headers }).map(([k, v]) => k + ": " + v).join("\\n") + "\\n\\n";
+const out = (value) => { process.stdout.write(head(200, {}) + (value === undefined ? "" : JSON.stringify(value))); process.exit(0); };
+const err = (status, message, headers = {}) => { process.stdout.write(head(status, headers) + JSON.stringify({ message, status: String(status) })); process.stderr.write("gh: " + message + " (HTTP " + status + ")\\n"); process.exit(1); };
+// The workflow token's REST quota spent, as GitHub answers it (07:07 on 11 December 2026).
+if (state.limited === "primary")
+  err(403, "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID.", { "X-Ratelimit-Limit": "1000", "X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": String(Math.floor(Date.now() / 1000) + 3600), "X-Ratelimit-Resource": "core" });
+if (state.secondary > 0) {
+  state.secondary--; save();
+  err(429, "You have exceeded a secondary rate limit.", { "Retry-After": "1" });
+}
 const m = /^repos\\/([^/]+\\/[^/]+)\\/(.+)$/.exec(path);
 if (!m || !state.repos[m[1]]) err(404, "Not Found");
 const repo = state.repos[m[1]];
@@ -256,6 +267,19 @@ if (method === "GET" && rest === "releases/latest") {
 err(404, "Not Found");
 `;
 
+/** \`git ls-remote https://github.com/<owner>/<repo>.git <pattern>\`, as git prints it. */
+const FAKE_GIT = `#!/usr/bin/env bun
+import { appendFileSync, readFileSync } from "node:fs";
+const state = JSON.parse(readFileSync(process.env.FAKE_STATE, "utf8"));
+const [command, url, pattern] = process.argv.slice(2);
+appendFileSync(process.env.FAKE_LOG, JSON.stringify({ method: "GIT", path: command + " " + url + " " + pattern }) + "\\n");
+const m = /^https:\\/\\/github\\.com\\/([^/]+\\/[^/]+)\\.git$/.exec(url ?? "");
+if (command !== "ls-remote" || !m || !state.repos[m[1]]) { process.stderr.write("fatal: repository not found\\n"); process.exit(128); }
+const tail = pattern.endsWith("*") ? pattern.slice(0, -1) : pattern;
+for (const [ref, sha] of Object.entries(state.repos[m[1]].refs))
+  if (pattern.endsWith("*") ? ref.startsWith(tail) : ref === pattern) process.stdout.write(sha + "\\t" + ref + "\\n");
+`;
+
 type FakeRepo = {
   refs: Record<string, string>;
   pulls: Pull[];
@@ -263,7 +287,13 @@ type FakeRepo = {
   reruns: number[];
   latest?: string;
 };
-type FakeState = { repos: Record<string, FakeRepo> };
+type FakeState = {
+  repos: Record<string, FakeRepo>;
+  /** "primary": every REST call is the spent-quota 403. */
+  limited?: "primary";
+  /** The next calls answered with a secondary rate limit's 429. */
+  secondary?: number;
+};
 const MAIN = "d".repeat(40);
 const OTHER = "CopilotKit/released-with";
 
@@ -271,6 +301,8 @@ function github() {
   const dir = mkdtempSync(join(tmpdir(), "release-freeze-"));
   writeFileSync(join(dir, "gh"), FAKE_GH);
   chmodSync(join(dir, "gh"), 0o755);
+  writeFileSync(join(dir, "git"), FAKE_GIT);
+  chmodSync(join(dir, "git"), 0o755);
   const statePath = join(dir, "state.json");
   const log = join(dir, "calls.log");
   writeFileSync(log, "");
@@ -323,6 +355,7 @@ function github() {
   };
   writeFileSync(statePath, JSON.stringify(state));
   const read = () => JSON.parse(readFileSync(statePath, "utf8")) as FakeState;
+  let extra: Record<string, string> = {};
   const script = (repository: string, ...args: string[]) => {
     const result = spawnSync(
       "bun",
@@ -334,16 +367,37 @@ function github() {
           PATH: `${dir}:${process.env.PATH}`,
           GITHUB_REPOSITORY: repository,
           RELEASE_FREEZE_MARKER_REPOSITORY: repository === REPO ? "" : REPO,
+          RELEASE_FREEZE_RATE_LIMIT_WAIT: "3",
+          GITHUB_EVENT_PATH: "",
           FAKE_STATE: statePath,
           FAKE_LOG: log,
+          ...extra,
         },
       },
     );
     return { status: result.status, out: result.stdout + result.stderr };
   };
+  const calls = () =>
+    readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { method: string; path: string });
   return {
     here: (...args: string[]) => script(REPO, ...args),
     there: (...args: string[]) => script(OTHER, ...args),
+    /** Runs as a pull request's event would: GITHUB_EVENT_PATH holds that pull request. */
+    onEvent: (pull: Pull) => {
+      const path = join(dir, `event-${pull.number}.json`);
+      writeFileSync(
+        path,
+        JSON.stringify({ action: "synchronize", pull_request: pull }),
+      );
+      extra = { GITHUB_EVENT_PATH: path };
+    },
+    /** The REST calls since the log was last cleared (git reads are not REST). */
+    rest: () => calls().filter((call) => call.method !== "GIT"),
+    clearLog: () => writeFileSync(log, ""),
     state: read,
     edit: (change: (state: FakeState) => void) => {
       const now = read();
@@ -351,12 +405,7 @@ function github() {
       writeFileSync(statePath, JSON.stringify(now));
     },
     writes: () =>
-      readFileSync(log, "utf8")
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as { method: string; path: string })
-        .filter((call) => call.method !== "GET"),
+      calls().filter((call) => call.method !== "GET" && call.method !== "GIT"),
     done: () => rmSync(dir, { recursive: true, force: true }),
   };
 }
@@ -450,6 +499,123 @@ describe("release-freeze.ts on GitHub", () => {
     expect(bad.writes()).toEqual([]);
     bad.done();
     gh.done();
+  });
+});
+
+// 11 December 2026, 07:07: with no release in progress, the check failed on four pull requests
+// with "API rate limit exceeded for installation" (HTTP 403). The workflow token's REST quota is
+// 1,000 requests an hour for a repository, and every sweep and check in it spends from the same.
+describe("GitHub's rate limit is never a held pull request", () => {
+  const freeze = (gh: ReturnType<typeof github>) =>
+    gh.edit((state) => {
+      (state.repos[REPO] as FakeRepo).refs[
+        "refs/heads/release-freeze/v1.2.17"
+      ] = MAIN;
+    });
+
+  test("with no freeze, the check passes with no REST call: the marker is read over git", () => {
+    const gh = github();
+    gh.edit((state) => {
+      state.limited = "primary";
+    });
+    for (const pull of [releasePr, ciOnly, policy, fork]) {
+      const result = gh.here("check", String(pull.number));
+      expect(result.status).toBe(0);
+      expect(result.out).toContain("No release is in progress");
+    }
+    expect(gh.there("check", "8").status).toBe(0);
+    expect(gh.rest()).toEqual([]);
+    gh.done();
+  });
+
+  test("on a pull request's event, the check makes no REST call, frozen or not: the release's own passes, any other is held, a label counts", () => {
+    const gh = github();
+    gh.edit((state) => {
+      state.limited = "primary";
+    });
+    gh.onEvent(open(ciOnly));
+    expect(gh.here("check", String(ciOnly.number)).status).toBe(0);
+    freeze(gh);
+    const held = gh.here("check", String(ciOnly.number));
+    expect(held.status).toBe(1);
+    expect(held.out).toContain("v1.2.17 is being released");
+    expect(held.out).toContain("not part of the release");
+    gh.onEvent(open(releasePr));
+    expect(gh.here("check", String(releasePr.number)).status).toBe(0);
+    gh.onEvent(labelled(open(policy)));
+    expect(gh.here("check", String(policy.number)).status).toBe(0);
+    gh.onEvent(fork);
+    expect(gh.here("check", String(fork.number)).status).toBe(1);
+    expect(gh.rest()).toEqual([]);
+    gh.done();
+  });
+
+  test("a secondary rate limit is waited out as its Retry-After says, then the call is made again", () => {
+    const gh = github();
+    freeze(gh);
+    gh.edit((state) => {
+      state.secondary = 1;
+    });
+    const result = gh.here("check", String(releasePr.number));
+    expect(result.status).toBe(0);
+    expect(result.out).toContain("calling again in 1 seconds");
+    expect(gh.rest()).toHaveLength(2);
+    gh.done();
+  });
+
+  test("with the quota spent, the sweep and sync warn and end cleanly; switching the freeze fails loudly", () => {
+    const gh = github();
+    gh.edit((state) => {
+      state.limited = "primary";
+    });
+    const sweep = gh.here("sweep");
+    expect(sweep.status).toBe(0);
+    expect(sweep.out).toContain("::warning::");
+    expect(gh.here("sync").status).toBe(0);
+    expect(gh.here("on", "v1.2.17").status).toBe(1);
+    gh.done();
+  });
+
+  test("the wait follows GitHub's documented headers", () => {
+    const now = 1_796_976_000;
+    // Primary: quota spent, wait for its reset.
+    expect(
+      rateLimitWait(
+        403,
+        { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(now + 90) },
+        '{"message":"API rate limit exceeded for installation."}',
+        0,
+        now,
+      ),
+    ).toBe(90);
+    // Secondary: Retry-After when given, otherwise a minute, doubling.
+    expect(rateLimitWait(429, { "retry-after": "30" }, "", 0, now)).toBe(30);
+    expect(
+      rateLimitWait(
+        403,
+        { "x-ratelimit-remaining": "4000" },
+        '{"message":"You have exceeded a secondary rate limit."}',
+        1,
+        now,
+      ),
+    ).toBe(120);
+    // A 403 that is not a rate limit (no permission) is not waited on.
+    expect(
+      rateLimitWait(
+        403,
+        { "x-ratelimit-remaining": "4000" },
+        '{"message":"Resource not accessible by integration"}',
+        0,
+        now,
+      ),
+    ).toBeUndefined();
+  });
+
+  test("git's ls-remote lines give the marker's version", () => {
+    const out =
+      "f46e2c9f276cecc77413fea5f979ea1b43be0212\trefs/heads/release-freeze/v1.2.17\n";
+    expect(markerVersion(lsRemoteRefs(out))).toBe("v1.2.17");
+    expect(markerVersion(lsRemoteRefs(""))).toBeUndefined();
   });
 });
 
