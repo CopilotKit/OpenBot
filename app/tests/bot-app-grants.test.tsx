@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { readOnlyRefs } from "@/components/manage/plugin-bot-page";
 import type { PluginTool } from "@/lib/plugins/queries";
+import { readOnlyRefs } from "@/components/manage/plugin-bot-page";
 
 /**
  * What one button on the per-Bot grant screen promises, checked without drawing anything.

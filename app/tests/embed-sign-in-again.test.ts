@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { accountDeletionDeps } from "../src/lib/account-deletion/being-deleted";
-import { renewalDeps, renewHostedSignIn } from "../src/lib/auth/renewal";
+import { renewHostedSignIn, renewalDeps } from "../src/lib/auth/renewal";
 import { configureEmbed, resetEmbedForTests } from "../src/lib/embed/config";
 import { EMBED_SIGNED_OUT } from "../src/lib/embed/session";
 

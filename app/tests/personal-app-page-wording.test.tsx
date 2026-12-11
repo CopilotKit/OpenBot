@@ -27,8 +27,8 @@ import {
   type TodayCatalogueItem,
   type TodayServer,
 } from "./apps-api";
-import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { settleReactWork } from "./settle-react-work";
+import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 
 /*
  * An app's page in the personal edition is read by the one person running OpenBot on their own

@@ -1,3 +1,4 @@
+import { server } from "./artifacts-browser";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
@@ -40,7 +41,6 @@ import {
   PLAN_ID,
   SHEET_ID,
 } from "./artifacts-api";
-import { server } from "./artifacts-browser";
 
 /**
  * A conversation in the app's frame where a Bot made and changed artifacts, for

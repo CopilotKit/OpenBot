@@ -7,7 +7,6 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { reservePort } from "../../tests/support/reserved-port";
 import {
   type ConnectionLoss,
   connectThroughDesktop,
@@ -26,6 +25,7 @@ import {
   readSession,
   writeLocal,
 } from "../src/shared/storage";
+import { reservePort } from "../../tests/support/reserved-port";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
 
 type Exchange = { code: string; label: string; installId: string };

@@ -1,3 +1,4 @@
+import { IconSettings } from "@/components/icons";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -8,7 +9,6 @@ import {
 import { createRoot } from "react-dom/client";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
-import { IconSettings } from "@/components/icons";
 import { PageShell } from "@/components/layout/page-shell";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";

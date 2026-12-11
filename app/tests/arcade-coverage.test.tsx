@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CoverageNote } from "@/components/plugins/broker-directory";
-import type { DirectoryApp } from "@/lib/apps/queries";
 import { coverageWarning } from "@/lib/plugins/enablement-notes";
+import type { DirectoryApp } from "@/lib/apps/queries";
 import fixture from "./fixtures/arcade-catalogue.json";
 
 /**

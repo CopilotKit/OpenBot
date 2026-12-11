@@ -21,11 +21,11 @@ import { TeamDetailPage } from "@/components/teams/team-page";
 import { TeamsPage } from "@/components/teams/teams-page";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { setCurrentOrganization } from "@/lib/organizations/current";
-import { queryClient } from "@/query-client";
 import { Route as AdminOverviewRoute } from "@/routes/_authed/admin/index";
 import { Route as PeopleRoute } from "@/routes/_authed/admin/people";
 import { Route as AdminTeamsRoute } from "@/routes/_authed/admin/teams";
 import { Route as AdminNewTeamRoute } from "@/routes/_authed/admin/teams_.new";
+import { queryClient } from "@/query-client";
 
 /**
  * The team screens and a Bot's Sharing page, as a page of their own for

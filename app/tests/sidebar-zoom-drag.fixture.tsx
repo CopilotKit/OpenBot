@@ -1,3 +1,4 @@
+import { IconMessages, IconRobot } from "@/components/icons";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
@@ -10,7 +11,6 @@ import { createRoot } from "react-dom/client";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { BotsPanel } from "@/components/app-sidebar/bots-panel";
 import { ConversationsPanel } from "@/components/app-sidebar/conversations-panel";
-import { IconMessages, IconRobot } from "@/components/icons";
 import { SectionPanel } from "@/components/layout/section-panel";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { Strip, StripItem } from "@/components/layout/strip";

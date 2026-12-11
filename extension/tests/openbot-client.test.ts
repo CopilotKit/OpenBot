@@ -14,9 +14,9 @@ import {
   reportRecorderActivity,
 } from "../src/shared/generated/recorder";
 import {
-  DEFAULT_ORGANIZATION_ID,
   OpenBotError,
   type OpenBotRequestInit,
+  DEFAULT_ORGANIZATION_ID,
   openbotRaw,
   openbotRequest,
 } from "../src/shared/openbot-client";

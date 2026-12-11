@@ -14,8 +14,8 @@ import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset } from "@/components/ui/sidebar";
 import {
-  type AuthenticatedUser,
   currentUserQueryOptions,
+  type AuthenticatedUser,
 } from "@/lib/auth/queries";
 import {
   type DeploymentCapabilities,

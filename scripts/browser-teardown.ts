@@ -57,7 +57,13 @@ export function bounded(text: string, file: string, from: string): string {
   let out = text;
   for (const end of ends)
     out = `${out.slice(0, end)}, ${NAME}${out.slice(end)}`;
-  const importLine = `import { ${NAME} } from "${from}";\n`;
+  const importLine = [
+    "import { ",
+    NAME,
+    " } from ",
+    JSON.stringify(from),
+    ";\n",
+  ].join("");
   if (!out.includes(importLine)) {
     // After the file's last import, so the import order a formatter keeps is left to it.
     const source = ts.createSourceFile(file, out, ts.ScriptTarget.Latest, true);

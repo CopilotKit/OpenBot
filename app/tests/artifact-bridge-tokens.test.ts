@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { safeTokenValue, THEME_TOKENS } from "@/lib/artifacts/bridge";
 import { TOKENS } from "../../tokens/src/scheme";
+import { safeTokenValue, THEME_TOKENS } from "@/lib/artifacts/bridge";
 
 /**
  * What OpenBot's theme passes into an artifact's page, and what a page lets through.

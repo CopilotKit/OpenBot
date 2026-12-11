@@ -232,4 +232,35 @@ describe("`run` checks the format, lint and types of what changed", () => {
     );
     expect(failed(checks(root, "base"))).toEqual([]);
   });
+
+  // app/tests/artifacts-kit.test.ts writes a page's source, imports at the start of its lines, in a
+  // template literal: those imports are the page's, not the test's.
+  test("an import starting a line of a template literal is not the file's own", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        "package.json": JSON.stringify({ name: "repo" }),
+      },
+      {
+        "scripts/page.test.ts":
+          'export const page = `\nimport { Button } from "@openbot/ui";\nexport default Button;\n`;\n',
+      },
+    );
+    expect(failed(checks(root, "base"))).toEqual([]);
+  });
+
+  test("an import of the file's own outside a template literal still fails when nothing lists it", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        "package.json": JSON.stringify({ name: "repo" }),
+      },
+      {
+        "scripts/page.test.ts":
+          'import { Button } from "@openbot/ui";\nexport const page = [`page`, Button];\n',
+      },
+    );
+    // Types fail too: nothing installs the package. What matters here is that dependencies does.
+    expect(failed(checks(root, "base"))).toContain("dependencies");
+  });
 });

@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { WhatIfAction } from "@openbot/shared/what-if";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -14,6 +13,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AuditPage } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
+import type { WhatIfAction } from "@openbot/shared/what-if";
 import { parseSearchText } from "@/lib/search-text";
 import { handOver } from "@/lib/what-if/handover";
 import { Route as WhatIfRoute } from "@/routes/_authed/admin/what-if";

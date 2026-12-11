@@ -16,11 +16,11 @@ import {
   ComponentPreview,
 } from "@/components/component-preview";
 import { GALLERY as TABLES } from "@/components/gallery/table";
+import * as gallery from "@/lib/copilot/gallery-registry";
 import {
   PLAYGROUND_KIND,
   type PlaygroundRecord,
 } from "@/lib/components/queries";
-import * as gallery from "@/lib/copilot/gallery-registry";
 import { COMPONENTS_PATH, componentsResponse } from "./components-api";
 import { settleReactWork } from "./settle-react-work";
 

@@ -33,11 +33,11 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
+import { CopilotProvider } from "@/lib/copilot/provider";
 import {
   GALLERY_COMPONENTS,
   type GalleryComponent,
 } from "@/lib/copilot/gallery-registry";
-import { CopilotProvider } from "@/lib/copilot/provider";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import {

@@ -3,7 +3,6 @@ import {
   RECORDER_SIGNED_OUT,
   TRAJECTORY_GATE_REFUSALS,
 } from "@openbot/shared/recorder-api";
-import { reservePort } from "../../tests/support/reserved-port";
 import {
   classifyGrantError,
   fetchGrant,
@@ -11,6 +10,7 @@ import {
   type GrantVerdict,
   PASS_HINTS,
 } from "../src/offscreen/grant";
+import { reservePort } from "../../tests/support/reserved-port";
 
 const BUSY =
   "OpenBot's backend is busy or unreachable. Retrying; nothing is lost.";

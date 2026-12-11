@@ -1,3 +1,4 @@
+import { IconPlayerPause } from "@/components/icons";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
@@ -11,7 +12,6 @@ import {
 import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { WebPushKeeper } from "@/components/delivery/web-push-keeper";
-import { IconPlayerPause } from "@/components/icons";
 import {
   PageRows,
   PageSection,

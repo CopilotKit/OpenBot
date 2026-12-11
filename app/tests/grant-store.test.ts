@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import {
-  COULDNT_CHECK,
   cardState,
+  COULDNT_CHECK,
   createGrantStore,
   type GrantSnapshot,
   grantsFrom,

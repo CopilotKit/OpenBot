@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { isStarterTourAgent } from "@openbot/shared/starter-tour";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -20,6 +19,7 @@ import {
   INTERACTIVE_STARTER,
   STARTER_SUGGESTIONS,
 } from "@/components/starter-tour/suggestions";
+import { isStarterTourAgent } from "@openbot/shared/starter-tour";
 import { authKeys } from "@/lib/auth/queries";
 import {
   ME_PATH,

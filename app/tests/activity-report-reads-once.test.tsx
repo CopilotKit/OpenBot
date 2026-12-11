@@ -4,11 +4,11 @@ import { NOT_SHOWN, NOT_SHOWN_TAIL } from "@openbot/shared/component-markers";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { GALLERY } from "@/components/gallery/activity";
+import { agentKeys } from "@/lib/agents/queries";
 import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
 } from "@/components/gallery/streaming";
-import { agentKeys } from "@/lib/agents/queries";
 import { makeGalleryRender } from "@/lib/copilot/gallery-tools";
 import { createGrantStore } from "@/lib/copilot/grant-store";
 import { settleReactWork } from "./settle-react-work";

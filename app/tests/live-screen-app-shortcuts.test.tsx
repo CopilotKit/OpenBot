@@ -9,9 +9,9 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { useState } from "react";
 import { LiveScreen } from "@/components/computer/live-screen";
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { useState } from "react";
 import { AppHotkeys } from "@/lib/hotkeys/app-hotkeys";
 import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 
