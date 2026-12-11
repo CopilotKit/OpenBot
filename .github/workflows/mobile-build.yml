@@ -60,6 +60,13 @@ jobs:
       # To read CI's runs at this commit (.github/actions/main-green).
       actions: read
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: EXPO_TOKEN
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
       - uses: $/.github/actions/main-green
         if: inputs.profile == 'production'

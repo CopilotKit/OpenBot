@@ -1,0 +1,252 @@
+#!/usr/bin/env bun
+/**
+ * A SCHEDULED RUN ON MAIN FAILED, and the agents hear it the same day: one issue, labelled
+ * `main-red`, that lists every workflow whose newest scheduled run on main failed, or failed to
+ * start (`startup_failure`: GitHub refused the workflow file, or a required input or secret).
+ *
+ * FOUND 11 DECEMBER 2026. Nightlies went red, and only a person reading the Actions tab saw it: a red
+ * push on main reaches its culprit (scripts/main-red-revert.ts), a red schedule reached nobody. Each
+ * tick of the CI sweep (.github/workflows/ci-sweep.yml) runs this, for two requests: the open issue,
+ * and the newest scheduled runs of every workflow on main in one listing. It reconciles the issue:
+ *
+ * - a workflow red now and not before opens the issue, or is added to it with a comment naming the
+ *   jobs that failed;
+ * - a workflow green again comes off it; when none is left, the issue closes;
+ * - a workflow still red is not said again. One whose newest run has left the listing stays as it was.
+ *
+ * Its record of what it last saw is a comment in the issue's body, so a dropped tick loses nothing.
+ * Keyed by the workflow's file: a run-name can change from run to run.
+ *
+ * Usage: bun scripts/main-red.ts [--dry-run]
+ * Env: GH_TOKEN, GITHUB_REPOSITORY.
+ */
+import { GH } from "./gh";
+
+export const LABEL = "main-red";
+const TITLE = "Main is red: a scheduled run on main failed";
+
+/** A finished run's conclusions that mean it failed. A cancel says nothing. */
+export const RED = new Set(["failure", "timed_out", "startup_failure"]);
+
+export interface Run {
+  id: number;
+  name: string;
+  event: string;
+  status: string;
+  conclusion: string | null;
+  head_sha: string;
+  html_url: string;
+  /** `.github/workflows/<file>`, with `@<ref>` on some runs. */
+  path?: string;
+}
+
+export interface State {
+  red: Record<string, { sha: string; url: string }>;
+}
+
+/** Each workflow file's newest finished scheduled run, from a listing that comes newest first. */
+export function verdicts(runs: Run[]): Record<string, Run> {
+  const latest: Record<string, Run> = {};
+  for (const run of runs) {
+    if (run.event !== "schedule" || run.status !== "completed") continue;
+    if (!run.conclusion || ["cancelled", "skipped"].includes(run.conclusion))
+      continue;
+    const file = (run.path ?? "").split("@")[0]?.split("/").at(-1) ?? "";
+    if (file && !(file in latest)) latest[file] = run;
+  }
+  return latest;
+}
+
+export interface Change {
+  state: State;
+  newlyRed: Run[];
+  recovered: string[];
+}
+
+export function reconcile(before: State, latest: Record<string, Run>): Change {
+  const state: State = { red: {} };
+  const newlyRed: Run[] = [];
+  const recovered: string[] = [];
+  // A workflow on the issue whose newest run has left the listing stays as recorded.
+  for (const [file, red] of Object.entries(before.red))
+    if (!(file in latest)) state.red[file] = red;
+  for (const [file, run] of Object.entries(latest)) {
+    const was = before.red[file];
+    if (RED.has(run.conclusion ?? "")) {
+      state.red[file] = was ?? { sha: run.head_sha, url: run.html_url };
+      if (!was) newlyRed.push(run);
+    } else if (was) recovered.push(file);
+  }
+  return { state, newlyRed, recovered };
+}
+
+const MARKER = /<!-- main-red-state (\{[\s\S]*?\}) -->/;
+
+export function readState(body: string | undefined | null): State {
+  const found = body ? MARKER.exec(body) : null;
+  if (!found?.[1]) return { red: {} };
+  try {
+    return { red: (JSON.parse(found[1]) as State).red ?? {} };
+  } catch {
+    return { red: {} };
+  }
+}
+
+export function issueBody(state: State): string {
+  return [
+    "A scheduled run on main failed, or failed to start. A scheduled workflow is a check nobody else runs: until it is green, what it checks is unchecked.",
+    "",
+    ...Object.entries(state.red).map(
+      ([file, red]) =>
+        `- **${file}** red since ${red.sha.slice(0, 9)}: ${red.url}`,
+    ),
+    "",
+    "This issue closes itself when every workflow above passes again on main (scripts/main-red.ts).",
+    "",
+    `<!-- main-red-state ${JSON.stringify(state)} -->`,
+  ].join("\n");
+}
+
+export function redComment(run: Run, failedJobs: string[]): string {
+  const how =
+    run.conclusion === "startup_failure"
+      ? "failed to start"
+      : `failed${failedJobs.length ? `: ${failedJobs.slice(0, 6).join(", ")}${failedJobs.length > 6 ? `, and ${failedJobs.length - 6} more` : ""}` : ""}`;
+  return `${run.name}'s scheduled run on main ${how} (${run.head_sha.slice(0, 9)}). Run: ${run.html_url}`;
+}
+
+export type Gh = (args: string[], input?: string) => string;
+
+const realGh: Gh = (args, input) => {
+  const result = Bun.spawnSync([...GH, ...args], {
+    stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode !== 0)
+    throw new Error(
+      `gh ${args.join(" ")} failed: ${result.stderr.toString().trim()}`,
+    );
+  return result.stdout.toString();
+};
+
+/** One tick: what it did, for the log. */
+export function watch(repository: string, gh: Gh = realGh, dryRun = false) {
+  const repo = `repos/${repository}`;
+  const api = <T>(path: string): T => JSON.parse(gh(["api", path])) as T;
+  const open = api<{ number: number; body: string | null }[]>(
+    `${repo}/issues?labels=${LABEL}&state=open&per_page=1`,
+  )[0];
+  const latest = verdicts(
+    api<{ workflow_runs: Run[] }>(
+      `${repo}/actions/runs?branch=main&event=schedule&status=completed&per_page=100`,
+    ).workflow_runs,
+  );
+  const change = reconcile(readState(open?.body), latest);
+  const red = Object.keys(change.state.red);
+  const said = {
+    red,
+    newlyRed: change.newlyRed.map((run) => run.name),
+    recovered: change.recovered,
+  };
+  if (dryRun) return said;
+
+  if (!red.length) {
+    if (open)
+      gh([
+        "issue",
+        "close",
+        String(open.number),
+        "--repo",
+        repository,
+        "--comment",
+        `Green again on main: ${change.recovered.join(", ")}.`,
+      ]);
+    return said;
+  }
+  const body = issueBody(change.state);
+  let number = open?.number;
+  if (number === undefined) {
+    gh([
+      "label",
+      "create",
+      LABEL,
+      "--repo",
+      repository,
+      "--color",
+      "B60205",
+      "--description",
+      "A scheduled run on main failed",
+      "--force",
+    ]);
+    const url = gh(
+      [
+        "issue",
+        "create",
+        "--repo",
+        repository,
+        "--label",
+        LABEL,
+        "--title",
+        TITLE,
+        "--body-file",
+        "-",
+      ],
+      body,
+    ).trim();
+    number = Number(url.split("/").at(-1));
+  } else if (change.newlyRed.length || change.recovered.length) {
+    gh(
+      [
+        "issue",
+        "edit",
+        String(number),
+        "--repo",
+        repository,
+        "--body-file",
+        "-",
+      ],
+      body,
+    );
+  }
+  for (const run of change.newlyRed) {
+    const failed =
+      run.conclusion === "startup_failure"
+        ? []
+        : api<{ jobs: { name: string; conclusion: string | null }[] }>(
+            `${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+          )
+            .jobs.filter((job) => RED.has(job.conclusion ?? ""))
+            .map((job) => job.name);
+    gh([
+      "issue",
+      "comment",
+      String(number),
+      "--repo",
+      repository,
+      "--body",
+      redComment(run, failed),
+    ]);
+  }
+  return said;
+}
+
+if (import.meta.main) {
+  const repository = process.env.GITHUB_REPOSITORY ?? "";
+  if (!/^[^/]+\/[^/]+$/.test(repository)) {
+    console.error("GITHUB_REPOSITORY must be owner/name.");
+    process.exit(2);
+  }
+  try {
+    console.log(
+      JSON.stringify(
+        watch(repository, realGh, process.argv.includes("--dry-run")),
+      ),
+    );
+  } catch (error) {
+    console.error(
+      `::error title=Main red::${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exit(1);
+  }
+}

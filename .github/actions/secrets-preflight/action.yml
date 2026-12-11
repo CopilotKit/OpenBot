@@ -1,0 +1,32 @@
+name: Secrets this job reads are set
+description: >-
+  The first step of every job a schedule or a run by hand starts that reads a secret
+  (scripts/secrets-preflight.test.ts). It names each secret the job reads that is not set, and never a
+  value: a required one fails the job at once, before anything else runs; an optional one is a notice
+  with the reason the job runs without it. The values come from the step's own `env`, the secret
+  under its own name for every name listed, because an action cannot read `secrets` itself.
+
+  Found 11 December 2026: two nightlies went red overnight, and the first thing anyone read was a
+  guard deep in a later step, or no line at all, about a secret that was not set. A missing secret
+  now says so by name, as the job's first line.
+
+inputs:
+  required:
+    description: The secrets the job cannot run without, separated by spaces or new lines.
+    required: false
+    default: ""
+  optional:
+    description: >-
+      The secrets the job runs without, one per line as `NAME: why it runs without it`.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Every secret the job reads, by name
+      shell: bash
+      env:
+        PREFLIGHT_REQUIRED: ${{ inputs.required }}
+        PREFLIGHT_OPTIONAL: ${{ inputs.optional }}
+      run: bash "$GITHUB_ACTION_PATH/preflight.sh"

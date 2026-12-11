@@ -84,6 +84,18 @@ jobs:
           if [ -n "$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
           if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
           bun scripts/ci-sweep.ts "${args[@]}"
+      # Every tick, whatever the sweep found: a scheduled run on main that failed, or failed to start,
+      # is on the one `main-red` issue until it is green (scripts/main-red.ts). Two requests.
+      - name: Scheduled runs on main
+        if: ${{ !cancelled() && !inputs.run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          bun scripts/main-red.ts "${args[@]}"
       # Every tick, whatever the sweep found; not for one run read by hand.
       - name: Pause or resume contributor CI
         if: ${{ !cancelled() && !inputs.run }}
