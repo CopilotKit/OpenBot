@@ -8,7 +8,7 @@
  * scripts/generate-mobile-shared.ts).
  *
  * EACH ANSWER NAMES HOW FAR IT REACHES, AND THAT IS WHAT THE SERVER SAVES. `reach` is the scope the
- * server keeps the answer under (server/src/approvals/store.ts `decide`): Allow once is this one
+ * server keeps the answer under (the API's `ApprovalDecision`, api/openapi.yaml): Allow once is this one
  * action; Allow for this conversation is a grant on the conversation; Always allow is a rule of the
  * person's own under this Bot, this action (or, in their own browser, this site) and this account,
  * in any conversation. Another Bot still asks. The label says the same reach, so nobody reads an

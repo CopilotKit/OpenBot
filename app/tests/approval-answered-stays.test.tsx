@@ -266,8 +266,8 @@ test("a request a rule decided, with no answer from the person, draws no answer 
 
 /*
  * "ALWAYS ALLOW HERE" WAS SAVED FOR THIS BOT, AND SAID NOTHING OF IT. The server keeps an Always
- * allow as a rule under the Bot that asked, in every conversation (server/src/approvals/store.ts
- * `decide`), and "here" read as this conversation or this page. Each answer now names how far it
+ * allow as a rule under the Bot that asked, in every conversation (the API's `ApprovalDecision`),
+ * and "here" read as this conversation or this page. Each answer now names how far it
  * reaches, from the one place that holds both its words and its reach (shared/approval-choices.ts),
  * and the answered line names the Bot, since a conversation can hold more than one.
  */
