@@ -506,7 +506,7 @@ test("in OpenBot Desktop, coming back finishes a held consent in the background,
         headers: {
           [CLIENT_HEADER]: CLIENT_NAME,
           [CAPABILITIES_HEADER]: CAPABILITIES,
-          [TIME_ZONE_HEADER]: deviceTimeZone(),
+          [TIME_ZONE_HEADER]: deviceTimeZone() as string,
         },
       },
     ]);
