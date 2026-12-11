@@ -51,7 +51,7 @@
       "tests": 2,
       "tests (changed files)": 8,
       "startup (macos-latest)": 4,
-      "startup (windows-latest)": 4,
+      "startup (windows-latest)": 3,
       "typescript langgraph engine": 3,
       "python harness (agent-crewai)": 5,
       "python harness (agent-claude-sdk)": 5,

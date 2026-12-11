@@ -1443,12 +1443,14 @@ jobs:
         with:
           bun-version: 1.4.5
           no-cache: ${{ runner.os == 'Windows' }}
-      - run: bun install --frozen-lockfile
+      # No `bun install`: the test imports only Bun and Node, so it runs without the root bunfig's
+      # preloads (a DOM and Base UI, which need the packages). The install was 1.8 to 2.0 of the
+      # Windows leg's 4 minutes, over its budget (tests/support/no-preload.toml).
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
-      - run: bun scripts/flaky-tests.ts run -- bun test --retry=1 app/tests/build-cache.test.ts
+      - run: bun scripts/flaky-tests.ts run -- bun --config=tests/support/no-preload.toml test --retry=1 app/tests/build-cache.test.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
