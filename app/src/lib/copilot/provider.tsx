@@ -21,6 +21,7 @@ import { BotTools } from "./bot-tools";
 import { CheckInOfferTool } from "./check-in-offer-tool";
 import { CodingTools } from "./coding-tools";
 import { ComputerTools } from "./computer-tools";
+import { DRAWN_CARDS_PROP, drawnCards } from "./drawn-cards";
 import { EscalationTool } from "./escalation-tool";
 import { GalleryTools } from "./gallery-tools";
 import { GenerateImageTool } from "./generate-image-tool";
@@ -157,9 +158,15 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
 
 /**
  * What every run this browser starts carries for the server, as its `forwardedProps`: the person's
- * IANA time zone, so a Bot's "today" and "9am" are theirs and not UTC. Nothing when the device cannot
- * say, and the server then gives the date in UTC. See `person-time-zone.ts`.
+ * IANA time zone, so a Bot's "today" and "9am" are theirs and not UTC (nothing when the device cannot
+ * say, and the server then gives the date in UTC; see `person-time-zone.ts`), and the cards this app
+ * draws, so a Bot is never told of a card the person can't see (`drawn-cards.ts`).
  */
-function runProperties(timeZone: string | undefined): Record<string, unknown> {
-  return timeZone ? { [PERSON_TIME_ZONE_PROP]: timeZone } : {};
+export function runProperties(
+  timeZone: string | undefined,
+): Record<string, unknown> {
+  return {
+    ...(timeZone ? { [PERSON_TIME_ZONE_PROP]: timeZone } : {}),
+    [DRAWN_CARDS_PROP]: drawnCards(),
+  };
 }
