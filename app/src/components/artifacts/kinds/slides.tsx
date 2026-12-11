@@ -1,17 +1,10 @@
+import { slideBackground } from "@openbot/shared/artifacts/default-design";
 import type {
   Slide,
   SlideBlock,
   SlidesContent,
   ThemeOverride,
 } from "@openbot/shared/artifacts/kinds";
-import {
-  IconChevronLeft,
-  IconChevronRight,
-  IconMaximize,
-  IconMinimize,
-  IconNotes,
-  IconPresentation,
-} from "@/components/icons";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -22,8 +15,22 @@ import {
 } from "react";
 import useMeasure from "react-use-measure";
 import { byPosition } from "@/components/gallery/positions";
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconMaximize,
+  IconMinimize,
+  IconNotes,
+  IconPresentation,
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  artifactTheme,
+  DefaultDesignContext,
+  designAttribute,
+  useInDefaultDesign,
+} from "./designs";
 import { usePrintHold } from "./medium";
 import { MetricFigure } from "./metric";
 import {
@@ -33,7 +40,7 @@ import {
   SlideMarkdown,
   TitleView,
 } from "./slide-blocks";
-import { ArtifactThemeScope, mergeThemes } from "./theme";
+import { ArtifactThemeScope } from "./theme";
 import type { KindViewProps } from "./types";
 
 /**
@@ -304,13 +311,13 @@ export function SlideCanvas({
   const showNumber = content.slideNumbers !== false && index > 0;
   // Not over a picture that runs to the slide's edge.
   const showFooter = !!content.footer && index > 0 && slide.layout !== "image";
+  const inDefault = useInDefaultDesign();
+  const background = slideBackground(slide, inDefault);
   return (
-    <ArtifactThemeScope theme={theme}>
+    <ArtifactThemeScope design={designAttribute(inDefault)} theme={theme}>
       <div
-        className={cn(
-          "relative overflow-hidden",
-          BACKGROUND[slide.background ?? "default"],
-        )}
+        className={cn("relative overflow-hidden", BACKGROUND[background])}
+        data-background={background}
         data-layout={slide.layout}
         data-slot="slide"
         style={{ width: SLIDE_WIDTH, height: SLIDE_HEIGHT }}
@@ -611,7 +618,7 @@ export function SlidesView({
   slide?: number;
   onSlideChange?: (index: number) => void;
 }) {
-  const merged = mergeThemes(content.theme, theme);
+  const { theme: merged, inDefault } = artifactTheme(content.theme, theme);
   const [own, setOwn] = useState(0);
   const count = content.slides.length;
   const current = Math.min(Math.max(controlled ?? own, 0), count - 1);
@@ -636,23 +643,25 @@ export function SlidesView({
     // card shorter than 16:9 shows all of it, title to last line, on the surface around it. Given no
     // height, it is as tall as its width makes it.
     return (
-      <div
-        className="flex h-full items-center justify-center bg-muted p-3"
-        data-kind="slides"
-        data-mode="thumbnail"
-      >
-        <ScaledSlide
-          fitHeight
-          frameClassName="rounded-md shadow-xs ring-1 ring-border"
+      <DefaultDesignContext.Provider value={inDefault}>
+        <div
+          className="flex h-full items-center justify-center bg-muted p-3"
+          data-kind="slides"
+          data-mode="thumbnail"
         >
-          <SlideCanvas
-            content={content}
-            index={0}
-            slide={first}
-            theme={merged}
-          />
-        </ScaledSlide>
-      </div>
+          <ScaledSlide
+            fitHeight
+            frameClassName="rounded-md shadow-xs ring-1 ring-border"
+          >
+            <SlideCanvas
+              content={content}
+              index={0}
+              slide={first}
+              theme={merged}
+            />
+          </ScaledSlide>
+        </div>
+      </DefaultDesignContext.Provider>
     );
   }
 
@@ -669,7 +678,7 @@ export function SlidesView({
   };
 
   return (
-    <>
+    <DefaultDesignContext.Provider value={inDefault}>
       <section
         aria-label="Slides"
         aria-roledescription="slide deck"
@@ -798,6 +807,6 @@ export function SlidesView({
           theme={merged}
         />
       ) : null}
-    </>
+    </DefaultDesignContext.Provider>
   );
 }

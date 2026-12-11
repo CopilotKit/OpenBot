@@ -13,12 +13,13 @@ import { IconAlertTriangle } from "@/components/icons";
 import { statusFill } from "@/components/ui/status-tint";
 import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
+import { artifactTheme, designAttribute } from "./designs";
 import { MermaidDiagram } from "./diagram";
 import { ArtifactMarkdown } from "./markdown";
 import { useArtifactMedium } from "./medium";
 import { changeTone, metricText } from "./metric";
 import { ArtifactTable } from "./table";
-import { ArtifactThemeScope, mergeThemes } from "./theme";
+import { ArtifactThemeScope } from "./theme";
 import { ScaledThumbnail } from "./thumbnail";
 import type { KindViewProps } from "./types";
 
@@ -162,11 +163,12 @@ export function DocumentView({
   theme,
   mode,
 }: KindViewProps<DocumentContent>) {
-  const merged = mergeThemes(content.theme, theme);
+  const { theme: merged, inDefault } = artifactTheme(content.theme, theme);
+  const design = designAttribute(inDefault);
   const onPaper = useArtifactMedium() === "print";
   if (mode === "thumbnail") {
     return (
-      <ArtifactThemeScope theme={merged}>
+      <ArtifactThemeScope design={design} theme={merged}>
         <ScaledThumbnail kind="document" width={720}>
           <article className="text-sm">
             <UnboxedFrames.Provider value>
@@ -179,6 +181,7 @@ export function DocumentView({
   }
   return (
     <ArtifactThemeScope
+      design={design}
       // Drawn straight on the viewer's page, with no edge of its own; a theme with a background of its
       // own gives it that ground. On paper the print page sets the margins.
       className={
