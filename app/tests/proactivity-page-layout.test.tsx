@@ -283,17 +283,22 @@ async function rows(page: Page) {
  * (a raised item's app) starts its words after it, so only rows without one are measured.
  */
 async function wordStarts(page: Page) {
-  return page.evaluate(() => [
-    ...new Set(
-      [...document.querySelectorAll("[data-slot=page-rows] [data-slot=item]")]
-        .map((row) => row.firstElementChild)
-        .filter(
-          (first): first is Element =>
-            first?.getAttribute("data-slot") === "item-content",
-        )
-        .map((content) => Math.round(content.getBoundingClientRect().left)),
-    ),
-  ]);
+  return page.evaluate(() =>
+    [...document.querySelectorAll("[data-slot=page-rows] [data-slot=item]")]
+      .map((row) => row.firstElementChild)
+      .filter(
+        (first): first is Element =>
+          first?.getAttribute("data-slot") === "item-content",
+      )
+      .map((content) => ({
+        edge: Math.round(
+          (
+            content.closest("[data-slot=page-rows]") as Element
+          ).getBoundingClientRect().left,
+        ),
+        left: Math.round(content.getBoundingClientRect().left),
+      })),
+  );
 }
 
 /** Where a section's title starts, or on a form, its first field's label. */
@@ -364,14 +369,21 @@ describe.skipIf(!asked)("a Bot's Proactivity tab", () => {
                 await results.locator("[data-would-wake=false]").count(),
               ).toBe(1);
             }
-            // Every row's words start where its section's title does, as every list's rows do.
-            const lefts = await wordStarts(page);
-            const start = (await sectionStart(page)) ?? lefts[0] ?? 0;
-            // Within a pixel: a title's box and a row's words round apart by one.
+            // Every list's card starts where its section's title does, and each row's words 16px
+            // inside its border, as every list's rows do.
+            const listed = await wordStarts(page);
+            const start = (await sectionStart(page)) ?? listed[0]?.edge ?? 0;
+            // Within a pixel: a title's box and a card's edge round apart by one; the border is 1px,
+            // or half a pixel on a 2x screen.
             expect({
               browser: name,
               view,
-              off: lefts.filter((left) => Math.abs(left - start) > 1),
+              off: listed.filter(
+                ({ edge, left }) =>
+                  Math.abs(edge - start) > 1 ||
+                  left - edge < 16 ||
+                  left - edge > 18,
+              ),
             }).toEqual({ browser: name, view, off: [] });
             // On the proactivity screens every row says all of itself: nothing clamped or cut with "…".
             if (view !== "settings")

@@ -433,6 +433,10 @@ describe.skipIf(!asked)("the composer's model picker on a phone", () => {
           await models.getByRole("option").first().waitFor();
           expect(await models.getByRole("option").count()).toBe(1);
           await still(page);
+          // Counted scrolled to the last level, as `before` was: the search leaves the column
+          // where it was, and where that is depends on the font's line heights.
+          await levels[levels.length - 1]?.scrollIntoViewIfNeeded();
+          await still(page);
           if (shots)
             await page.screenshot({
               path: join(
