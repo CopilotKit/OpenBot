@@ -290,6 +290,61 @@ describe.skipIf(!clockReady)("toolchains and hangs", () => {
   }, 60_000);
 });
 
+describe.skipIf(!clockReady)("a time-of-day leg", () => {
+  beforeAll(async () => {
+    await buildLibrary();
+  }, 120_000);
+
+  const marks = (text: string) =>
+    Object.fromEntries(
+      [...text.matchAll(/^(first|second|child) (\d{13})$/gm)].map((m) => [
+        m[1],
+        Number(m[2]),
+      ]),
+    ) as Record<"first" | "second" | "child", number>;
+
+  test("every test starts at that moment of the moved day, and a process it spawns reads it too", () => {
+    const run = runScript([
+      "run",
+      "--days",
+      "7",
+      "--at",
+      "23:58:30",
+      "--",
+      "bun",
+      "test",
+      "./scripts/date-bomb.fixtures/time-of-day.fixture.ts",
+    ]);
+    expect(run.exitCode).toBe(0);
+    const seen = marks(run.stdout);
+    const moment =
+      Math.floor(realClock() / DAY) * DAY +
+      7 * DAY +
+      (23 * 3600 + 58 * 60 + 30) * 1000;
+    // Each within a second or two of the moment: the second test too, after the first took 1.5 s.
+    for (const name of ["first", "second", "child"] as const)
+      expect(Math.abs(seen[name] - moment)).toBeLessThan(1_200);
+    expect(seen.second - seen.first).toBeLessThan(1_000);
+  }, 60_000);
+
+  test("a test that reads the real clock and assumes a minute later is the same day: green at noon, red at 23:58:30 UTC", () => {
+    const at = (time: string) =>
+      runScript([
+        "run",
+        "--days",
+        "7",
+        "--at",
+        time,
+        "--",
+        "bun",
+        "test",
+        "./scripts/date-bomb.fixtures/same-day-a-minute-later.fixture.ts",
+      ]).exitCode;
+    expect(at("12:00:00")).toBe(0);
+    expect(at("23:58:30")).not.toBe(0);
+  }, 60_000);
+});
+
 describe("what a leg reports", () => {
   test("a test that failed on its retry too is a failure; one that passed on its retry is not", () => {
     const stderr = [
@@ -320,6 +375,41 @@ describe("what a leg reports", () => {
     );
     expect(result.failures).toEqual([]);
     expect(result.reason).toContain("before bun reached its closing counts");
+  });
+
+  test("the issue expects one result from every leg the workflow runs, the times of day included", () => {
+    const workflow = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/date-bomb.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        {
+          strategy?: { matrix: Record<string, unknown[]> };
+          steps?: { with?: { expect?: string } }[];
+        }
+      >;
+    };
+    const legs = ["tests", "browser"]
+      .map((job) =>
+        Object.values(workflow.jobs[job]?.strategy?.matrix ?? {}).reduce(
+          (product: number, values) => product * values.length,
+          1,
+        ),
+      )
+      .reduce((a, b) => a + b, 0);
+    const expected = workflow.jobs.issue?.steps?.find((s) => s.with?.expect)
+      ?.with?.expect;
+    expect(Number(expected)).toBe(legs);
+    const whens = workflow.jobs.tests?.strategy?.matrix.when as {
+      at: string;
+    }[];
+    expect(whens.map((when) => when.at)).toEqual([
+      "",
+      "",
+      "23:58:30",
+      "23:59:59",
+      "00:00:01",
+    ]);
   });
 
   test("the browser leg runs the same files CI's real-browser job names", () => {
@@ -424,6 +514,21 @@ describe("the date-bomb issue", () => {
       night(201, [leg(30, ["b"])]),
     );
     expect(red).toMatchObject({ kind: "update", state: "open" });
+  });
+
+  test("a test that fails only at a time of day says when", () => {
+    const action = planIssue(
+      undefined,
+      night(41, [
+        { ...leg(7, ["is said once a day"]), at: "23:58:30" },
+        leg(30, ["is said once a day"]),
+        leg(7, ["is said once a day"]),
+      ]),
+    );
+    if (action.kind !== "open") throw new Error("expected an open");
+    expect(action.body).toContain(
+      "| is said once a day | `app/tests/time-text.test.ts` | +7 days, +7 days at 23:58:30 UTC, +30 days |",
+    );
   });
 
   test("a leg that hung is named as a tooling hang, not a date bomb, and the night is not green", () => {

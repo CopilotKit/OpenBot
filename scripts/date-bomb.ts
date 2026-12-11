@@ -38,12 +38,14 @@ import { spawn } from "node:child_process";
  *     builds the library (once; kept in DATE_BOMB_CACHE or the temp folder) and prints its path;
  *     with --image, inside that image, for a container of it (a database) to load.
  *
- *   bun scripts/date-bomb.ts run --days <n> [--label <leg>] [--out <result.json>] [--root <dir>]
- *       [--limit <minutes>] [--probe] -- <command...>
+ *   bun scripts/date-bomb.ts run --days <n> [--at <HH:MM:SS>] [--label <leg>] [--out <result.json>]
+ *       [--root <dir>] [--limit <minutes>] [--probe] -- <command...>
  *     runs a command with the clock moved <n> days forward (0 runs it through the same path,
  *     unmoved). For a `bun test` command it writes what failed to <result.json>. With --probe the
  *     command is `bun scripts/date-bomb.ts probe` (directly, or inside `docker run`), and the run
- *     fails unless every clock the probe read was moved by <n> days.
+ *     fails unless every clock the probe read was moved by <n> days. With --at, every test starts
+ *     at that time of day (UTC) on the moved day (scripts/date-bomb-time-of-day.ts): a run moved by
+ *     whole days keeps the time of day it ran at, so a test that only fails near midnight needs this.
  *
  *   bun scripts/date-bomb.ts probe [--browser] [--clock -- <command...>]
  *     prints the clocks it can see: its own, a spawned process's, that one's child's, a page's in
@@ -72,6 +74,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { legRealNow, timeOfDayOffset } from "./date-bomb-time-of-day";
 import { identity, parseBunOutput, readableBunEnv } from "./flaky-tests";
 import { GitHub } from "./flaky-tests-watch";
 
@@ -197,18 +200,41 @@ export async function buildLibrary(
 }
 
 /** The variables that move the clock of a process and of everything it starts. */
+/** A leg pinned to a time of day before each test (`run --at`). */
+export type TimeOfDay = { at: string; file: string; preload: string };
+
+/** The variables that move the clock of a process and of everything it starts. */
 export function clockEnv(
   library: string,
   days: number,
   realNow: number,
   env: Record<string, string | undefined> = process.env,
+  timeOfDay?: TimeOfDay,
 ): Record<string, string> {
   const others = (env.LD_PRELOAD ?? "")
     .split(/[\s:]+/)
     .filter((entry) => entry && entry !== library);
+  const options = (env.BUN_OPTIONS ?? "")
+    .split(/\s+/)
+    .filter((option) => option && !option.endsWith("date-bomb-time-of-day.ts"));
   return {
     LD_PRELOAD: [library, ...others].join(" "),
-    FAKETIME: `+${days}d`,
+    // The offset: a fixed number of days, or, at a time of day, the file each test rewrites (which
+    // libfaketime reads only when FAKETIME is not set).
+    ...(timeOfDay
+      ? {
+          FAKETIME: "",
+          FAKETIME_TIMESTAMP_FILE: timeOfDay.file,
+          FAKETIME_NO_CACHE: "1",
+          BUN_OPTIONS: [...options, `--preload=${timeOfDay.preload}`].join(" "),
+          DATE_BOMB_AT: timeOfDay.at,
+        }
+      : {
+          FAKETIME: `+${days}d`,
+          FAKETIME_TIMESTAMP_FILE: "",
+          BUN_OPTIONS: options.join(" "),
+          DATE_BOMB_AT: "",
+        }),
     // Timers and durations stay real: only the date moves.
     FAKETIME_DONT_FAKE_MONOTONIC: "1",
     // A child starts from the same offset, not from a start date of its own.
@@ -219,24 +245,23 @@ export function clockEnv(
     FAKETIME_DISABLE_SHM: "1",
     // Files keep the times the kernel gave them, as Bun's own stat calls already read them.
     NO_FAKE_STAT: "1",
-    // The real time when the leg started, for a probe that can no longer read it.
+    // The real time when the leg started, and the monotonic clock then (which no leg moves), so a
+    // process inside the leg can still tell the real time.
     DATE_BOMB_REAL_NOW: String(realNow),
+    DATE_BOMB_MONOTONIC: String(process.hrtime.bigint()),
     DATE_BOMB_DAYS: String(days),
   };
 }
 
 /**
- * The real time, from inside a leg too: there this process's own clock is moved by the leg's days,
- * and a run started from here (this script's own test, run in a leg) replaces that offset with its
- * own rather than adding to it.
+ * The real time, from inside a leg too, where this process's own clock is moved: from the leg's
+ * start and the monotonic clock. A run started from here (this script's own test, run in a leg) sets
+ * its own offset rather than adding to the leg's.
  */
 export function realClock(
   env: Record<string, string | undefined> = process.env,
 ): number {
-  const days = Number(env.DATE_BOMB_DAYS);
-  return env.LD_PRELOAD && env.FAKETIME && Number.isFinite(days)
-    ? Date.now() - days * DAY
-    : Date.now();
+  return (env.LD_PRELOAD && legRealNow(env)) || Date.now();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -408,6 +433,8 @@ export type LegResult = {
   failures: Failure[];
   /** Why the leg is not a clean result when no test explains its failure. */
   reason?: string;
+  /** The time of day (UTC) each test started at, on a time-of-day leg (`run --at`). */
+  at?: string;
   /** Set when the leg ran past its time limit and was stopped: a tooling hang, not a date bomb. */
   hung?: { minutes: number; running: string[] };
 };
@@ -509,20 +536,44 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
     console.error("--limit takes a number of minutes, more than 0");
     return 2;
   }
+  const at = option("--at");
+  if (at !== undefined && !/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(at)) {
+    console.error("--at takes a time of day, UTC, as HH:MM:SS");
+    return 2;
+  }
   const library = await buildLibrary();
   const realNow = realClock();
   // The toolchains' shims, at the front of PATH (see the top of the file).
   const shims = join(dirname(library), "real-clock-bin");
   writeShims(shims, realClockCommands());
+  // At a time of day: the offset file every test rewrites, starting at that moment
+  // (scripts/date-bomb-time-of-day.ts).
+  let timeOfDay: TimeOfDay | undefined;
+  if (at) {
+    timeOfDay = {
+      at,
+      file: join(dirname(library), `time-of-day-${process.pid}`),
+      preload: join(import.meta.dir, "date-bomb-time-of-day.ts"),
+    };
+    writeFileSync(timeOfDay.file, `${timeOfDayOffset(realNow, days, at)}\n`);
+  }
   const base = readableBunEnv();
-  const env = {
+  const env: Record<string, string | undefined> = {
     ...base,
-    ...clockEnv(library, days, realNow),
+    ...clockEnv(library, days, realNow, base, timeOfDay),
     PATH: [
       shims,
       ...(base.PATH ?? "").split(":").filter((dir) => dir && dir !== shims),
     ].join(":"),
   };
+  // Unset rather than empty: libfaketime reads FAKETIME, and its file, whenever they are set.
+  for (const name of [
+    "FAKETIME",
+    "FAKETIME_TIMESTAMP_FILE",
+    "BUN_OPTIONS",
+    "DATE_BOMB_AT",
+  ])
+    if (env[name] === "") delete env[name];
   const probing = own.includes("--probe");
   // In a process group of its own, so a leg past its limit is stopped whole: the runner and every
   // process under it.
@@ -560,6 +611,7 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
     });
   });
   if (timer) clearTimeout(timer);
+  if (timeOfDay) rmSync(timeOfDay.file, { force: true });
 
   if (probing) {
     const line = stdout
@@ -588,6 +640,7 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
   }
 
   const result = legResult(label, days, exitCode, chunks.join(""), root);
+  if (at) result.at = at;
   if (hung) {
     result.hung = hung;
     result.exitCode = exitCode || 124;
@@ -679,21 +732,37 @@ export function readState(body: string | null): State | undefined {
 const cell = (text: string) =>
   text.replaceAll("|", "\\|").replaceAll("\n", " ");
 
+/** When a leg ran its tests: "+7 days", or "+7 days at 23:58:30 UTC" on a time-of-day leg. */
+export function legWhen(result: Pick<LegResult, "days" | "at">): string {
+  return `+${result.days} days${result.at ? ` at ${result.at} UTC` : ""}`;
+}
+
+/** Days first, then the whole-day leg before those at a time of day, earliest first. */
+const whenOrder = (result: Pick<LegResult, "days" | "at">) =>
+  result.days * 100_000 +
+  (result.at
+    ? 1 +
+      result.at
+        .split(":")
+        .map(Number)
+        .reduce((total, part) => total * 60 + part, 0)
+    : 0);
+
 function renderBody(night: Night, state: State, red: boolean): string {
-  const byTest = new Map<string, { file: string; days: Set<number> }>();
+  const byTest = new Map<string, { file: string; when: Map<string, number> }>();
   for (const result of night.results) {
     for (const failure of result.failures) {
       const entry = byTest.get(failure.name) ?? {
         file: failure.file,
-        days: new Set<number>(),
+        when: new Map<string, number>(),
       };
-      entry.days.add(result.days);
+      entry.when.set(legWhen(result), whenOrder(result));
       byTest.set(failure.name, entry);
     }
   }
   const unfinished = unfinishedLegs(night);
   const lines = [
-    "The nightly Date bomb workflow runs the suites with the clock moved forward (scripts/date-bomb.ts). A test named here passes today and fails once that many days have passed: it judges a fixed or recorded date against the real clock. Fix the test (pin its clock, or make its dates relative to the clock it reads), not the product's dates.",
+    "The nightly Date bomb workflow runs the suites with the clock moved forward (scripts/date-bomb.ts). A test named here passes today and fails once that many days have passed: it judges a fixed or recorded date against the real clock. One that fails only at a time of day (each test started at that moment, UTC) fails when a run reaches it then: it reads the real clock and assumes it is not near midnight. Fix the test (pin its clock, or make its dates relative to the clock it reads), not the product's dates.",
     "",
     red
       ? `**Last night: red,** in [run ${night.id}](${night.url}).`
@@ -709,10 +778,10 @@ function renderBody(night: Night, state: State, red: boolean): string {
         .map(
           ([name, test]) =>
             `| ${cell(name)} | \`${cell(test.file || "not named")}\` | ${[
-              ...test.days,
+              ...test.when,
             ]
-              .sort((a, b) => a - b)
-              .map((days) => `+${days} days`)
+              .sort(([, a], [, b]) => a - b)
+              .map(([when]) => when)
               .join(", ")} |`,
         ),
     );
@@ -724,7 +793,7 @@ function renderBody(night: Night, state: State, red: boolean): string {
       "**Tooling hangs, not date bombs.** These legs ran past their time limit and were stopped, so their tests are not judged above. Fix what hung (often a tool that cannot run under the moved clock: keep it on the real one, scripts/date-bomb.ts), not a date:",
       ...hung.map(
         (result) =>
-          `- ${result.label} at +${result.days} days, stopped after ${result.hung?.minutes} minute(s). Still running: ${
+          `- ${result.label} at ${legWhen(result)}, stopped after ${result.hung?.minutes} minute(s). Still running: ${
             result.hung?.running.length
               ? result.hung.running
                   .slice(0, 8)
@@ -749,9 +818,7 @@ function renderBody(night: Night, state: State, red: boolean): string {
 function unfinishedLegs(night: Night): string[] {
   const legs = night.results
     .filter((result) => result.reason && !result.hung)
-    .map(
-      (result) => `${result.label} at +${result.days} days: ${result.reason}`,
-    );
+    .map((result) => `${result.label} at ${legWhen(result)}: ${result.reason}`);
   const missing = night.expected - night.results.length;
   if (missing > 0) legs.push(`${missing} leg(s) left no result`);
   return legs;
@@ -766,7 +833,7 @@ export function planIssue(issue: Issue | undefined, night: Night): Action {
   const failing = [
     ...new Set(
       night.results.flatMap((result) =>
-        result.failures.map((failure) => `${result.days}|${failure.name}`),
+        result.failures.map((failure) => `${legWhen(result)}|${failure.name}`),
       ),
     ),
   ].sort();
