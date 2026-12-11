@@ -175,9 +175,10 @@ function survivingEach(body: (...row: unknown[]) => unknown) {
  * through `test.skipIf`, `test.if`, `test.each`, `test.serial` and `test.concurrent`. Everything
  * else on it is bun's own.
  *
- * CI runs a file's tests side by side (`bun test --concurrent`, as Playwright's `fullyParallel`):
- * each opens its own page, context or server. A test that must run alone, because it holds
- * something the file's other tests touch, says so with `test.serial`.
+ * A long file whose tests each open their own page, context or server runs them side by side by
+ * marking its groups `describe.concurrent` (bun's, as Vitest's `describe.concurrent` and
+ * Playwright's `describe.configure({ mode: 'parallel' })`); CI caps them at four at a time
+ * (`--max-concurrency`). A test in such a group that must run alone says so with `test.serial`.
  */
 export const test: typeof bunTest = new Proxy(bunTest, {
   apply: (target, _this, [name, body, options]: [string, Body, Options]) =>

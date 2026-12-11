@@ -364,7 +364,7 @@ async function codeBoxes(page: Page) {
   );
 }
 
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the organization tools' cards and the screens they change",
   () => {
     for (const screen of SCREENS)

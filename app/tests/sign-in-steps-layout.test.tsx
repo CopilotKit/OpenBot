@@ -157,80 +157,85 @@ const posted = (page: Page) =>
         .posted,
   );
 
-describe.skipIf(!asked)("The step a site asks for after the password", () => {
-  for (const engine of engines) {
-    for (const theme of ["light", "dark"] as const)
-      for (const view of ["chat", "page"] as const)
-        for (const [step, heading] of STEPS) {
-          const name = `${step}-${view}-${engine}-${theme}`;
-          test(`${step} shows its own step, with a way through, in the ${view} in ${engine} ${theme}`, async () => {
-            const page = await open(engine, theme, view, step);
-            try {
-              const form = await theForm(page, view);
-              await form
-                .getByRole("heading", { name: heading })
-                .waitFor({ timeout: 15_000 });
-              await style(page);
-              await shoot(page, name);
-              expect(await sideways(page)).toBe(false);
-              expect(await allInside(form)).toBe(true);
-              // The site already has the password: it is never asked for again.
-              expect(await form.getByLabel("Password").count()).toBe(0);
-              for (const control of [/Take over to finish/, /^Cancel$/])
-                expect(
-                  await form.getByRole("button", { name: control }).isVisible(),
-                ).toBe(true);
-            } finally {
-              await page.close();
-            }
-          }, 90_000);
+describe.concurrent.skipIf(!asked)(
+  "The step a site asks for after the password",
+  () => {
+    for (const engine of engines) {
+      for (const theme of ["light", "dark"] as const)
+        for (const view of ["chat", "page"] as const)
+          for (const [step, heading] of STEPS) {
+            const name = `${step}-${view}-${engine}-${theme}`;
+            test(`${step} shows its own step, with a way through, in the ${view} in ${engine} ${theme}`, async () => {
+              const page = await open(engine, theme, view, step);
+              try {
+                const form = await theForm(page, view);
+                await form
+                  .getByRole("heading", { name: heading })
+                  .waitFor({ timeout: 15_000 });
+                await style(page);
+                await shoot(page, name);
+                expect(await sideways(page)).toBe(false);
+                expect(await allInside(form)).toBe(true);
+                // The site already has the password: it is never asked for again.
+                expect(await form.getByLabel("Password").count()).toBe(0);
+                for (const control of [/Take over to finish/, /^Cancel$/])
+                  expect(
+                    await form
+                      .getByRole("button", { name: control })
+                      .isVisible(),
+                  ).toBe(true);
+              } finally {
+                await page.close();
+              }
+            }, 90_000);
+          }
+
+      test(`an emailed link pasted in the conversation's dialog opens in the Bot's browser and signs in, in ${engine}`, async () => {
+        const page = await open(engine, "light", "chat", "link");
+        try {
+          const form = await theForm(page, "chat");
+          const field = form.getByLabel("Sign-in link");
+          await field.waitFor({ timeout: 15_000 });
+          await style(page);
+          const LINK =
+            "https://www.linkedin.com/checkpoint/lg/login-submit?token=abc";
+          await field.fill(LINK);
+          await form
+            .getByRole("button", { name: /Open in the Bot's browser/ })
+            .click();
+          await form
+            .getByRole("heading", { name: "Signed in" })
+            .waitFor({ timeout: 10_000 });
+          expect(await posted(page)).toEqual([
+            {
+              path: "/api/v2/organizations/default/people/me/sign-in-requests/request-1/check",
+              body: { link: LINK },
+            },
+          ]);
+          expect(await form.getByLabel("Sign-in link").count()).toBe(0);
+        } finally {
+          await page.close();
         }
+      }, 90_000);
 
-    test(`an emailed link pasted in the conversation's dialog opens in the Bot's browser and signs in, in ${engine}`, async () => {
-      const page = await open(engine, "light", "chat", "link");
-      try {
-        const form = await theForm(page, "chat");
-        const field = form.getByLabel("Sign-in link");
-        await field.waitFor({ timeout: 15_000 });
-        await style(page);
-        const LINK =
-          "https://www.linkedin.com/checkpoint/lg/login-submit?token=abc";
-        await field.fill(LINK);
-        await form
-          .getByRole("button", { name: /Open in the Bot's browser/ })
-          .click();
-        await form
-          .getByRole("heading", { name: "Signed in" })
-          .waitFor({ timeout: 10_000 });
-        expect(await posted(page)).toEqual([
-          {
-            path: "/api/v2/organizations/default/people/me/sign-in-requests/request-1/check",
-            body: { link: LINK },
-          },
-        ]);
-        expect(await form.getByLabel("Sign-in link").count()).toBe(0);
-      } finally {
-        await page.close();
-      }
-    }, 90_000);
-
-    test(`an approval on the phone moves on by itself on the form's own page, in ${engine}`, async () => {
-      const page = await open(engine, "light", "page", "approve");
-      try {
-        await page
-          .getByRole("heading", { name: "Approve the sign-in on your phone" })
-          .waitFor({ timeout: 15_000 });
-        // Approved on the phone between the first look and the second: nobody presses anything.
-        await page
-          .getByRole("heading", { name: "Signed in" })
-          .waitFor({ timeout: 20_000 });
-        const looks = await posted(page);
-        expect(looks.map((look) => look.body)).toEqual([{}, {}]);
-        await page.waitForTimeout(6_000);
-        expect(await posted(page)).toHaveLength(2);
-      } finally {
-        await page.close();
-      }
-    }, 90_000);
-  }
-});
+      test(`an approval on the phone moves on by itself on the form's own page, in ${engine}`, async () => {
+        const page = await open(engine, "light", "page", "approve");
+        try {
+          await page
+            .getByRole("heading", { name: "Approve the sign-in on your phone" })
+            .waitFor({ timeout: 15_000 });
+          // Approved on the phone between the first look and the second: nobody presses anything.
+          await page
+            .getByRole("heading", { name: "Signed in" })
+            .waitFor({ timeout: 20_000 });
+          const looks = await posted(page);
+          expect(looks.map((look) => look.body)).toEqual([{}, {}]);
+          await page.waitForTimeout(6_000);
+          expect(await posted(page)).toHaveLength(2);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+    }
+  },
+);

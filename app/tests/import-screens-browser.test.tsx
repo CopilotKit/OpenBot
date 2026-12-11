@@ -953,7 +953,7 @@ function arrivedWhole(server: FakeServer, importId: string, whole: Buffer) {
   expect(together.equals(whole)).toBe(true);
 }
 
-describe.skipIf(!asked)("importing a ChatGPT export", () => {
+describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
   for (const engine of engines)
     test(`the export goes up in parts, imports, and says what came in, in ${engine}`, async () => {
       const server = new FakeServer();

@@ -1106,7 +1106,7 @@ async function arrive(
 const heading = (page: Page, name: string) =>
   page.getByRole("heading", { level: 1, name }).waitFor();
 
-describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
+describe.concurrent.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
   for (const engine of engines)
     test(`a new person is held at Connect your AI until they connect, then goes in, in ${engine}`, async () => {
       const server = new FakeServer("none");

@@ -2725,10 +2725,10 @@ describe("the rules name the jobs the workflows run", () => {
       .map((step) => step.run ?? "")
       .find((run) => /\bbun test --parallel\b/.test(run));
     expect(list).toContain(
-      'bun test --parallel="$TEST_WORKERS" --concurrent --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" ',
+      'bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" ',
     );
-    // A file's tests side by side, four at a time on the larger runners and one at a time on a
-    // fork's 4 cores, where two files at once already filled them.
+    // A file that marks its groups `describe.concurrent` runs four of its tests at a time on the
+    // larger runners, and one at a time on a fork's 4 cores, where two files at once fill them.
     expect(job?.env?.TEST_CONCURRENCY).toBe(`\${{ ${fork} && '1' || '4' }}`);
   });
 

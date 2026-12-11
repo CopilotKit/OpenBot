@@ -15,6 +15,7 @@ import {
   engineRecord,
   JOB_BUDGET_MINUTES,
   longestShardMinutes,
+  MAX_FILE_MINUTES,
   recordMinutes,
 } from "./browser-timings";
 import { WEBKIT_SHARDS } from "./ci-changes";
@@ -171,6 +172,17 @@ describe("ci.yml's cross-browser shards", () => {
         WEBKIT_SHARDS,
       );
       expect(longest).toBeLessThanOrEqual(JOB_BUDGET_MINUTES);
+    });
+
+  for (const engine of ENGINES)
+    test(`no file in ${engine}'s record takes longer than ${MAX_FILE_MINUTES} minutes`, () => {
+      // A shard ends no sooner than its longest file: on 11 December every shard was done in under
+      // three minutes but for one or two files of three to four, running on alone.
+      const record = recordMinutes(engine, ROOT);
+      const long = list
+        .filter((file) => (record.get(file) ?? 0) > MAX_FILE_MINUTES)
+        .map((file) => `${file}: ${record.get(file)?.toFixed(1)} min`);
+      expect(long).toEqual([]);
     });
 
   for (const engine of ENGINES)

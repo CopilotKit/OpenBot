@@ -55,6 +55,18 @@ export const SHARD_OVERHEAD_MINUTES = 0.6;
  */
 export const RECORDED_MINUTES_PER_MINUTE = 6;
 
+/**
+ * The longest one file may take, start to end, in either engine's record. A shard can end no sooner
+ * than its longest file, however its others are dealt: on 11 December (main run 48844789141) every
+ * shard's tests were done in under three minutes but for one or two files of three to four that ran
+ * on alone over idle cores, and those set the run's length. A file's tests run side by side now
+ * (`bun test --concurrent`, as Playwright's `fullyParallel`), which brought every file under this.
+ * Playwright's own guidance for files run whole is the same: keep them small and even
+ * (https://playwright.dev/docs/test-sharding#balancing-shards). A file over it is split, or its tests
+ * made to stand alone so they can run side by side.
+ */
+export const MAX_FILE_MINUTES = 6;
+
 /** An engine's record as minutes per file. */
 export function recordMinutes(engine: Engine, root = "."): Map<string, number> {
   const { files } = JSON.parse(

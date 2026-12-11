@@ -478,30 +478,93 @@ async function switchTo(page: Page, summary: string) {
     .click();
 }
 
-describe.skipIf(!asked)("an unsent reply stays with its conversation", () => {
-  for (const engine of engines)
-    for (const theme of ["light", "dark"] as const)
-      test(`the reply and its files come back after switching and after a reload, in ${engine}, ${theme}`, async () => {
+describe.concurrent.skipIf(!asked)(
+  "an unsent reply stays with its conversation",
+  () => {
+    for (const engine of engines)
+      for (const theme of ["light", "dark"] as const)
+        test(`the reply and its files come back after switching and after a reload, in ${engine}, ${theme}`, async () => {
+          const lane = serve();
+          const browser = browsers.get(engine);
+          if (!browser) throw new Error(`no ${engine}`);
+          const context = await browser.newContext({
+            viewport: { width: 1280, height: 800 },
+            colorScheme: theme,
+            reducedMotion: "reduce",
+          });
+          const page = await context.newPage();
+          page.on("pageerror", (error) => console.error(error));
+          const name = `${engine}-${theme}`;
+          try {
+            await page.goto(
+              `${lane.origin}/channel/design-conversation?theme=${theme}`,
+            );
+            await page
+              .getByText(THREADS["design-thread"].answer)
+              .waitFor({ timeout: 15_000 });
+
+            // Type a reply and attach a picture and a text file, and leave it unsent.
+            await message(page).click();
+            await page.keyboard.type(REPLY);
+            await page.locator('input[type="file"]').setInputFiles([
+              { name: "brief.png", mimeType: "image/png", buffer: PICTURE },
+              {
+                name: "notes.txt",
+                mimeType: "text/plain",
+                buffer: Buffer.from("Warmer palette."),
+              },
+            ]);
+            await draftShown(page);
+            await shoot(page, "1-typed", name);
+
+            // Another conversation: its own box, empty.
+            await switchTo(page, "Meeting notes");
+            await page.getByText("Here are the notes.").first().waitFor();
+            expect((await message(page).innerText()).trim()).toBe("");
+            expect(
+              await page.getByRole("button", { name: /^Remove / }).count(),
+            ).toBe(0);
+            await shoot(page, "2-other", name);
+
+            // Back: the reply and both files, as they were left.
+            await switchTo(page, "Three landing page directions");
+            await draftShown(page);
+            await shoot(page, "3-back", name);
+
+            // A reload: still there.
+            await page.reload();
+            await page
+              .getByText(THREADS["design-thread"].answer)
+              .waitFor({ timeout: 15_000 });
+            await draftShown(page);
+            await shoot(page, "4-reloaded", name);
+
+            // Each file went up once, and nothing gave a file back while the draft held it.
+            expect(lane.uploads.sort()).toEqual(["brief.png", "notes.txt"]);
+            expect(lane.removals).toEqual([]);
+          } finally {
+            await context.close();
+            lane.stop();
+          }
+        }, 120_000);
+
+    /*
+     * The box with no conversation yet uploads nothing until the first message makes one, so its
+     * files live only in this tab; a reload reads them back from the browser's own storage.
+     */
+    for (const engine of engines)
+      test(`the first message's words and picked files come back after a reload, in ${engine}`, async () => {
         const lane = serve();
         const browser = browsers.get(engine);
         if (!browser) throw new Error(`no ${engine}`);
         const context = await browser.newContext({
           viewport: { width: 1280, height: 800 },
-          colorScheme: theme,
           reducedMotion: "reduce",
         });
         const page = await context.newPage();
         page.on("pageerror", (error) => console.error(error));
-        const name = `${engine}-${theme}`;
         try {
-          await page.goto(
-            `${lane.origin}/channel/design-conversation?theme=${theme}`,
-          );
-          await page
-            .getByText(THREADS["design-thread"].answer)
-            .waitFor({ timeout: 15_000 });
-
-          // Type a reply and attach a picture and a text file, and leave it unsent.
+          await page.goto(`${lane.origin}/home`);
           await message(page).click();
           await page.keyboard.type(REPLY);
           await page.locator('input[type="file"]').setInputFiles([
@@ -513,76 +576,16 @@ describe.skipIf(!asked)("an unsent reply stays with its conversation", () => {
             },
           ]);
           await draftShown(page);
-          await shoot(page, "1-typed", name);
-
-          // Another conversation: its own box, empty.
-          await switchTo(page, "Meeting notes");
-          await page.getByText("Here are the notes.").first().waitFor();
-          expect((await message(page).innerText()).trim()).toBe("");
-          expect(
-            await page.getByRole("button", { name: /^Remove / }).count(),
-          ).toBe(0);
-          await shoot(page, "2-other", name);
-
-          // Back: the reply and both files, as they were left.
-          await switchTo(page, "Three landing page directions");
-          await draftShown(page);
-          await shoot(page, "3-back", name);
-
-          // A reload: still there.
+          // Give the browser's storage its write before the page goes.
+          await page.waitForTimeout(300);
           await page.reload();
-          await page
-            .getByText(THREADS["design-thread"].answer)
-            .waitFor({ timeout: 15_000 });
           await draftShown(page);
-          await shoot(page, "4-reloaded", name);
-
-          // Each file went up once, and nothing gave a file back while the draft held it.
-          expect(lane.uploads.sort()).toEqual(["brief.png", "notes.txt"]);
-          expect(lane.removals).toEqual([]);
+          await shoot(page, "5-home-reloaded", engine);
+          expect(lane.uploads).toEqual([]);
         } finally {
           await context.close();
           lane.stop();
         }
       }, 120_000);
-
-  /*
-   * The box with no conversation yet uploads nothing until the first message makes one, so its
-   * files live only in this tab; a reload reads them back from the browser's own storage.
-   */
-  for (const engine of engines)
-    test(`the first message's words and picked files come back after a reload, in ${engine}`, async () => {
-      const lane = serve();
-      const browser = browsers.get(engine);
-      if (!browser) throw new Error(`no ${engine}`);
-      const context = await browser.newContext({
-        viewport: { width: 1280, height: 800 },
-        reducedMotion: "reduce",
-      });
-      const page = await context.newPage();
-      page.on("pageerror", (error) => console.error(error));
-      try {
-        await page.goto(`${lane.origin}/home`);
-        await message(page).click();
-        await page.keyboard.type(REPLY);
-        await page.locator('input[type="file"]').setInputFiles([
-          { name: "brief.png", mimeType: "image/png", buffer: PICTURE },
-          {
-            name: "notes.txt",
-            mimeType: "text/plain",
-            buffer: Buffer.from("Warmer palette."),
-          },
-        ]);
-        await draftShown(page);
-        // Give the browser's storage its write before the page goes.
-        await page.waitForTimeout(300);
-        await page.reload();
-        await draftShown(page);
-        await shoot(page, "5-home-reloaded", engine);
-        expect(lane.uploads).toEqual([]);
-      } finally {
-        await context.close();
-        lane.stop();
-      }
-    }, 120_000);
-});
+  },
+);

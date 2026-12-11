@@ -266,7 +266,7 @@ async function onScreen(page: Page, name: string): Promise<boolean> {
   );
 }
 
-describe.skipIf(!asked)("deleting your account, on screen", () => {
+describe.concurrent.skipIf(!asked)("deleting your account, on screen", () => {
   for (const engine of engines)
     for (const theme of THEMES)
       for (const window of WINDOWS)

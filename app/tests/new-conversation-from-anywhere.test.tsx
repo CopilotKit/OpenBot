@@ -197,7 +197,7 @@ const PAGES = [
   { from: "/connections", name: "Apps", heading: "Apps" },
 ] as const;
 
-describe.skipIf(!asked)("New conversation from every page", () => {
+describe.concurrent.skipIf(!asked)("New conversation from every page", () => {
   for (const { from, name, ...rest } of PAGES) {
     const heading = "heading" in rest ? rest.heading : undefined;
     test(`from ${name} (${from}), Chats then New conversation opens a new conversation`, async () => {

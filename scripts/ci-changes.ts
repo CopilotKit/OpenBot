@@ -658,9 +658,13 @@ const isModule = (path: string) => /\.(?:[cm]?[jt]sx?)$/.test(path);
  * one after another (scripts/test-timings.json, scripts/browser-timings/). The suite's files there run
  * side by side on 16 cores (scripts/ci-run-tests.ts, SUITE_PARALLEL), so up to one shard's share of
  * the whole suite (about 2,500 s over 5 shards) finishes no later than the sharded run; more, and
- * the shards are the faster way, so they run instead. The browser files there run one after another.
+ * the shards are the faster way, so they run instead. The browser files there run side by side as a
+ * shard runs them (scripts/ci-run-tests.ts, browserParallel), where a shard's recorded file-minutes
+ * pass about six to a minute (scripts/browser-timings.ts, RECORDED_MINUTES_PER_MINUTE): 720 s of
+ * them is about two minutes, under one shard's test step. One after another, as they ran before,
+ * the budget was 300 s and took five.
  */
-export const NARROW_BUDGET_MS = { suite: 480_000, browser: 300_000 };
+export const NARROW_BUDGET_MS = { suite: 480_000, browser: 720_000 };
 
 /** A test's recorded duration when it has none: a new file. */
 const UNKNOWN_MS = { suite: 2_000, browser: 30_000 };
