@@ -57,6 +57,8 @@ import { test } from "./renderer-crash";
  *
  * And the list is the app's: every component a gallery file registers, and every `*-card.tsx` in the
  * folders a conversation draws cards from, has a fixture here, or the first test fails and names it.
+ * An interface a Bot generates itself (A2UI, what a connected AG-UI Bot draws) is drawn through the
+ * real transcript and held to the same rule.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/cards-fit-the-chat.test.tsx
  *
