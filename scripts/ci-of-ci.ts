@@ -652,7 +652,10 @@ function packageTypechecks(root: string, files: string[]): Check[] {
 }
 
 /** Format, lint, dependencies and types of what changed against `base`. */
-export function checks(root: string, base: string): Check[] {
+export function checks(given: string, base: string): Check[] {
+  // The tools name files by their real path (biome 2.6 absolute, through /var -> /private/var on a
+  // Mac), so the root must be the real path too, or no diagnostic matches a changed file.
+  const root = realpathSync(given);
   // A checkout with older tools than it pins checks something other than what CI checks.
   const stale = staleTools(join(import.meta.dir, ".."), TOOL_PACKAGES);
   if (stale.length)
