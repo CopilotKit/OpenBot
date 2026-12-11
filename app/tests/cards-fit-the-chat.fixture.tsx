@@ -1,3 +1,8 @@
+import type { Message } from "@ag-ui/core";
+import {
+  CopilotChatConfigurationProvider,
+  CopilotKitProvider,
+} from "@copilotkit/react-core/v2";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -9,6 +14,7 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AnotherAccountCard } from "@/components/channels/another-account-card";
 import { AppAccessCard } from "@/components/channels/app-access-card";
+import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { ConnectAppCard } from "@/components/channels/connect-app-card";
 import { transcriptColumn } from "@/components/channels/conversation-columns";
 import { GeneratedImageCard } from "@/components/channels/generated-image-card";
@@ -27,6 +33,7 @@ import { GALLERY as TABLE } from "@/components/gallery/table";
 import { LookCard } from "@/components/tasks-list/look-card";
 import { MorningBriefCard } from "@/components/tasks-list/morning-brief-card";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { generativeUiProviderOptions, OPENBOT_UI } from "@/lib/copilot/a2ui";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { GALLERY_FIXTURES } from "./cards-fit-the-chat.data";
@@ -219,7 +226,100 @@ function Drawn() {
   return CONVERSATION[card]?.() ?? <p role="alert">No card named {card}</p>;
 }
 
+/**
+ * An interface a Bot generated, as the runtime delivers it (a `generative-ui-surface` activity) and
+ * the real transcript draws it, in CopilotKit's own frame: a Card holding a list of twelve
+ * workstreams, the shape a connected Bot's board or list takes.
+ */
+const INTERFACE: Message[] = [
+  {
+    id: "u1",
+    role: "user",
+    content: "Draw me a board of every workstream for the launch.",
+  },
+  {
+    id: "activity-board",
+    role: "activity",
+    activityType: "generative-ui-surface",
+    content: {
+      surfaceId: "board",
+      target: "chat",
+      catalogId: OPENBOT_UI.id,
+      status: "ready",
+      rejected: [],
+      operations: [
+        {
+          version: "1.0",
+          createSurface: {
+            surfaceId: "board",
+            catalogId: OPENBOT_UI.id,
+            dataModel: {},
+          },
+        },
+        {
+          version: "1.0",
+          updateComponents: {
+            surfaceId: "board",
+            components: [
+              { id: "root", component: "Card", child: "body" },
+              {
+                id: "body",
+                component: "Column",
+                children: [
+                  "title",
+                  ...Array.from({ length: 12 }, (_, index) => `row${index}`),
+                ],
+              },
+              {
+                id: "title",
+                component: "Text",
+                text: "Launch readiness, one row per workstream",
+                size: "lg",
+                strong: true,
+              },
+              ...Array.from({ length: 12 }, (_, index) => ({
+                id: `row${index}`,
+                component: "Text",
+                text:
+                  index === 11
+                    ? "Last row: the twelfth workstream, partnerships"
+                    : `Workstream ${index + 1}: owner to confirm, status to confirm, next step to load the launch macros into the help desk`,
+              })),
+            ],
+          },
+        },
+      ],
+    },
+  } as Message,
+];
+
+function GeneratedInterface() {
+  return (
+    <CopilotKitProvider
+      runtimeUrl="/api/copilotkit"
+      {...generativeUiProviderOptions(true)}
+    >
+      <CopilotChatConfigurationProvider agentId="default" threadId="cards">
+        <ChatTranscript messages={INTERFACE} restoring={false} />
+      </CopilotChatConfigurationProvider>
+    </CopilotKitProvider>
+  );
+}
+
 function Conversation() {
+  if (card === "generated-interface")
+    // The real transcript, with its own viewport, as tall as the conversation shows.
+    return (
+      <div className="flex h-svh flex-col bg-background text-foreground">
+        <div
+          className="flex min-h-0 shrink-0 flex-col"
+          data-card-under-test
+          style={{ height: visible }}
+        >
+          <GeneratedInterface />
+        </div>
+      </div>
+    );
   return (
     <div className="flex h-svh flex-col bg-background text-foreground">
       {/* The transcript's viewport: as tall as the conversation shows, and the thing that scrolls. */}

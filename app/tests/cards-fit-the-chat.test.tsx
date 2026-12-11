@@ -12,6 +12,7 @@ import {
   bundle,
   ORIGIN,
   packageDir,
+  packageStylesheet,
   restyle,
   shoot,
   shots,
@@ -73,6 +74,11 @@ const engine =
 const COMPONENTS = join(import.meta.dir, "..", "src", "components");
 const FIXTURE = readFileSync(
   join(import.meta.dir, "cards-fit-the-chat.fixture.tsx"),
+  "utf8",
+);
+
+const COPILOTKIT_CSS = readFileSync(
+  packageStylesheet("@copilotkit/react-core/v2/styles.css"),
   "utf8",
 );
 
@@ -228,6 +234,8 @@ async function open(
     .getByText(lastOf(card))
     .first()
     .waitFor({ state: "attached", timeout: 20_000 });
+  // CopilotKit's stylesheet first, then the app's, as main.tsx imports them.
+  await page.addStyleTag({ content: COPILOTKIT_CSS });
   await restyle(page);
   // Styled, the card lays out again, and a fold measures what it now holds.
   await restyle(page);
@@ -244,12 +252,22 @@ function lastOf(card: string): string {
 /** The card's size against its column and the conversation's visible height, and what sticks out. */
 function measure(page: Page) {
   return page.evaluate(() => {
-    const viewport = document.querySelector(
-      "[data-chat-viewport]",
-    ) as HTMLElement;
-    const card = document.querySelector(
+    const under = document.querySelector(
       "[data-card-under-test]",
     ) as HTMLElement;
+    // A generated interface is drawn by the real transcript: the card is its row, not the transcript.
+    const card =
+      under.querySelector<HTMLElement>("[data-slot=generated-interface]") ??
+      under.querySelector<HTMLElement>("[data-generative-ui-chat-surface]") ??
+      under;
+    // What the conversation shows: the nearest viewport that scrolls, as the fold reads it.
+    let viewport: HTMLElement | null = card.parentElement;
+    while (
+      viewport &&
+      !/(auto|scroll)/.test(getComputedStyle(viewport).overflowY)
+    )
+      viewport = viewport.parentElement;
+    if (!viewport) throw new Error("no conversation viewport around the card");
     const box = card.getBoundingClientRect();
     /** What shows of an element: its box, cut by every ancestor in the card that clips it. */
     const shownOf = (element: Element) => {

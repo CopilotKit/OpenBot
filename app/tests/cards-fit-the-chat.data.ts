@@ -296,6 +296,11 @@ export const CONVERSATION_CARDS: Record<string, { last: string }> = {
   "channels/own-browser-page-card": { last: "Read a page in your browser" },
   "channels/sent-file-card": { last: "offsite-poster.png" },
   "channels/voice-chat-card": { last: "Last line of the summary" },
+  /**
+   * An interface a Bot generated (A2UI), drawn by the real transcript in CopilotKit's frame: what a
+   * connected AG-UI Bot draws when it draws its own interface.
+   */
+  "generated-interface": { last: "Last row: the twelfth workstream" },
 };
 
 /**
