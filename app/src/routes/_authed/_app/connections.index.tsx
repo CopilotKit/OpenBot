@@ -525,7 +525,7 @@ function RouteComponent() {
         links: links.data ?? [],
         providers: providers.data,
       });
-  // A server added by its address is never here: it is under Your apps whatever its state (`isYours`).
+  // Only apps nobody has added: an added one is under Your apps whatever its state (`isYours`).
   const available = rows.filter((row) => !isYours(row));
   if (openTeam)
     available.push(
@@ -804,11 +804,14 @@ function ConnectionGrid({
     <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
       {rows.map((row) => {
         // An app of the person's own to reconnect; a linked account (GitHub, Slack) opens its page.
-        // A server added by its address that you haven't signed in to yet is the same one press:
-        // its page opens with the sign-in started.
+        // An app added here that you haven't connected yet, of any kind, is the same one press:
+        // its page opens with the sign-in started (or the key form, for an app that takes a key).
+        // A personal tile names its own press (`action`), which connects in place.
         const reconnects =
           (row.state === "needs_reconnect" && row.mark.kind !== "provider") ||
-          (row.added === true && row.notConnected === true);
+          (row.added === true &&
+            row.notConnected === true &&
+            row.action === undefined);
         return (
           <ConnectionItem
             key={row.key}

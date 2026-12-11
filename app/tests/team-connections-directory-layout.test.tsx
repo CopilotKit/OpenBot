@@ -367,6 +367,37 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
       }, 90_000);
 
       /*
+       * Sam's report (Deerfield, on 1.2.9): an app an admin added for everybody was on a member's
+       * Your apps only once they connected it. Rootly, from the directory, isn't connected here.
+       */
+      test(`an app an admin added is on a member's Your apps before they connect it, in ${engine}, ${theme}`, async () => {
+        const page = await open(engine, theme, "member", "/connections");
+        try {
+          // Notion is connected, so it is on Your apps either way: the page has drawn.
+          await page
+            .getByTestId("account-composio-notion")
+            .waitFor({ timeout: 15_000 });
+          await style(page);
+          await shoot(page, "member-your-apps", name);
+          const rootly = page.getByTestId("account-composio-rootly");
+          expect(await rootly.count()).toBe(1);
+          expect(await rootly.getByTestId("tile-not-connected").count()).toBe(
+            1,
+          );
+          expect(await rootly.innerText()).toContain("Connect");
+          expect(
+            await page
+              .getByTestId("account-composio-notion")
+              .getByTestId("tile-not-connected")
+              .count(),
+          ).toBe(0);
+          expect(await fits(page)).toEqual({ sideways: false, inside: true });
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
+      /*
        * David's decision of 2026-12-09: Add custom MCP asks who the server is for (Just me unless an
        * admin chooses everyone), its page says who it's for and lets the right people change it,
        * which never deletes it, and Delete asks first, saying who loses it. At a desktop window's
