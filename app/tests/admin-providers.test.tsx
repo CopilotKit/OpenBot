@@ -84,6 +84,28 @@ function serving() {
       const body = JSON.parse(String(init?.body));
       writes.push({ path, body });
       if (path === SETTINGS_PATH) settings = { ...settings, ...body };
+      // A change an entry at a time, as the server applies it to the list it holds now.
+      if (path === `${SETTINGS_PATH}/model-allowlist`) {
+        const before = settings.modelAllowlist as {
+          enabled: boolean;
+          models: string[];
+        };
+        const kept = before.models.filter(
+          (model) => !(body.removeModels ?? []).includes(model),
+        );
+        settings = {
+          ...settings,
+          modelAllowlist: {
+            enabled: body.enabled ?? before.enabled,
+            models: [
+              ...kept,
+              ...((body.addModels ?? []) as string[]).filter(
+                (model) => !kept.includes(model),
+              ),
+            ],
+          },
+        };
+      }
       return Response.json({});
     }
     const overview = overviewResponse(path, {
@@ -488,6 +510,76 @@ test("an old link to Enterprise controls opens the Admin overview", () => {
   expect(
     (thrown as { options?: { to?: string } } | undefined)?.options?.to,
   ).toBe("/admin");
+});
+
+/** This release's server, which takes a list an entry at a time (`listEntryChanges`). */
+function seedEntryChanges() {
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: false,
+    edition: "team",
+    listEntryChanges: true,
+  });
+}
+
+/*
+ * THE LOST UPDATE. The dialog sent the whole list it opened with, and the switch sent the list as
+ * the screen last read it, so a model another admin allowed in the meantime was taken off again by a
+ * save that never touched it. Now only what changed here goes.
+ */
+test("a model another admin allowed while the dialog was open stays allowed when this one saves", async () => {
+  seedEntryChanges();
+  const view = await draw(ProvidersPage);
+  fireEvent.click(await view.findByRole("button", { name: /Allowed models/ }));
+  const sol = await view.findByRole("checkbox", { name: "Allow GPT-6 Sol" });
+  // Another admin, in another tab, allows GPT-4o; this tab reads the settings again.
+  settings = {
+    ...settings,
+    modelAllowlist: {
+      enabled: true,
+      models: ["openai/gpt-5.6-terra", "openai/gpt-4o"],
+    },
+  };
+  await queryClient.invalidateQueries();
+
+  fireEvent.click(sol);
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(writes).toContainEqual({
+      path: `${SETTINGS_PATH}/model-allowlist`,
+      body: { addModels: ["openai/gpt-6-sol"] },
+    }),
+  );
+  expect(settings.modelAllowlist).toEqual({
+    enabled: true,
+    models: ["openai/gpt-5.6-terra", "openai/gpt-4o", "openai/gpt-6-sol"],
+  });
+});
+
+test("turning Only allowed models off sends the switch alone, keeping a model allowed since", async () => {
+  seedEntryChanges();
+  const view = await draw(ProvidersPage);
+  const only = await view.findByRole("switch", { name: "Only allowed models" });
+  // Another admin allows GPT-4o; this screen hasn't read the list again yet.
+  settings = {
+    ...settings,
+    modelAllowlist: {
+      enabled: true,
+      models: ["openai/gpt-5.6-terra", "openai/gpt-4o"],
+    },
+  };
+  fireEvent.click(only);
+  await waitFor(() =>
+    expect(writes).toContainEqual({
+      path: `${SETTINGS_PATH}/model-allowlist`,
+      body: { enabled: false },
+    }),
+  );
+  expect(settings.modelAllowlist).toEqual({
+    enabled: false,
+    models: ["openai/gpt-5.6-terra", "openai/gpt-4o"],
+  });
 });
 
 test("cancelling allowlist edits restores the saved choices when reopened", async () => {
