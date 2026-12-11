@@ -3013,6 +3013,20 @@ export function ChannelChat({
                 conversationId: channel.id,
                 quietMs: quietRunPeriod.ms,
               });
+              /*
+               * AND READ BACK WHEN THE JOIN BROUGHT NO ANSWER. Found in the two-server kill test in
+               * WebKit: the join of a thread with no run going brought nothing, and the answer the
+               * server had stored stayed off the screen. The stored thread is read, and read again
+               * once the turn is over, as a turn whose stream broke here is.
+               */
+              if (!turnAnswered(target.messages)) {
+                const whole = await readBackFromThread(
+                  target,
+                  existingMessageIds,
+                );
+                if (whole) reportReadBack(target);
+                readAfterTurn.current = true;
+              }
               return true;
             }
             return false;

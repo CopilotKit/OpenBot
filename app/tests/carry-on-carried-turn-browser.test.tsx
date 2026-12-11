@@ -197,13 +197,11 @@ function run(input: {
   scene.endings.set(input.runId, "succeeded");
   const person = input.messages.filter((message) => message.role === "user");
   /*
-   * The server running this turn dies part way through the answer. The service that carries the
-   * run's events, after its grace for the runner to come back, ends the run as it does in production;
-   * the turn stays on the server's queue for another server to carry on.
-   */
-  /*
-   * The same, but another server has already carried the turn to its answer and let it go by the
-   * time the page first asks: the page never sees the turn held, nor the run that carried it going.
+   * The server running this turn dies mid-step, before the Bot has said anything, and another server
+   * has already carried the turn to its answer and let it go by the time the page first asks: the
+   * page never sees the turn held, nor the run that carried it going. A join of the thread then, with
+   * no run going, brings nothing (as it did in the two-server kill test in WebKit); the answer is in
+   * the stored thread.
    */
   if (person.at(-1)?.content === DIED_GONE_ASKED) {
     scene.stored = [
@@ -211,11 +209,7 @@ function run(input: {
       { id: "done", role: "assistant", content: DONE },
     ];
     scene.endings.set("carried-on", "succeeded");
-    scene.recorded = [
-      { type: "RUN_STARTED", threadId: input.threadId, runId: "carried-on" },
-      { type: "MESSAGES_SNAPSHOT", messages: scene.stored },
-      { type: "RUN_FINISHED", threadId: input.threadId, runId: "carried-on" },
-    ];
+    scene.recorded = [];
     scene.lastRun = {
       id: "carried-on",
       outcome: "succeeded",
@@ -224,11 +218,14 @@ function run(input: {
     scene.held = [];
     return sse([
       { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
-      { type: "TEXT_MESSAGE_START", messageId: "part", role: "assistant" },
-      { type: "TEXT_MESSAGE_CONTENT", messageId: "part", delta: DIED_PART },
       { type: "RUN_ERROR", message: "Runner connection dropped" },
     ]);
   }
+  /*
+   * The server running this turn dies part way through the answer. The service that carries the
+   * run's events, after its grace for the runner to come back, ends the run as it does in production;
+   * the turn stays on the server's queue for another server to carry on.
+   */
   if (person.at(-1)?.content === DIED_ASKED) {
     scene.stored = [...person];
     // Its server died: the run never ends on the server, so it is still the last run, with no outcome.
