@@ -82,7 +82,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04
 
   # Fast formatting and lint checks. Rust regression tests run once per platform below.
   core:
@@ -138,7 +138,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04
 
   # The Rust regression tests that need a real container engine, on the Linux runner's Docker (the
   # others have none). They run beside the app builds rather than after the Linux one, where they
@@ -149,11 +149,9 @@ jobs:
     name: live (${{ matrix.suite }})
     needs: changes
     if: needs.changes.outputs.app == 'true' && !github.event.pull_request.draft
-    # The runner class (scripts/runner-class.test.ts): a fork's pull request a standard runner; a
-    # release, main and a pull request labelled `release` or `release-blocker` the
-    # reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER, which no other pull
-    # request can take; every other run the shared 16-core pool. Unset, everything stays on the pool.
-    runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04-16' }}"
+    # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
+    # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
+    runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
     timeout-minutes: 30 # usually about 6 minutes
     permissions:
       contents: read
@@ -255,7 +253,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04
 
   # The three artifacts, built by the shared workflow. A pull request build is unchanged: unpinned, no CLI, kept 7 days.
   app:
@@ -292,5 +290,5 @@ jobs:
       - if: "!cancelled()"
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
+          runner: depot-ubuntu-24.04
           job: app
