@@ -22,6 +22,8 @@ info:
 
     An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml). A request without a token is answered as before its shape existed. A program of your own need not send the header.
 
+    An app names the IANA time zone its device is set to in the header `OpenBot-Time-Zone`, on every request, such as `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has no time zone of their own yet, OpenBot keeps it as theirs: the one their morning brief and every run no app starts are read in. A zone kept is never changed from here, by this device or another; the person changes it with updateMorningBriefSettings. A device's UTC, and a name that is no IANA zone, are never kept. Optional: a request without it keeps nothing, and nothing is refused for it.
+
     Every answer carries `X-Request-Id`, the id OpenBot's server logs the request under, and a problem's requestId is the same id. So does every other answer under /api, the four addresses outside /api/v2 included. Quote it when reporting a failure, so the request can be found in the server's logs.
 
     This file is the single source of truth: the clients, the server's types, the docs and the contract tests are all generated from it or checked against it. A change that breaks an existing client fails the pull request.
@@ -59997,7 +59999,7 @@ components:
           description: The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.
         timeZone:
           $ref: '#/components/schemas/TimeZoneName'
-          description: 'The IANA time zone the time is read in: the person''s own, or UTC when OpenBot doesn''t know theirs.'
+          description: 'The IANA time zone the time is read in: the person''s own, or UTC when OpenBot doesn''t know theirs yet. While it doesn''t, no brief comes and nextAt is null: the person is never briefed at UTC''s time. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person''s Slack or Teams profile; or the person sets it here.'
         weekdays:
           type: array
           description: The days it briefs on, ISO numbered (1 Monday to 7 Sunday). Monday to Friday.
@@ -60010,7 +60012,7 @@ components:
             - string
             - 'null'
           format: date-time
-          description: When it next briefs. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff.
+          description: When it next briefs. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.
         lastAt:
           type:
             - string
