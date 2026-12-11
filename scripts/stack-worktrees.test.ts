@@ -222,7 +222,7 @@ beforeAll(async () => {
   slots = join(directory, "slots");
   dockerState = join(directory, "docker");
   await mkdir(bin, { recursive: true });
-  for (const name of ["docker", "health.ts", "server.ts"])
+  for (const name of ["docker", "health.ts", "server.ts", "stopping.ts"])
     await copyFile(join(FIXTURE, name), join(bin, name));
   await chmod(join(bin, "docker"), 0o755);
   const main = join(directory, "openbot");
