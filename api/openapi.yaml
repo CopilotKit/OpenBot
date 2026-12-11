@@ -33633,7 +33633,7 @@ paths:
         - Tasks
       operationId: getMorningBrief
       summary: Read one morning brief
-      description: One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. An entry no longer on the list (answered, hidden or cleared long ago) keeps its words and has `current` null.
+      description: 'One morning brief as it was posted, with each entry it named as that entry stands now, so the brief''s card in the Chief of Staff''s conversation shows what became of each one when it is opened again, on any device. Each entry''s `current` is the entry on the list that stands for the same work now: the entry itself, or, while a task''s run asks the person something, the approval or question it asks. An entry nothing on the list stands for any more (answered, hidden or cleared long ago) keeps its words and has `current` null.'
       security:
         - webSession: []
         - appOAuth:
@@ -45162,7 +45162,7 @@ components:
       x-extensible-enum:
         - now
         - today
-      description: 'How soon it matters. now is a decision or risk that can''t wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`''s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.'
+      description: 'How soon it matters. now is a decision or risk that can''t wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`''s optional `speed`; left out, today. Approvals, questions and cards a run is stopped on are now; the rest are today.'
     CheckInItem:
       type: object
       description: 'Something a Bot''s check-in found that needs the person: what it is, why, and where the Bot read it.'
@@ -59752,14 +59752,15 @@ components:
         - question
         - task
         - handoff
-      description: 'What the entry is: an item a Bot raised (a check-in item), an action waiting for the person''s approval, a question a Bot asked, a task, or a hand-off between Bots that stalled.'
+        - card
+      description: 'What the entry is: an item a Bot raised (a check-in item), an action waiting for the person''s approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task''s own conversation is never an entry of its own: the task is listed, needing the person''s input. A client that doesn''t know a kind reads it as other and opens its conversation.'
     TaskListState:
       type: string
       x-extensible-enum:
         - needs_you
         - being_handled
         - done
-      description: 'Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person''s time zone.'
+      description: 'Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person''s time zone.'
     TaskListAsk:
       type: string
       x-extensible-enum:
@@ -59856,12 +59857,12 @@ components:
       properties:
         id:
           type: string
-          description: 'The entry''s id on the list, stable while it is listed: its kind and its source''s id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`).'
+          description: 'The entry''s id on the list, stable while it is listed: its kind and its source''s id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`, `card:<id>`).'
         kind:
           $ref: '#/components/schemas/TaskListEntryKind'
         sourceId:
           type: string
-          description: 'The id of what it is, for the operations that act on it: a check-in item''s id (startCheckInItem, dismissCheckInItem), an approval''s (decideApproval), a question''s (respondToQuestion), a task''s (resolveTask, keepTaskOpen, retryTask).'
+          description: 'The id of what it is, for the operations that act on it: a check-in item''s id (startCheckInItem, dismissCheckInItem), an approval''s (decideApproval), a question''s (respondToQuestion), a task''s (resolveTask, keepTaskOpen, retryTask). For a card, the card''s own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.'
         state:
           $ref: '#/components/schemas/TaskListState'
         speed:
@@ -59890,7 +59891,7 @@ components:
           type:
             - string
             - 'null'
-          description: 'The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none.'
+          description: 'The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.'
         conversationId:
           type:
             - string
@@ -60072,7 +60073,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/TaskListEntry'
             - type: 'null'
-          description: The entry as it stands now, or null when it is no longer on the list.
+          description: 'The entry on the list that stands for the same work now: the entry itself, or, while a task''s run asks the person something, the approval or question it asks (its `id` is then not `entryId`, and its `taskId` is the task''s). Null when nothing on the list stands for it any more.'
     MorningBrief:
       type: object
       description: One morning brief, as the Chief of Staff posted it.

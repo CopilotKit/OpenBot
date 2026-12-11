@@ -24,6 +24,7 @@ import {
 } from "./support/chrome-fake";
 import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
+import { until } from "./support/until";
 
 const EXTENSION_ID = "test";
 const ada = { id: "p1", name: "Ada", email: "ada@example.test" };
@@ -38,13 +39,6 @@ let saved: Globals = {};
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = () => sleep(20);
-async function until(check: () => boolean | Promise<boolean>, label: string) {
-  const deadline = Date.now() + 8_000;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting: ${label}`);
-    await sleep(5);
-  }
-}
 
 // ---- The fake OpenBot and Intelligence --------------------------------------------------------
 

@@ -1,6 +1,7 @@
 import { type RegisterableHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useId, useRef, useState } from "react";
+import { CHAT_CARD, ChatFold } from "@/components/gallery/fold";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { IconCheck } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -143,6 +144,7 @@ export function DecisionCard({
   return (
     <figure
       ref={card}
+      {...CHAT_CARD}
       className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
       data-slot="decision-card"
     >
@@ -184,101 +186,108 @@ export function DecisionCard({
             style={{ overflow: "hidden" }}
             transition={fold}
           >
-            {children ? <div className="px-4 pb-3">{children}</div> : null}
             {/*
-             * Native radios, one group per card, styled as rows: the browser gives them the radio
-             * group's keys (Tab to the picked row, Up and Down to move) and screen readers name
-             * them as choices.
+             * What to decide and the answers are folded to fit the chat it is drawn in (`ChatFold`):
+             * a dozen long answers stood taller than the window. The button that sends stays under
+             * the fold, always in view, and names the answer picked.
              */}
-            {/* A fieldset is as wide as its longest word unless told otherwise, which clipped a long link. */}
-            <fieldset
-              aria-label={title}
-              className="min-w-0 border-border border-t"
-            >
+            <ChatFold controlsClassName="px-4 pt-1.5">
+              {children ? <div className="px-4 pb-3">{children}</div> : null}
               {/*
-               * ONLY A CLICK OR A KEY PICKS, AND ONLY THE PICKED ROW LOOKS PICKED. A row under the
-               * pointer used to take a tint all but the picked row's, so moving the pointer across
-               * the card made "Allow for this conversation" look chosen (PX-40, PX-45 in the parity
-               * runs). The pointer now only darkens the row's own ring, as a radio's hover does.
+               * Native radios, one group per card, styled as rows: the browser gives them the radio
+               * group's keys (Tab to the picked row, Up and Down to move) and screen readers name
+               * them as choices.
                */}
-              {options.map((option, index) => (
-                <label
-                  className={cn(
-                    "group flex w-full cursor-pointer items-start gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
-                    picked === option.value && "bg-primary/[0.06]",
-                  )}
-                  data-picked={picked === option.value ? "" : undefined}
-                  key={option.value}
-                >
-                  <input
-                    // Named for the answer, with what it does read after it.
-                    aria-describedby={
-                      option.description ? `${id}-${index}` : undefined
-                    }
-                    aria-label={option.label}
-                    checked={picked === option.value}
-                    className="peer sr-only"
-                    disabled={submitting}
-                    name={id}
-                    onChange={() => pick(option.value)}
-                    type="radio"
-                    value={option.value}
-                  />
-                  <Dot on={picked === option.value} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium text-sm">
-                      {option.label}
-                    </span>
-                    {option.description ? (
-                      <span
-                        className="mt-0.5 block break-words text-muted-foreground text-xs"
-                        id={`${id}-${index}`}
-                      >
-                        {option.description}
-                      </span>
-                    ) : null}
-                  </span>
-                  <Key index={index} />
-                </label>
-              ))}
-              {other ? (
-                <div
-                  className={cn(
-                    "flex w-full items-center gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
-                    picked === OTHER && "bg-primary/[0.06]",
-                  )}
-                >
-                  <input
-                    aria-label={other.placeholder}
-                    checked={picked === OTHER}
-                    className="peer sr-only"
-                    disabled={submitting}
-                    name={id}
-                    onChange={() => pick(OTHER)}
-                    type="radio"
-                    value={OTHER}
-                  />
-                  <Dot on={picked === OTHER} />
-                  <input
-                    aria-label="Your answer"
-                    className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                    disabled={submitting}
-                    onChange={(event) => setText(event.target.value)}
-                    onFocus={() => setPicked(OTHER)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && !isComposing(event)) {
-                        event.preventDefault();
-                        send();
+              {/* A fieldset is as wide as its longest word unless told otherwise, which clipped a long link. */}
+              <fieldset
+                aria-label={title}
+                className="min-w-0 border-border border-t"
+              >
+                {/*
+                 * ONLY A CLICK OR A KEY PICKS, AND ONLY THE PICKED ROW LOOKS PICKED. A row under the
+                 * pointer used to take a tint all but the picked row's, so moving the pointer across
+                 * the card made "Allow for this conversation" look chosen (PX-40, PX-45 in the parity
+                 * runs). The pointer now only darkens the row's own ring, as a radio's hover does.
+                 */}
+                {options.map((option, index) => (
+                  <label
+                    className={cn(
+                      "group flex w-full cursor-pointer items-start gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
+                      picked === option.value && "bg-primary/[0.06]",
+                    )}
+                    data-picked={picked === option.value ? "" : undefined}
+                    key={option.value}
+                  >
+                    <input
+                      // Named for the answer, with what it does read after it.
+                      aria-describedby={
+                        option.description ? `${id}-${index}` : undefined
                       }
-                    }}
-                    placeholder={other.placeholder}
-                    ref={field}
-                    value={text}
-                  />
-                  <Key index={values.length - 1} />
-                </div>
-              ) : null}
-            </fieldset>
+                      aria-label={option.label}
+                      checked={picked === option.value}
+                      className="peer sr-only"
+                      disabled={submitting}
+                      name={id}
+                      onChange={() => pick(option.value)}
+                      type="radio"
+                      value={option.value}
+                    />
+                    <Dot on={picked === option.value} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium text-sm">
+                        {option.label}
+                      </span>
+                      {option.description ? (
+                        <span
+                          className="mt-0.5 block break-words text-muted-foreground text-xs"
+                          id={`${id}-${index}`}
+                        >
+                          {option.description}
+                        </span>
+                      ) : null}
+                    </span>
+                    <Key index={index} />
+                  </label>
+                ))}
+                {other ? (
+                  <div
+                    className={cn(
+                      "flex w-full items-center gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
+                      picked === OTHER && "bg-primary/[0.06]",
+                    )}
+                  >
+                    <input
+                      aria-label={other.placeholder}
+                      checked={picked === OTHER}
+                      className="peer sr-only"
+                      disabled={submitting}
+                      name={id}
+                      onChange={() => pick(OTHER)}
+                      type="radio"
+                      value={OTHER}
+                    />
+                    <Dot on={picked === OTHER} />
+                    <input
+                      aria-label="Your answer"
+                      className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                      disabled={submitting}
+                      onChange={(event) => setText(event.target.value)}
+                      onFocus={() => setPicked(OTHER)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && !isComposing(event)) {
+                          event.preventDefault();
+                          send();
+                        }
+                      }}
+                      placeholder={other.placeholder}
+                      ref={field}
+                      value={text}
+                    />
+                    <Key index={values.length - 1} />
+                  </div>
+                ) : null}
+              </fieldset>
+            </ChatFold>
             {error ? (
               <p className="px-4 pt-2 text-destructive text-sm" role="alert">
                 {failureSaid(error)}

@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * The heads-ups before the free Bot runs are used up, and the Plan and Pricing rows in Settings,
@@ -169,9 +170,7 @@ async function open(
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   return page;
@@ -221,6 +220,7 @@ const looks: Look[] = engines.flatMap((engine) =>
   THEMES.flatMap((theme) => WIDTHS.map((width) => ({ engine, theme, width }))),
 );
 
+// One test at a time, not side by side (scripts/browser-timings.ts, ONE_TEST_AT_A_TIME says why).
 describe.skipIf(!asked)("the free-runs heads-ups, in a real browser", () => {
   for (const look of looks) {
     const where = `${look.engine}, ${look.theme}, ${look.width}px`;

@@ -54,6 +54,7 @@ import {
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import { ChatFold } from "@/components/gallery/fold";
 import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
@@ -2527,13 +2528,23 @@ const TranscriptActivity = memo(function TranscriptActivity({
    * opens it (`canvas.tsx`). CopilotKit's chat renderer draws only the chat's own surfaces, and drew
    * nothing at all for it.
    */
+  const generated =
+    call || isCanvasActivity(message) ? null : renderActivityMessage(message);
   const drawn = call ? (
     <VoiceChatCard call={call} />
   ) : isCanvasActivity(message) ? (
     <CanvasCard message={message} />
-  ) : (
-    renderActivityMessage(message)
-  );
+  ) : generated ? (
+    /*
+     * An interface a Bot generated (A2UI, or its own page) is folded to fit the chat as every card
+     * a Bot draws is (`ChatFold`): a connected Bot's long list or board stood taller than the window.
+     * Opening it in the canvas beside the conversation is the Bot's choice, drawn as `CanvasCard`.
+     */
+    <div data-slot="generated-interface">
+      {/* Show all lines up with the interface's own text, inside its frame's padding. */}
+      <ChatFold controlsClassName="pt-1 pl-4">{generated}</ChatFold>
+    </div>
+  ) : null;
   if (!drawn) return null;
 
   return (

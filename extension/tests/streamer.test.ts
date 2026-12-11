@@ -37,6 +37,7 @@ import {
 } from "../src/offscreen/streamer";
 import { installChromeFake } from "./support/chrome-fake";
 import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
+import { until } from "./support/until";
 
 // The table's sentences, pinned here as the person reads them.
 const BUSY =
@@ -71,18 +72,6 @@ let savedIndexedDb: IndexedDbGlobals = {};
 
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-async function until(
-  condition: () => boolean | Promise<boolean>,
-  what: string,
-  timeoutMs = 5_000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await condition())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(5);
-  }
-}
 
 /** Fake timers and a fake clock for the streamer; the network and IndexedDB stay real, so each step lets them run. */
 function virtualClock() {
