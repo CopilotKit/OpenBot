@@ -107,6 +107,8 @@ type Scene = {
   held: unknown[] | null;
   /** The thread's last run as a join token names it (`lastRun`); unsaid when undefined. */
   lastRun?: { id: string; outcome: string | null; endedAt: string | null };
+  /** A join brings nothing and stays open (see the join's answer below). */
+  joinStaysOpen?: boolean;
   /** Bumped when the person's approvals change, as the socket's hint says. */
   approvals: number;
   /** The run going on the thread, as a join token names it. */
@@ -200,8 +202,8 @@ function run(input: {
    * The server running this turn dies mid-step, before the Bot has said anything, and another server
    * has already carried the turn to its answer and let it go by the time the page first asks: the
    * page never sees the turn held, nor the run that carried it going. A join of the thread then, with
-   * no run going, brings nothing (as it did in the two-server kill test in WebKit); the answer is in
-   * the stored thread.
+   * no run going, brings nothing and stays open (as it did in the two-server kill test in WebKit); the
+   * answer is in the stored thread.
    */
   if (person.at(-1)?.content === DIED_GONE_ASKED) {
     scene.stored = [
@@ -210,6 +212,7 @@ function run(input: {
     ];
     scene.endings.set("carried-on", "succeeded");
     scene.recorded = [];
+    scene.joinStaysOpen = true;
     scene.lastRun = {
       id: "carried-on",
       outcome: "succeeded",
@@ -314,6 +317,15 @@ async function answer(request: Request): Promise<Response | undefined> {
         { type: "RUN_FINISHED", threadId: THREAD, runId: "carried-on" },
       ]);
     }
+    /*
+     * A join that brings nothing and stays open, as the run's event service holds one open with no run
+     * going when the run cut off with its server was never closed there: it says neither that its
+     * replay is done nor that the thread is idle.
+     */
+    if (scene.joinStaysOpen)
+      return new Response(new ReadableStream({ start() {} }), {
+        headers: { "content-type": "text/event-stream" },
+      });
     return sse(scene.recorded);
   }
   if (path.endsWith("/run")) return run(await request.json());
@@ -863,13 +875,13 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
           scene = freshScene();
           const { page, name } = await open("died-gone");
           try {
-            await page.goto(
-              `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
-            );
+            // The app's own quiet period: a join that stays open is let go of only after it.
+            await page.goto(`${origin}/channel/${CONVERSATION}?theme=${theme}`);
             const box = page.getByRole("textbox", { name: "Message" });
             await box.click();
             await box.fill(DIED_GONE_ASKED);
             await page.getByRole("button", { name: "Send message" }).click();
+            // Read from the stored thread well inside the quiet period, though the join stays open.
             await page.getByText(DONE).first().waitFor({ timeout: 15_000 });
             // How the carrying run ended is asked once the page has heard the turn was let go.
             await page
