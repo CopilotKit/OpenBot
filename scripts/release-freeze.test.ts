@@ -193,7 +193,7 @@ describe("the check's answer", () => {
       ),
     ).toEqual([]);
     // A bot's pull request: its pull_request run waits for approval and never ran, newer than the
-    // dispatched run that gave it its check (scripts/bot-pr-checks.ts). The dispatch is re-run.
+    // dispatched run that gave it its check (by hand). The dispatch is re-run.
     expect(
       stale(
         pulls,
@@ -638,8 +638,8 @@ describe("the release PR merges the moment what it publishes is there", () => {
     expect(waits("release/publish/v1.2.18", "someone/fork")).toBe(false);
     expect(waits("ci/a-change")).toBe(false);
     expect(waits("main-images/v1.2.17")).toBe(false);
-    // The release opens its pull request with GITHUB_TOKEN, so its check comes from a dispatch on the
-    // branch (scripts/bot-pr-checks.ts): no head_ref and no pull_request in the event. It waits too.
+    // A check dispatched by hand on a release branch has no head_ref and no pull_request in the
+    // event. It waits too.
     const dispatched = (ref_name: string) =>
       evaluateWith(String(wait.if), {
         github: {

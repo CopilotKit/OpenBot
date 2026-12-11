@@ -1421,6 +1421,13 @@ function exec(
     stdout: "pipe",
     stderr: "pipe",
     timeout,
+    // CI's pull request checkout is a partial clone, where any Git command that meets a missing
+    // object fetches it from the remote on its own, with no deadline. None may: only `git fetch`,
+    // which the history deadline bounds, reaches the remote (git(1), --no-lazy-fetch).
+    env:
+      cmd[0] === "git" && cmd[1] !== "fetch"
+        ? { ...process.env, GIT_NO_LAZY_FETCH: "1" }
+        : undefined,
   });
   if (result.exitCode !== 0 && result.exitCode !== allowedExitCode) {
     throw new Error(`${cmd.join(" ")}: ${result.stderr.toString().trim()}`);
@@ -1577,9 +1584,9 @@ function liveDeps(
           if (!tree) continue;
           const present = () => {
             try {
-              // cat-file may lazily fetch an absent object in a partial clone, so it shares the
-              // remote-history deadline too. Missing objects still get the explicit fetch below.
-              historyCommand(["git", "cat-file", "-e", `${tree}^{commit}`]);
+              // Asks the local clone only (exec turns lazy fetching off), so it never waits on
+              // the remote. A missing commit gets the explicit, deadline-bounded fetch below.
+              exec(["git", "cat-file", "-e", `${tree}^{commit}`]);
               return true;
             } catch {
               return false;
@@ -1769,7 +1776,7 @@ export function liveDraft(
       "--jq",
       ".draft",
     ]).trim();
-    return now === "false" ? false : true;
+    return now !== "false";
   } catch (error) {
     console.log(
       `Could not read whether the pull request is still a draft, so the event's word stands: ${error instanceof Error ? error.message : String(error)}`,
