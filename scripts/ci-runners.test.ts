@@ -1,18 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The 16-core pool (openbot-ubuntu-16core) is for the checks that need it. Everything else runs on
-// a standard runner, which starts in seconds.
+// This repository's runs take Depot's runners, which have no concurrency cap: GitHub's 60 standard
+// runners are shared across the organization and its 16-core pool was saturated, so jobs waited
+// longer for a machine than they took to run (3-10 December 2026). Each job keeps the cores it had:
 //
-// - The few-second jobs a run waits on to start, or to report. On the pool, a pull request's
-//   cancelled run kept its `verify` (if: always()) queued for a runner, and that run held its
-//   concurrency group, so the pull request's newer run sat pending behind a run nobody wanted.
-// - The light checks, which took as long on a fork's standard runner as on 16 cores (24 hours of
-//   runs, 1 December 2026: format, lint, types 1.2 vs 1.1 minutes; API spec 1.6 vs 1.7; each python
-//   harness 0.9 vs 0.9, fifteen a run; native types, compose config and the TypeScript engine
-//   under a minute on either; Desktop core 1.3 vs 1.2).
-// - The browser jobs, the test shards and the build stay on the pool.
+// - The few-second jobs a run waits on to start, or to report: Depot's 2-core runner. A pull
+//   request's cancelled run kept its `verify` (if: always()) queued for a runner on a busy pool, and
+//   that run held its concurrency group, so the newer run sat pending behind a run nobody wanted.
+// - The light checks, which took as long on 4 cores as on 16 (24 hours of runs, 1 December 2026:
+//   format, lint, types 1.2 vs 1.1 minutes; API spec 1.6 vs 1.7; each python harness 0.9 vs 0.9;
+//   native types, compose config and the TypeScript engine under a minute on either; Desktop core
+//   1.3 vs 1.2): Depot's 4 cores, as GitHub's standard runner had.
+// - The browser jobs, the test shards and the build: Depot's 16 cores.
+//
+// A pull request from a fork keeps GitHub's own standard runners.
 
 const ROOT = join(import.meta.dir, "..");
 type Job = {
@@ -28,11 +31,25 @@ const jobs = (file: string) =>
     ) as { jobs: Record<string, Job> }
   ).jobs;
 
-const STANDARD: Record<string, string[]> = {
+const FORK =
+  "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
+const ours = (label: string) => `\${{ ${FORK} && 'ubuntu-latest' || '${label}' }}`;
+
+const SMALL: Record<string, string[]> = {
   "ci.yml": [
     "changes",
     "test-total",
     "verify",
+    "release-note",
+    "budget",
+    "component-list",
+    "server",
+  ],
+  "desktop.yml": ["changes", "app-failed"],
+};
+
+const LIGHT: Record<string, string[]> = {
+  "ci.yml": [
     "static",
     "api",
     "mobile",
@@ -40,9 +57,9 @@ const STANDARD: Record<string, string[]> = {
     "langgraph-ts",
     "python-harness",
     "python-harness-compose",
+    "component-dockerfiles",
   ],
-  "desktop.yml": ["changes", "core"],
-  "contributor-ci.yml": ["yield"],
+  "desktop.yml": ["core"],
 };
 
 const LARGER: Record<string, string[]> = {
@@ -56,18 +73,34 @@ const LARGER: Record<string, string[]> = {
   "desktop.yml": ["live"],
 };
 
-describe("only the checks that need 16 cores run on the larger runners", () => {
-  for (const [file, ids] of Object.entries(STANDARD))
+describe("each job keeps its cores, on Depot", () => {
+  for (const [file, ids] of Object.entries(SMALL))
     for (const id of ids)
-      test(`${file}: ${id} runs on a standard runner`, () => {
-        expect(jobs(file)[id]?.["runs-on"]).toBe("ubuntu-latest");
+      test(`${file}: ${id} runs on Depot's small runner, a fork's on GitHub's`, () => {
+        expect(jobs(file)[id]?.["runs-on"]).toBe(ours("depot-ubuntu-24.04"));
+      });
+
+  for (const [file, ids] of Object.entries(LIGHT))
+    for (const id of ids)
+      test(`${file}: ${id} runs on Depot's 4 cores, a fork's on GitHub's`, () => {
+        expect(jobs(file)[id]?.["runs-on"]).toBe(ours("depot-ubuntu-24.04-4"));
       });
 
   for (const [file, ids] of Object.entries(LARGER))
     for (const id of ids)
-      test(`${file}: ${id} stays on the larger runners`, () => {
-        expect(jobs(file)[id]?.["runs-on"]).toContain("openbot-ubuntu-16core");
+      test(`${file}: ${id} runs on Depot's 16 cores`, () => {
+        expect(jobs(file)[id]?.["runs-on"]).toContain("'depot-ubuntu-24.04-16'");
       });
+
+  test("no workflow names GitHub's 16-core pool any more", () => {
+    for (const file of readdirSync(join(ROOT, ".github/workflows"))) {
+      const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
+      expect({ file, text: /'openbot-(ubuntu|windows)-16core'/.test(text) }).toEqual({
+        file,
+        text: false,
+      });
+    }
+  });
 
   test("ci.yml: verify still runs on a cancelled run and waits on every other job", () => {
     const all = jobs("ci.yml");
@@ -79,14 +112,13 @@ describe("only the checks that need 16 cores run on the larger runners", () => {
     );
   });
 
-  // About two macOS runners serve the organization, and every merge group waited on one.
-  test("ci.yml: a merge group runs startup on Windows only; a pull request and main run macOS too", () => {
-    const matrix = jobs("ci.yml").startup.strategy?.matrix;
-    expect(matrix?.os).toEqual(["macos-latest", "windows-latest"]);
-    expect(matrix?.exclude).toEqual([
-      {
-        os: `\${{ github.event_name == 'merge_group' && 'macos-latest' || 'none' }}`,
-      },
-    ]);
+  // GitHub's Team plan runs five macOS jobs at once across the organization; Depot's macOS 26 (the
+  // image GitHub's macos-latest names) is clear of that cap, so every run tests startup on macOS.
+  test("ci.yml: startup runs on macOS and Windows on every run, on Depot for this repository", () => {
+    const startup = jobs("ci.yml").startup;
+    expect(startup.strategy?.matrix?.os).toEqual(["macos-latest", "windows-latest"]);
+    expect(startup.strategy?.matrix?.exclude).toBeUndefined();
+    expect(startup["runs-on"]).toContain("'depot-macos-26'");
+    expect(startup["runs-on"]).toContain("'depot-windows-2025-16'");
   });
 });

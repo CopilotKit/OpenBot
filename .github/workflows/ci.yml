@@ -94,7 +94,6 @@ jobs:
       browser_tests: ${{ steps.decide.outputs.browser_tests }}
       webkit_tests: ${{ steps.decide.outputs.webkit_tests }}
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
-      ignored_only: ${{ steps.decide.outputs.ignored_only }}
       # A pull request's narrowed suite: `tests (changed files)` runs `bun test --changed=<it>`.
       changed_base: ${{ steps.decide.outputs.changed_base }}
     steps:
@@ -1934,14 +1933,18 @@ jobs:
         with:
           bun-version: 1.4.3
           no-cache: true
-      - name: Wait for the release ahead to be tagged
+      - name: The base branch's tip now
+        id: main-tip
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BASE_REF" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Wait for the release ahead to be tagged
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ steps.main-tip.outputs.sha }}
           # The pull request's merge with main, which is what merges.
           HEAD_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          base="$(gh api "repos/$GITHUB_REPOSITORY/commits/$BASE_REF" --jq .sha)"
-          bun scripts/release-refs.ts freeze "$base" "$HEAD_SHA"
+        run: bun scripts/release-refs.ts freeze "$BASE_SHA" "$HEAD_SHA"
