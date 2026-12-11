@@ -9,11 +9,12 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
+import { Component, lazy, type ReactNode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset } from "@/components/ui/sidebar";
+import { loadNewBuildOnNextPage } from "@/lib/chunk-recovery";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { queryClient } from "@/query-client";
 
@@ -29,6 +30,25 @@ import { queryClient } from "@/query-client";
  * The router's error screen is the app's own (`ReportedErrorComponent`), as `router.tsx` sets it.
  */
 const LazyPart = lazy(() => import("./chunk-recovery-part.fixture"));
+const LazyCardPart = lazy(() => import("./chunk-recovery-card.fixture"));
+
+/** A card's own boundary, as a tool call's card has (`ToolRenderBoundary`): its failure stays in it. */
+class CardBoundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? (
+      <p data-card-failed="">Couldn't show the card</p>
+    ) : (
+      this.props.children
+    );
+  }
+}
 
 const rootRoute = createRootRoute({
   component: () => (
@@ -40,6 +60,7 @@ const rootRoute = createRootRoute({
         {/* This router's own paths, which the app's registered route types don't know. */}
         <Link to="/">Home</Link>
         <Link to={"/part" as "/"}>Part</Link>
+        <Link to={"/card" as "/"}>Card</Link>
         <Link to={"/route-a" as "/"}>Route A</Link>
         <Link to={"/route-b" as "/"}>Route B</Link>
       </nav>
@@ -70,6 +91,19 @@ const router = createRouter({
     }),
     createRoute({
       getParentRoute: () => rootRoute,
+      path: "/card",
+      component: () => (
+        <div data-card-page="">
+          <CardBoundary>
+            <Suspense fallback={null}>
+              <LazyCardPart />
+            </Suspense>
+          </CardBoundary>
+        </div>
+      ),
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
       path: "/route-a",
       component: lazyRouteComponent(
         () => import("./chunk-recovery-route-a.fixture"),
@@ -86,6 +120,9 @@ const router = createRouter({
     }),
   ]),
 });
+
+// As router.tsx installs it.
+loadNewBuildOnNextPage(router as never);
 
 const root = document.getElementById("root");
 if (root)

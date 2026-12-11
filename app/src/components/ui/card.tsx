@@ -4,7 +4,8 @@ import { cn } from "@/lib/utils";
 
 /*
  * A card on the page: flat, with a hairline border in both themes (docs/app-guidelines.md, "The
- * look"). For a box that holds one thing, such as a Bot's tile. A list of rows is `PageRows` and a
+ * look"). Its top edge is `border-lit`: lit from above, brighter than the sides in dark and fainter in
+ * light, which reads as a raised surface where a uniform line reads as a drawn box. For a box that holds one thing, such as a Bot's tile. A list of rows is `PageRows` and a
  * form is `PageCard`.
  *
  * DIVERGES FROM UPSTREAM SHADCN: no padding, gap or shadow of its own. A call site keeps the size
@@ -15,7 +16,7 @@ function Card({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card"
       className={cn(
-        "rounded-lg border border-border bg-card text-card-foreground",
+        "rounded-lg border border-border border-t-border-lit bg-card text-card-foreground",
         className,
       )}
       {...props}

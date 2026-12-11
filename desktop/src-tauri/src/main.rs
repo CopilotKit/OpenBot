@@ -3720,10 +3720,75 @@ OpenBot was already stopped for the update, and the local Intelligence is meant 
 (`stop_for_update`). Tauri ignores `prevent_exit` for a restart, so a cleanup started by the exit it
 sends would be cut off halfway, possibly in the middle of stopping Intelligence. Marking Quit done
 for the restart's exit code makes the exit handler let it through untouched.
+
+On a Mac the installed bundle opens again only once this process has exited, through LaunchServices
+and as one instance (`open_in_place_once_exited`), so the Dock keeps the one OpenBot tile. Tauri's
+own restart runs `open -n` while this process still runs, which the Dock showed as a second OpenBot.
 */
 fn restart_into_update<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> ! {
     quit_done_for_restart(&app.state::<Shell>().quit);
+    #[cfg(target_os = "macos")]
+    if open_in_place_once_exited(&app.env(), &[]) {
+        exit_for_restart(app)
+    }
     app.restart()
+}
+
+/**
+Start what opens this OpenBot's installed bundle again, with `args`, once this process has exited:
+`relaunch::open_once_exited` with `/usr/bin/open`, never `-n`, as Sparkle and Squirrel.Mac relaunch
+an app they updated. The bundle is the one this process runs from, which an update replaces in
+place, so it is the copy kept in the Dock. False when OpenBot is not running from a bundle (a
+development build) or the helper could not start; the caller then restarts as Tauri does.
+*/
+#[cfg(target_os = "macos")]
+fn open_in_place_once_exited(env: &tauri::Env, args: &[std::ffi::OsString]) -> bool {
+    let bundle = match tauri::process::current_binary(env) {
+        Ok(exe) => app_location::bundle_of(&exe),
+        Err(error) => {
+            log::warn!("[restart] could not read where OpenBot runs from: {error}");
+            None
+        }
+    };
+    let Some(bundle) = bundle else {
+        return false;
+    };
+    match openbot_desktop_lib::relaunch::open_once_exited(
+        std::process::id(),
+        &bundle,
+        args,
+        Path::new("/usr/bin/open"),
+    ) {
+        Ok(_) => {
+            log::info!(
+                "[restart] {} opens again once this OpenBot has exited",
+                bundle.display()
+            );
+            true
+        }
+        Err(error) => {
+            log::warn!("[restart] could not start opening OpenBot again after exit: {error}");
+            false
+        }
+    }
+}
+
+/**
+Exit for a restart whose relaunch `open_in_place_once_exited` already started, the way Tauri's own
+restart exits but without starting OpenBot itself: off the main thread, through the exit the event
+loop runs (the restart's exit code, which `quit_done_for_restart` lets through, so the exit handlers
+run as before), and on it, at once after the cleanup Tauri does.
+*/
+#[cfg(target_os = "macos")]
+fn exit_for_restart<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> ! {
+    if objc2::MainThreadMarker::new().is_some() {
+        app.cleanup_before_exit();
+        std::process::exit(0);
+    }
+    app.exit(tauri::RESTART_EXIT_CODE);
+    loop {
+        std::thread::sleep(std::time::Duration::MAX);
+    }
 }
 
 fn quit_done_for_restart(quit: &QuitState) {
@@ -12752,8 +12817,17 @@ fn local_eval_update_step(
 #[tauri::command]
 async fn local_eval_terms(
     app: tauri::AppHandle,
+    window: tauri::Window,
     attempt: String,
 ) -> Result<local_eval::Terms, local_eval::Failure> {
+    // Asked from a window that is not on screen, it is the Account step's wait asking again, never
+    // a person: nothing is checked, and the window asks again once it shows. Closing the window
+    // only hides it, and on Windows its page is not told (see the Status window's reads).
+    if !window_shows(&window) {
+        return Ok(local_eval::Terms::EngineNotReady {
+            cause: "window_hidden",
+        });
+    }
     let root = selected_root_or_default(&app);
     let measuring = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -14394,10 +14468,12 @@ OpenBot again, for the launch that came while it quit. Called from `RunEvent::Ex
 single-instance plugin's own `Exit` handler has released its mutex (Windows) or removed its socket
 (macOS), so the new OpenBot is the one running rather than handing itself back to this one.
 
-Through Tauri's `process::restart`: a new process on Windows, `open -n` through LaunchServices on a
-Mac. With `OPENED_AFTER_QUIT` only, as a launch from the Start menu or the Dock has no arguments,
-so its window comes forward at first show. On Windows this OpenBot's right to the foreground is
-passed on first, as the update's restart does (`pass_the_foreground_on`).
+On a Mac, the installed bundle through LaunchServices once this process has exited
+(`open_in_place_once_exited`), so it opens on OpenBot's one Dock tile; elsewhere, or when that
+can't start, through Tauri's `process::restart`, a new process. With `OPENED_AFTER_QUIT` only, as a
+launch from the Start menu or the Dock has no arguments, so its window comes forward at first show.
+On Windows this OpenBot's right to the foreground is passed on first, as the update's restart does
+(`pass_the_foreground_on`).
 */
 fn open_again_after_quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> ! {
     log::info!("[quit] everything stopped; opening OpenBot again for the launch made meanwhile");
@@ -14412,6 +14488,10 @@ fn open_again_after_quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> ! {
         .into_iter()
         .chain([std::ffi::OsString::from(OPENED_AFTER_QUIT)])
         .collect();
+    #[cfg(target_os = "macos")]
+    if open_in_place_once_exited(&env, &env.args_os[1..]) {
+        std::process::exit(0);
+    }
     tauri::process::restart(&env)
 }
 
@@ -16497,6 +16577,77 @@ mod background_launch_tests {
             !main.drag_drop_enabled,
             "Tauri's drag-and-drop handler is on, so a file dropped on the composer never reaches it"
         );
+    }
+}
+
+/**
+After every update since the start, OpenBot came back as a second OpenBot in the Mac's Dock: the
+restart ran Tauri's `open -n` on the bundle while the old OpenBot still ran, and the Dock gave the
+new instance a tile of its own. Every way OpenBot starts itself again (the update's restart, Restart
+from the stuck window's alert, opening again for a launch made while it quit) now opens the
+installed bundle once this process has exited (`open_in_place_once_exited`), and Tauri's restart is
+left only for when that can't start, and for Windows. What the helper does, against the real
+LaunchServices, is tested in `relaunch`.
+*/
+#[cfg(test)]
+mod relaunch_in_place_tests {
+    fn body<'a>(main: &'a str, start: &str) -> &'a str {
+        let body = &main[main.find(start).unwrap_or_else(|| panic!("{start}"))..];
+        &body[..body.find("\n}\n").unwrap()]
+    }
+
+    #[test]
+    fn every_restart_on_a_mac_opens_the_installed_bundle_once_openbot_has_exited() {
+        let main = include_str!("main.rs");
+        let code = &main[..main
+            .find("#[cfg(test)]\nmod relaunch_in_place_tests")
+            .unwrap()];
+        for (restart, tauris) in [
+            ("\nfn restart_into_update<", "app.restart()"),
+            (
+                "\nfn open_again_after_quit<",
+                "tauri::process::restart(&env)",
+            ),
+        ] {
+            let body = body(code, restart);
+            let in_place = body
+                .find("if open_in_place_once_exited(")
+                .unwrap_or_else(|| panic!("{restart} opens the bundle once OpenBot has exited"));
+            let fallback = body.find(tauris).unwrap();
+            assert!(
+                in_place < fallback,
+                "{restart}: Tauri's restart only as the fallback"
+            );
+            assert!(
+                body[..in_place].ends_with("#[cfg(target_os = \"macos\")]\n    "),
+                "{restart}"
+            );
+        }
+        // No other way to start OpenBot again goes round it.
+        for tauris in [
+            "app.restart()",
+            ".request_restart()",
+            "tauri::process::restart(",
+        ] {
+            assert!(
+                code.matches(tauris).count() <= 1,
+                "{tauris} outside the two restarts"
+            );
+        }
+        let helper = body(code, "\nfn open_in_place_once_exited(");
+        assert!(helper.contains("relaunch::open_once_exited("));
+        assert!(helper.contains("Path::new(\"/usr/bin/open\")"));
+        assert!(!helper.contains("\"-n\""));
+    }
+
+    /// A development build is not in a bundle: it restarts as Tauri does, and starts no helper.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn outside_a_bundle_the_restart_is_left_to_tauri() {
+        assert!(!super::open_in_place_once_exited(
+            &tauri::Env::default(),
+            &[]
+        ));
     }
 }
 
