@@ -1,7 +1,8 @@
 /**
  * .github/required-checks.json against the ruleset that requires its checks (scripts/required-checks.ts).
  * The ruleset is GitHub's own answer for this repository (GET /repos/CopilotKit/OpenBot/rulesets/28439267,
- * recorded 11 Dec 2026 in required-checks.fixture.json), and the script runs against a `gh` that
+ * recorded 11 Dec 2026 in required-checks.fixture.json, with "guards on main's tip" added as the
+ * ruleset was before .github/workflows/guards.yml merged), and the script runs against a `gh` that
  * returns it, or a drifted or switched-off copy.
  */
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
@@ -76,7 +77,11 @@ const requiring = (contexts: string[]): Ruleset => ({
 });
 
 test("the ruleset, as GitHub reports it, requires what this repository's list names", () => {
-  expect(requiredByRuleset(RULESET)).toEqual(["release note", "verify"]);
+  expect(requiredByRuleset(RULESET)).toEqual([
+    "guards on main's tip",
+    "release note",
+    "verify",
+  ]);
   expect(differences(OWN, requiredByRuleset(RULESET))).toEqual({
     notListed: [],
     notRequired: [],
@@ -98,7 +103,7 @@ test("a check the ruleset requires that the list does not name fails, and names 
 test("a check the list names that the ruleset no longer requires fails, and names it", () => {
   const result = check(requiring(["verify"]), OWN);
   expect(result.exit).toBe(1);
-  expect(result.out).toContain("Listed but not required: release note.");
+  expect(result.out).toMatch(/Listed but not required: [^\n]*release note/);
 });
 
 test("a ruleset that is not enforced fails, since main then requires nothing", () => {

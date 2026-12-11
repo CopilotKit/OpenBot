@@ -7,6 +7,12 @@
       "job": "verify"
     },
     {
+      "context": "guards on main's tip",
+      "workflow": "guards.yml",
+      "job": "guards",
+      "stops": false
+    },
+    {
       "context": "release note",
       "workflow": "release-note.yml",
       "job": "release-note",
