@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import {
+  IconArrowLeft,
   IconCheck,
   IconDeviceMobileMessage,
   IconExternalLink,
@@ -30,12 +31,14 @@ import {
   driveComputer,
 } from "@/lib/computers/panel-view";
 import { takeComputerFor } from "@/lib/computers/use-control";
+import { useOffersSignInBackToForm } from "@/lib/deployment/queries";
 import {
   fillFromOnePasswordMutationOptions,
   onePasswordAvailableQueryOptions,
 } from "@/lib/desktop/onepassword";
 import { failureSaid } from "@/lib/load-failure";
 import {
+  backToSignInFormMutationOptions,
   cancelSignInMutationOptions,
   checkSignInMutationOptions,
   confirmSavedLoginMutationOptions,
@@ -148,6 +151,8 @@ export function SignInForm({
   );
   const takeOver = useMutation(takeOverSignInMutationOptions(queryClient));
   const finish = useMutation(finishSignInMutationOptions(queryClient));
+  const backToForm = useMutation(backToSignInFormMutationOptions(queryClient));
+  const offersBackToForm = useOffersSignInBackToForm();
   const cancel = useMutation(cancelSignInMutationOptions(queryClient));
   // "I've approved it", "I've done it" and the pasted link: the person's own press.
   const check = useMutation(checkSignInMutationOptions(queryClient));
@@ -209,6 +214,7 @@ export function SignInForm({
     confirmSaved,
     takeOver,
     finish,
+    backToForm,
     cancel,
     check,
     fillFromOnePassword,
@@ -508,6 +514,29 @@ export function SignInForm({
       >
         {data.outcome ? (
           <p className="mt-2 text-muted-foreground text-sm">{data.outcome}</p>
+        ) : null}
+        {/*
+         * THE WAY BACK. Taking over used to be a one-way door: a person who chose it, by mistake or
+         * to look, could only sign in by hand or cancel the Bot's sign-in. Every agent that hands its
+         * browser over lets the person give it back and carry on another way, so this returns the
+         * request to the private form, at the step it was taken from, and takes the Bot's browser
+         * back from them. A quiet link under the words, so the three answers keep their one row.
+         * Only where the server offers it.
+         */}
+        {offersBackToForm ? (
+          <Button
+            className="mt-2 h-auto px-0"
+            size="sm"
+            variant="link"
+            disabled={busy}
+            onClick={() => {
+              pressing(backToForm);
+              backToForm.mutate(requestId);
+            }}
+          >
+            <IconArrowLeft />
+            {backToForm.isPending ? "Going back…" : "Back to private sign-in"}
+          </Button>
         ) : null}
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <Button
