@@ -284,8 +284,11 @@ async function actionsDecision(options: {
         `#!/bin/bash
 echo "\${OPENBOT_TEST_GIT_COMMAND:-unknown}" >> ${JSON.stringify(contacts)}
 if [ ${options.remote.stalls ? 1 : 0} = 1 ]; then
+  # Never answers, and ends when the client closes its end of the pipe (the deadline killed the
+  # fetch), so no stalled remote outlives the test. Git may start this through \`sh -c\`, so the
+  # client's exit, not the parent's, is what ends it.
   exec 2>/dev/null
-  while kill -0 "$PPID" 2>/dev/null && [ "$SECONDS" -lt ${(CLI_OUTER_BOUND_MS * 2) / 1000} ]; do sleep 0.1; done
+  while read -r -t ${(CLI_OUTER_BOUND_MS * 2) / 1000} _; do :; done
   exit 1
 fi
 exec ${JSON.stringify(realGit)} upload-pack "$@"
