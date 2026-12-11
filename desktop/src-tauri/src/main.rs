@@ -8515,6 +8515,26 @@ fn outside_links_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
+/**
+The opener plugin, for the commands the shell and the pages call (`plugin:opener|open_url` for a
+`mailto:` link, a sign-in, Settings' Open in browser), but without the script it would put in every
+page.
+
+That script sent a click on any link with Control or Shift held, or on any new-tab link, straight to
+the system browser, OpenBot's own pages included, and past the window's guard. On a Mac, Control-click
+is the secondary click, which opens the shortcut menu and nothing else, and WKWebView sends a click
+with it: a conversation's row, Control-clicked for its Delete, opened the person's browser at the
+relay's address ("This relay is for the OpenBot window.", Craig, OpenBot Desktop 1.2.16). The script
+can't be told the platform's keys or the window's own origin (tauri-plugin-opener 2.5.5 and 2.7.3
+alike), so `outside-links.js` reads link clicks instead: by the platform's keys, keeping OpenBot's own
+pages in the window, and handing a site outside OpenBot to the window's guard.
+*/
+fn opener_without_link_script<R: tauri::Runtime>() -> impl tauri::plugin::Plugin<R> {
+    tauri_plugin_opener::Builder::new()
+        .open_js_links_on_click(false)
+        .build()
+}
+
 /// Hand `destination` to the person's default browser, and say in the log that it did, or that the
 /// browser did not open it (`outside_links::described` names it).
 fn open_in_browser<R: tauri::Runtime>(app: &tauri::AppHandle<R>, destination: &tauri::Url) {
@@ -9497,11 +9517,11 @@ const APP_PAGE_NOTIFICATIONS: [&str; 3] = [
 ];
 
 /**
-A link the page opens outside the window: a `mailto:` or `tel:` link, a link meant for a new tab
-that the outside-links shim leaves alone (another address on this computer), and a link pressed
-with Control or Shift. The opener plugin's own script, which Tauri puts in every page, takes those
-clicks and asks `plugin:opener|open_url`; without this grant the page was refused ("Command
-plugin:opener|open_url not allowed by ACL") and the link did nothing.
+A link the page opens outside the window: a `mailto:` or `tel:` link, and a link meant for a new tab
+to another address on this computer, which the window's guard would keep in the window. The
+outside-links shim asks `plugin:opener|open_url` for those (`opener_without_link_script`), as the
+opener plugin's own script did in releases that still put it in every page; without this grant the
+page was refused ("Command plugin:opener|open_url not allowed by ACL") and the link did nothing.
 
 URLs only, and only `http:`, `https:`, `mailto:` and `tel:` (the plugin's `allow-default-urls`
 scope): never a path, a file, or another app's scheme.
@@ -9719,9 +9739,10 @@ mod app_page_tests {
     /**
     PostHog, Dec 3 2026: OpenBot's page in the Desktop window threw "Command plugin:opener|open_url
     not allowed by ACL", and before that, from Desktop releases that still carried the shell plugin,
-    "Command plugin:shell|open not allowed by ACL". Tauri puts the opener plugin's link script in
-    every page; it takes a click on a `mailto:` link, a new-tab link the outside-links shim leaves
-    alone, or a link pressed with Control or Shift, and asks `plugin:opener|open_url`. OpenBot's own
+    "Command plugin:shell|open not allowed by ACL". Tauri put the opener plugin's link script in
+    every page then; it took a click on a `mailto:` link, a new-tab link the outside-links shim left
+    alone, or a link pressed with Control or Shift, and asked `plugin:opener|open_url`. The shim asks
+    it now, for a `mailto:` link and another address on this computer. OpenBot's own
     page (on this computer, or the relay's for OpenBot Cloud) was granted no opener permission, so the
     click was swallowed and the link opened nothing.
 
@@ -15973,7 +15994,9 @@ fn main() {
         // page, sent each press of a link to a new tab to its `open`, which no page is granted. On
         // OpenBot's page that was an unhandled rejection ("Command plugin:shell|open not allowed by
         // ACL") on every link to another site, which `outside-links.js` already opens.
-        .plugin(tauri_plugin_opener::init())
+        //
+        // The opener plugin without its own page script (`opener_without_link_script`).
+        .plugin(opener_without_link_script())
         .plugin(tauri_plugin_dialog::init())
         // A reopened window comes back with the size and place it had, not where Windows puts a
         // new one. `fit_main_window_to_screen` then brings it onto a screen that is still there.

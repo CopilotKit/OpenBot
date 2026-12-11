@@ -954,6 +954,7 @@ jobs:
             app/tests/conversation-reply-toolbar-layout.test.tsx
             app/tests/conversation-resume.test.tsx
             app/tests/conversation-return-running.test.tsx
+            app/tests/conversation-row-secondary-click-browser.test.ts
             app/tests/conversation-switch.test.tsx
             app/tests/delete-account-layout.test.tsx
             app/tests/desktop-versions.test.tsx
