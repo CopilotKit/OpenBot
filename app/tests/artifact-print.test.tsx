@@ -331,9 +331,9 @@ describe("the build", () => {
     // No request for an icon either: the worker refuses everything but the page's own files.
     expect(html).toContain('rel="icon" href="data:,"');
     const config = viteConfig as {
-      build?: { rollupOptions?: { input?: unknown } };
+      build?: { rolldownOptions?: { input?: unknown } };
     };
-    expect(config.build?.rollupOptions?.input).toBe(buildPages);
+    expect(config.build?.rolldownOptions?.input).toBe(buildPages);
     expect(join(buildPages.main)).toMatch(/app\/index\.html$/);
   });
 });
