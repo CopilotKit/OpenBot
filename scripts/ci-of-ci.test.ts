@@ -4,7 +4,7 @@
  * (`grep -rl '\.github' tests scripts`) missed a test that pins a workflow's runners, and main went
  * red on a CI-only change; here it would miss app/ and desktop/.
  */
-import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
