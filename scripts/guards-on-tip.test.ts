@@ -86,6 +86,14 @@ describe("the guards are found, not listed", () => {
         none,
       ),
     ).toBe(true);
+    // Nor is showing one: a guard whose examples spawn docker inside a quoted string.
+    expect(
+      isGuard(
+        "scripts/spawns.test.ts",
+        `git(["ls-files"]); check('Bun.spawnSync(["docker", "run", image]);');`,
+        none,
+      ),
+    ).toBe(true);
     expect(
       isGuard(
         "scripts/compose.test.ts",

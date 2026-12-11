@@ -48,8 +48,24 @@ const LIVE = /\.live\.test\.|-live\.test\./;
  * what a test runs (a spawn whose command is helm, docker or podman, or a database's URL), never by
  * the words: a guard that checks how CI calls `docker pull` names it without running it.
  */
-export const NEEDS_SETUP =
-  /\[\s*["'`](helm|docker|podman)["'`]\s*,|\$`(helm|docker|podman)\s|DATABASE_URL/;
+const SPAWNS_TOOL = /\[\s*"(helm|docker|podman)"\s*,|\bDATABASE_URL\b/;
+const SHELLS_TOOL = /\$`(helm|docker|podman)\s/;
+
+/** A source with its comments and single-quoted strings blanked: what it runs, not what it shows. */
+function code(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1")
+    .replace(/'(?:\\.|[^'\\\n])*'/g, "''");
+}
+
+/**
+ * Whether a test runs helm, docker or podman, or reads a database: judged on its code, so a guard
+ * whose examples spawn docker inside a quoted string (tests/ci-downloads.test.ts) is still a guard.
+ */
+export function needsSetup(source: string): boolean {
+  return SPAWNS_TOOL.test(code(source)) || SHELLS_TOOL.test(source);
+}
 
 /** The local modules a source imports from beside it ("./x", "../scripts/x"), as repository paths. */
 export function localImports(file: string, source: string): string[] {
@@ -72,8 +88,7 @@ export function isGuard(
   source: string,
   read: (path: string) => string | undefined,
 ): boolean {
-  if (!TEST.test(file) || LIVE.test(file) || NEEDS_SETUP.test(source))
-    return false;
+  if (!TEST.test(file) || LIVE.test(file) || needsSetup(source)) return false;
   if (SCAN.test(source)) return true;
   return localImports(file, source).some((path) => {
     const imported = read(path);
@@ -105,7 +120,7 @@ export function guards(root: string): {
   const found = new Set<string>();
   for (const file of ciOfCi(root)) {
     const source = read(file);
-    if (source !== undefined && !LIVE.test(file) && !NEEDS_SETUP.test(source))
+    if (source !== undefined && !LIVE.test(file) && !needsSetup(source))
       found.add(file);
   }
   for (const dir of guardDirs(root))
