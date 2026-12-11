@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 // This repository's runs take Depot's runners, which have no concurrency cap: GitHub's 60 standard
 // runners are shared across the organization and its 16-core pool was saturated, so jobs waited

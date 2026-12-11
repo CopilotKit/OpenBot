@@ -5,7 +5,14 @@ import type {
 import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useRouter } from "@tanstack/react-router";
 import { useReducedMotion } from "motion/react";
-import { type CSSProperties, useCallback, useEffect, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { useVisibleChatHeight } from "@/components/gallery/fold";
 import {
   IconAlertTriangle,
   IconDownload,
@@ -55,16 +62,34 @@ const ASPECT_SIZE: Record<ImageAspect, readonly [number, number]> = {
  */
 const TALLEST_REM = 28;
 const NARROWEST_REM = 18;
+const REM_PX = 16;
 
-function cardWidth(ratio: number): CSSProperties {
+/**
+ * AND NEVER TALLER THAN THE CHAT SHOWS. 28rem is taller than what the Chief of Staff's Chat tab shows
+ * under its header in a laptop's window, so the picture is also held to `PICTURE_SHARE` of the
+ * conversation's visible height (`useVisibleChatHeight`), the card and its caption with it inside
+ * the chat (cards-fit-the-chat.test.tsx). A picture held shorter than its card is wide stands centred
+ * in its frame, as a bookmark does.
+ */
+const PICTURE_SHARE = 0.6;
+
+/** How tall a picture may stand, in pixels, in a conversation that shows `visible` of them. */
+function tallestPx(visible: number | null): number {
+  const tallest = TALLEST_REM * REM_PX;
+  return visible === null
+    ? tallest
+    : Math.min(tallest, Math.round(visible * PICTURE_SHARE));
+}
+
+function cardWidth(ratio: number, tallest: number): CSSProperties {
   return {
-    maxWidth: `min(24rem, ${Math.max(NARROWEST_REM, TALLEST_REM * ratio).toFixed(3)}rem)`,
+    maxWidth: `min(24rem, max(${NARROWEST_REM}rem, ${(tallest * ratio).toFixed(1)}px))`,
   };
 }
 
 /** The frame's shape: the picture's own, or the narrowest card's at its tallest. */
-function frameRatio(ratio: number): number {
-  return Math.max(ratio, NARROWEST_REM / TALLEST_REM);
+function frameRatio(ratio: number, tallest: number): number {
+  return Math.max(ratio, (NARROWEST_REM * REM_PX) / tallest);
 }
 
 /** What the card says above the reason when no picture was made. */
@@ -352,6 +377,8 @@ function Picture({
 }) {
   // Painted in only when it starts out being made; a card drawn finished (a reload) is just there.
   const [paint] = useState(() => made === null);
+  const figure = useRef<HTMLElement>(null);
+  const tallest = tallestPx(useVisibleChatHeight(figure));
   const frame = usePaintPhase(0, paint);
   const picture = usePaintPhase(1, paint);
   const tile = usePaintPhase(2, paint);
@@ -378,9 +405,9 @@ function Picture({
       : ASPECT_SIZE.square);
   const ratio = wide / high;
   const aspectRatio =
-    frameRatio(ratio) === ratio
+    frameRatio(ratio, tallest) === ratio
       ? `${wide} / ${high}`
-      : `${NARROWEST_REM} / ${TALLEST_REM}`;
+      : `${NARROWEST_REM * REM_PX} / ${tallest}`;
   const [loaded, setLoaded] = useState(false);
   const [failedToLoad, setFailedToLoad] = useState(false);
   const landed = useCallback((element: HTMLImageElement) => {
@@ -422,7 +449,8 @@ function Picture({
           : "border-border bg-muted/40",
       )}
       data-generated-image={making ? "making" : "made"}
-      style={cardWidth(ratio)}
+      ref={figure}
+      style={cardWidth(ratio, tallest)}
     >
       <div
         className={cn(

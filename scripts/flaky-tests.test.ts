@@ -415,6 +415,7 @@ describe("the token stays out of the test steps", () => {
       "api",
       "app-browser",
       "app-browser-desktop",
+      "app-browser-soak",
       "app-browser-webkit",
       "changed-tests",
       "python-harness",

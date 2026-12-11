@@ -14,10 +14,13 @@
  * Each workflow's `runs-on`, `if` and `strategy` are evaluated here with GitHub's own expression
  * evaluator (@actions/expressions) against the contexts each kind of run gets.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const REPOSITORY = "CopilotKit/OpenBot";
 const directory = join(import.meta.dir, "..", ".github/workflows");

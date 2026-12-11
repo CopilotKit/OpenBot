@@ -8,7 +8,7 @@
  * module; green after. The server's own guides and Bot tools are held to the same rule in the backend's
  * tests, with the same `wrongDefaultClaims`.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -19,6 +19,9 @@ import {
   scheduleChoiceLabel,
 } from "../chief-of-staff-schedule";
 import { wrongDefaultClaims } from "../chief-of-staff-schedule-claims";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..", "..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
