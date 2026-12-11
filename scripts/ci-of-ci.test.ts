@@ -383,6 +383,20 @@ describe("`run` checks the format, lint and types of what changed", () => {
     expect(snapshot()).toBe(before);
     expect(before).toBe("");
   });
+
+  // A run stopped part way left its type-check config at the root, and the next run failed on it as a
+  // changed, unformatted file (11 December 2026).
+  test("a type-check config left behind by a stopped run is not part of the change", () => {
+    const root = change(
+      { "package.json": JSON.stringify({ name: "repo" }) },
+      { "scripts/clean.ts": "export const a = 1;\n" },
+    );
+    writeFileSync(
+      join(root, "tsconfig.ci-of-ci.json"),
+      '{"extends":"x","files":["/a.ts"],"include":[]}',
+    );
+    expect(failed(checks(root, "base"))).toEqual([]);
+  });
 });
 
 /**
