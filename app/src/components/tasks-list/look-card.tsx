@@ -2,6 +2,7 @@ import { eventWords } from "@openbot/shared/event-name";
 import { sayTimeOfDay } from "@openbot/shared/scheduled-time";
 import { useQuery } from "@tanstack/react-query";
 import type { ComponentType, SVGProps } from "react";
+import { CHAT_CARD, ChatFold } from "@/components/gallery/fold";
 import {
   IconBolt,
   IconClock,
@@ -113,31 +114,34 @@ export function LookCard({ args }: { args: LookCardArgs }) {
         subtitle={at ? `${words} · ${at}` : words}
         title={raised === 1 ? "Found 1 thing" : `Found ${raised} things`}
       />
-      {grouped.needsYou.length ? (
-        <Part count={grouped.needsYou.length} title="Needs you">
-          {grouped.needsYou.map((entry) => (
-            <NeedsYouEntry entry={entry} key={entry.entryId} />
-          ))}
-        </Part>
-      ) : (
-        <p className="px-4 pb-3.5 text-muted-foreground text-sm">
-          Nothing from this look needs you now.
-        </p>
-      )}
-      {grouped.beingHandled.length ? (
-        <Part count={grouped.beingHandled.length} title="Being handled">
-          {grouped.beingHandled.map((entry) => (
-            <HandledEntry entry={entry} key={entry.entryId} />
-          ))}
-        </Part>
-      ) : null}
-      {grouped.done.length ? (
-        <Part count={grouped.done.length} title="Done">
-          {grouped.done.map((entry) => (
-            <DoneEntry entry={entry} key={entry.entryId} />
-          ))}
-        </Part>
-      ) : null}
+      {/* What it raised, folded to fit the chat as the morning brief's card is (`ChatFold`). */}
+      <ChatFold controlsClassName="px-4 pb-2">
+        {grouped.needsYou.length ? (
+          <Part count={grouped.needsYou.length} title="Needs you">
+            {grouped.needsYou.map((entry) => (
+              <NeedsYouEntry entry={entry} key={entry.entryId} />
+            ))}
+          </Part>
+        ) : (
+          <p className="px-4 pb-3.5 text-muted-foreground text-sm">
+            Nothing from this look needs you now.
+          </p>
+        )}
+        {grouped.beingHandled.length ? (
+          <Part count={grouped.beingHandled.length} title="Being handled">
+            {grouped.beingHandled.map((entry) => (
+              <HandledEntry entry={entry} key={entry.entryId} />
+            ))}
+          </Part>
+        ) : null}
+        {grouped.done.length ? (
+          <Part count={grouped.done.length} title="Done">
+            {grouped.done.map((entry) => (
+              <DoneEntry entry={entry} key={entry.entryId} />
+            ))}
+          </Part>
+        ) : null}
+      </ChatFold>
       <div className="flex items-center justify-between gap-2 border-border border-t px-4 py-2.5">
         <p className="text-muted-foreground text-xs">
           {args.more > 0 ? `${args.more} more on your Tasks list` : null}
@@ -159,6 +163,7 @@ function Frame({
 }) {
   return (
     <Card
+      {...CHAT_CARD}
       className="my-2 w-full max-w-2xl overflow-hidden"
       data-look={lookId}
       data-slot="look-card"
