@@ -884,7 +884,12 @@ It has three parts:
   signing run that would make it Latest leaves it not Latest
   ([`scripts/release-make-latest.sh`](../scripts/release-make-latest.sh)). So `releases/latest`,
   `downloads.copilotkit.ai/latest/` and both update feeds keep serving the release before it. Its
-  images are still tagged `latest`. Set the variable before the release PR merges.
+  images are still tagged `latest`. Set the variable before the release PR merges: a signing run
+  sees it as it was when the run was dispatched, so a tag added later is not seen. To hold a release
+  whose signing has already started, push the branch `release-hold-latest/<tag>`
+  (`gh api repos/CopilotKit/OpenBot/git/refs -f ref=refs/heads/release-hold-latest/v1.1.0 -f sha=<any commit>`):
+  the run that would make it Latest reads it at that moment and holds the release the same way.
+  Delete the branch when the hold ends.
 - **Rollout files.** Instead of making it Latest, that signing run starts Downloads sync with
   `rollout` set. The sync copies the release's images and `releases/<tag>/` files as for any tag,
   and puts under `rollout/<tag>/` what `latest/` would hold if it were Latest: each signed installer
