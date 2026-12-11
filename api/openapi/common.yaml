@@ -454,6 +454,8 @@ paths:
   /api/v2/organizations/{organizationId}/reviewer-guidance/check: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reviewer-guidance~1check' }
   /api/v2/organizations/{organizationId}/reviewer-guidance/replay: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reviewer-guidance~1replay' }
   /api/v2/organizations/{organizationId}/boundaries: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries' }
+  /api/v2/organizations/{organizationId}/boundaries/rules: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1rules' }
+  /api/v2/organizations/{organizationId}/boundaries/rules/{boundaryRuleId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1rules~1{boundaryRuleId}' }
   /api/v2/organizations/{organizationId}/boundaries/translate: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1translate' }
   /api/v2/organizations/{organizationId}/boundaries/replay: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1replay' }
   /api/v2/organizations/{organizationId}/what-if/vocabulary: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1vocabulary' }
