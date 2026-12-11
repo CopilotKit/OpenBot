@@ -4,12 +4,12 @@ import type { Slide, SlideLayout, ThemeOverride } from "./kinds";
  * The look a typed artifact gets when nobody set a theme: "Ink and blue".
  *
  * WHY. A deck, dashboard or document with no theme was drawn in the app's own tokens, and the app's
- * `primary` is ink, so it came out black and white (a P1 from dogfooding, Dec 2026). Every leading
+ * `primary` is ink, so it came out black and white (a Bot's business deck, Dec 2026). Every leading
  * assistant draws a designed deck by default and lets the person change it after: Gemini Canvas
  * builds slides "complete with a theme" (Google Workspace Updates, 2025-10-28), Claude for
  * PowerPoint uses "professional defaults" on a blank deck (claude.com/docs/office-agents), Gamma
- * picks a theme for the content (help.gamma.app). Three options were shown in #openbot-dogfooding
- * and this one was picked.
+ * picks a theme for the content (help.gamma.app). Three options were compared on the same deck and
+ * this one was picked.
  *
  * WHAT IT IS. Ink title slides, sections and every brand mark (the title's rule, buttons, links) on
  * the brand blue, quotes on a quiet fill, and charts in the scheme's own series (blue, then amber). Every colour is one of the design system's own tokens, named here and resolved

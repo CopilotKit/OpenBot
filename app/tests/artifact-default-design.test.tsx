@@ -26,7 +26,7 @@ afterAll(async () => {
 });
 
 /*
- * A deck the Business Intelligence Bot made with no theme came back black and white (dogfooding P1,
+ * A deck the Business Intelligence Bot made with no theme came back black and white (OpenBot
  * Desktop 1.2.14): with nothing set, an artifact was drawn in the app's own tokens, whose `primary`
  * is ink. Now a deck, dashboard or document nobody themed is drawn in the default design, "Ink and
  * blue": the brand blue (`chart-1`) as its `primary`, an ink title slide, sections on the blue. A
