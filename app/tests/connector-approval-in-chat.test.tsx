@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
@@ -134,7 +135,7 @@ test("an app's call OpenBot asks about draws its card in the conversation", asyn
   for (const name of [
     "Allow once",
     "Allow for this conversation",
-    "Always allow here",
+    APPROVAL_CHOICES.allow_always.label,
     "Deny",
   ])
     expect(card.getByRole("radio", { name })).toBeTruthy();
@@ -175,7 +176,9 @@ test("a send the admin set to ask every time offers Allow once and Deny only", a
   expect(
     card.queryByRole("radio", { name: "Allow for this conversation" }),
   ).toBeNull();
-  expect(card.queryByRole("radio", { name: "Always allow here" })).toBeNull();
+  expect(
+    card.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
+  ).toBeNull();
 });
 
 test("with nothing waiting, the call is its app's line, as any step on an app is", async () => {

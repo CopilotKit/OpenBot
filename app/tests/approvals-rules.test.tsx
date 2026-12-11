@@ -587,7 +587,7 @@ test.each(["team", "personal"] as const)(
 );
 
 /*
- * FOUND IN THE 1.0 RC1 MAC PASS: a rule saved from an approval card's "Always allow here" was
+ * FOUND IN THE 1.0 RC1 MAC PASS: a rule saved from an approval card's "Always allow for this Bot" was
  * titled by its tool id ("computer_click", "composio-gmail/GMAIL_SEND_EMAIL" over "on
  * composio-gmail"). It is titled in the words the card used for the same action.
  */

@@ -88,6 +88,7 @@ jobs:
       python_harness: ${{ steps.decide.outputs.python_harness }}
       build: ${{ steps.decide.outputs.build }}
       components: ${{ steps.decide.outputs.components }}
+      release_policy: ${{ steps.decide.outputs.release_policy }}
       suite: ${{ steps.decide.outputs.suite }}
       partial: ${{ steps.decide.outputs.partial }}
       tests: ${{ steps.decide.outputs.tests }}
@@ -195,7 +196,6 @@ jobs:
       # everything the app of the published launcherApi gives it. See scripts/check-launcher-inputs.ts.
       - name: Every recorded Desktop launch still starts this release's server
         run: bun scripts/check-launcher-inputs.ts
-      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
@@ -231,7 +231,7 @@ jobs:
   api:
     name: API spec
     needs: changes
-    if: needs.changes.outputs.api == 'true'
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.release_policy == 'true'
     # 4 Depot cores: about 1.7 minutes on 4 or 16, so 16 cores buy nothing (scripts/ci-runners.test.ts).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 10 # usually about a minute
@@ -299,7 +299,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "$BASE_REF"
           if ! git cat-file -e FETCH_HEAD:api/openapi.yaml 2>/dev/null; then
             echo "::notice::$BASE_REF has no api/openapi.yaml yet, so this pull request cannot break it."
             exit 0
@@ -351,7 +351,7 @@ jobs:
           # holds is never in the way.
           refspecs=()
           for release in "${releases[@]}"; do refspecs+=("+refs/tags/$release:refs/held-releases/$release"); done
-          git fetch --no-tags --depth=1 origin "${refspecs[@]}"
+          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "${refspecs[@]}"
           for release in "${releases[@]}"; do
             if ! git cat-file -e "refs/held-releases/$release:api/openapi.yaml" 2>/dev/null; then
               echo "$release has no api/openapi.yaml, so no client of it uses this API."
@@ -388,13 +388,74 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "$BASE_REF"
           if ! git cat-file -e FETCH_HEAD:api/asyncapi.yaml 2>/dev/null; then
             echo "::notice::$BASE_REF has no api/asyncapi.yaml yet, so this pull request cannot break it."
             exit 0
           fi
           git show FETCH_HEAD:api/asyncapi.yaml > "$RUNNER_TEMP/base-asyncapi.yaml"
           bun run api:live:diff "$RUNNER_TEMP/base-asyncapi.yaml" api/asyncapi.yaml
+      # release-policy.json, held to the databases the releases it upgrades from really left, on the
+      # pull request that writes it rather than only at publish: 1.2.16's publish refused a starting
+      # database (0242) its policy PR (#3463) had named and nothing had checked. The plan runs these
+      # steps (`release_policy`, scripts/ci-changes.ts) when the policy, the script that checks it or
+      # the backend tag changes, on a release PR, and on every push to main. When the backend tag is
+      # this release's own and its OpenBot images have published their release files, the database
+      # it migrates to and its downtime are checked too; until then publishing checks those
+      # (scripts/release-manifest.ts --before-publish). Steps of this job rather than a job of their
+      # own, since a pull request's job count is at its budget (.github/ci-budgets.json), and not of
+      # `format, lint, types`, whose steps scripts/integrate-upstream.ts runs as they are, unconditioned.
+      #
+      # Each starting release's tag, without file contents: its tree says whether it carries
+      # migrations, and the release manifest it attached says which database it left.
+      - name: Fetch the release tags
+        if: needs.changes.outputs.release_policy == 'true'
+        run: bash scripts/retry.sh git fetch --no-tags --depth=1 --filter=blob:none origin '+refs/tags/v*:refs/tags/v*'
+      # As publishing does: every download the cosign installer makes is retried on any error.
+      - name: Retry the cosign installer's downloads on any error
+        if: needs.changes.outputs.release_policy == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
+      - if: needs.changes.outputs.release_policy == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
+        with:
+          cosign-release: v2.6.5
+      # Only once backend-images.env pins the release the policy describes (the release PR) are its
+      # images' release files this release's. Not there yet is said, and publishing checks them.
+      - name: Fetch this release's published release files, once its images are out
+        if: needs.changes.outputs.release_policy == 'true'
+        run: |
+          set -euo pipefail
+          tag="$(sed -n 's/^OPENBOT_BACKEND_TAG=//p' backend-images.env | tail -1)"
+          version="$(jq -r .version release-policy.json)"
+          if [ "$tag" != "$version" ]; then
+            echo "backend-images.env runs '$tag', not $version: its database is checked when $version is published."
+          elif ! scripts/release-files.sh "$tag" "$RUNNER_TEMP/release-files"; then
+            rm -rf "$RUNNER_TEMP/release-files"
+            echo "::warning title=Release policy::The OpenBot images of $version have published no release files yet, so its database and downtime are checked when it is published."
+          fi
+      - name: Fetch the release manifests of the releases this one upgrades from
+        if: needs.changes.outputs.release_policy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-manifests"
+          while IFS= read -r version; do
+            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
+              --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
+              || echo "$version attached no release manifest."
+          done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
+      - name: The release policy matches the databases its releases left
+        if: needs.changes.outputs.release_policy == 'true'
+        env:
+          OPENBOT_RELEASE_FILES: ${{ runner.temp }}/release-files
+          OPENBOT_RELEASE_MANIFESTS: ${{ runner.temp }}/release-manifests
+        run: VERSION="$(jq -r .version release-policy.json)" bun scripts/release-manifest.ts --validate-policy --before-publish
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -598,8 +659,9 @@ jobs:
             extension/tests/own-browser.browser.test.ts
             extension/tests/recording-mark.browser.test.ts
           )
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
@@ -828,6 +890,7 @@ jobs:
             app/tests/artifact-events-socket.test.ts
             app/tests/artifact-kinds-browser.test.tsx
             app/tests/artifact-page-fullscreen-browser.test.ts
+            app/tests/artifact-page-present-browser.test.ts
             app/tests/artifact-page-stays-in-frame-browser.test.ts
             app/tests/artifact-page-storage-browser.test.ts
             app/tests/artifact-panel-resize-browser.test.tsx
@@ -1043,8 +1106,9 @@ jobs:
             app/tests/workspace-snapshots-layout.test.tsx
             app/tests/writes-answer-at-once-browser.test.tsx
           )
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
@@ -1066,8 +1130,9 @@ jobs:
       # Only that test: the rest of the file runs in Chromium in the job above. Once, on the first shard.
       - if: matrix.engine == 'WebKit' && matrix.shard == 1
         run: |
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
@@ -1120,8 +1185,9 @@ jobs:
             src/setupLayout.browser.test.ts
             src/setupLayout.moveToCloud.browser.test.ts
           )
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
@@ -1130,8 +1196,9 @@ jobs:
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
       - run: |
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINE=webkit \
@@ -1692,7 +1759,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/actions/stop-on-failure
+          sparse-checkout: |
+            .github/actions/stop-on-failure
+            scripts/gh.sh
           sparse-checkout-cone-mode: false
       - name: Switched on
         id: on
@@ -1724,7 +1793,7 @@ jobs:
           REQUEST: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          run_id="$(gh api -X POST "repos/$SERVER_REPOSITORY/actions/workflows/openbot-candidate.yml/dispatches" \
+          run_id="$(bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/workflows/openbot-candidate.yml/dispatches" \
             -f ref=main -f "inputs[candidate]=$CANDIDATE" -f "inputs[base]=$BASE" \
             -f "inputs[openbot_prs]=$PULL_REQUEST" -f "inputs[request]=$REQUEST" \
             -F return_run_details=true --jq .workflow_run_id)"
@@ -1736,6 +1805,7 @@ jobs:
           echo "The server's check for $CANDIDATE is run $run_id."
           while :; do
             sleep 20
+            # retried: this loop reads the run again 20 s later
             state="$(gh api "repos/$SERVER_REPOSITORY/actions/runs/$run_id" --jq '"\(.status) \(.conclusion // "")"')" \
               || { echo "Could not read the run; trying again."; continue; }
             [ "${state%% *}" = completed ] && break
@@ -1761,7 +1831,7 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
           RUN: ${{ steps.check.outputs.run }}
-        run: gh api -X POST "repos/$SERVER_REPOSITORY/actions/runs/$RUN/cancel" > /dev/null || true
+        run: bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/runs/$RUN/cancel" > /dev/null || true
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -1874,9 +1944,33 @@ jobs:
           echo "$RESULTS"
           # What failed, named before every red exit (NAME_FAILURES above says how), on the job and
           # at the top of the run's summary.
+          # gh, tried again as scripts/gh.sh tries it (this step runs before the job's checkout, so the script is not
+          # here; scripts/ci-downloads.test.ts holds this copy to its words): a 5xx, a rate limit or a
+          # dropped connection is tried again, GH_ATTEMPTS times in all (4), GH_FIRST_DELAY seconds later (5),
+          # doubling, a rate limit at least GH_RATE_LIMIT_DELAY (60); anything else fails at once, as gh's own.
+          retry() {
+            local out err status attempt wait attempts="${GH_ATTEMPTS:-4}" delay="${GH_FIRST_DELAY:-5}" limited="${GH_RATE_LIMIT_DELAY:-60}"
+            out=$(mktemp)
+            err=$(mktemp)
+            for ((attempt = 1; attempt <= attempts; attempt++)); do
+              "$@" >"$out" 2>"$err" && status=0 || status=$?
+              if [ "$status" = 0 ] || [ "$attempt" -ge "$attempts" ] || ! grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error' "$err"; then
+                break
+              fi
+              wait="$delay"
+              if grep -qi 'rate limit' "$err" && [ "$wait" -lt "$limited" ]; then wait="$limited"; fi
+              echo "$1 $2 failed for a moment (try $attempt of $attempts): $(head -c 300 "$err" | tr '\n' ' '). Trying again in ${wait}s." >&2
+              sleep "$wait"
+              delay=$((delay * 2))
+            done
+            cat "$out"
+            cat "$err" >&2
+            rm -f "$out" "$err"
+            return "$status"
+          }
           name_failures() {
             local named line
-            if ! named=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            if ! named=$(retry gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
               | jq -rs "$NAME_FAILURES"); then
               echo "::warning::Could not read this run's jobs to name the ones that failed."
               return 0
@@ -1912,7 +2006,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/release-refs.ts
+          sparse-checkout: |
+            scripts/release-refs.ts
+            scripts/gh.ts
+            scripts/gh.sh
           sparse-checkout-cone-mode: false
       - if: github.event_name == 'pull_request'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -1925,7 +2022,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
-        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BASE_REF" --jq .sha)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/commits/$BASE_REF" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Wait for the release ahead to be tagged
         if: github.event_name == 'pull_request'
         env:

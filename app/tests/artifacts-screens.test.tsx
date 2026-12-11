@@ -1,4 +1,4 @@
-import { describe, expect } from "bun:test";
+import { describe, expect, setDefaultTimeout } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -44,6 +44,9 @@ import {
 import { ownBrowsersAsked } from "./browser-engines";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * The artifact screens, in a real browser: the card a Bot's artifact tool draws in a conversation,

@@ -1,22 +1,42 @@
 /**
- * A test file that starts real processes (the CLI, git, docker, a server, a browser) says how long its tests
- * may take: bun's default of 5 seconds a test (https://bun.com/docs/test, `--timeout`) is sized for
- * work in one process, and a busy runner tipped such a test over it
- * (scripts/ci-fast-path.test.ts, 5,003 ms, December 2026).
+ * A test file that starts real processes (a CLI, git, docker, a server) or launches a browser says
+ * how long its tests may take. bun's default of 5 seconds a test (https://bun.com/docs/test,
+ * `--timeout`) is sized for work in one process, and a busy runner tips a test that starts
+ * processes over it. The same file is kept byte for byte in every repository that uses it, so the
+ * rule cannot drift between them.
  *
- * `missingTimeouts` names each test file that starts a process, itself or through a module of this
- * repository it imports, and neither calls `setDefaultTimeout` at its top level nor gives every one
- * of its tests a timeout of its own (a number after the test's function, or `{ timeout }`). The
- * files are read with TypeScript's own parser, so a `.exec()` of a regular expression or a
- * `setTimeout(..., 100)` is never mistaken for a process or a timeout.
+ * The rule, after what the test runners themselves ship (read 2026-12-10):
+ * - A file that starts a process sets `setDefaultTimeout(<ms>)` at its top level, or gives every
+ *   one of its tests a timeout of its own (a number after the test's function, or `{ timeout }`),
+ *   as bun's own lint rule asks (https://bun.com/docs/lint/rules/bun-test/require-test-timeout)
+ *   and as Jest's `jest.setTimeout` does per file (https://jestjs.io/docs/jest-object).
+ * - A file that launches a browser gives its tests at least 30 seconds: Playwright's own test
+ *   default (https://playwright.dev/docs/test-timeouts), and Vitest's for hooks in browser mode
+ *   (https://vitest.dev/config/hooktimeout). A cold runner starts a browser slowly.
+ * - No launch passes a `timeout` below Playwright's own default for a browser to start, 180
+ *   seconds (https://playwright.dev/docs/api/class-browsertype). Launch once in `beforeAll` and
+ *   share the browser, as Playwright's worker-scoped `browser` fixture does
+ *   (https://playwright.dev/docs/test-fixtures).
  *
- *   bun scripts/test-timeouts.ts   lists them, and fails when there are any
+ * A process or a browser started in a module of this repository the test imports counts as the
+ * test's own. Files are read with TypeScript's parser, so a regular expression's `.exec()` or a
+ * `setTimeout(..., 100)` is never mistaken for a process or a timeout. Tests of other runners, and
+ * `.skip` and `.todo` tests, are left alone.
+ *
+ *   bun scripts/test-timeouts.ts   lists what breaks the rule, and fails when anything does
+ *
+ * ci-reads: ** (every bun test file, and the modules each imports)
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
 
 const ROOT = join(import.meta.dir, "..");
+/** The least a test that launches a browser may be given, in ms. */
+export const BROWSER_TEST_MS = 30_000;
+/** The least a browser launch may be given to start, in ms: Playwright's own default. */
+export const BROWSER_LAUNCH_MS = 180_000;
+
 const CHILD_PROCESS = new Set(["child_process", "node:child_process"]);
 const STARTS = new Set([
   "spawn",
@@ -28,7 +48,6 @@ const STARTS = new Set([
   "fork",
 ]);
 const TEST = /^(test|it)$/;
-/** A browser a test launches is a process too, and a cold one is slow to start. */
 const BROWSERS = new Set([
   "playwright",
   "playwright-core",
@@ -43,6 +62,7 @@ const LAUNCHES = new Set([
   "connect",
   "connectOverCDP",
 ]);
+
 /** The identifier an expression like `a.b.c` starts from. */
 const rootName = (node: ts.Expression): string | undefined =>
   ts.isIdentifier(node)
@@ -51,14 +71,32 @@ const rootName = (node: ts.Expression): string | undefined =>
       ? rootName(node.expression)
       : undefined;
 
-const parse = (path: string) =>
-  ts.createSourceFile(
-    path,
-    readFileSync(path, "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
-    path.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+/** `x.chromium`, `chromium`, `engines.webkit`: an expression that names a browser type. */
+const namesABrowser = (node: ts.Expression): boolean =>
+  ts.isIdentifier(node)
+    ? /^(chromium|webkit|firefox|puppeteer)$/.test(node.text)
+    : ts.isPropertyAccessExpression(node)
+      ? /^(chromium|webkit|firefox)$/.test(node.name.text) ||
+        namesABrowser(node.expression)
+      : false;
+
+const parsed = new Map<string, ts.SourceFile>();
+const parse = (path: string) => {
+  let source = parsed.get(path);
+  if (!source) {
+    source = ts.createSourceFile(
+      path,
+      readFileSync(path, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+      path.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    parsed.set(path, source);
+  }
+  return source;
+};
+const line = (source: ts.SourceFile, node: ts.Node) =>
+  source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
 
 /** The module a relative import names, as a file of this repository, if it is one. */
 function resolveLocal(from: string, specifier: string): string | undefined {
@@ -74,13 +112,66 @@ function resolveLocal(from: string, specifier: string): string | undefined {
   return undefined;
 }
 
-const starts = new Map<string, boolean>();
+/**
+ * A number the file writes down: a literal (`30_000`), arithmetic on literals (`3 * 60_000`), or
+ * a `const` of the file's own holding one. Undefined when it can't be read without running it.
+ */
+function numberOf(
+  node: ts.Expression,
+  source: ts.SourceFile,
+  depth = 0,
+): number | undefined {
+  if (depth > 8) return undefined;
+  if (ts.isNumericLiteral(node)) return Number(node.text.replaceAll("_", ""));
+  if (ts.isParenthesizedExpression(node))
+    return numberOf(node.expression, source, depth + 1);
+  if (ts.isBinaryExpression(node)) {
+    const a = numberOf(node.left, source, depth + 1);
+    const b = numberOf(node.right, source, depth + 1);
+    if (a === undefined || b === undefined) return undefined;
+    switch (node.operatorToken.kind) {
+      case ts.SyntaxKind.AsteriskToken:
+        return a * b;
+      case ts.SyntaxKind.PlusToken:
+        return a + b;
+      case ts.SyntaxKind.MinusToken:
+        return a - b;
+      default:
+        return undefined;
+    }
+  }
+  if (ts.isIdentifier(node)) {
+    for (const statement of source.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      for (const declaration of statement.declarationList.declarations)
+        if (
+          ts.isIdentifier(declaration.name) &&
+          declaration.name.text === node.text &&
+          declaration.initializer
+        )
+          return numberOf(declaration.initializer, source, depth + 1);
+    }
+  }
+  return undefined;
+}
 
-/** Whether a module starts a process, itself or through a module of this repository it imports. */
-export function startsProcess(path: string, seen = new Set<string>()): boolean {
-  const known = starts.get(path);
-  if (known !== undefined) return known;
-  if (seen.has(path)) return false;
+interface Module {
+  /** It starts a process or launches a browser, itself or through a module it imports. */
+  process: boolean;
+  /** It launches a browser, itself or through a module it imports. */
+  browser: boolean;
+  /** Launches of its own, or of a module it imports, given less than BROWSER_LAUNCH_MS to start. */
+  shortLaunches: string[];
+}
+
+const modules = new Map<string, Module>();
+
+/** What a module starts, itself or through the modules of this repository it imports. */
+export function startsOf(path: string, seen = new Set<string>()): Module {
+  const known = modules.get(path);
+  if (known) return known;
+  if (seen.has(path))
+    return { process: false, browser: false, shortLaunches: [] };
   seen.add(path);
   const source = parse(path);
   const named = new Set<string>();
@@ -96,8 +187,8 @@ export function startsProcess(path: string, seen = new Set<string>()): boolean {
       continue;
     const from = statement.moduleSpecifier.text;
     const clause = statement.importClause;
+    const bindings = clause?.namedBindings;
     if (CHILD_PROCESS.has(from)) {
-      const bindings = clause?.namedBindings;
       if (clause?.name) namespaces.add(clause.name.text);
       if (bindings && ts.isNamespaceImport(bindings))
         namespaces.add(bindings.name.text);
@@ -106,7 +197,6 @@ export function startsProcess(path: string, seen = new Set<string>()): boolean {
           if (STARTS.has((element.propertyName ?? element.name).text))
             named.add(element.name.text);
     } else if (BROWSERS.has(from)) {
-      const bindings = clause?.namedBindings;
       if (clause?.name) launchers.add(clause.name.text);
       if (bindings && ts.isNamespaceImport(bindings))
         launchers.add(bindings.name.text);
@@ -119,24 +209,22 @@ export function startsProcess(path: string, seen = new Set<string>()): boolean {
           )
             launchers.add(element.name.text);
     } else if (from === "bun") {
-      const bindings = clause?.namedBindings;
       if (bindings && ts.isNamedImports(bindings))
         for (const element of bindings.elements)
           if ((element.propertyName ?? element.name).text === "$")
             shells.add(element.name.text);
-    } else if (!statement.importClause?.isTypeOnly) {
+    } else if (!clause?.isTypeOnly) {
       const local = resolveLocal(path, from);
       if (local) locals.push(local);
     }
   }
-  let found = false;
+  const own: Module = { process: false, browser: false, shortLaunches: [] };
   const isBun = (node: ts.Expression, member: RegExp) =>
     ts.isPropertyAccessExpression(node) &&
     ts.isIdentifier(node.expression) &&
     node.expression.text === "Bun" &&
     member.test(node.name.text);
   const visit = (node: ts.Node): void => {
-    if (found) return;
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
       if (
@@ -145,33 +233,55 @@ export function startsProcess(path: string, seen = new Set<string>()): boolean {
         (ts.isPropertyAccessExpression(callee) &&
           ts.isIdentifier(callee.expression) &&
           namespaces.has(callee.expression.text) &&
-          STARTS.has(callee.name.text)) ||
-        // chromium.launch(), playwright.webkit.launch(), puppeteer.launch()
-        (ts.isPropertyAccessExpression(callee) &&
-          LAUNCHES.has(callee.name.text) &&
-          rootName(callee.expression) !== undefined &&
-          launchers.has(rootName(callee.expression) as string))
+          STARTS.has(callee.name.text))
+      )
+        own.process = true;
+      // chromium.launch(), playwright.webkit.launch(), puppeteer.launch(), and a browser handed
+      // to a helper: factories.chromium.launch(), engines[name].launch() on a browser type.
+      if (
+        ts.isPropertyAccessExpression(callee) &&
+        LAUNCHES.has(callee.name.text) &&
+        (launchers.has(rootName(callee.expression) ?? "") ||
+          namesABrowser(callee.expression))
       ) {
-        found = true;
-        return;
+        own.process = true;
+        own.browser = true;
+        for (const arg of node.arguments) {
+          if (!ts.isObjectLiteralExpression(arg)) continue;
+          for (const property of arg.properties) {
+            if (
+              !ts.isPropertyAssignment(property) ||
+              !ts.isIdentifier(property.name) ||
+              property.name.text !== "timeout"
+            )
+              continue;
+            const ms = numberOf(property.initializer, source);
+            // 0 is no limit at all.
+            if (ms !== undefined && ms !== 0 && ms < BROWSER_LAUNCH_MS)
+              own.shortLaunches.push(
+                `${relative(ROOT, path)}:${line(source, property)}: a browser launch given ${ms} ms to start, under ${BROWSER_LAUNCH_MS} ms (Playwright's default). Leave the launch's timeout at its default; launch once in beforeAll.`,
+              );
+          }
+        }
       }
     }
     if (ts.isTaggedTemplateExpression(node)) {
       const tag = node.tag;
-      if (
-        isBun(tag, /^\$$/) ||
-        (ts.isIdentifier(tag) && shells.has(tag.text))
-      ) {
-        found = true;
-        return;
-      }
+      if (isBun(tag, /^\$$/) || (ts.isIdentifier(tag) && shells.has(tag.text)))
+        own.process = true;
     }
     ts.forEachChild(node, visit);
   };
   visit(source);
-  const result = found || locals.some((local) => startsProcess(local, seen));
-  starts.set(path, result);
-  return result;
+  for (const local of locals) {
+    const imported = startsOf(local, seen);
+    own.process ||= imported.process;
+    own.browser ||= imported.browser;
+    for (const short of imported.shortLaunches)
+      if (!own.shortLaunches.includes(short)) own.shortLaunches.push(short);
+  }
+  modules.set(path, own);
+  return own;
 }
 
 /** `test`, `it`, `test.each(...)`, `it.serial` and the like; not `.skip` or `.todo`. */
@@ -192,30 +302,42 @@ function testCall(node: ts.CallExpression): boolean {
   );
 }
 
-/** A test's own timeout: an argument after its function that is a number, or `{ timeout }`. */
-function hasOwnTimeout(node: ts.CallExpression): boolean {
+/**
+ * A test's own timeout: the number after its function, or `{ timeout }`. Null when it has none;
+ * NaN when it has one this can't read without running the file.
+ */
+function ownTimeout(
+  node: ts.CallExpression,
+  source: ts.SourceFile,
+): number | null {
   const fn = node.arguments.findIndex(
     (a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a),
   );
-  return node.arguments.some((arg, index) => {
-    if (
-      ts.isObjectLiteralExpression(arg) &&
-      arg.properties.some(
-        (p) => p.name && ts.isIdentifier(p.name) && p.name.text === "timeout",
-      )
-    )
-      return true;
-    return (
+  for (const [index, arg] of node.arguments.entries()) {
+    if (ts.isObjectLiteralExpression(arg)) {
+      for (const property of arg.properties)
+        if (
+          ts.isPropertyAssignment(property) &&
+          ts.isIdentifier(property.name) &&
+          property.name.text === "timeout"
+        )
+          return numberOf(property.initializer, source) ?? Number.NaN;
+    } else if (
       fn >= 0 &&
       index > fn &&
       !ts.isArrowFunction(arg) &&
       !ts.isFunctionExpression(arg)
-    );
-  });
+    )
+      return numberOf(arg, source) ?? Number.NaN;
+  }
+  return null;
 }
 
-/** Undefined when the file's tests have their time set, else why not. */
-export function missingTimeout(path: string): string | undefined {
+/** Too short for a browser: a number under the floor. One that can't be read is let be. */
+const short = (ms: number) => !Number.isNaN(ms) && ms < BROWSER_TEST_MS;
+
+/** What in a test file breaks the rule; empty when nothing does. */
+export function timeoutProblems(path: string): string[] {
   const source = parse(path);
   // bun's tests only: another runner's (vitest in a harness) has its own timeouts.
   const bunTest = source.statements.some(
@@ -224,22 +346,34 @@ export function missingTimeout(path: string): string | undefined {
       ts.isStringLiteral(s.moduleSpecifier) &&
       s.moduleSpecifier.text === "bun:test",
   );
-  if (!bunTest || !startsProcess(path)) return undefined;
-  const setsDefault = source.statements.some(
-    (statement) =>
+  if (!bunTest) return [];
+  const starts = startsOf(path);
+  if (!starts.process) return [];
+  const problems = [...starts.shortLaunches];
+  const file = relative(ROOT, path);
+  let fileDefault: number | null = null;
+  for (const statement of source.statements)
+    if (
       ts.isExpressionStatement(statement) &&
       ts.isCallExpression(statement.expression) &&
       ts.isIdentifier(statement.expression.expression) &&
-      statement.expression.expression.text === "setDefaultTimeout",
-  );
-  if (setsDefault) return undefined;
+      statement.expression.expression.text === "setDefaultTimeout"
+    ) {
+      const [arg] = statement.expression.arguments;
+      fileDefault = arg ? (numberOf(arg, source) ?? Number.NaN) : Number.NaN;
+    }
+  if (fileDefault !== null && starts.browser && short(fileDefault))
+    problems.push(
+      `${file}: launches a browser on setDefaultTimeout(${fileDefault}). Change it to setDefaultTimeout(30_000); or more: ${BROWSER_TEST_MS} ms is Playwright's own test default.`,
+    );
   const bare: number[] = [];
+  const tooShort: number[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && testCall(node)) {
-      if (!hasOwnTimeout(node))
-        bare.push(
-          source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
-        );
+      const ms = ownTimeout(node, source);
+      if (ms === null) {
+        if (fileDefault === null) bare.push(line(source, node));
+      } else if (starts.browser && short(ms)) tooShort.push(line(source, node));
       // `test.each(table)` inside `test.each(table)(name, fn, ms)` is the same test, not another.
       for (const arg of node.arguments) visit(arg);
       return;
@@ -247,8 +381,19 @@ export function missingTimeout(path: string): string | undefined {
     ts.forEachChild(node, visit);
   };
   visit(source);
-  if (bare.length === 0) return undefined;
-  return `${relative(ROOT, path)}: starts a process, and ${bare.length} test(s) (line ${bare.slice(0, 5).join(", ")}${bare.length > 5 ? ", ..." : ""}) run on bun's default of 5 seconds. Call setDefaultTimeout(<ms>) at its top, sized to its work, or give each test its own.`;
+  const lines = (at: number[]) =>
+    `line ${at.slice(0, 5).join(", ")}${at.length > 5 ? ", ..." : ""}`;
+  if (bare.length) {
+    const ms = starts.browser ? "30_000" : "15_000";
+    problems.push(
+      `${file}: starts a ${starts.browser ? "browser" : "process"}, and ${bare.length} test(s) (${lines(bare)}) run on bun's default of 5 seconds. Add setDefaultTimeout to its import from "bun:test", and this line after its imports: setDefaultTimeout(${ms}); (raise it to 5x its slowest test${starts.browser ? "; never under 30_000 for a browser" : ""}). Or give every test its own: test(name, fn, ${ms}).`,
+    );
+  }
+  if (tooShort.length)
+    problems.push(
+      `${file}: launches a browser, and ${tooShort.length} test(s) (${lines(tooShort)}) are given less than ${BROWSER_TEST_MS} ms, Playwright's own test default. Give each at least 30_000.`,
+    );
+  return problems;
 }
 
 /** Every test file of this repository's that git tracks. */
@@ -263,16 +408,16 @@ export function testFiles(): string[] {
     .map((file) => join(ROOT, file));
 }
 
-export function missingTimeouts(files = testFiles()): string[] {
-  return files.flatMap((file) => missingTimeout(file) ?? []);
+export function allTimeoutProblems(files = testFiles()): string[] {
+  return [...new Set(files.flatMap((file) => timeoutProblems(file)))];
 }
 
 if (import.meta.main) {
-  const missing = missingTimeouts();
-  for (const line of missing) console.log(line);
-  if (missing.length) {
+  const problems = allTimeoutProblems();
+  for (const problem of problems) console.log(problem);
+  if (problems.length) {
     console.log(
-      `::error title=Tests without a timeout::${missing.length} test file(s) start processes on bun's default 5-second timeout (scripts/test-timeouts.ts).`,
+      `::error title=Test timeouts::${problems.length} test file(s) or launches start processes or browsers on too short a timeout (scripts/test-timeouts.ts).`,
     );
     process.exit(1);
   }

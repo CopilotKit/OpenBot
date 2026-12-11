@@ -63,7 +63,7 @@ done
 # attached meanwhile from an upload that failed.
 on_release=""
 read_release() {
-  on_release="$(gh release view "$version" --json assets --jq '.assets[].name')"
+  on_release="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$version" --json assets --jq '.assets[].name')"
 }
 has() {
   grep -qxF "$1" <<<"$on_release"
@@ -74,7 +74,7 @@ add() {
   name="$(basename "$file")"
   if has "$name"; then
     echo kept
-  elif gh release upload "$version" "$file" >&2; then
+  elif bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release upload "$version" "$file" >&2; then
     echo added
   else
     read_release

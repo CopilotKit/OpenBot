@@ -243,6 +243,59 @@ test("a candidate with no release to pin to is not built", () => {
   );
 });
 
+// The Windows signing runner may have no bash for scripts/gh.sh, so the download is tried again
+// here, the same way: a 5xx, a rate limit or a dropped connection again, anything else at once.
+test("a candidate's release download rides out GitHub's blips, and a missing release fails at once", () => {
+  const manifest = { version: "v0.3.0-rc.1", commit: SHA, images: {} };
+  const blips = [
+    "HTTP 502: Bad Gateway (https://api.github.com/repos/CopilotKit/OpenBot/releases/tags/v0.3.0-rc.1)",
+    "You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)",
+    "error connecting to api.github.com",
+  ];
+  const { run: answer } = fakeRun(manifest);
+  const calls: string[][] = [];
+  const run: Runner = (cmd, cwd) => {
+    calls.push(cmd);
+    const blip = blips[calls.length - 1];
+    return blip ? { code: 1, stdout: "", stderr: blip } : answer(cmd, cwd);
+  };
+  const waits: number[] = [];
+  const dir = desktop(candidate);
+  const result = planSignedBuild({
+    desktop: dir,
+    platform: "win32",
+    arch: "x64",
+    overlay: "src-tauri/tauri.windows-signing.conf.json",
+    repository: "CopilotKit/OpenBot",
+    workDir: join(dir, "work"),
+    bun: "bun",
+    run,
+    wait: (seconds) => waits.push(seconds),
+  });
+  expect(result.pinned).toBe("v0.3.0-rc.1");
+  expect(calls.filter((cmd) => cmd[0] === "gh")).toHaveLength(4);
+  // 5 s, then a rate limit's 60 s, then 20 s.
+  expect(waits).toEqual([5, 60, 20]);
+
+  const missing: number[] = [];
+  const { run: none, calls: tried } = fakeRun();
+  expect(() =>
+    planSignedBuild({
+      desktop: desktop(candidate),
+      platform: "win32",
+      arch: "x64",
+      overlay: "src-tauri/tauri.windows-signing.conf.json",
+      repository: "CopilotKit/OpenBot",
+      workDir: join(dir, "work-missing"),
+      bun: "bun",
+      run: none,
+      wait: (seconds) => missing.push(seconds),
+    }),
+  ).toThrow(/release not found/);
+  expect(tried.filter((cmd) => cmd[0] === "gh")).toHaveLength(1);
+  expect(missing).toEqual([]);
+});
+
 test("an internal signed build is never pinned, even from a candidate's branch", () => {
   const dir = desktop({
     version: "0.3.0-rc.1-internal.gaaaaaaaaaaaa",

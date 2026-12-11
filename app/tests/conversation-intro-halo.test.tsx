@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -15,6 +15,9 @@ import {
 } from "../src/components/ui/message-scroller";
 import { deploymentKeys } from "../src/lib/deployment/queries";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * The Bot's orb at the top of a conversation looks the same on the dark page as on the light one.
