@@ -11,7 +11,7 @@ import type { Slide, SlideLayout, ThemeOverride } from "./kinds";
  * picks a theme for the content (help.gamma.app). Three options were compared on the same deck and
  * this one was picked.
  *
- * WHAT IT IS. Ink title slides, sections and every brand mark (the title's rule, buttons, links) on
+ * WHAT IT IS. Ink title slides (in light and in dark), sections and every brand mark (the title's rule, buttons, links) on
  * the brand blue, quotes on a quiet fill, and charts in the scheme's own series (blue, then amber). Every colour is one of the design system's own tokens, named here and resolved
  * against `@openbot/tokens/scheme` by whoever draws (the app's renderer, the PowerPoint export), so a
  * change to the scheme reaches the default and this file holds no colour of its own. Greys, lines,
@@ -67,15 +67,23 @@ export function usesDefaultDesign(
   return themes.every((theme) => theme === undefined);
 }
 
-/** The background a slide is drawn on: its own, else the default's for its layout, else plain. */
+/**
+ * The background a slide is drawn on: its own, else the default's for its layout, else plain.
+ *
+ * The title slide is ink in both modes. `inverse` is ink on a light page, but on a dark page it is
+ * the light text colour, which drew a bright, pale title slide in the middle of a dark app; there the
+ * plain dark ground is already ink, so the title slide takes it. An export is always light.
+ */
 export function slideBackground(
   slide: Pick<Slide, "layout" | "background">,
   inDefault: boolean,
+  dark = false,
 ): NonNullable<Slide["background"]> {
   if (slide.background) return slide.background;
   if (!inDefault) return "default";
   const backgrounds: Partial<
     Record<SlideLayout, NonNullable<Slide["background"]>>
   > = DEFAULT_ARTIFACT_DESIGN.backgrounds;
-  return backgrounds[slide.layout] ?? "default";
+  const background = backgrounds[slide.layout] ?? "default";
+  return dark && background === "inverse" ? "default" : background;
 }

@@ -40,7 +40,7 @@ import {
   SlideMarkdown,
   TitleView,
 } from "./slide-blocks";
-import { ArtifactThemeScope } from "./theme";
+import { ArtifactThemeScope, useDarkMode } from "./theme";
 import type { KindViewProps } from "./types";
 
 /**
@@ -312,7 +312,7 @@ export function SlideCanvas({
   // Not over a picture that runs to the slide's edge.
   const showFooter = !!content.footer && index > 0 && slide.layout !== "image";
   const inDefault = useInDefaultDesign();
-  const background = slideBackground(slide, inDefault);
+  const background = slideBackground(slide, inDefault, useDarkMode());
   return (
     <ArtifactThemeScope design={designAttribute(inDefault)} theme={theme}>
       <div

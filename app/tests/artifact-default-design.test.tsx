@@ -94,7 +94,7 @@ test("every slide of an unthemed deck takes the default's background for its lay
   expect(drawn).toContainEqual(["title-body", "default"]);
 });
 
-test("in dark mode the default takes the dark scheme's brand blue", () => {
+test("in dark mode the default takes the dark scheme's brand blue, and the title stays ink", () => {
   document.documentElement.classList.add("dark");
   const { container } = render(
     <ArtifactKindView content={DECK} kind="slides" mode="thumbnail" />,
@@ -102,6 +102,8 @@ test("in dark mode the default takes the dark scheme's brand blue", () => {
   expect(scopes(container)[0]?.style.getPropertyValue("--primary")).toBe(
     scheme.dark["chart-1"],
   );
+  // `inverse` is the light text colour on a dark page: the title takes the dark ground, ink.
+  expect(slides(container)[0]?.dataset.background).toBe("default");
 });
 
 test("a dashboard and a document nobody themed are drawn in the default too", () => {
