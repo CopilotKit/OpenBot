@@ -132,11 +132,75 @@ const isBrowserFile = (file: string) =>
  * is killed here, with no exit code, and fails on that rather than on how long it took.
  */
 const CLI_OUTER_BOUND_MS = 60_000;
-/** A remote call that never answers in the life of a test: far past `CLI_OUTER_BOUND_MS`. */
-const STALL_MS = 10 * 60_000;
+
+/**
+ * What a loaded machine did to each `gh` call of these tests, measured on a shared Mac: 500 to
+ * 850 ms a call, where an idle one takes a few. Two such calls spent a 1 s history budget before
+ * the run reached the Git probe, and seven decisions in a row outlasted their test's 15 s.
+ */
+const LOADED_GH_CALL_MS = 500;
+
+/** A promisor remote: what CI's partial-clone checkout (ci.yml, `filter: blob:none`) fetches from. */
+type Remote = {
+  /** Never answers, as a stalled network: each contact waits until its client is gone. */
+  stalls?: boolean;
+  /** The local Git command each contact came from, in order: `fetch`, or the command that lazily fetched. */
+  contacts: string[];
+};
+
+/** Runs `git` in `cwd`, without the test's PATH shims. */
+async function gitIn(cwd: string, ...args: string[]): Promise<string> {
+  const proc = Bun.spawn(["git", "-c", "commit.gpgsign=false", ...args], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [out, err, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (code !== 0) throw new Error(`git ${args.join(" ")}: ${err}`);
+  return out.trim();
+}
+
+/** The file name the fake `gh` serves an endpoint's recorded response from. */
+const responseFile = (endpoint: string) =>
+  endpoint.replace(/[^A-Za-z0-9._-]/g, "_");
+
+/**
+ * The fake `gh`: it answers from files written before the run, so a call costs one shell, not a
+ * runtime's start. It keeps the real CLI's contract: `run download` writes the named artifact's
+ * file or fails, `api` prints the endpoint's JSON (an array with `--slurp`) or fails.
+ */
+const FAKE_GH = `#!/bin/bash
+F="$CI_FIXTURE"
+if [ -n "$CI_GH_DELAY" ]; then sleep "$CI_GH_DELAY"; fi
+if [ "$1" = run ] && [ "$2" = download ]; then
+  name=""; dir=""
+  while [ $# -gt 0 ]; do
+    case "$1" in --name) name="$2"; shift ;; --dir) dir="$2"; shift ;; esac
+    shift
+  done
+  [ -f "$F/proofs/$name" ] || exit 1
+  cp "$F/proofs/$name" "$dir/ci-tested-tree.txt"
+  exit 0
+fi
+endpoint=""; slurp=""
+for arg in "$@"; do
+  case "$arg" in
+    repos/*) [ -z "$endpoint" ] && endpoint="$arg" ;;
+    --slurp) slurp=".slurp" ;;
+  esac
+done
+case "$endpoint" in */actions/runs*) : > "$F/history-called" ;; esac
+file="$F/responses/\${endpoint//[^A-Za-z0-9._-]/_}$slurp.json"
+[ -n "$endpoint" ] && [ -f "$file" ] || exit 1
+cat "$file"
+`;
 
 /** Runs the real Actions entry point with a local repository and recorded GitHub responses. */
-function actionsDecision(options: {
+async function actionsDecision(options: {
   event: "pull_request" | "push";
   responses: (sha: string, commits: string[]) => Record<string, unknown>;
   proof?: boolean | string;
@@ -145,120 +209,128 @@ function actionsDecision(options: {
   base?: string;
   baseIndex?: number;
   expectFailure?: boolean;
-  grepExit?: number;
   historyBudgetMs?: number;
-  probeDelayMs?: number;
-}) {
-  const directory = mkdtempSync(join(tmpdir(), "openbot-ci-changes-test-"));
+  /** How long each `gh` call takes first: the API of a loaded machine. */
+  ghDelayMs?: number;
+  /**
+   * The checkout is a partial clone of this remote, and the run's checkout proof
+   * (`ci-tested-tree-1`) is a commit only the remote has, with the head's tree.
+   */
+  remote?: Remote;
+}): Promise<Record<string, string>> {
+  const root = mkdtempSync(join(tmpdir(), "openbot-ci-changes-test-"));
   try {
-    const git = (...args: string[]) => {
-      const result = Bun.spawnSync(
-        ["git", "-c", "commit.gpgsign=false", ...args],
-        { cwd: directory },
-      );
-      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-      return result.stdout.toString().trim();
-    };
-    git("init", "--quiet");
-    git(
-      "-c",
-      "user.name=CI",
-      "-c",
-      "user.email=ci@example.test",
-      "commit",
-      "--quiet",
-      "--allow-empty",
-      "-m",
-      "test",
-    );
-    const commits = [git("rev-parse", "HEAD")];
+    const repo = join(root, "repo");
+    const bin = join(root, "bin");
+    const fixture = join(root, "fixture");
+    for (const directory of [
+      repo,
+      bin,
+      join(fixture, "responses"),
+      join(fixture, "proofs"),
+    ])
+      mkdirSync(directory, { recursive: true });
+    const git = (...args: string[]) => gitIn(repo, ...args);
+    const author = ["-c", "user.name=CI", "-c", "user.email=ci@example.test"];
+    await git("init", "--quiet");
+    await git(...author, "commit", "--quiet", "--allow-empty", "-m", "test");
+    const commits = [await git("rev-parse", "HEAD")];
     for (const files of options.commits ?? []) {
       for (const [file, content] of Object.entries(files)) {
         if (content === null) {
-          rmSync(join(directory, file), { force: true });
+          rmSync(join(repo, file), { force: true });
           continue;
         }
-        mkdirSync(dirname(join(directory, file)), { recursive: true });
-        writeFileSync(join(directory, file), content);
+        mkdirSync(dirname(join(repo, file)), { recursive: true });
+        writeFileSync(join(repo, file), content);
       }
-      git("add", "--all");
-      git(
-        "-c",
-        "user.name=CI",
-        "-c",
-        "user.email=ci@example.test",
-        "commit",
-        "--quiet",
-        "-m",
-        "next",
-      );
-      commits.push(git("rev-parse", "HEAD"));
+      await git("add", "--all");
+      await git(...author, "commit", "--quiet", "-m", "next");
+      commits.push(await git("rev-parse", "HEAD"));
     }
     const sha = commits.at(-1) as string;
     const repository = "CopilotKit/OpenBot";
-    const fixture = join(directory, "fixture.json");
-    writeFileSync(
-      fixture,
-      JSON.stringify({
-        responses: options.responses(sha, commits),
-        proof: options.proof,
-        proofs: options.proofs?.(commits),
-        sha,
-        historyCalls:
-          options.historyBudgetMs === undefined
-            ? undefined
-            : join(directory, "history-called"),
-      }),
-    );
-    const gh = join(directory, "gh");
-    writeFileSync(
-      gh,
-      `#!${process.execPath}
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-const fixture = JSON.parse(readFileSync(process.env.CI_FIXTURE, "utf8"));
-const args = process.argv.slice(2);
-if (args[0] === "run" && args[1] === "download") {
-  const name = args[args.indexOf("--name") + 1];
-  const proof = fixture.proofs?.[name] ?? (fixture.proof && name === "ci-tested-tree-1" ? (typeof fixture.proof === "string" ? fixture.proof : fixture.sha) : undefined);
-  if (!proof) process.exit(1);
-  writeFileSync(join(args[args.indexOf("--dir") + 1], "ci-tested-tree.txt"), proof);
-} else {
-  const endpoint = args.find((arg) => arg.startsWith("repos/"));
-  if (fixture.historyCalls && endpoint?.includes("/actions/runs")) writeFileSync(fixture.historyCalls, "called");
-  if (!(endpoint in fixture.responses)) process.exit(1);
-  const response = fixture.responses[endpoint];
-  console.log(JSON.stringify(args.includes("--slurp") ? (Array.isArray(response) ? response : [response]) : (Array.isArray(response) ? response[0] : response)));
-}
-`,
-    );
-    chmodSync(gh, 0o755);
-    if (options.grepExit !== undefined || options.probeDelayMs !== undefined) {
+
+    const proofs = { ...options.proofs?.(commits) };
+    if (options.proof && proofs["ci-tested-tree-1"] === undefined)
+      proofs["ci-tested-tree-1"] =
+        typeof options.proof === "string" ? options.proof : sha;
+    if (options.remote) {
       const realGit = Bun.which("git");
       if (!realGit) throw new Error("git is not installed");
-      const wrappedGit = join(directory, "git");
+      // The remote has the checkout's history and one commit more: the tested merge, which CI's
+      // checkout never fetched, with the head's tree so the proof covers everything.
+      const origin = join(root, "origin.git");
+      await gitIn(root, "clone", "--quiet", "--bare", repo, origin);
+      const tested = await gitIn(
+        origin,
+        ...author,
+        "commit-tree",
+        `${sha}^{tree}`,
+        "-p",
+        sha,
+        "-m",
+        "tested merge",
+      );
+      await gitIn(origin, "update-ref", "refs/heads/tested", tested);
+      await gitIn(origin, "config", "uploadpack.allowFilter", "true");
+      await gitIn(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
+      proofs["ci-tested-tree-1"] = tested;
+      // Every contact names the local command it came from (the `git` shim below exports it).
+      const contacts = join(root, "remote-contacts");
+      const uploadPack = join(bin, "upload-pack");
       writeFileSync(
-        wrappedGit,
-        `#!${process.execPath}
-const args = process.argv.slice(2);
-const fixture = JSON.parse(require("node:fs").readFileSync(process.env.CI_FIXTURE, "utf8"));
-if (args[0] === "cat-file" && ${options.probeDelayMs !== undefined}) {
-  require("node:fs").writeFileSync(${JSON.stringify(join(directory, "probe-called"))}, "called");
-  Bun.sleepSync(${options.probeDelayMs ?? 0});
-}
-if (args[0] === "grep" && ${options.grepExit !== undefined}) {
-  if (${options.grepExit} !== 1) console.error("fatal: failed to read test file");
-  process.exit(${options.grepExit});
-}
-const result = Bun.spawnSync([${JSON.stringify(realGit)}, ...args]);
-process.stdout.write(result.stdout);
-process.stderr.write(result.stderr);
-process.exit(result.exitCode);
+        uploadPack,
+        `#!/bin/bash
+echo "\${OPENBOT_TEST_GIT_COMMAND:-unknown}" >> ${JSON.stringify(contacts)}
+if [ ${options.remote.stalls ? 1 : 0} = 1 ]; then
+  exec 2>/dev/null
+  while kill -0 "$PPID" 2>/dev/null && [ "$SECONDS" -lt ${(CLI_OUTER_BOUND_MS * 2) / 1000} ]; do sleep 0.1; done
+  exit 1
+fi
+exec ${JSON.stringify(realGit)} upload-pack "$@"
 `,
       );
-      chmodSync(wrappedGit, 0o755);
+      chmodSync(uploadPack, 0o755);
+      writeFileSync(
+        join(bin, "git"),
+        `#!/bin/bash
+export OPENBOT_TEST_GIT_COMMAND="$1"
+exec ${JSON.stringify(realGit)} "$@"
+`,
+      );
+      chmodSync(join(bin, "git"), 0o755);
+      for (const [key, value] of [
+        ["core.repositoryformatversion", "1"],
+        ["extensions.partialClone", "origin"],
+        ["remote.origin.url", origin],
+        ["remote.origin.promisor", "true"],
+        ["remote.origin.partialclonefilter", "blob:none"],
+        ["remote.origin.uploadpack", uploadPack],
+      ])
+        await git("config", key, value);
+      options.remote.contacts = [];
     }
-    const event = join(directory, "event.json");
+
+    for (const [name, proof] of Object.entries(proofs))
+      writeFileSync(join(fixture, "proofs", name), proof);
+    for (const [endpoint, response] of Object.entries(
+      options.responses(sha, commits),
+    )) {
+      const file = join(fixture, "responses", responseFile(endpoint));
+      writeFileSync(
+        `${file}.json`,
+        `${JSON.stringify(Array.isArray(response) ? response[0] : response)}\n`,
+      );
+      writeFileSync(
+        `${file}.slurp.json`,
+        `${JSON.stringify(Array.isArray(response) ? response : [response])}\n`,
+      );
+    }
+    writeFileSync(join(bin, "gh"), FAKE_GH);
+    chmodSync(join(bin, "gh"), 0o755);
+
+    const event = join(root, "event.json");
     writeFileSync(
       event,
       JSON.stringify({
@@ -270,15 +342,18 @@ process.exit(result.exitCode);
         },
       }),
     );
-    const output = join(directory, "outputs");
-    const result = Bun.spawnSync(
+    const output = join(root, "outputs");
+    const cli = Bun.spawn(
       [process.execPath, join(ROOT, "scripts/ci-changes.ts"), "ci"],
       {
-        cwd: directory,
+        cwd: repo,
         env: {
           ...process.env,
-          PATH: `${directory}:${process.env.PATH}`,
+          PATH: `${bin}:${process.env.PATH}`,
           CI_FIXTURE: fixture,
+          ...(options.ghDelayMs
+            ? { CI_GH_DELAY: String(options.ghDelayMs / 1000) }
+            : {}),
           GITHUB_EVENT_NAME: options.event,
           GITHUB_EVENT_PATH: event,
           GITHUB_REPOSITORY: repository,
@@ -291,19 +366,33 @@ process.exit(result.exitCode);
           GITHUB_STEP_SUMMARY: "",
           CI_HISTORY_BUDGET_MS: String(options.historyBudgetMs ?? 45_000),
         },
+        stdout: "ignore",
+        stderr: "pipe",
         timeout: CLI_OUTER_BOUND_MS,
       },
     );
+    const [stderr, exitCode] = await Promise.all([
+      new Response(cli.stderr).text(),
+      cli.exited,
+    ]);
+    if (options.remote) {
+      const contacts = join(root, "remote-contacts");
+      options.remote.contacts = existsSync(contacts)
+        ? readFileSync(contacts, "utf8").split("\n").filter(Boolean)
+        : [];
+    }
     if (options.expectFailure) {
-      expect(result.exitCode).not.toBe(0);
+      expect(exitCode).not.toBe(0);
       expect(existsSync(output)).toBe(false);
       return {};
     }
-    expect(result.exitCode).toBe(0);
+    // A run killed at the outer bound has no exit code; its stderr says what it was doing.
+    expect({ exitCode, stderr: exitCode === 0 ? "" : stderr }).toEqual({
+      exitCode: 0,
+      stderr: "",
+    });
     if (options.historyBudgetMs === 0)
-      expect(existsSync(join(directory, "history-called"))).toBe(false);
-    if (options.probeDelayMs !== undefined)
-      expect(existsSync(join(directory, "probe-called"))).toBe(true);
+      expect(existsSync(join(fixture, "history-called"))).toBe(false);
     return Object.fromEntries(
       [
         ...readFileSync(output, "utf8").matchAll(
@@ -312,7 +401,7 @@ process.exit(result.exitCode);
       ].map((match) => [match[1], match[3]]),
     );
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -1520,235 +1609,90 @@ describe("CHANGELOG.md", () => {
   });
 });
 
-describe("the checkout a passing run proves", () => {
-  // The probe outlasts the test: a CLI that waited for it is killed at its outer bound and fails on
-  // its exit code. One that kept to its deadline decides, having started the probe.
-  test(
-    "a potentially lazy-fetching Git presence probe stays inside the history deadline",
-    () => {
-      const file = "app/tests/artifact-print-browser.test.ts";
-      const result = actionsDecision({
+/** A pull request run of ci.yml on this repository, as the Actions API lists it. */
+const prRun = (run_attempt?: number) => ({
+  id: 1,
+  event: "pull_request",
+  path: ".github/workflows/ci.yml",
+  ...(run_attempt === undefined ? {} : { run_attempt }),
+  head_repository: { full_name: "CopilotKit/OpenBot" },
+});
+
+/**
+ * The run's checkout proof is a commit CI's partial clone never fetched. Asking the local clone
+ * whether it has it must not fetch it: only the explicit fetch, which the history deadline bounds,
+ * reaches the remote. Then the proof stands and nothing it covers runs again.
+ */
+async function probeAsksTheLocalCloneOnly(ghDelayMs?: number) {
+  const remote: Remote = { contacts: [] };
+  const result = await actionsDecision({
+    event: "pull_request",
+    remote,
+    ghDelayMs,
+    responses: (sha) => ({
+      [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]: {
+        workflow_runs: [prRun()],
+      },
+      "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100": {
+        jobs: API_BASELINE_JOBS,
+      },
+    }),
+  });
+  expect(remote.contacts).toEqual(["fetch"]);
+  expect(result.suite).toBe("false");
+  expect(result.static).toBe("false");
+}
+
+/**
+ * A remote that never answers: the deadline cuts the fetch, the run proves nothing, and the job
+ * decides with the local diff. However much of the 1 s budget the API calls before it spent, the
+ * decision is the same, and no presence probe ever waited on the remote.
+ */
+async function silentRemoteIsCutAtTheDeadline(ghDelayMs?: number) {
+  const file = "app/tests/artifact-print-browser.test.ts";
+  const remote: Remote = { stalls: true, contacts: [] };
+  const result = await actionsDecision({
+    event: "pull_request",
+    historyBudgetMs: 1_000,
+    remote,
+    ghDelayMs,
+    commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+    responses: (sha) => ({
+      [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]: {
+        workflow_runs: [prRun()],
+      },
+      "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100": {
+        jobs: API_BASELINE_JOBS,
+      },
+    }),
+  });
+  expect(remote.contacts.filter((command) => command !== "fetch")).toEqual([]);
+  expect(result.suite).toBe("true");
+  expect(JSON.parse(result.browser_tests)).toEqual([file]);
+}
+
+/**
+ * Each state of the earlier run's `tests (changed files)` job: only a passing (or skipped) latest
+ * attempt lets its fixed browser jobs stand in, and the current unlisted files run either way. The
+ * states are independent runs of the CLI, so they run side by side: the test takes one run's time.
+ */
+async function partialResultsGovernFixedJobReuse(ghDelayMs?: number) {
+  const app = "app/tests/artifact-print-browser.test.ts";
+  const desktop = "desktop/src/unlisted.browser.test.ts";
+  const states = [
+    "failure",
+    "cancelled",
+    "missing",
+    "unreadable",
+    "success",
+    "skipped",
+    "retry",
+  ];
+  const results = await Promise.all(
+    states.map((state) =>
+      actionsDecision({
         event: "pull_request",
-        historyBudgetMs: 1_000,
-        probeDelayMs: STALL_MS,
-        proof: true,
-        commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
-        responses: (sha) => ({
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-            {
-              workflow_runs: [
-                {
-                  id: 1,
-                  event: "pull_request",
-                  path: ".github/workflows/ci.yml",
-                  head_repository: { full_name: "CopilotKit/OpenBot" },
-                },
-              ],
-            },
-          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-            { jobs: API_BASELINE_JOBS },
-        }),
-      });
-      expect(result.suite).toBe("true");
-      expect(JSON.parse(result.browser_tests)).toEqual([file]);
-    },
-    CLI_OUTER_BOUND_MS * 2,
-  );
-
-  test("CLI CI script edits run unit fixtures in the full suite without browser partial work", () => {
-    const result = actionsDecision({
-      event: "pull_request",
-      historyBudgetMs: 0,
-      commits: [
-        {
-          "scripts/ci-changes.ts": "// changed CI source",
-          "scripts/ci-changes.test.ts":
-            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
-          "scripts/ci-run-tests.test.ts":
-            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
-        },
-      ],
-      responses: () => ({}),
-    });
-    expect(result.suite).toBe("true");
-    expect(result.partial).toBe("false");
-    expect(JSON.parse(result.browser_tests)).toEqual([]);
-    expect(JSON.parse(result.tests)).toEqual([]);
-  });
-
-  test("zero history budget runs unresolved checks and keeps current unlisted browser files", () => {
-    const file = "app/tests/artifact-print-browser.test.ts";
-    const result = actionsDecision({
-      event: "pull_request",
-      historyBudgetMs: 0,
-      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
-      responses: (sha) => ({
-        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-          {
-            workflow_runs: [
-              {
-                id: 1,
-                event: "push",
-                head_branch: "main",
-                path: ".github/workflows/ci.yml",
-                run_attempt: 1,
-                head_repository: { full_name: "CopilotKit/OpenBot" },
-              },
-            ],
-          },
-        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-          { jobs: API_BASELINE_JOBS },
-      }),
-    });
-    expect(result.static).toBe("true");
-    expect(result.suite).toBe("true");
-    expect(JSON.parse(result.browser_tests)).toEqual([file]);
-  });
-
-  test("a cached static proof survives unreadable older history for unresolved checks", () => {
-    const result = actionsDecision({
-      event: "pull_request",
-      commits: [{ "README.md": "docs" }],
-      responses: (sha) => ({
-        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-          {
-            workflow_runs: [
-              {
-                id: 1,
-                event: "push",
-                head_branch: "main",
-                path: ".github/workflows/ci.yml",
-                run_attempt: 1,
-                head_repository: { full_name: "CopilotKit/OpenBot" },
-              },
-            ],
-          },
-        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-          { jobs: [{ name: "format, lint, types", conclusion: "success" }] },
-      }),
-    });
-    expect(result.static).toBe("false");
-    expect(result.suite).toBe("true");
-  });
-  test("restoring an unlisted browser file remains owed even when its old main tree passed", () => {
-    const file = "app/tests/artifact-print-browser.test.ts";
-    const content = "process.env.OPENBOT_APP_BROWSER";
-    for (const event of ["pull_request"] as const) {
-      const result = actionsDecision({
-        event,
-        commits: [
-          {
-            [file]: content,
-            ".github/workflows/ci.yml": readTracked(
-              ".github/workflows/ci.yml",
-            ) as string,
-          },
-          { [file]: null },
-          { [file]: content },
-        ],
-        baseIndex: 2,
-        responses: (sha, commits) => ({
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-            { workflow_runs: [] },
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[2]}&per_page=100`]:
-            { workflow_runs: [] },
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[1]}&per_page=100`]:
-            {
-              workflow_runs: [
-                {
-                  id: 1,
-                  event: "push",
-                  head_branch: "main",
-                  path: ".github/workflows/ci.yml",
-                  run_attempt: 1,
-                  head_repository: { full_name: "CopilotKit/OpenBot" },
-                },
-              ],
-            },
-          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-            { jobs: API_BASELINE_JOBS },
-          [`repos/CopilotKit/OpenBot/compare/${commits[2]}...${sha}`]: {
-            files: [{ filename: file }],
-          },
-          "repos/CopilotKit/OpenBot/pulls/7": {
-            labels: [],
-            head: { sha, repo: { full_name: "someone/OpenBot" } },
-          },
-        }),
-      });
-      expect(JSON.parse(result.browser_tests)).toEqual([file]);
-      expect(result.partial).toBe("true");
-      expect(result.suite).toBe("false");
-      expect(result.static).toBe("false");
-      expect(result.app_browser).toBe("false");
-    }
-  });
-
-  test("only supported producer events provide reusable fixed-list browser checks", () => {
-    const file = "app/tests/composer-dictation-language.test.tsx";
-    for (const [event, head_branch, covered] of [
-      ["workflow_dispatch", "feature", false],
-      ["schedule", "main", false],
-      ["push", "feature", false],
-      ["push", "main", true],
-    ] as const) {
-      const result = actionsDecision({
-        event: "pull_request",
-        // The workflow on the base, so the pull request's own diff is the browser file alone: a
-        // pull request that changes a workflow runs everything (.github/ci-run-everything.json).
-        commits: [
-          {
-            ".github/workflows/ci.yml": readTracked(
-              ".github/workflows/ci.yml",
-            ) as string,
-          },
-          { [file]: "process.env.OPENBOT_APP_BROWSER" },
-        ],
-        baseIndex: 1,
-        responses: (sha, commits) => ({
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-            {
-              workflow_runs: [
-                {
-                  id: 1,
-                  event,
-                  head_branch,
-                  path: ".github/workflows/ci.yml",
-                  run_attempt: 1,
-                  head_repository: { full_name: "CopilotKit/OpenBot" },
-                },
-              ],
-            },
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[0]}&per_page=100`]:
-            { workflow_runs: [] },
-          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-            { jobs: API_BASELINE_JOBS },
-        }),
-      });
-      expect(JSON.parse(result.browser_tests)).toEqual([]);
-      expect(result.app_browser_webkit).toBe(String(!covered));
-      expect(result.partial).toBe("false");
-      expect(result.suite).toBe("false");
-      expect(result.static).toBe("false");
-      expect(result.build).toBe("false");
-    }
-  });
-
-  test("current unlisted work remains owed while partial results govern fixed-job reuse", () => {
-    const app = "app/tests/artifact-print-browser.test.ts";
-    const desktop = "desktop/src/unlisted.browser.test.ts";
-    for (const state of [
-      "failure",
-      "cancelled",
-      "missing",
-      "unreadable",
-      "success",
-      "skipped",
-      "retry",
-    ]) {
-      const recovered = ["success", "skipped", "retry"].includes(state);
-      const result = actionsDecision({
-        event: "pull_request",
+        ghDelayMs,
         commits: [
           {
             "app/src/main.tsx": "changed source",
@@ -1810,33 +1754,259 @@ describe("the checkout a passing run proves", () => {
               },
           };
         },
-      });
-      expect(JSON.parse(result.browser_tests)).toEqual([app]);
-      expect(JSON.parse(result.desktop_browser_tests)).toEqual([desktop]);
-      expect(result.partial).toBe("true");
-      expect(result.app_browser).toBe(String(!recovered));
+      }),
+    ),
+  );
+  for (const [index, state] of states.entries()) {
+    const result = results[index];
+    const recovered = ["success", "skipped", "retry"].includes(state);
+    expect({ state, browser: JSON.parse(result.browser_tests) }).toEqual({
+      state,
+      browser: [app],
+    });
+    expect(JSON.parse(result.desktop_browser_tests)).toEqual([desktop]);
+    expect(result.partial).toBe("true");
+    expect({ state, app_browser: result.app_browser }).toEqual({
+      state,
+      app_browser: String(!recovered),
+    });
+    expect(result.suite).toBe("false");
+    expect(result.static).toBe("false");
+    expect(result.build).toBe("false");
+  }
+}
+
+describe("the checkout a passing run proves", () => {
+  test("the Git presence probe asks the local clone only; the deadline-bounded fetch is the one call to the remote", async () => {
+    await probeAsksTheLocalCloneOnly();
+  });
+
+  // A CLI that waited on the remote is killed at its outer bound and fails on its exit code.
+  test(
+    "a remote that never answers is cut at the history deadline, and the job runs what it could not prove",
+    async () => {
+      await silentRemoteIsCutAtTheDeadline();
+    },
+    CLI_OUTER_BOUND_MS * 2,
+  );
+
+  // Both used to fail under load: the probe's test because two slow `gh` calls spent its 1 s budget
+  // before the probe started, the partial-results test because its seven runs went one at a time.
+  test(
+    "a loaded machine's slow GitHub API changes none of these decisions",
+    async () => {
+      await Promise.all([
+        probeAsksTheLocalCloneOnly(LOADED_GH_CALL_MS),
+        silentRemoteIsCutAtTheDeadline(LOADED_GH_CALL_MS),
+        partialResultsGovernFixedJobReuse(LOADED_GH_CALL_MS),
+      ]);
+    },
+    CLI_OUTER_BOUND_MS * 2,
+  );
+
+  test("CLI CI script edits run unit fixtures in the full suite without browser partial work", async () => {
+    const result = await actionsDecision({
+      event: "pull_request",
+      historyBudgetMs: 0,
+      commits: [
+        {
+          "scripts/ci-changes.ts": "// changed CI source",
+          "scripts/ci-changes.test.ts":
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+          "scripts/ci-run-tests.test.ts":
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        },
+      ],
+      responses: () => ({}),
+    });
+    expect(result.suite).toBe("true");
+    expect(result.partial).toBe("false");
+    expect(JSON.parse(result.browser_tests)).toEqual([]);
+    expect(JSON.parse(result.tests)).toEqual([]);
+  });
+
+  test("zero history budget runs unresolved checks and keeps current unlisted browser files", async () => {
+    const file = "app/tests/artifact-print-browser.test.ts";
+    const result = await actionsDecision({
+      event: "pull_request",
+      historyBudgetMs: 0,
+      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+      responses: (sha) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          {
+            workflow_runs: [
+              {
+                id: 1,
+                event: "push",
+                head_branch: "main",
+                path: ".github/workflows/ci.yml",
+                run_attempt: 1,
+                head_repository: { full_name: "CopilotKit/OpenBot" },
+              },
+            ],
+          },
+        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+      }),
+    });
+    expect(result.static).toBe("true");
+    expect(result.suite).toBe("true");
+    expect(JSON.parse(result.browser_tests)).toEqual([file]);
+  });
+
+  test("a cached static proof survives unreadable older history for unresolved checks", async () => {
+    const result = await actionsDecision({
+      event: "pull_request",
+      commits: [{ "README.md": "docs" }],
+      responses: (sha) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          {
+            workflow_runs: [
+              {
+                id: 1,
+                event: "push",
+                head_branch: "main",
+                path: ".github/workflows/ci.yml",
+                run_attempt: 1,
+                head_repository: { full_name: "CopilotKit/OpenBot" },
+              },
+            ],
+          },
+        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+          { jobs: [{ name: "format, lint, types", conclusion: "success" }] },
+      }),
+    });
+    expect(result.static).toBe("false");
+    expect(result.suite).toBe("true");
+  });
+  test("restoring an unlisted browser file remains owed even when its old main tree passed", async () => {
+    const file = "app/tests/artifact-print-browser.test.ts";
+    const content = "process.env.OPENBOT_APP_BROWSER";
+    const result = await actionsDecision({
+      event: "pull_request",
+      commits: [
+        {
+          [file]: content,
+          ".github/workflows/ci.yml": readTracked(
+            ".github/workflows/ci.yml",
+          ) as string,
+        },
+        { [file]: null },
+        { [file]: content },
+      ],
+      baseIndex: 2,
+      responses: (sha, commits) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          { workflow_runs: [] },
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[2]}&per_page=100`]:
+          { workflow_runs: [] },
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[1]}&per_page=100`]:
+          {
+            workflow_runs: [
+              {
+                id: 1,
+                event: "push",
+                head_branch: "main",
+                path: ".github/workflows/ci.yml",
+                run_attempt: 1,
+                head_repository: { full_name: "CopilotKit/OpenBot" },
+              },
+            ],
+          },
+        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+        [`repos/CopilotKit/OpenBot/compare/${commits[2]}...${sha}`]: {
+          files: [{ filename: file }],
+        },
+        "repos/CopilotKit/OpenBot/pulls/7": {
+          labels: [],
+          head: { sha, repo: { full_name: "someone/OpenBot" } },
+        },
+      }),
+    });
+    expect(JSON.parse(result.browser_tests)).toEqual([file]);
+    expect(result.partial).toBe("true");
+    expect(result.suite).toBe("false");
+    expect(result.static).toBe("false");
+    expect(result.app_browser).toBe("false");
+  });
+
+  test("only supported producer events provide reusable fixed-list browser checks", async () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
+    const producers = [
+      ["workflow_dispatch", "feature", false],
+      ["schedule", "main", false],
+      ["push", "feature", false],
+      ["push", "main", true],
+    ] as const;
+    const results = await Promise.all(
+      producers.map(([event, head_branch]) =>
+        actionsDecision({
+          event: "pull_request",
+          // The workflow on the base, so the pull request's own diff is the browser file alone: a
+          // pull request that changes a workflow runs everything (.github/ci-run-everything.json).
+          commits: [
+            {
+              ".github/workflows/ci.yml": readTracked(
+                ".github/workflows/ci.yml",
+              ) as string,
+            },
+            { [file]: "process.env.OPENBOT_APP_BROWSER" },
+          ],
+          baseIndex: 1,
+          responses: (sha, commits) => ({
+            [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+              {
+                workflow_runs: [
+                  {
+                    id: 1,
+                    event,
+                    head_branch,
+                    path: ".github/workflows/ci.yml",
+                    run_attempt: 1,
+                    head_repository: { full_name: "CopilotKit/OpenBot" },
+                  },
+                ],
+              },
+            [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[0]}&per_page=100`]:
+              { workflow_runs: [] },
+            "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+              { jobs: API_BASELINE_JOBS },
+          }),
+        }),
+      ),
+    );
+    for (const [index, [event, head_branch, covered]] of producers.entries()) {
+      const result = results[index];
+      expect(JSON.parse(result.browser_tests)).toEqual([]);
+      expect({ event, head_branch, webkit: result.app_browser_webkit }).toEqual(
+        { event, head_branch, webkit: String(!covered) },
+      );
+      expect(result.partial).toBe("false");
       expect(result.suite).toBe("false");
       expect(result.static).toBe("false");
       expect(result.build).toBe("false");
     }
-  }, 15_000);
-
-  test("historical API failure still runs changed browser files from the local PR diff", () => {
-    const file = "app/tests/artifact-print-browser.test.ts";
-    for (const event of ["pull_request"] as const) {
-      const result = actionsDecision({
-        event,
-        commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
-        responses: () => ({}),
-      });
-      expect(result.suite).toBe("true");
-      expect(JSON.parse(result.browser_tests)).toEqual([file]);
-      expect(result.partial).toBe("true");
-    }
   });
 
-  test("unreadable historical evidence and local changes fail the changes job", () => {
-    actionsDecision({
+  test("current unlisted work remains owed while partial results govern fixed-job reuse", async () => {
+    await partialResultsGovernFixedJobReuse();
+  }, 15_000);
+
+  test("historical API failure still runs changed browser files from the local PR diff", async () => {
+    const file = "app/tests/artifact-print-browser.test.ts";
+    const result = await actionsDecision({
+      event: "pull_request",
+      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+      responses: () => ({}),
+    });
+    expect(result.suite).toBe("true");
+    expect(JSON.parse(result.browser_tests)).toEqual([file]);
+    expect(result.partial).toBe("true");
+  });
+
+  test("unreadable historical evidence and local changes fail the changes job", async () => {
+    await actionsDecision({
       event: "pull_request",
       commits: [
         {
@@ -1849,23 +2019,13 @@ describe("the checkout a passing run proves", () => {
       responses: () => ({}),
     });
   });
-  test("passing checks on later job pages remain reusable after partial reruns", () => {
-    const result = actionsDecision({
+  test("passing checks on later job pages remain reusable after partial reruns", async () => {
+    const result = await actionsDecision({
       event: "pull_request",
       proof: true,
       responses: (sha) => ({
         [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-          {
-            workflow_runs: [
-              {
-                id: 1,
-                path: ".github/workflows/ci.yml",
-                event: "pull_request",
-                run_attempt: 3,
-                head_repository: { full_name: "CopilotKit/OpenBot" },
-              },
-            ],
-          },
+          { workflow_runs: [prRun(3)] },
         "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
           [
             {
@@ -1882,55 +2042,43 @@ describe("the checkout a passing run proves", () => {
     expect(result.app_browser).toBe("false");
     expect(result.app_browser_webkit).toBe("false");
   });
-  test("first attempts and successful partial reruns reuse the run-scoped checkout proof", () => {
-    for (const attempt of [1, 2]) {
-      const result = actionsDecision({
-        event: "pull_request",
-        proof: true,
-        responses: (sha) => ({
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-            {
-              workflow_runs: [
-                {
-                  id: 1,
-                  path: ".github/workflows/ci.yml",
-                  event: "pull_request",
-                  run_attempt: attempt,
-                  head_repository: { full_name: "CopilotKit/OpenBot" },
-                },
-              ],
-            },
-          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-            { jobs: API_BASELINE_JOBS },
+  test("first attempts and successful partial reruns reuse the run-scoped checkout proof", async () => {
+    const results = await Promise.all(
+      [1, 2].map((attempt) =>
+        actionsDecision({
+          event: "pull_request",
+          proof: true,
+          responses: (sha) => ({
+            [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+              { workflow_runs: [prRun(attempt)] },
+            "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+              { jobs: API_BASELINE_JOBS },
+          }),
         }),
-      });
+      ),
+    );
+    for (const result of results) {
       expect(result.suite).toBe("false");
       expect(result.static).toBe("false");
     }
   });
 
-  test("missing or malformed artifacts cannot stand in for a tested checkout", () => {
-    for (const proof of [false, "not a commit"]) {
-      const result = actionsDecision({
-        event: "pull_request",
-        proof,
-        responses: (sha) => ({
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-            {
-              workflow_runs: [
-                {
-                  id: 1,
-                  path: ".github/workflows/ci.yml",
-                  event: "pull_request",
-                  run_attempt: 2,
-                  head_repository: { full_name: "CopilotKit/OpenBot" },
-                },
-              ],
-            },
-          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-            { jobs: API_BASELINE_JOBS },
+  test("missing or malformed artifacts cannot stand in for a tested checkout", async () => {
+    const results = await Promise.all(
+      [false, "not a commit"].map((proof) =>
+        actionsDecision({
+          event: "pull_request",
+          proof,
+          responses: (sha) => ({
+            [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+              { workflow_runs: [prRun(2)] },
+            "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+              { jobs: API_BASELINE_JOBS },
+          }),
         }),
-      });
+      ),
+    );
+    for (const result of results) {
       expect(result.suite).toBe("true");
       expect(result.static).toBe("true");
     }
@@ -1980,8 +2128,8 @@ describe("main's run of a push", () => {
 
   // With no merge queue, main's push is the first run of the merged tree: it runs every job, and asks
   // the API about no other run (the queue lookup used to wait up to two minutes for one).
-  test("runs every job, reading no other run", () => {
-    const result = actionsDecision({
+  test("runs every job, reading no other run", async () => {
+    const result = await actionsDecision({
       event: "push",
       historyBudgetMs: 0,
       commits: [{ "app/src/lib/marks.ts": "export {};\n" }],
