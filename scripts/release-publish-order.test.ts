@@ -310,9 +310,10 @@ test("CI keeps a run for every commit on main, and the release's own checks out 
         "format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)",
     ),
     // A label other than full-ci or release-blocker waits for the run in progress instead of
-    // cancelling it. release-blocker replaces it, so the blocking run starts over at once.
+    // cancelling it, and so does marking a draft ready (scripts/workflow-concurrency.test.ts).
+    // release-blocker replaces it, so the blocking run starts over at once.
     "cancel-in-progress": expression(
-      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')",
+      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')",
     ),
   });
 });

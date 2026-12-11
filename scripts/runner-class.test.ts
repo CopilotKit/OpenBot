@@ -268,9 +268,23 @@ function truthy(value: data.ExpressionData): boolean {
 
 /**
  * Outputs of the jobs a job needs, as a run that has everything to do gives them: each plain
- * output 'true', each one read through fromJSON an object holding every path the `if` reads.
+ * output 'true', each one read through fromJSON an object holding every path the `if` reads. A
+ * `draft` output is the run's own (scripts/ci-changes.ts, liveDraft): 'true' on a draft only.
  */
-function everythingToDo(job: Job): Record<string, unknown> {
+function everythingToDo(job: Job, run: Run = READY): Record<string, unknown> {
+  const needs = allOutputsTrue(job);
+  const pull = (run.event?.pull_request ?? {}) as { draft?: boolean };
+  for (const need of Object.values(needs) as {
+    outputs: Record<string, unknown>;
+  }[])
+    if ("draft" in need.outputs)
+      need.outputs.draft = String(
+        run.event_name === "pull_request" && pull.draft === true,
+      );
+  return needs;
+}
+
+function allOutputsTrue(job: Job): Record<string, unknown> {
   const text = String(job.if ?? "");
   const needs: Record<
     string,
@@ -520,12 +534,21 @@ describe("a draft runs only the fast set on the 16-core pool", () => {
       ([file, id, job]) => [`${file}: ${id}`, file, job] as const,
     ),
   )("%s", (_, file, job) => {
-    const needs = everythingToDo(job);
-    const ready = condition(job, { run: READY, file, vars: VARIABLES, needs });
+    const ready = condition(job, {
+      run: READY,
+      file,
+      vars: VARIABLES,
+      needs: everythingToDo(job, READY),
+    });
     if (!ready) return; // never runs on a pull request
-    expect(condition(job, { run: DRAFT, file, vars: VARIABLES, needs })).toBe(
-      false,
-    );
+    expect(
+      condition(job, {
+        run: DRAFT,
+        file,
+        vars: VARIABLES,
+        needs: everythingToDo(job, DRAFT),
+      }),
+    ).toBe(false);
     // And the rest runs once the draft is marked ready.
     expect(triggers(file).pull_request?.types ?? []).toContain(
       "ready_for_review",
