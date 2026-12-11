@@ -50,7 +50,7 @@ jobs:
       - name: The pull request on main's tip
         run: |
           set -euo pipefail
-          git fetch --quiet --filter=blob:none origin main
+          bash scripts/retry.sh git fetch --quiet --filter=blob:none origin main
           tip=$(git rev-parse FETCH_HEAD)
           if ! git -c user.name=guards -c user.email=guards@users.noreply.github.com merge --quiet --no-edit "$tip"; then
             echo "::error title=Guards on main's tip::The pull request does not merge cleanly onto main's tip (${tip:0:9}). Update the branch."

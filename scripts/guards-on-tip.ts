@@ -250,9 +250,17 @@ export function sweepTargets(
 
 // --- GitHub ------------------------------------------------------------------------------------
 
+/**
+ * The GitHub CLI: through the repository's own scripts/gh.sh where it has one (it tries a 5xx, a
+ * rate limit or a dropped connection again), and otherwise gh itself, with the tries below.
+ */
+const GH_CLI = existsSync(join(import.meta.dir, "gh.sh"))
+  ? ["bash", join(import.meta.dir, "gh.sh")]
+  : ["gh"];
+
 function gh(args: string[]): string {
   for (let attempt = 1; ; attempt++) {
-    const result = Bun.spawnSync(["gh", ...args], {
+    const result = Bun.spawnSync([...GH_CLI, ...args], {
       stdout: "pipe",
       stderr: "pipe",
     });

@@ -5,10 +5,13 @@
  * December 2026): #3476 tightened the runner and test-timeout guards and merged after #3482 added a
  * workflow and a test file they reject; neither run had seen the other, and main went red.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { guards, isGuard, type OpenPull, sweepTargets } from "./guards-on-tip";
+
+// It starts real processes (git, to find the guards; scripts/test-timeouts.ts): 15 s, not bun's 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const FIX = join(import.meta.dir, "fixtures/guards-on-tip");
