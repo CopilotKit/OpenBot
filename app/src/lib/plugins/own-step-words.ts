@@ -95,7 +95,8 @@ export function ownStepBody(
     return body;
   }
   const lines = linesOf(withoutIds(parsed));
-  return lines.length > 0
-    ? lines.map((line) => `- ${line}`).join("\n")
-    : undefined;
+  if (lines.length === 0) return undefined;
+  return lines.length === 1
+    ? lines[0]
+    : lines.map((line) => `- ${line}`).join("\n");
 }

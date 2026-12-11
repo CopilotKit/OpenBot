@@ -91,7 +91,11 @@ import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
-import { actionsAfterSteps, foldTurnWork } from "@/components/tasks/turn-work";
+import {
+  actionsAfterCards,
+  actionsAfterSteps,
+  foldTurnWork,
+} from "@/components/tasks/turn-work";
 import {
   isTaskThread,
   useWaitingToolCalls,
@@ -3589,7 +3593,16 @@ export function ChatTranscript({
   const newestReply = [...replies.keys()].at(-1);
   // A reply whose turn ends on a line of steps has its actions under that line, not its words.
   const actionsAfter = actionsAfterSteps(items, replies, folds);
-  const actionsMoved = new Set(actionsAfter.values());
+  // And one whose turn ends on a card after its words has them under the card (`actionsAfterCards`).
+  const actionsUnderCard = new Map(
+    [...actionsAfterCards(items, replies, folds)].filter(
+      ([, reply]) => ![...actionsAfter.values()].includes(reply),
+    ),
+  );
+  const actionsMoved = new Set([
+    ...actionsAfter.values(),
+    ...actionsUnderCard.values(),
+  ]);
   /*
    * What "Make this an artifact" asks for each answer the Bot drew, by its row. The newest one's
    * stays shown, as the newest reply's Copy does; earlier ones show on hover.
@@ -4367,6 +4380,10 @@ export function ChatTranscript({
     const ask = artifactAsks.get(item.id);
     const offersArtifact =
       ask !== undefined && onMakeArtifact !== undefined && !readOnly;
+    // The reply this card ends, when its turn ends on it: its actions go under the card.
+    const cardEnded = actionsUnderCard.get(item.id);
+    const cardCopy =
+      cardEnded === undefined ? undefined : replies.get(cardEnded);
     return (
       <MessageScrollerItem
         key={item.id}
@@ -4378,7 +4395,7 @@ export function ChatTranscript({
         }
         {...openingProps(item.id)}
         // The row is the hover that brings out an earlier drawn answer's action.
-        {...(offersArtifact
+        {...(offersArtifact || cardCopy !== undefined
           ? {
               className: cn(openingProps(item.id).className, "group/message"),
             }
@@ -4386,6 +4403,26 @@ export function ChatTranscript({
         {...rowGuard}
       >
         {rowContent(subtaskLists.get(item.id) ?? item, index)}
+        {cardEnded !== undefined && cardCopy !== undefined ? (
+          // Lined up with the card, under the face of the Bot that drew it where it has one.
+          <SpeakerIndent
+            speaker={
+              item.kind === "tool"
+                ? item.speaker
+                : item.kind === "tools"
+                  ? item.steps[0]?.speaker
+                  : undefined
+            }
+          >
+            <ReplyActions
+              copy={cardCopy}
+              messageId={cardEnded}
+              newestReply={cardEnded === newestReply}
+              settled={!busy || index < turnStart}
+              threadId={threadId}
+            />
+          </SpeakerIndent>
+        ) : null}
         {/*
          * Beside the drawn answer, never around it: wrapping the row once its turn ended would mount
          * the interface again, and an interface drawn in a frame would load again.

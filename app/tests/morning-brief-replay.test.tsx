@@ -327,6 +327,13 @@ test("a brief opened again is its card, with what needs you, never a step or JSO
   expect(within(card).getByText(SUMMARY)).toBeTruthy();
   expect(within(card).getByRole("region", { name: "Needs you" })).toBeTruthy();
   expect(view.getByText("Here's your morning brief.")).toBeTruthy();
+  // The reply's actions come once, under the card that ends it, not between the line and the card.
+  const actions = view.container.querySelectorAll("[data-reply-actions]");
+  expect(actions).toHaveLength(1);
+  expect(
+    card.compareDocumentPosition(actions[0] as Node) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   noJson(view);
 });
 
