@@ -30,7 +30,7 @@ withSetupWindow();
  * OpenBot that fails to show, for comparison. With `OPENBOT_SHOTS_DIR` set, each is
  * saved there in light and dark, at the window's default size.
  */
-describe.skipIf(!asked)("an OpenBot this app is too old for", () => {
+describe.concurrent.skipIf(!asked)("an OpenBot this app is too old for", () => {
   const shots = process.env.OPENBOT_SHOTS_DIR;
   const states: {
     name: string;
@@ -299,7 +299,7 @@ describe.skipIf(!asked)("an OpenBot this app is too old for", () => {
 });
 
 /** Approved account study: fixed heading, centered interaction and a top-safe scroll body. */
-describe.skipIf(!asked)("approved layout: account", () => {
+describe.concurrent.skipIf(!asked)("approved layout: account", () => {
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -620,7 +620,7 @@ describe.skipIf(!asked)("approved layout: account", () => {
 });
 
 /** The approved agreement keeps the document, explanation, Read and Accept in one centered group. */
-describe.skipIf(!asked)("approved layout: agreement", () => {
+describe.concurrent.skipIf(!asked)("approved layout: agreement", () => {
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -913,7 +913,7 @@ describe.skipIf(!asked)("approved layout: agreement", () => {
 });
 
 /** Authentication scrolls independently of the selected identity and Continue. */
-describe.skipIf(!asked)("approved layout: provider", () => {
+describe.concurrent.skipIf(!asked)("approved layout: provider", () => {
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -1224,7 +1224,7 @@ describe.skipIf(!asked)("approved layout: provider", () => {
     }
   }
 });
-describe.skipIf(!asked)("approved layout: install", () => {
+describe.concurrent.skipIf(!asked)("approved layout: install", () => {
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -1552,7 +1552,7 @@ describe.skipIf(!asked)("approved layout: install", () => {
   }
 });
 
-describe.skipIf(!asked)("approved layout: finishing", () => {
+describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -1933,7 +1933,7 @@ describe.skipIf(!asked)("approved layout: finishing", () => {
  * to say the window scrolls. The tester found them only with Page Down. What went wrong and Retry
  * are in view as the failure arrives, at every size the window can be.
  */
-describe.skipIf(!asked)("approved layout: failed start", () => {
+describe.concurrent.skipIf(!asked)("approved layout: failed start", () => {
   for (const [width, height] of [
     [1000, 800],
     [1024, 768],
@@ -2083,7 +2083,7 @@ describe.skipIf(!asked)("approved layout: failed start", () => {
       }, 60_000);
 });
 
-describe.skipIf(!asked)("approved layout: finishing", () => {
+describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -2307,7 +2307,7 @@ describe.skipIf(!asked)("approved layout: finishing", () => {
       }, 60_000);
 });
 
-describe.skipIf(!asked)("approved layout: booking", () => {
+describe.concurrent.skipIf(!asked)("approved layout: booking", () => {
   const calendarMessage = async (
     page: Page,
     event: string,

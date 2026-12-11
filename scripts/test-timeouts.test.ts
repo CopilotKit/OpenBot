@@ -4,7 +4,13 @@
  * and a busy runner tipped scripts/ci-fast-path.test.ts over it at 5,003 ms.
  */
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allTimeoutProblems, timeoutProblems } from "./test-timeouts";
@@ -29,6 +35,34 @@ describe("a test file that starts processes sets its tests' time", () => {
   test("this repository's test files all do", () => {
     expect(allTimeoutProblems()).toEqual([]);
   }, 60_000);
+
+  // Another repository imports this file from its pinned OpenBot submodule and hands it its own test
+  // files (scripts/test-timeouts.ts, at the top): a file outside this tree is checked, and named.
+  test("another repository's test files, handed to it by path, are checked as this tree's are", () => {
+    const other = mkdtempSync(join(tmpdir(), "openbot-test-timeouts-other-"));
+    try {
+      const bad = join(other, "slow.test.ts");
+      writeFileSync(
+        bad,
+        `import { expect, test } from "bun:test";
+test("lists", () => {
+  expect(Bun.spawnSync(["git", "ls-files"]).exitCode).toBe(0);
+});`,
+      );
+      const good = join(other, "plain.test.ts");
+      writeFileSync(
+        good,
+        `import { expect, test } from "bun:test";
+test("adds", () => expect(1 + 1).toBe(2));`,
+      );
+      const problems = allTimeoutProblems([bad, good]);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain("slow.test.ts:");
+      expect(problems[0]).toContain("1 test(s) (line 2)");
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
 
   test("one that runs git on the 5-second default fails, and names its tests", () => {
     const why = check(`import { expect, test } from "bun:test";
@@ -161,6 +195,75 @@ test("matches", () => { expect(/a/.exec("a")).toBeTruthy(); setTimeout(() => {},
       check(`import { test } from "bun:test";
 test("runs", () => { setTimeout(() => {}, 100); Bun.spawnSync(["true"]); });`),
     ).toContain("1 test(s)");
+  });
+
+  // Two guards in another repository each read its ~1,850 server test files and went past 5 s once
+  // its CI ran test files side by side (11 Dec 2026): reading a tree is held to the rule too.
+  test("one that reads a directory tree on the 5-second default fails, and says what to add", () => {
+    const why = check(`import { expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+test("walks", () => {
+  expect(readdirSync(".", { recursive: true }).length).toBeGreaterThan(0);
+});`);
+    expect(why).toContain("reads a directory tree");
+    expect(why).toContain("1 test(s) (line 3)");
+    expect(why).toContain("setDefaultTimeout(15_000);");
+    // Every way of reading one: a namespace, fs.promises, a glob from node:fs, and Bun's Glob.
+    for (const reads of [
+      `import * as fs from "node:fs";\ntest("walks", () => { fs.readdirSync("."); });`,
+      `import fs from "fs";\ntest("walks", async () => { await fs.promises.readdir("."); });`,
+      `import { opendir } from "node:fs/promises";\ntest("walks", async () => { await opendir("."); });`,
+      `import { globSync } from "node:fs";\ntest("walks", () => { globSync("**/*.ts"); });`,
+      `test("walks", () => { [...new Bun.Glob("**/*.ts").scanSync(".")]; });`,
+      `import { Glob } from "bun";\ntest("walks", () => { [...new Glob("**/*.ts").scanSync(".")]; });`,
+    ])
+      expect(check(`import { test } from "bun:test";\n${reads}`)).toContain(
+        "reads a directory tree",
+      );
+  });
+
+  test("a tree read in a test helper counts, and setDefaultTimeout or a timeout on each test passes", () => {
+    const helper = `import { readdirSync } from "node:fs";
+export const every = (dir: string) => readdirSync(dir, { recursive: true });`;
+    expect(
+      check(
+        `import { test } from "bun:test";
+import { every } from "./helper";
+test("walks", () => { every("."); });`,
+        helper,
+      ),
+    ).toContain("reads a directory tree");
+    expect(
+      check(
+        `import { setDefaultTimeout, test } from "bun:test";
+import { every } from "./helper";
+setDefaultTimeout(15_000);
+test("walks", () => { every("."); });`,
+        helper,
+      ),
+    ).toBeUndefined();
+    expect(
+      check(`import { test } from "bun:test";
+import { readdirSync } from "node:fs";
+test("walks", () => { readdirSync("."); }, 15_000);`),
+    ).toBeUndefined();
+  });
+
+  test("product code under src that lists a folder at run time is not the test reading a tree", () => {
+    // The product's own listing (a skills folder, a migrations folder) is what is under test, not
+    // a read of the repository; a test importing it is held to the rule only if it starts a process.
+    const product = join(dir, "src");
+    mkdirSync(product, { recursive: true });
+    writeFileSync(
+      join(product, "skills.ts"),
+      `import { readdirSync } from "node:fs";
+export const skills = (dir: string) => readdirSync(dir);`,
+    );
+    expect(
+      check(`import { expect, test } from "bun:test";
+import { skills } from "./src/skills";
+test("lists", () => { expect(skills(".")).toBeDefined(); });`),
+    ).toBeUndefined();
   });
 
   test("skipped tests and another runner's tests are left alone", () => {

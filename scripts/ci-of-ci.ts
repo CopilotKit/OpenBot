@@ -20,11 +20,13 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { staleTools } from "./installed-tools";
 
 /** What makes a file read CI: a path under .github/, or a CI script. */
 const READS_CI =
@@ -139,8 +141,33 @@ export type Check = {
 };
 
 const TOOLS = join(import.meta.dir, "..", "node_modules", ".bin");
+/** The packages behind TOOLS that `run` runs: they must be the versions this checkout pins. */
+const TOOL_PACKAGES = ["@biomejs/biome", "@typescript/native"];
+
+/**
+ * A path a tool reported, as the repository-relative path `changes` lists. A tool may print it
+ * relative, absolute, or resolved through symlinks: Biome's GitHub reporter prints absolute paths
+ * since 2.5.14, resolved, so on a Mac a checkout under /var/folders/... (a link to /private/var)
+ * came back as /private/var/..., matched no changed file, and its warning was dropped. Both sides
+ * are resolved first.
+ */
+function inRoot(root: string, reported: string): string {
+  const real = (path: string) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return path;
+    }
+  };
+  // A relative path is relative to the tool's working folder, which the system holds resolved: from
+  // a link, `..` is the real folder's parent, not the link's (tsc names files that way).
+  const cwd = real(root);
+  return relative(cwd, real(resolve(cwd, reported)));
+}
 const BIOME_FILES = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|jsonc|css)$/;
 const TS_FILES = /\.(ts|tsx|mts|cts)$/;
+/** The config the type check writes beside a project for the run, and removes after it. */
+const TYPE_CONFIG = "tsconfig.ci-of-ci.json";
 
 function git(root: string, args: string[]): string {
   const run = Bun.spawnSync(["git", ...args], {
@@ -184,7 +211,9 @@ export function changes(root: string, base: string) {
     "--exclude-standard",
   ])
     .split("\n")
-    .filter(Boolean)) {
+    .filter(Boolean)
+    // The type check's own config, left behind by a run stopped part way, is not the change's.
+    .filter((f) => basename(f) !== TYPE_CONFIG)) {
     const count = readFileSync(join(root, untracked), "utf8").split(
       "\n",
     ).length;
@@ -237,7 +266,8 @@ function biome(root: string, changed: ReturnType<typeof changes>): Check {
       output: "no file biome reads changed",
     };
   const problems: string[] = [];
-  // Lint, one diagnostic per line with its range (the GitHub reporter's annotations).
+  // Lint, one diagnostic per line with its range (the GitHub reporter's annotations). An info is a
+  // notice, and fails like the rest: `bun run lint` fails on it too (scripts/biome-lint.ts).
   const lint = spawn(
     [
       join(TOOLS, "biome"),
@@ -253,12 +283,12 @@ function biome(root: string, changed: ReturnType<typeof changes>): Check {
   let annotated = false;
   for (const line of lint.output.split("\n")) {
     const at =
-      /^::(?:error|warning) title=([^,]*),file=([^,]+),line=(\d+),endLine=(\d+)[^:]*::(.*)$/.exec(
+      /^::(?:error|warning|notice) title=([^,]*),file=([^,]+),line=(\d+),endLine=(\d+)[^:]*::(.*)$/.exec(
         line,
       );
     if (!at) continue;
     annotated = true;
-    const file = relative(root, resolve(root, at[2] as string));
+    const file = inRoot(root, at[2] as string);
     if (touches(changed.lines.get(file), Number(at[3]), Number(at[4])))
       problems.push(`${file}:${at[3]} ${at[1]}: ${at[5]}`);
   }
@@ -378,7 +408,7 @@ function types(root: string, changed: ReturnType<typeof changes>): Check {
   const skipped = new Set<string>();
   for (const [project, files] of groups) {
     const own = join(project, "tsconfig.json");
-    const config = join(project, "tsconfig.ci-of-ci.json");
+    const config = join(project, TYPE_CONFIG);
     const options = {
       noEmit: true,
       composite: false,
@@ -418,7 +448,7 @@ function types(root: string, changed: ReturnType<typeof changes>): Check {
       );
       for (const line of run.output.split("\n")) {
         const at = /^(\S[^(]*)\((\d+),\d+\): error TS\d+/.exec(line);
-        const file = at ? relative(root, resolve(root, at[1] as string)) : "";
+        const file = at ? inRoot(root, at[1] as string) : "";
         if (!at && !/error TS\d+/.test(line)) continue;
         if (at && !changed.lines.get(file)?.has(Number(at[2]))) continue;
         // A package the change's package lists but this machine has not installed is not a defect
@@ -622,7 +652,20 @@ function packageTypechecks(root: string, files: string[]): Check[] {
 }
 
 /** Format, lint, dependencies and types of what changed against `base`. */
-export function checks(root: string, base: string): Check[] {
+export function checks(given: string, base: string): Check[] {
+  // The tools name files by their real path (biome 2.6 absolute, through /var -> /private/var on a
+  // Mac), so the root must be the real path too, or no diagnostic matches a changed file.
+  const root = realpathSync(given);
+  // A checkout with older tools than it pins checks something other than what CI checks.
+  const stale = staleTools(join(import.meta.dir, ".."), TOOL_PACKAGES);
+  if (stale.length)
+    return [
+      {
+        name: "tools",
+        ok: false,
+        output: `node_modules holds other versions than package.json pins:\n${stale.join("\n")}`,
+      },
+    ];
   const changed = changes(root, base);
   return [
     biome(root, changed),

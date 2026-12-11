@@ -67,7 +67,7 @@ jobs:
           filter: blob:none
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions; no
       # package's install scripts.
@@ -84,6 +84,19 @@ jobs:
           if [ -n "$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
           if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
           bun scripts/ci-sweep.ts "${args[@]}"
+      # Every tick, whatever the sweep found: a scheduled run on main that failed, or failed to start,
+      # is on the one `main-red` issue until it is green (scripts/main-red.ts). Three or four requests:
+      # the issue, and the last day's scheduled runs a page of 100 at a time.
+      - name: Scheduled runs on main
+        if: ${{ !cancelled() && !inputs.run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          bun scripts/main-red.ts "${args[@]}"
       # Every tick, whatever the sweep found; not for one run read by hand.
       - name: Pause or resume contributor CI
         if: ${{ !cancelled() && !inputs.run }}
