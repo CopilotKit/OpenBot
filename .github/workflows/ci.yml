@@ -14,6 +14,11 @@ on:
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
+  # A pull request a workflow opens with GITHUB_TOKEN (the release, the model lock refresh, the
+  # main-red revert) starts no pull_request run, so that workflow dispatches this one on its branch
+  # instead, and the run's `verify` reports on the pull request's head (scripts/bot-pr-checks.ts).
+  # A dispatched run runs everything, as a push to main does.
+  workflow_dispatch:
 
 # Least privilege by default. Jobs that need more must declare it locally.
 permissions:
