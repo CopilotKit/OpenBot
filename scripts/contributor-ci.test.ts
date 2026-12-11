@@ -252,58 +252,54 @@ describe("contributor CI resumes when the runners are free", () => {
   });
 });
 
-describe("contributor CI looks when CI starts or finishes, not on a tight timer", () => {
+describe("contributor CI looks every tick of the CI sweep, on a small runner of its own", () => {
   type Workflow = {
-    on: {
-      workflow_run?: { workflows: string[]; types: string[] };
-      schedule?: { cron: string }[];
-    };
-    jobs: Record<string, { "runs-on": string }>;
+    on: { workflow_run?: unknown; schedule?: { cron: string }[] };
+    jobs: Record<
+      string,
+      { "runs-on": string; steps: { name?: string; run?: string }[] }
+    >;
   };
   const ROOT = join(import.meta.dir, "..");
-  const read = (path: string) =>
-    Bun.YAML.parse(readFileSync(join(ROOT, path), "utf8")) as Workflow & {
-      name: string;
-    };
-  const workflow = read(OWN_WORKFLOW);
+  const workflow = Bun.YAML.parse(
+    readFileSync(join(ROOT, OWN_WORKFLOW), "utf8"),
+  ) as Workflow;
 
-  // It ran every five minutes on a 16-core runner: 288 runs a day on the most expensive machine.
-  test("it runs on a standard runner, every 15 minutes at the most often as a fallback", () => {
+  // It ran on every run of CI and Desktop requested and completed (over 5,000 runs in a week of
+  // December 2026), each waiting for a runner like CI itself. Now one tick every ten minutes, off
+  // the top of the hour, on Depot's smallest runner.
+  test("it runs on a schedule, never per run, on the small runner", () => {
+    expect(workflow.on.workflow_run).toBeUndefined();
     for (const job of Object.values(workflow.jobs))
-      expect(job["runs-on"]).toBe("ubuntu-latest");
-    for (const { cron } of workflow.on.schedule ?? []) {
-      const [minute, ...rest] = cron.split(" ");
-      expect(rest).toEqual(["*", "*", "*", "*"]);
-      const minutes = (minute ?? "").split(",").map(Number);
-      for (const m of minutes) expect(Number.isInteger(m)).toBe(true);
-      const sorted = [...minutes].sort((a, b) => a - b);
-      // Minutes between one run and the next, round the hour.
-      const gaps = sorted.map((m, i) =>
-        i + 1 < sorted.length
-          ? (sorted[i + 1] as number) - m
-          : (sorted[0] as number) + 60 - m,
-      );
-      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(15);
-    }
+      expect(job["runs-on"]).toBe("depot-ubuntu-24.04");
+    const crons = (workflow.on.schedule ?? []).map(({ cron }) => cron);
+    expect(crons).toHaveLength(1);
+    const [minute, ...rest] = (crons[0] ?? "").split(" ");
+    expect(rest).toEqual(["*", "*", "*", "*"]);
+    const minutes = (minute ?? "").split(",").map(Number);
+    expect(minutes).not.toContain(0);
+    const sorted = [...minutes].sort((a, b) => a - b);
+    const gaps = sorted.map((m, i) =>
+      i + 1 < sorted.length
+        ? (sorted[i + 1] as number) - m
+        : (sorted[0] as number) + 60 - m,
+    );
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(10);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(10);
   });
 
-  test("it is woken when a run of each watched workflow is requested and when one completes", () => {
-    const names = [
-      ".github/workflows/ci.yml",
-      ".github/workflows/desktop.yml",
-    ].map((path) => read(path).name);
-    expect(workflow.on.workflow_run?.workflows.sort()).toEqual(names.sort());
-    expect(workflow.on.workflow_run?.types.sort()).toEqual([
-      "completed",
-      "requested",
-    ]);
+  test("each tick watches a team job that has just queued, as a requested run did", () => {
+    const step = Object.values(workflow.jobs)
+      .flatMap((job) => job.steps)
+      .find((s) => s.run?.includes("scripts/contributor-ci.ts"));
+    expect(step?.run).toContain("--watch");
   });
 
   test("its own run waiting behind another is never the team waiting", () => {
     const own = run({
       id: 2,
       path: OWN_WORKFLOW,
-      event: "workflow_run",
+      event: "schedule",
       status: "queued",
       created_at: minutesAgo(WAIT_MINUTES + 2),
     });
