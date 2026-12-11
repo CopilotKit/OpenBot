@@ -583,12 +583,12 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
 
     test(`in ${name}: where the browser won't close that tab, it goes back to where Connect was pressed`, async () => {
       const { tab } = await signInFromCard(name, { closeRefused: true });
-      await tab.waitForURL(`${ORIGIN}/connections/composio-gmail**`, {
-        timeout: MS(SECONDS + 5),
-      });
-      await tab.waitForURL(`${ORIGIN}/card/composio-gmail`, {
-        timeout: 10_000,
-      });
+      // The Connections page is only a waypoint: on a quick runner the tab can already be back on
+      // the card before this wait starts. Wait for the one URL that proves the whole hand-off.
+      await tab.waitForURL(
+        (url) => url.href === `${ORIGIN}/card/composio-gmail`,
+        { timeout: MS(SECONDS + 15) },
+      );
       expect(tab.isClosed()).toBe(false);
     }, 40_000);
 
