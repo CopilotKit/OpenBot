@@ -253,7 +253,7 @@ for (const { file, checks } of SIGNING) {
   const reuse = jobs.reuse ?? {};
   const path = `.github/workflows/${file}`;
 
-  test(`${file}: the regressions wait on \`reuse\`, and signing takes their pass from either`, () => {
+  test(`${file}: the regressions wait on \`reuse\`, and attaching takes their pass from either`, () => {
     expect(jobs.checks?.name).toBe(checks);
     // Off a pull request only: a pull request's own run is the one later runs reuse.
     expect(reuse.if).toBe("github.event_name != 'pull_request'");
@@ -267,10 +267,15 @@ for (const { file, checks } of SIGNING) {
     expect(jobs.checks?.if).toBe(
       expression("!cancelled() && needs.reuse.outputs.passed != 'true'"),
     );
-    expect(jobs.sign?.needs).toEqual(["reuse", "checks"]);
-    const sign = (jobs.sign?.if ?? "").replace(/\s+/g, " ");
-    expect(sign).toContain("!cancelled()");
-    expect(sign).toContain(
+    // Signing runs beside the regressions, so its approval is asked for at the start of the run
+    // (scripts/release-signing-approval.test.ts); what is signed is attached only after they passed.
+    expect(jobs.sign?.needs).toBeUndefined();
+    expect(jobs.publish?.needs).toEqual(
+      expect.arrayContaining(["reuse", "checks", "sign"]),
+    );
+    const publish = (jobs.publish?.if ?? "").replace(/\s+/g, " ");
+    expect(publish).toContain("!cancelled()");
+    expect(publish).toContain(
       "(needs.checks.result == 'success' || (needs.checks.result == 'skipped' && needs.reuse.outputs.passed == 'true'))",
     );
   });
