@@ -81,8 +81,12 @@ const rowsOffTheColumn = (page: Page) =>
         '[data-slot="item-content"]',
       )) {
         const row = content.parentElement;
-        // A row with a picture or an icon first lines that up instead of its words.
-        const first = row?.firstElementChild ?? content;
+        // A row that is a card of its own lines up its card; any other row its picture or icon
+        // first, else its words.
+        const first =
+          row?.getAttribute("data-variant") === "card"
+            ? row
+            : (row?.firstElementChild ?? content);
         if (content.closest("section") !== section) continue;
         const at = first.getBoundingClientRect().left;
         const name =
@@ -129,7 +133,8 @@ const header = async (page: Page) => {
     "Made",
   ]);
   // What the tab shows starts 32px under the tabs, as under the Bots page's tabs: its first
-  // section's own 48px top never stacks on that.
+  // section's own 48px top never stacks on that. A list's first card sits 12px under that, as a
+  // list's cards sit under a section's title, so 44px at most.
   const below = await page.evaluate(() => {
     const nav = document.querySelector(
       'nav[aria-label="Chief of Staff pages"]',
@@ -144,7 +149,7 @@ const header = async (page: Page) => {
     );
   });
   expect(below).not.toBeNull();
-  expect(below ?? 0).toBeLessThanOrEqual(40);
+  expect(below ?? 0).toBeLessThanOrEqual(44);
   // The header's own Look now (an empty Tasks tab offers a second one).
   expect(
     await page
@@ -280,13 +285,11 @@ const SCREENS: Record<string, Screen> = {
     check: async (page) => {
       const row = page.locator("[data-chief-of-staff-row]");
       expect(await row.getAttribute("href")).toBe("/chief-of-staff/settings");
-      // A row of the list: its words start where the section's title does, as every row's do.
+      // A row of the list: its card starts where the section's title does, as every row's does.
       const lefts = await page.evaluate(() =>
         [
           document.querySelector('[data-slot="page-section-title"]'),
-          document.querySelector(
-            '[data-chief-of-staff-row] [data-slot="item-title"]',
-          ),
+          document.querySelector("[data-chief-of-staff-row]"),
         ].map((element) =>
           element ? Math.round(element.getBoundingClientRect().left) : null,
         ),
