@@ -27,6 +27,14 @@ import {
 } from "./flaky-tests";
 import { testsRan } from "./test-floor";
 
+/**
+ * The suite's files run side by side, a worker process per core, as the suite's shards run them
+ * (`bun test --parallel`, which gives each file a fresh global, as --isolate does). A narrowed pull
+ * request can reach a few hundred files (scripts/ci-changes.ts, NARROW_BUDGET_MS), which one after
+ * another on one runner took longer than the whole suite's shards.
+ */
+export const SUITE_PARALLEL = ["--parallel"];
+
 /** A path from the changes job, held to being a test file inside this checkout. */
 export function testPaths(json: string | undefined, name: string): string[] {
   const parsed: unknown = JSON.parse(json || "[]");
@@ -207,6 +215,7 @@ async function runChanged(
       "bun",
       "run",
       "test",
+      ...SUITE_PARALLEL,
       `--changed=${base}`,
       "--pass-with-no-tests",
       "--reporter=junit",
@@ -251,14 +260,18 @@ if (import.meta.main) {
     results.push(
       await runGroup(
         "Changed tests Bun's graph does not reach",
-        ["bun", "run", "test"],
+        ["bun", "run", "test", ...SUITE_PARALLEL],
         own(rest),
       ),
     );
   } else {
     // `bun run test`, so the pretest hook writes the generated app config the tests import.
     results.push(
-      await runGroup("Changed tests", ["bun", "run", "test"], own(tests)),
+      await runGroup(
+        "Changed tests",
+        ["bun", "run", "test", ...SUITE_PARALLEL],
+        own(tests),
+      ),
     );
   }
   results.push(

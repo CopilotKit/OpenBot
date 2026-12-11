@@ -57,7 +57,11 @@ describe("signing in again after deleting an account", () => {
   test("embedded, it lands on the signed-out page and never moves the host page", async () => {
     embed();
     accountDeletionDeps.openSignIn(navigate);
-    await Bun.sleep(20);
+    // The signed-out page is loaded on asking (a dynamic import), so wait for the navigation itself
+    // rather than a fixed time: a file evaluates its imports afresh, and a busy runner took longer
+    // than 20 ms, which sent this attempt's navigation into the retry's.
+    const deadline = Date.now() + 5_000;
+    while (navigated.length === 0 && Date.now() < deadline) await Bun.sleep(5);
     expect(assigned).toEqual([]);
     expect(navigated).toEqual([
       { to: "/embed-refused", search: { code: EMBED_SIGNED_OUT } },
