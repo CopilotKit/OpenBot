@@ -8,7 +8,7 @@
 //!   fine on a laptop somebody is debugging and they are not fine as the default a product ships.
 //!   Every one of them is generated here.
 //! - **A real `KEY_ENCRYPTION_KEY`.** `.env.example` carries a valid public key, and
-//!   `server/src/config.ts` only throws on it under `NODE_ENV=production`. A desktop install is not
+//!   the server only throws on it under `NODE_ENV=production`. A desktop install is not
 //!   production, so it would land in the warn branch and encrypt the credential vault with a key
 //!   printed in a public repository, objected to by a `console.warn` nobody running a window reads.
 //! - **The personal edition, always.** This app runs OpenBot for one person, so it writes
@@ -1030,7 +1030,7 @@ pub fn compose(
     }
     /*
      * No Learning container named: the server assigns this Intelligence's own (auto-assign, in
-     * server/src/learning/auto-assign.ts), after checking it is there.
+     * the server), after checking it is there.
      *
      * Written empty rather than left out, so it is ours and `write` takes out a line somebody else
      * left. A CLI set up against hosted Intelligence writes `"openbot"` into this same file; against
@@ -1095,7 +1095,7 @@ pub fn compose(
     );
     /*
      * Where a vendor sends the person back after they approve an app connected over its own OAuth
-     * (`redirectUriFor` in server/src/plugins/oauth.ts). Unset, the server refuses every such
+     * (`redirectUriFor` in the server). Unset, the server refuses every such
      * connection and tells the person to ask an admin for this setting, which on their own computer
      * is nobody.
      *
@@ -1134,7 +1134,7 @@ pub fn compose(
      * One computer, and every Bot on it is this person's.
      *
      * The personal edition refuses a supervisor (`personalEditionRequirements` in
-     * server/src/config.ts), so both addresses are written empty: the host's, and the one
+     * the server), so both addresses are written empty: the host's, and the one
      * `docker-compose.yml` gives the server's container, which defaults to the supervisor only while
      * it is unset. Empty rather than left out, because `write` keeps a line it does not own and an
      * earlier Start wrote the supervisor's address here.
@@ -3146,7 +3146,7 @@ HTTPS_PROXY=http://proxy:8080
 
     /// After the person approves an app in their browser, Composio sends them back to the app's
     /// own address, which the server takes from the first of `TRUSTED_ORIGINS` (`appUrl` in
-    /// server/src/config.ts). That was `http://localhost:3010`: `localhost` may resolve to the
+    /// the server). That was `http://localhost:3010`: `localhost` may resolve to the
     /// address the engine did not publish, and OpenBot names this machine by number everywhere
     /// else. The first is 127.0.0.1, and the other two names are still trusted.
     #[test]

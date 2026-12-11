@@ -45,7 +45,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Every event the trail records, by the type it is stored under. `server/tests/audit-words.test.ts`
+ * Every event the trail records, by the type it is stored under. The server's own test
  * fails on a type the server registers without words here, so a new one cannot reach the screen as
  * its stored name.
  */
@@ -462,7 +462,7 @@ export function taskRefusalWords(reason: unknown): string | undefined {
 }
 
 /**
- * What each of a component's data functions reads, in a person's words. `server/tests/audit-words.test.ts`
+ * What each of a component's data functions reads, in a person's words. The server's own test
  * fails on a function the server ships without words here.
  */
 export const DATA_FUNCTION_WORDS: Readonly<Record<string, string>> = {

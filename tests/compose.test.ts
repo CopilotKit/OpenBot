@@ -1200,8 +1200,8 @@ test("starts the server once PostgreSQL is healthy, because it migrates as it st
  * Per-Bot egress reaches the processes that read it.
  *
  * `EGRESS_PROXY_<BOT>` and `EGRESS_PROXY_DEFAULT` are resolved from `process.env` by the computer
- * itself (`agent-computer/src/egress.ts`), and the supervisor forwards every `EGRESS_PROXY` key out
- * of its own environment into each computer it creates (`supervisor/src/index.ts`). Compose gives a
+ * itself (the computer), and the supervisor forwards every `EGRESS_PROXY` key out
+ * of its own environment into each computer it creates (the supervisor). Compose gives a
  * container only what its `environment:` and `env_file:` blocks name, and for a long time neither
  * named these, so an operator who configured a proxy per the documentation got a browser that went
  * out directly and no error saying so.

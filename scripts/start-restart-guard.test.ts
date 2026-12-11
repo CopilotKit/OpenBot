@@ -380,7 +380,7 @@ describe("start.sh and a server an earlier start ran on the host", () => {
    * container can have the port, and then the container is started.
    *
    * Only this checkout's. The same command lines run from other checkouts on the same machine (a
-   * worktree's, openbot-backend's `bun run stack`), and `pkill -f` by those command lines stopped
+   * worktree's, another repository's stack), and `pkill -f` by those command lines stopped
    * every one of them: one builder's start killed another's server mid-test. Real processes here,
    * which the faked `pgrep` names for every pattern and the faked `lsof` places in this checkout or
    * in another.

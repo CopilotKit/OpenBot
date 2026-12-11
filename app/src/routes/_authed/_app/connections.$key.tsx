@@ -241,7 +241,7 @@ function AppConnectionPage({
   /*
    * `?action=` IS READ ONCE HERE AND DROPPED FROM THE URL BELOW, BUT IT FEEDS TWO THINGS.
    *
-   * Its only sender is the per-action verifier's redirect (`server/src/plugins/routes.ts`), so it is
+   * Its only sender is the per-action verifier's redirect (the server), so it is
    * a report of a consent that has just completed — news exactly once. Left in the address bar it is
    * read again on every reload and back-navigation, and "You just authorized X" is redrawn about a
    * consent that may be hours old. That is the omission the Connections list closed for its own

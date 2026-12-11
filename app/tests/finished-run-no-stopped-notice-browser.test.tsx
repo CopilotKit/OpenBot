@@ -14,7 +14,7 @@ import { test } from "./renderer-crash";
  * A run the server says finished is never said to have stopped, however late its stored copy is;
  * a run that stopped part way still is. In a real browser, at a phone's width.
  *
- * FOUND BY THE NIGHTLY SOAK against Intelligence staging (openbot-backend run 46821827150, the
+ * FOUND BY THE NIGHTLY SOAK against Intelligence staging (the
  * rejoin leg, `hidden, slow network`, in WebKit). The page was hidden mid-reply, its sockets dropped,
  * and shown again with no socket able to connect for six seconds. The page joined the thread again,
  * the reply streamed in to its end, and the run finished. The page then read the reply back from the

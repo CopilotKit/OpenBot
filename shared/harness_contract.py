@@ -2,7 +2,7 @@
 
 The server restores a thread from Intelligence and sends all of it in `messages` on every run,
 behind two system messages: the Bot's standing role, then a summary of the tools it holds
-(`runWith` in `server/src/copilot.ts`). For a remote Bot those system messages are the only way its
+(`runWith` in the server). For a remote Bot those system messages are the only way its
 role reaches it. Nothing may depend on the harness remembering an earlier run: a container restart,
 a second replica or an idle eviction gives it a fresh process, and that process must still answer
 from the whole conversation, in its role.

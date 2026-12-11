@@ -36,7 +36,7 @@ const stored = (value: unknown) => JSON.stringify(JSON.stringify(value));
 /** A call that stopped its subagent by aborting, as `AbortController.abort()` words it. */
 const ABORTED = "This operation was aborted";
 
-/** `notAToolYouHold(name)`, toolkit/src/headless-tools.ts. */
+/** `notAToolYouHold(name)`, the server. */
 const notAToolYouHold = (name: string) =>
   `Refused: you hold no tool named ${name}, so nothing ran. If you hold more tools than you were shown, find the one you need with search_tools and call it by the name it returns; otherwise do this another way or say you could not.`;
 
@@ -46,7 +46,7 @@ const PRODUCERS: readonly {
   kind: SubtaskEndingKind;
   reason?: string | RegExp;
 }[] = [
-  // server/src/agents/subagent.ts: the subagent tool's own results, through `answer(...)`.
+  // the server: the subagent tool's own results, through `answer(...)`.
   {
     from: "subagent.ts, finished",
     answer: stored({ answer: "Healthy.", threadId: THREAD, steps: 2 }),
@@ -117,7 +117,7 @@ const PRODUCERS: readonly {
       "Refused. No subagent was started: in a task from a check-in, every step is checked with the person in this conversation. Do this part yourself.",
     kind: "refused",
   },
-  // toolkit/src/headless-tools.ts: the headless middleware's answers.
+  // the server: the headless middleware's answers.
   {
     from: "headless-tools.ts, notAToolYouHold",
     answer: notAToolYouHold("run_subagent"),
@@ -143,7 +143,7 @@ const PRODUCERS: readonly {
       "Not run: OpenBot stopped this task and no more tools run in it. Nothing was done.",
     kind: "stopped",
   },
-  // toolkit/src/native-approval.ts: a built-in Bot's call that threw.
+  // the server: a built-in Bot's call that threw.
   {
     from: "native-approval.ts, a call that threw",
     answer: "Error: The subagent's model could not be reached.",
@@ -165,7 +165,7 @@ const PRODUCERS: readonly {
     answer: `This call was already made earlier in this conversation (the same call, with the same id), so it was not run again. What it answered then: ${JSON.stringify({ answer: "Healthy.", threadId: THREAD, steps: 2 })}`,
     kind: "finished",
   },
-  // toolkit/src/run-turn.ts and server/src/turns/carry.ts: a carried turn's cut-off call.
+  // the server and the server: a carried turn's cut-off call.
   {
     from: "run-turn.ts, CUT_OFF_OUTCOME_UNKNOWN",
     answer:
@@ -206,7 +206,7 @@ const PRODUCERS: readonly {
     }),
     kind: "cut-off",
   },
-  // server/src/runs-in-flight.ts: an answer ended at the drain's bound (`ANSWER_CUT_BY_RESTART`).
+  // the server: an answer ended at the drain's bound (`ANSWER_CUT_BY_RESTART`).
   {
     from: "runs-in-flight.ts, ANSWER_CUT_BY_RESTART through the finalizer",
     answer: JSON.stringify({

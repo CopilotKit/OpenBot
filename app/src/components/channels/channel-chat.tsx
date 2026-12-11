@@ -2803,7 +2803,7 @@ export function ChannelChat({
     /*
      * NO SKILL ROW. A `/` skill stays at the start of the person's words as `/<command>`, and the
      * server gives the Bot that skill's stored instructions in the instructions it writes for the run
-     * (server/src/plugins/picked-skill.ts). A system row added here never reached a Bot as an
+     * (the server). A system row added here never reached a Bot as an
      * instruction: a built-in Bot's runtime drops it, and every harness reads one the browser wrote
      * as conversation data.
      */
@@ -4258,7 +4258,7 @@ export function ChannelChat({
               //
               // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
               // skill stays at the start of the words as `/<command>`, where the server finds it and
-              // gives the Bot its instructions (server/src/plugins/picked-skill.ts).
+              // gives the Bot its instructions (the server).
               const asked =
                 draft.attachments.length === 0 && draft.commandIds.length === 0
                   ? await waitingQuestion()
@@ -4350,7 +4350,7 @@ export function ChannelChat({
              *
              * `runError` carries whatever ended the turn, in that thing's own words. A Bot that stopped
              * streaming says so, because the deployment's stall watchdog writes that sentence into the
-             * run before closing it; see server/src/channels/stall-guard.ts.
+             * run before closing it; see the server.
              */
             stopped={stoppedTurn ?? undefined}
             // Each turn the server refused, under its own message, kept as later turns are sent.

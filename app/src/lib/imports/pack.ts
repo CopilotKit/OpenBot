@@ -6,7 +6,7 @@
  * one file writes several JSON documents of the same Bot. Files added together are therefore one
  * import: they are put in one zip, stored as they are (no compression: zips are compressed already,
  * and nothing is gained recompressing), and that zip is uploaded like any single export. The server
- * opens the zips inside it too (server/src/imports/upload.ts), so an importer sees every file of
+ * opens the zips inside it too (the server), so an importer sees every file of
  * every part at once.
  *
  * The zip is never built in memory. It is a Blob of the headers around the person's own files,

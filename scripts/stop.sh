@@ -13,7 +13,7 @@
 # ONLY THIS CHECKOUT'S. Many checkouts run stacks on one machine at once (scripts/stack-own.sh), with
 # the same command lines and labels. So a process is stopped only when it runs from this checkout,
 # Docker is stopped only in this checkout's Compose project, and a Bot computer only when it is on
-# that project's network. Another worktree's stack, openbot-backend's, and OpenBot Desktop's are
+# that project's network. Another worktree's stack, another repository's, and OpenBot Desktop's are
 # left running.
 
 # Before anything else, and before the `set` line below, which is itself bash-only: this file is

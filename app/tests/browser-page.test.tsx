@@ -2779,7 +2779,7 @@ test("on hosted OpenBot narration the person turned off stays off after a reload
 
 test("where the server says why there is no browser of the person's own, the page says that instead", async () => {
   // Every Bot shares one computer here, which is no place for a person's browser: a Bot's shell there could read the
-  // cookies in its profile (server/src/browser/host.ts).
+  // cookies in its profile (the server).
   const why =
     "This OpenBot can't open a browser of your own, because its Bots share one computer.";
   state = { ...screenState(), available: false, open: false, note: why };

@@ -25,7 +25,7 @@ import { settleReactWork } from "./settle-react-work";
 
 /**
  * Sign out, from the sidebar's user menu. The server ends the person's Recorders before their session, and when it
- * cannot it does not sign them out (server/src/auth/index.ts, server/src/auth/organization.ts): the person stays signed
+ * cannot it does not sign them out (the server's sign-in and organization handling): the person stays signed
  * in, where they were, told so in a toast, and can sign out again. Better Auth refuses with its sentence in `message`,
  * the organization's sign-in in `error`; either way the person reads one plain sentence.
  */

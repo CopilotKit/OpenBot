@@ -221,7 +221,7 @@ export function makeGalleryRender(spec: GalleryComponent, store: GrantStore) {
     }
     /*
      * A stored refusal. The in-memory map above is gone once the page reloads, and a headless turn
-     * never had one: the server answered the call itself (`server/src/components/headless.ts`).
+     * never had one: the server answered the call itself (the server).
      * The result is what survives, so a call that drew nothing is drawn as the refusal it was.
      */
     // Read as text whatever it arrived as: a connected Bot's result can be a list of parts.

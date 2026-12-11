@@ -1,7 +1,7 @@
 /**
  * What `get_code_from_github` and `save_code_to_github` answer, and what a save's approval previews,
  * read for their cards. The shapes are the engine's (`CheckoutResult`, `SavePlan`, `SaveResult` in
- * the backend's server/src/github-code/ports.ts). Read defensively, as every settings card reads its
+ * the server). Read defensively, as every settings card reads its
  * answer: a field that isn't there, or isn't what it should be, is left out, never guessed.
  *
  * A save's approval stores its preview through the approval preview, which cuts a string over 2,000

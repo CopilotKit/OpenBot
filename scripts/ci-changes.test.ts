@@ -537,7 +537,7 @@ describe("a pull request push", () => {
       "scripts/ci-run-tests.test.ts",
     ];
     for (const source of [false, true]) {
-      const paths = [...scripts, ...(source ? ["server/src/main.ts"] : [])];
+      const paths = [...scripts, ...(source ? ["core/src/main.ts"] : [])];
       const base = deps({
         passed: { c2: ALL_CI },
         changes: { c2: paths },
@@ -852,7 +852,7 @@ describe("a pull request push", () => {
         },
         changes: {
           c2: ["README.md"],
-          c1: ["server/src/main.ts", file, "README.md"],
+          c1: ["core/src/main.ts", file, "README.md"],
         },
         files: {
           [file]:
@@ -933,7 +933,7 @@ describe("a pull request push", () => {
         deps({
           passed: { c2: ALL_CI },
           changes: {
-            c2: [...(source ? ["server/src/main.ts"] : []), app, desktop],
+            c2: [...(source ? ["core/src/main.ts"] : []), app, desktop],
           },
           files: { [app]: "process.env.OPENBOT_APP_BROWSER" },
         }),
@@ -1119,7 +1119,7 @@ describe("a pull request push", () => {
       PR,
       deps({
         passed: { c2: ALL_CI },
-        changes: { c2: ["server/src/routes/bots.ts"] },
+        changes: { c2: ["core/src/routes/bots.ts"] },
       }),
     );
     expect(decision.run.app_browser).toBe(true);
@@ -1134,7 +1134,7 @@ describe("a pull request push", () => {
         passed: { c2: ALL_CI },
         changes: {
           c2: [
-            "server/src/routes/bots.ts",
+            "core/src/routes/bots.ts",
             "app/tests/composer-dictation-language.test.tsx",
           ],
         },
@@ -1605,7 +1605,7 @@ describe("a merge group", () => {
           files: [
             {
               filename: "README.md",
-              previous_filename: "server/src/main.ts",
+              previous_filename: "core/src/main.ts",
               status: "renamed",
             },
           ],
@@ -2023,7 +2023,7 @@ describe("a merge group", () => {
       const result = actionsDecision({
         event: "merge_group",
         historyBudgetMs: 600,
-        commits: [{ "server/src/main.ts": "changed" }],
+        commits: [{ "core/src/main.ts": "changed" }],
         queue: {
           delays: { [stall]: 1_800 },
           calls:
@@ -2041,7 +2041,7 @@ describe("a merge group", () => {
         },
         responses: (sha, commits) => ({
           [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-            files: [{ filename: "server/src/main.ts" }],
+            files: [{ filename: "core/src/main.ts" }],
           },
           "repos/CopilotKit/OpenBot/pulls/7": {
             labels: stall === "presence" ? [{ name: "full-ci" }] : [],
@@ -2058,7 +2058,7 @@ describe("a merge group", () => {
     const result = actionsDecision({
       event: "merge_group",
       historyBudgetMs: 600,
-      commits: [{ "server/src/main.ts": "changed" }],
+      commits: [{ "core/src/main.ts": "changed" }],
       queue: {
         delays: { api: 350, fetch: 350 },
         calls: ["api", "fetch", "presence"],
@@ -2066,7 +2066,7 @@ describe("a merge group", () => {
       },
       responses: (sha, commits) => ({
         [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-          files: [{ filename: "server/src/main.ts" }],
+          files: [{ filename: "core/src/main.ts" }],
         },
         "repos/CopilotKit/OpenBot/pulls/7": {
           labels: [],
@@ -2081,7 +2081,7 @@ describe("a merge group", () => {
     const result = actionsDecision({
       event: "merge_group",
       historyBudgetMs: 600,
-      commits: [{ "server/src/main.ts": "changed" }],
+      commits: [{ "core/src/main.ts": "changed" }],
       queue: {
         delays: { fetch: 900 },
         calls: ["api", "fetch"],
@@ -2090,7 +2090,7 @@ describe("a merge group", () => {
       },
       responses: (sha, commits) => ({
         [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-          files: [{ filename: "server/src/main.ts" }],
+          files: [{ filename: "core/src/main.ts" }],
         },
         "repos/CopilotKit/OpenBot/pulls/7": {
           labels: [],
@@ -2104,14 +2104,14 @@ describe("a merge group", () => {
   test("a readable same-repository queued head still supplies PR history", () => {
     const result = actionsDecision({
       event: "merge_group",
-      commits: [{ "server/src/main.ts": "changed" }],
+      commits: [{ "core/src/main.ts": "changed" }],
       queue: {
         calls: ["api", "fetch", "presence"],
         reason: "passed on main or on the pull request",
       },
       responses: (sha, commits) => ({
         [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-          files: [{ filename: "server/src/main.ts" }],
+          files: [{ filename: "core/src/main.ts" }],
         },
         "repos/CopilotKit/OpenBot/pulls/7": {
           labels: [],
@@ -2126,11 +2126,11 @@ describe("a merge group", () => {
     const result = actionsDecision({
       event: "merge_group",
       historyBudgetMs: 0,
-      commits: [{ "server/src/main.ts": "changed" }],
+      commits: [{ "core/src/main.ts": "changed" }],
       queue: { calls: [], reason: "pull request could not be read" },
       responses: (sha, commits) => ({
         [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-          files: [{ filename: "server/src/main.ts" }],
+          files: [{ filename: "core/src/main.ts" }],
         },
         "repos/CopilotKit/OpenBot/pulls/7": {
           labels: [],
@@ -2965,7 +2965,7 @@ describe("the Desktop workflow", () => {
           changes: {
             c2: [
               "desktop/src/App.test.tsx",
-              ...(source ? ["server/src/main.ts"] : []),
+              ...(source ? ["core/src/main.ts"] : []),
             ],
           },
         }),

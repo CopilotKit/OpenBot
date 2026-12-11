@@ -353,7 +353,7 @@ describe("OpenBot Mastra receiver instructions", () => {
 
   test("delivers the caller's context after OpenBot's, and never OpenBot's machine-only entries", () => {
     // The server forwards whatever context the surface sent (`callerMastraContext` in
-    // server/src/copilot.ts). Every other harness puts it in front of the model; dropping it here
+    // the server). Every other harness puts it in front of the model; dropping it here
     // left a Mastra Bot without, say, the component catalogue the surface asked it to draw from.
     const instructions = buildOpenBotInstructions({
       requestContext: requestContextWith([

@@ -2933,7 +2933,7 @@ export function ServerToolLine({
    *
    * The server says which it is rather than the browser inferring it from the wording, because the
    * wording is a policy message an administrator can rewrite and the first rephrasing would break
-   * any guess made here. See REFUSAL_MARKER in server/src/plugins/tools.ts.
+   * any guess made here. See REFUSAL_MARKER in the server.
    */
   const answer = result === undefined ? undefined : asText(result);
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.

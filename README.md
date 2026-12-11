@@ -310,7 +310,7 @@ The example configuration sets `OPENBOT_SINGLE_USER=true`, so you can try the ap
 
 `scripts/stop.sh` takes the same things down, including each Bot's computer, which compose does not own; `--keep-computers` leaves the computers running. Nothing is deleted: the database, the Bots' files and their browser profiles are volumes.
 
-Each checkout runs a stack of its own, so several can run side by side. The ports above are your main checkout's. Each `git worktree` gets a block of its own (printed when it starts) and a Compose project named after it, and `scripts/start.sh` and `scripts/stop.sh` only reuse or stop what runs from their own checkout: another worktree's stack, an openbot-backend stack and OpenBot Desktop are left running. `scripts/stack-own.sh` says how.
+Each checkout runs a stack of its own, so several can run side by side. The ports above are your main checkout's. Each `git worktree` gets a block of its own (printed when it starts) and a Compose project named after it, and `scripts/start.sh` and `scripts/stop.sh` only reuse or stop what runs from their own checkout: another worktree's stack, a stack another repository started and OpenBot Desktop are left running. `scripts/stack-own.sh` says how.
 
 ### On Windows
 

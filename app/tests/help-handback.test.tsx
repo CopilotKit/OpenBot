@@ -162,7 +162,7 @@ function runEvents(input: RunAgentInput): unknown[] {
     : [started, finished];
 }
 
-/** The computer's control routes, answering as `agent-computer/src/control.ts` does. */
+/** The computer's control routes, answering as the computer does. */
 async function computer(path: string, request: Request): Promise<Response> {
   const route = path.replace(
     `/api/v2/organizations/default/computers/${BOT}`,
