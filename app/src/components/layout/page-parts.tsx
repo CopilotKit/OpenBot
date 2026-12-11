@@ -150,6 +150,7 @@ export function PageHeader({
   learnMore,
   media,
   title,
+  titleAside,
 }: {
   action?: React.ReactNode;
   description?: React.ReactNode;
@@ -157,6 +158,11 @@ export function PageHeader({
   /** A mark before the title, such as an app's logo tile. */
   media?: React.ReactNode;
   title: string;
+  /**
+   * A word after the title, on its line, in `muted-foreground`: what kind of thing the page is about
+   * (a template's category). Outside the heading, so the page's name stays the title alone.
+   */
+  titleAside?: React.ReactNode;
 }) {
   /*
    * A title is often a name somebody chose (a Bot's, a team's, an app's). It wraps, and a name with
@@ -170,6 +176,14 @@ export function PageHeader({
       {title}
     </h1>
   );
+  const named = titleAside ? (
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+      {heading}
+      <span className="text-muted-foreground text-sm">{titleAside}</span>
+    </div>
+  ) : (
+    heading
+  );
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
       <div className="flex flex-row items-center justify-between gap-4">
@@ -178,10 +192,10 @@ export function PageHeader({
         {media ? (
           <div className="flex min-w-0 items-center gap-3">
             {media}
-            {heading}
+            {named}
           </div>
         ) : (
-          heading
+          named
         )}
         {action ? <div className="shrink-0">{action}</div> : null}
       </div>

@@ -81,7 +81,7 @@ export function CommentThreadCard({
   return (
     <Card
       aria-label={`Comment thread by ${authorName(thread.createdBy)}`}
-      className={cn("flex flex-col gap-3 p-3", resolved && "bg-muted/40")}
+      className={cn("flex flex-col gap-3 p-3", resolved && "bg-muted")}
       data-thread={thread.id}
       role="article"
     >

@@ -5,14 +5,6 @@ import type {
   ThemeOverride,
 } from "@openbot/shared/artifacts/kinds";
 import {
-  IconChevronLeft,
-  IconChevronRight,
-  IconMaximize,
-  IconMinimize,
-  IconNotes,
-  IconPresentation,
-} from "@/components/icons";
-import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
@@ -22,6 +14,14 @@ import {
 } from "react";
 import useMeasure from "react-use-measure";
 import { byPosition } from "@/components/gallery/positions";
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconMaximize,
+  IconMinimize,
+  IconNotes,
+  IconPresentation,
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { usePrintHold } from "./medium";
@@ -641,10 +641,7 @@ export function SlidesView({
         data-kind="slides"
         data-mode="thumbnail"
       >
-        <ScaledSlide
-          fitHeight
-          frameClassName="rounded-md shadow-xs ring-1 ring-border"
-        >
+        <ScaledSlide fitHeight frameClassName="rounded-md ring-1 ring-border">
           <SlideCanvas
             content={content}
             index={0}
@@ -673,7 +670,7 @@ export function SlidesView({
       <section
         aria-label="Slides"
         aria-roledescription="slide deck"
-        className="flex w-full flex-col gap-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="flex w-full flex-col gap-3 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring"
         data-kind="slides"
         data-mode="view"
         onKeyDown={onKeyDown}

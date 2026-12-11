@@ -9,7 +9,6 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -66,28 +65,20 @@ export function TemplateDetails({
         </ItemMedia>
       }
       title={template.name}
+      titleAside={template.category}
     >
-      <PageSection
-        action={<Badge variant="secondary">{template.category}</Badge>}
-        description={template.description}
-        title="What it does"
-      />
+      <PageSection description={template.description} title="What it does" />
       <PageSection description={template.needs} title="What it needs" />
+      {/*
+       * What to ask it, as the design draws it: a list to read, not rows. Nothing here is pressed,
+       * so a card per question only made each one look like a choice.
+       */}
       <PageSection title="Try asking">
-        <PageRows>
-          {template.examples.map((example, index) => (
-            <Fragment key={example}>
-              {index > 0 ? <Separator /> : null}
-              <Item size="sm">
-                <ItemContent>
-                  <ItemTitle className="line-clamp-none font-normal">
-                    {example}
-                  </ItemTitle>
-                </ItemContent>
-              </Item>
-            </Fragment>
+        <ul className="mt-3 flex list-disc flex-col gap-1 pl-5 text-muted-foreground text-sm">
+          {template.examples.map((example) => (
+            <li key={example}>{example}</li>
           ))}
-        </PageRows>
+        </ul>
       </PageSection>
       <PageSection
         count={template.skills.length}

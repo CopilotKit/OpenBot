@@ -4,15 +4,15 @@ import type {
 } from "@openbot/shared/bot-templates";
 import { Link } from "@tanstack/react-router";
 import { AppsToolbar } from "@/components/connections/apps-toolbar";
-import { IconChevronRight, IconSearch } from "@/components/icons";
+import { IconSearch } from "@/components/icons";
 import { PageEmpty, PageSection } from "@/components/layout/page-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Item,
-  ItemActions,
   ItemContent,
   ItemDescription,
+  ItemHeader,
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
@@ -28,7 +28,7 @@ import {
  *
  * Laid out as Browse apps lays out the app directory, the layout skill's accepted tiles precedent:
  * the same stuck search row with a count, the same category buttons under it, and the same grid of
- * outlined cards, two across where the column has room and one on a phone. Templates are picked
+ * cards 8px apart, two across where the column has room and one on a phone. Templates are picked
  * out by their mark and name, as apps are, and the grid reads the same with five of them or two
  * hundred.
  *
@@ -93,7 +93,7 @@ export function TemplateLibrary({
           <div className="@container">
             <ul
               aria-label="Templates"
-              className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2"
+              className="grid grid-cols-1 gap-2 @min-[36rem]:grid-cols-2"
             >
               {shown.map((template) => (
                 <li className="flex min-w-0" key={template.id}>
@@ -117,14 +117,19 @@ export function TemplateLibrary({
 }
 
 /**
- * One template: its mark, its name, one line on what it does, and its category. The whole card opens
- * the template's details, as an app's tile opens its page.
+ * One template: its mark, its name, what it does, and its category. The whole card opens the
+ * template's details, as an app's tile opens its page.
+ *
+ * The row's card (`Item`'s `card`) stood up, as the design draws a template: the mark on the card's
+ * 44px tile with the category beside it at the card's far edge, then the name 16px semibold over
+ * three lines of what it does at 12px. The header takes a line of its own (`ItemHeader`), and the
+ * lines sit at the card's top, so cards of a row are as tall as the tallest and read from the top.
  */
 function TemplateCard({ template }: { template: BotTemplate }) {
   const Icon = templateIcon(template.icon);
   return (
     <Item
-      className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[1fr_auto] items-start gap-3 bg-card p-4 text-left"
+      className="min-w-0 content-start text-left"
       data-testid={`template-${template.id}`}
       render={
         <Link
@@ -132,22 +137,20 @@ function TemplateCard({ template }: { template: BotTemplate }) {
           to="/bots/templates/$templateId"
         />
       }
-      size="sm"
-      variant="outline"
+      variant="card"
     >
-      <ItemMedia variant="icon">
-        <Icon aria-hidden="true" />
-      </ItemMedia>
+      <ItemHeader>
+        <ItemMedia variant="icon">
+          <Icon aria-hidden="true" />
+        </ItemMedia>
+        <Badge variant="outline">{template.category}</Badge>
+      </ItemHeader>
       <ItemContent>
         <ItemTitle>{template.name}</ItemTitle>
-        <ItemDescription title={template.summary}>
+        <ItemDescription className="line-clamp-3" title={template.summary}>
           {template.summary}
         </ItemDescription>
       </ItemContent>
-      <ItemActions className="col-span-2 justify-between border-t pt-2">
-        <Badge variant="secondary">{template.category}</Badge>
-        <IconChevronRight className="size-4 text-muted-foreground" />
-      </ItemActions>
     </Item>
   );
 }

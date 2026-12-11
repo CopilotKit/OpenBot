@@ -239,6 +239,14 @@ const CLEAN = [
   "components/bots/bot-roster.tsx",
   // Settings.
   "routes/_authed/settings/index.tsx",
+  // Templates, and Artifacts: the grid's card, a page's and a deck's picture, a deck taking the
+  // keyboard, a resolved comment, and the link an invitation hands over.
+  "components/bots/template-library.tsx",
+  "components/artifacts/artifacts-page.tsx",
+  "components/artifacts/viewer/page-glimpse.tsx",
+  "components/artifacts/kinds/slides.tsx",
+  "components/artifacts/comments/comment-thread.tsx",
+  "components/artifacts/share/artifact-share-body.tsx",
 ];
 
 test("the files the look has been applied to keep every rule", () => {

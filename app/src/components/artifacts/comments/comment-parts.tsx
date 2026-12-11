@@ -99,7 +99,7 @@ export function AnchorQuote({
       )}
       {older ? (
         <span
-          className="shrink-0 rounded-md bg-muted px-1.5 font-medium text-muted-foreground text-xs"
+          className="shrink-0 rounded-md bg-card px-1.5 font-medium text-muted-foreground text-xs"
           title={`Left on version ${version}`}
         >
           v{version}
@@ -107,13 +107,18 @@ export function AnchorQuote({
       ) : null}
     </>
   );
+  // On the muted fill, as the design draws a quote; one that can be pressed darkens under the
+  // pointer as a filled button does, by a twentieth of the text's color.
   const shape = cn(
-    "flex w-full items-start gap-1.5 border-border border-l-2 py-0.5 pr-1 pl-2 text-left",
+    "flex w-full items-start gap-1.5 rounded-md bg-muted px-3 py-2 text-left",
     className,
   );
   return anchor && onSelect ? (
     <button
-      className={cn(shape, "hover:bg-muted")}
+      className={cn(
+        shape,
+        "hover:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_5%)]",
+      )}
       onClick={() => onSelect(anchor)}
       type="button"
     >

@@ -482,6 +482,107 @@ for (const engine of engines)
      * after Create: on staging, Deep Research came with /check-sources alone where the example
      * package's /whats-changed was there, while New Bot said both.
      */
+    /*
+     * A template's card is the row's card (`Item`'s `card`), as Browse apps draws an app: the
+     * template's mark on the 44px tile, its name 16px semibold over its line at 12px, the cards 8px
+     * apart. It is still one link to the template's details, the keyboard reaches it with the solid
+     * focus ring, and Enter opens it, where the category stands beside the name.
+     */
+    test("each template is a card of its own, 8px from the next, one link to its details that the keyboard reaches with the solid ring and opens", async () => {
+      const [first, second] = BOT_TEMPLATES;
+      if (!first || !second) throw new Error("no templates");
+      const page = await open(browser, "/bots/templates", "light", 1440);
+      try {
+        await showing(page, ids(BOT_TEMPLATES));
+        await style(page);
+        const card = page.getByTestId(`template-${first.id}`);
+        const look = await card.evaluate((element) => {
+          const style = (selector: string) =>
+            getComputedStyle(element.querySelector(selector) as Element);
+          return {
+            variant: element.getAttribute("data-variant"),
+            link: [element.tagName, element.getAttribute("href")],
+            tile: Math.round(
+              element
+                .querySelector("[data-slot=item-media]")
+                ?.getBoundingClientRect().width ?? 0,
+            ),
+            name: [
+              style("[data-slot=item-title]").fontSize,
+              style("[data-slot=item-title]").fontWeight,
+            ],
+            line: style("[data-slot=item-description]").fontSize,
+            // The card stood up: the tile and the category on its top line, the name under them.
+            top: element.querySelector("[data-slot=item-header]")?.textContent,
+            under:
+              (element
+                .querySelector("[data-slot=item-title]")
+                ?.getBoundingClientRect().top ?? 0) >
+              (element
+                .querySelector("[data-slot=item-media]")
+                ?.getBoundingClientRect().bottom ?? 0),
+          };
+        });
+        expect(look).toEqual({
+          variant: "card",
+          link: ["A", `/bots/templates/${first.id}`],
+          tile: 44,
+          name: ["16px", "600"],
+          line: "12px",
+          top: first.category,
+          under: true,
+        });
+        const gap = await page.evaluate(
+          ([one, two]) => {
+            const box = (id: string) =>
+              document
+                .querySelector(`[data-testid="template-${id}"]`)
+                ?.getBoundingClientRect();
+            const left = box(one);
+            const right = box(two);
+            return left && right ? Math.round(right.left - left.right) : null;
+          },
+          [first.id, second.id],
+        );
+        expect(gap).toBe(8);
+
+        // Reached with the keyboard: the solid `ring`, then Enter opens the details.
+        await page.keyboard.press("Tab");
+        await card.focus();
+        await page.waitForTimeout(200);
+        const ring = await card.evaluate((element) => {
+          const probe = document.createElement("i");
+          probe.style.color = "var(--ring)";
+          document.body.append(probe);
+          const token = getComputedStyle(probe).color;
+          probe.remove();
+          return {
+            visible: element.matches(":focus-visible"),
+            solid: getComputedStyle(element).boxShadow.includes(token),
+          };
+        });
+        expect(ring).toEqual({ visible: true, solid: true });
+        await page.keyboard.press("Enter");
+        await page.waitForURL(`${ORIGIN}/bots/templates/${first.id}`);
+        const heading = page.getByRole("heading", {
+          level: 1,
+          name: first.name,
+        });
+        await heading.waitFor();
+        // The template's category stands beside its name, outside the heading: the page is named
+        // by the template's name alone.
+        expect(await heading.textContent()).toBe(first.name);
+        expect(
+          await page
+            .locator("[data-slot=page-header]")
+            .getByText(first.category, { exact: true })
+            .count(),
+        ).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
     test("Browse templates in the Bots panel opens the library, and Deep Research where /whats-changed is taken makes a Bot with /whats-changed-2 and /check-sources", async () => {
       if (!DEEP_RESEARCH) throw new Error("no template");
       const page = await open(browser, "/bots", "light", 1440, TAKEN);

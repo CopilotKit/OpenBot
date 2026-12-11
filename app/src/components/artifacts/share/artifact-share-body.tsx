@@ -788,7 +788,7 @@ function InviteSent({ sent }: { sent: CreatedArtifactInvite }) {
     );
   return (
     <div
-      className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted/50 p-3 text-sm"
+      className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted p-3 text-sm"
       role="status"
     >
       <p>

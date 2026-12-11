@@ -782,8 +782,9 @@ function OlderVersion({
 }
 
 /**
- * Full screen, the viewer names the artifact itself, at the start of its header row: its kind, its
- * title, and then who can open it and whose it is, which give way first when the row is short.
+ * Full screen, the viewer names the artifact itself, at the start of its header row: its kind, then
+ * its title over who can open it and whose it is, as the design draws the page's header: the title
+ * 14px semibold, the line under it 12px. Each gives way with an ellipsis when the row is short.
  */
 function ViewerTitle({
   artifact,
@@ -806,10 +807,10 @@ function ViewerTitle({
         className="size-4 shrink-0 text-muted-foreground"
         kind={artifact.kind}
       />
-      <h1 className="min-w-0 truncate font-medium text-sm">{artifact.title}</h1>
-      <p className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
-        {about}
-      </p>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <h1 className="truncate font-semibold text-sm">{artifact.title}</h1>
+        <p className="truncate text-muted-foreground text-xs">{about}</p>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
-import { IconGitCompare } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
+import { IconGitCompare } from "@/components/icons";
 import {
   Select,
   SelectContent,
@@ -54,12 +54,18 @@ export function ChangesView({
     enabled: against >= 1 && against < version,
   });
 
+  // Said as a diff's one row, in the diff's own frame, as the design draws a version with nothing
+  // before it: the same place the changes would be.
   if (version <= 1)
     return (
-      <p className="p-4 text-muted-foreground text-sm">
-        This is the first version, so there's nothing earlier to compare it
-        with.
-      </p>
+      <div className="p-4" data-slot="artifact-changes">
+        <div className="overflow-hidden rounded-lg border border-border bg-background">
+          <p className="bg-muted px-3 py-1 text-muted-foreground text-xs leading-relaxed">
+            This is the first version, so there's nothing earlier to compare it
+            with.
+          </p>
+        </div>
+      </div>
     );
 
   const choices = Array.from(
