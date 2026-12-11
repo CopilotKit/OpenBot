@@ -11688,7 +11688,10 @@ overlay 164506208 20481024 135620148 14% /
             include_str!("../test-fixtures/local-eval/onboard-local-terms-no-engine.json").trim();
         let required = r#"{"command":"onboard local-terms","status":"required","accepted":false,"version":"v1","url":"https://copilotkit.ai/legal/developer-edition","organizationName":"CopilotKit"}"#;
         // The CLI's own answer with no engine: its preflight failed, and it said so in usage data.
-        let fixture = Fixture::new("local-eval-terms-idle", &format!("sequence\n0\n{no_engine}"));
+        let fixture = Fixture::new(
+            "local-eval-terms-idle",
+            &format!("sequence\n0\n{no_engine}"),
+        );
         let cli = fixture.cli();
         let cancel = Cancel::default();
         let engine_answers = std::cell::Cell::new(false);
