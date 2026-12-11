@@ -3,10 +3,17 @@ import {
   beforeAll,
   describe,
   expect,
-  test,
   setDefaultTimeout,
+  test,
 } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -24,7 +31,7 @@ import {
 } from "./date-bomb";
 import { readableBunEnv } from "./flaky-tests";
 
-// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (1 ms on a laptop), at least 15 s, not bun's default 5 s.
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s, not bun's default 5 s.
 setDefaultTimeout(15_000);
 
 /**
@@ -172,6 +179,182 @@ describe.skipIf(!clockReady)("the moved clock", () => {
   }, 60_000);
 });
 
+describe.skipIf(!clockReady)("toolchains and hangs", () => {
+  beforeAll(async () => {
+    await buildLibrary();
+  }, 120_000);
+
+  const numbers = (text: string) =>
+    [...text.matchAll(/^\d{13}$/gm)].map((match) => Number(match[0]));
+
+  test("a command on the real-clock list reads the real clock, and the test process the moved one", () => {
+    // A command of the list's kind: on PATH, named in DATE_BOMB_REAL_CLOCK_COMMANDS, printing the
+    // clock it reads. Beside it, the same clock read by a process that is not on the list.
+    const bin = mkdtempSync(join(scratch, "bin-"));
+    writeFileSync(
+      join(bin, "date-bomb-clock-fixture"),
+      `#!/bin/sh\nexec bun -e 'console.log(Date.now())'\n`,
+      { mode: 0o755 },
+    );
+    const run = runScript(
+      [
+        "run",
+        "--days",
+        "7",
+        "--label",
+        "toolchain",
+        "--",
+        "sh",
+        "-c",
+        "date-bomb-clock-fixture && bun -e 'console.log(Date.now())'",
+      ],
+      {
+        PATH: `${bin}:${process.env.PATH}`,
+        DATE_BOMB_REAL_CLOCK_COMMANDS: "date-bomb-clock-fixture",
+      },
+    );
+    expect(run.exitCode).toBe(0);
+    const [toolchain, test] = numbers(run.stdout);
+    const real = realClock();
+    expect(Math.abs((toolchain as number) - real)).toBeLessThan(10 * 60_000);
+    expect(Math.abs((test as number) - (real + 7 * DAY))).toBeLessThan(
+      10 * 60_000,
+    );
+  }, 60_000);
+
+  const cargo = Bun.spawnSync(["sh", "-c", "command -v cargo"]).exitCode === 0;
+  test.skipIf(!cargo)(
+    "a Rust test builds on the real clock and runs on the moved one: green at +0, red at +7, never hung",
+    () => {
+      const due = String(realClock() + 5 * DAY);
+      // Copied out, so cargo's lockfile and build are written to the scratch folder, not the tree.
+      const crate = join(scratch, "rust");
+      cpSync(join(ROOT, "scripts/date-bomb.fixtures/rust"), crate, {
+        recursive: true,
+      });
+      const leg = (days: number) => {
+        const out = join(scratch, `rust-${days}.json`);
+        const run = runScript(
+          [
+            "run",
+            "--days",
+            String(days),
+            "--label",
+            "rust",
+            "--limit",
+            "4",
+            "--out",
+            out,
+            "--",
+            "cargo",
+            "test",
+            "--offline",
+            "--manifest-path",
+            join(crate, "Cargo.toml"),
+          ],
+          {
+            DATE_BOMB_DUE_MS: due,
+            CARGO_TARGET_DIR: join(crate, "target"),
+          },
+        );
+        return {
+          exitCode: run.exitCode,
+          result: JSON.parse(readFileSync(out, "utf8")) as LegResult,
+        };
+      };
+      expect(leg(0)).toMatchObject({ exitCode: 0, result: { exitCode: 0 } });
+      const moved = leg(7);
+      expect(moved.exitCode).not.toBe(0);
+      expect(moved.result.hung).toBeUndefined();
+    },
+    600_000,
+  );
+
+  test("a leg past its time limit is stopped whole and reported as a hang", () => {
+    const out = join(scratch, "hang.json");
+    const started = Date.now();
+    const run = runScript([
+      "run",
+      "--days",
+      "7",
+      "--label",
+      "tests (shard 5 of 5)",
+      "--limit",
+      "0.05",
+      "--out",
+      out,
+      "--",
+      "sh",
+      "-c",
+      "sleep 6123 & wait",
+    ]);
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(run.exitCode).not.toBe(0);
+    const result = JSON.parse(readFileSync(out, "utf8")) as LegResult;
+    expect(result.hung?.minutes).toBe(0.05);
+    expect(result.hung?.running).toContain("sleep 6123");
+    expect(result.failures).toEqual([]);
+    // Nothing it started is left running.
+    const left = Bun.spawnSync(["pgrep", "-f", "sleep 6123"]);
+    expect(left.stdout.toString().trim()).toBe("");
+  }, 60_000);
+});
+
+describe.skipIf(!clockReady)("a time-of-day leg", () => {
+  beforeAll(async () => {
+    await buildLibrary();
+  }, 120_000);
+
+  const marks = (text: string) =>
+    Object.fromEntries(
+      [...text.matchAll(/^(first|second|child) (\d{13})$/gm)].map((m) => [
+        m[1],
+        Number(m[2]),
+      ]),
+    ) as Record<"first" | "second" | "child", number>;
+
+  test("every test starts at that moment of the moved day, and a process it spawns reads it too", () => {
+    const run = runScript([
+      "run",
+      "--days",
+      "7",
+      "--at",
+      "23:58:30",
+      "--",
+      "bun",
+      "test",
+      "./scripts/date-bomb.fixtures/time-of-day.fixture.ts",
+    ]);
+    expect(run.exitCode).toBe(0);
+    const seen = marks(run.stdout);
+    const moment =
+      Math.floor(realClock() / DAY) * DAY +
+      7 * DAY +
+      (23 * 3600 + 58 * 60 + 30) * 1000;
+    // Each within a second or two of the moment: the second test too, after the first took 1.5 s.
+    for (const name of ["first", "second", "child"] as const)
+      expect(Math.abs(seen[name] - moment)).toBeLessThan(1_200);
+    expect(seen.second - seen.first).toBeLessThan(1_000);
+  }, 60_000);
+
+  test("a test that reads the real clock and assumes a minute later is the same day: green at noon, red at 23:58:30 UTC", () => {
+    const at = (time: string) =>
+      runScript([
+        "run",
+        "--days",
+        "7",
+        "--at",
+        time,
+        "--",
+        "bun",
+        "test",
+        "./scripts/date-bomb.fixtures/same-day-a-minute-later.fixture.ts",
+      ]).exitCode;
+    expect(at("12:00:00")).toBe(0);
+    expect(at("23:58:30")).not.toBe(0);
+  }, 60_000);
+});
+
 describe("what a leg reports", () => {
   test("a test that failed on its retry too is a failure; one that passed on its retry is not", () => {
     const stderr = [
@@ -202,6 +385,54 @@ describe("what a leg reports", () => {
     );
     expect(result.failures).toEqual([]);
     expect(result.reason).toContain("before bun reached its closing counts");
+  });
+
+  test("a container is handed what moves its clock on either kind of leg, a time of day's file included", () => {
+    const names = runScript(["env-names"]).stdout.trim().split("\n");
+    for (const name of [
+      "LD_PRELOAD",
+      "FAKETIME",
+      "FAKETIME_DONT_FAKE_MONOTONIC",
+      "FAKETIME_DISABLE_SHM",
+      "FAKETIME_TIMESTAMP_FILE",
+      "FAKETIME_NO_CACHE",
+    ])
+      expect(names).toContain(name);
+  });
+
+  test("the issue expects one result from every leg the workflow runs, the times of day included", () => {
+    const workflow = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/date-bomb.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        {
+          strategy?: { matrix: Record<string, unknown[]> };
+          steps?: { with?: { expect?: string } }[];
+        }
+      >;
+    };
+    const legs = ["tests", "browser"]
+      .map((job) =>
+        Object.values(workflow.jobs[job]?.strategy?.matrix ?? {}).reduce(
+          (product: number, values) => product * values.length,
+          1,
+        ),
+      )
+      .reduce((a, b) => a + b, 0);
+    const expected = workflow.jobs.issue?.steps?.find((s) => s.with?.expect)
+      ?.with?.expect;
+    expect(Number(expected)).toBe(legs);
+    const whens = workflow.jobs.tests?.strategy?.matrix.when as {
+      at: string;
+    }[];
+    expect(whens.map((when) => when.at)).toEqual([
+      "",
+      "",
+      "23:58:30",
+      "23:59:59",
+      "00:00:01",
+    ]);
   });
 
   test("the browser leg runs the same files CI's real-browser job names", () => {
@@ -306,6 +537,47 @@ describe("the date-bomb issue", () => {
       night(201, [leg(30, ["b"])]),
     );
     expect(red).toMatchObject({ kind: "update", state: "open" });
+  });
+
+  test("a test that fails only at a time of day says when", () => {
+    const action = planIssue(
+      undefined,
+      night(41, [
+        { ...leg(7, ["is said once a day"]), at: "23:58:30" },
+        leg(30, ["is said once a day"]),
+        leg(7, ["is said once a day"]),
+      ]),
+    );
+    if (action.kind !== "open") throw new Error("expected an open");
+    expect(action.body).toContain(
+      "| is said once a day | `app/tests/time-text.test.ts` | +7 days, +7 days at 23:58:30 UTC, +30 days |",
+    );
+  });
+
+  test("a leg that hung is named as a tooling hang, not a date bomb, and the night is not green", () => {
+    const hung: LegResult = {
+      label: "tests (shard 5 of 5)",
+      days: 7,
+      exitCode: 124,
+      failures: [],
+      reason: "hung",
+      hung: {
+        minutes: 20,
+        running: ["cargo test --offline", "rustc --crate-name x"],
+      },
+    };
+    const action = planIssue(undefined, night(31, [leg(30), hung]));
+    expect(action.kind).toBe("open");
+    if (action.kind !== "open") return;
+    expect(action.body).toContain("**Tooling hangs, not date bombs.**");
+    expect(action.body).toContain(
+      "- tests (shard 5 of 5) at +7 days, stopped after 20 minute(s)",
+    );
+    expect(action.body).toContain("`cargo test --offline`");
+    // Not a failing test, and not listed again as a leg without a result.
+    expect(action.body).not.toContain("| Test | File |");
+    expect(action.body).not.toContain("did not finish with a result");
+    expect(action.body).toContain("**Last night: red,**");
   });
 
   test("a leg that left no result keeps the night red, and a run is counted once", () => {

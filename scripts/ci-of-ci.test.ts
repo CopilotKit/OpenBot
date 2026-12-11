@@ -266,4 +266,84 @@ describe("`run` checks the format, lint and types of what changed", () => {
     // Types fail too: nothing installs the package. What matters here is that dependencies does.
     expect(failed(checks(root, "base"))).toContain("dependencies");
   });
+
+  // A comment sweep across many files failed `run` on warnings and formatting already on main.
+  const debt =
+    "export const kept = 1;\nexport  const  messy =2\nfunction unusedHelper() {}\n";
+
+  test("a file's older warnings and formatting do not fail a change to another of its lines", () => {
+    const root = change(
+      { "scripts/old.ts": debt },
+      { "scripts/old.ts": `${debt}export const added = 3;\n` },
+    );
+    expect(failed(checks(root, "base"))).toEqual([]);
+  });
+
+  test("a line the change wrote unformatted fails, and is named", () => {
+    const root = change(
+      { "scripts/old.ts": debt },
+      { "scripts/old.ts": `${debt}export  const  added =3\n` },
+    );
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual(["format and lint"]);
+    expect(results[0]?.output).toContain("scripts/old.ts: lines 4");
+  });
+
+  test("a warning on a line the change wrote fails", () => {
+    const root = change(
+      { "scripts/old.ts": debt },
+      { "scripts/old.ts": `${debt}function anotherUnused() {}\n` },
+    );
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual(["format and lint"]);
+    expect(results[0]?.output).toContain("scripts/old.ts:4");
+  });
+
+  test("a package the change's package lists but this machine has not installed is reported, not failed", () => {
+    const root = change(
+      {
+        "package.json": JSON.stringify({
+          name: "repo",
+          devDependencies: { yaml: "2.9.0" },
+        }),
+      },
+      {
+        "scripts/uses.ts":
+          'import { parse } from "yaml";\n\nexport const value = parse("a: 1");\n',
+      },
+    );
+    const results = checks(root, "base");
+    expect(failed(results)).toEqual([]);
+    expect(results.find((c) => c.name === "types")?.notes).toEqual([
+      "not checked here: install yaml (bun install)",
+    ]);
+  });
+
+  // A check never writes: it reports, and the person runs the fix it names.
+  test("the checks change no file in the tree", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        "package.json": JSON.stringify({ name: "repo" }),
+        "scripts/untouched.ts": "export  const  untouched =1\n",
+      },
+      {
+        "scripts/changed.ts": "export  const  changed =2\nvar unused = 3;\n",
+        "e2e/package.json": JSON.stringify({
+          name: "e2e",
+          scripts: { typecheck: "exit 0" },
+        }),
+        "e2e/x.ts": "export  const  x =3\n",
+      },
+    );
+    const snapshot = () =>
+      Bun.spawnSync(["git", "status", "--porcelain", "--untracked-files=all"], {
+        cwd: root,
+      }).stdout.toString() +
+      Bun.spawnSync(["git", "diff", "HEAD"], { cwd: root }).stdout.toString();
+    const before = snapshot();
+    checks(root, "base");
+    expect(snapshot()).toBe(before);
+    expect(before).toBe("");
+  });
 });
