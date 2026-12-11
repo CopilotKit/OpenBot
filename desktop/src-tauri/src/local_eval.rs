@@ -3653,8 +3653,8 @@ thread_local! {
 /// key and a polled `status` would fill the log.
 ///
 /// `connect` is: a connect that failed left nothing in either log, since the CLI says why only in
-/// its report. Its report never holds the key, and only its status, error and reason are read from
-/// it (`ending_entry`); a connect that finished logs that it did and nothing more.
+/// its report. Its report never holds the key, and only its status, error, reason and summary are
+/// read from it (`ending_entry`); a connect that finished logs that it did and nothing more.
 fn logs_its_ending(arguments: &[&str]) -> bool {
     matches!(
         arguments,
@@ -3669,7 +3669,9 @@ fn logs_its_ending(arguments: &[&str]) -> bool {
 /**
 The log entry for how a call ended: `[local setup] finished in 88.1s`, or that it failed, after how
 long, with its exit code, what its JSON report says went wrong (`error.code`, `error.message`,
-`nextAction.reason`) and the end of its stderr. The log scrubs every entry (`logging::line`).
+`nextAction.reason`, `nextAction.summary`) and the end of its stderr. The summary is the CLI's
+installer-owned words, which is where a blocked setup says which download failed. The log scrubs
+every entry (`logging::line`).
 */
 fn ending_entry(
     arguments: &[&str],
@@ -3713,6 +3715,7 @@ fn ending_entry(
                 ("status", said(wire.get("status"))),
                 ("error", said(error.and_then(|error| error.get("code")))),
                 ("reason", said(next.and_then(|next| next.get("reason")))),
+                ("summary", said(next.and_then(|next| next.get("summary")))),
                 (
                     "message",
                     said(error.and_then(|error| error.get("message"))),
