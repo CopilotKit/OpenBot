@@ -15,8 +15,9 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useSyncExternalStore } from "react";
 import { GoalPage } from "@/components/responsibilities/goal-page";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
 import { queryClient } from "@/query-client";
@@ -124,11 +125,8 @@ test("a goal with no outcome can be saved after changing only its title", async 
   expect(sent[0]).toEqual({
     method: "PATCH",
     url: `${GOALS_PATH}/goal-1`,
-    body: {
-      title: "Watch the support queue",
-      instruction: "Tell me when the queue backs up.",
-      successCriteria: "",
-    },
+    // Only what changed: a stale page sends nothing it was left alone on.
+    body: { title: "Watch the support queue" },
   });
   expect(view.queryByText(ENDS_WHEN_MET_ERROR)).toBeNull();
   expect(criteria.getAttribute("aria-invalid")).toBeNull();
@@ -156,11 +154,7 @@ test("a goal that ends when met can't have its outcome cleared", async () => {
   expect(sent[0]).toEqual({
     method: "PATCH",
     url: `${GOALS_PATH}/goal-1`,
-    body: {
-      title: "Watch the queue",
-      instruction: "Tell me when the queue backs up.",
-      successCriteria: "Queue is empty",
-    },
+    body: { successCriteria: "Queue is empty" },
   });
 });
 
@@ -187,11 +181,7 @@ test("a goal that ends when met saves normally when it has an outcome", async ()
   await user.type(title, "Watch the support queue");
   await user.click(view.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(sent.length).toBe(1));
-  expect(sent[0]?.body).toEqual({
-    title: "Watch the support queue",
-    instruction: "Tell me when the queue backs up.",
-    successCriteria: "X",
-  });
+  expect(sent[0]?.body).toEqual({ title: "Watch the support queue" });
   expect(view.queryByText(ENDS_WHEN_MET_ERROR)).toBeNull();
 });
 
@@ -224,4 +214,54 @@ test("saving keeps the page open, and Discard changes puts the saved wording bac
     "Watch the queue",
   );
   expect(title.value).toBe("Watch the queue today");
+});
+
+/*
+ * The same goal open in two tabs. One changes what the Bot does and saves; this page reads the goal
+ * again, then only its name is changed here and saved. Sending every field put the other tab's
+ * wording back to what this page opened with. Only the name is sent, and the untouched box shows the
+ * newer wording.
+ */
+test("renaming a goal in a second tab keeps what another tab saved since", async () => {
+  let current = goal;
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  const root = createRootRoute();
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: "/",
+        component: function Live() {
+          const record = useSyncExternalStore(subscribe, () => current);
+          return <GoalPage back={{ to: "/" }} goal={record} routines={[]} />;
+        },
+      }),
+    ]),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  const title = (await view.findByLabelText("Name")) as HTMLInputElement;
+  const instruction = view.getByLabelText("What to do") as HTMLTextAreaElement;
+
+  // The other tab's save, read again here.
+  act(() => {
+    current = { ...goal, instruction: "Tell me when the queue passes 50." };
+    for (const listener of listeners) listener();
+  });
+  expect(instruction.value).toBe("Tell me when the queue passes 50.");
+
+  await user.clear(title);
+  await user.type(title, "Watch the support queue");
+  await user.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sent.length).toBe(1));
+  expect(sent[0]?.body).toEqual({ title: "Watch the support queue" });
 });
