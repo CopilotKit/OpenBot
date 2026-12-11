@@ -170,9 +170,8 @@ describe("an organization without Learning", () => {
     await waitFor(() => expect(learningLinks(view)).toEqual([]));
     for (const heading of view.queryAllByRole("heading", { level: 2 }))
       expect(
-        within(heading.closest("section") as HTMLElement).queryAllByRole(
-          "link",
-        ).length,
+        within(heading.closest("section") as HTMLElement).queryAllByRole("link")
+          .length,
       ).toBeGreaterThan(0);
 
     expect(await guard(AdminLearningRoute)).toBe("/admin");
@@ -184,16 +183,19 @@ describe("an organization with Learning, or a server that doesn't say", () => {
   test.each([
     ["says true", true],
     ["says nothing", undefined],
-  ])("Admin lists Automatic learning and both pages open, where the server %s", async (_, learning) => {
-    serve({ acme: learning });
-    signedIn("acme");
-    const view = await draw(overview);
-    await view.findByRole("link", { name: /^People/ });
-    await settleReactWork();
-    expect(learningLinks(view)).toHaveLength(1);
-    expect(await guard(AdminLearningRoute)).toBeUndefined();
-    expect(await guard(BrowserRoute)).toBeUndefined();
-  });
+  ])(
+    "Admin lists Automatic learning and both pages open, where the server %s",
+    async (_, learning) => {
+      serve({ acme: learning });
+      signedIn("acme");
+      const view = await draw(overview);
+      await view.findByRole("link", { name: /^People/ });
+      await settleReactWork();
+      expect(learningLinks(view)).toHaveLength(1);
+      expect(await guard(AdminLearningRoute)).toBeUndefined();
+      expect(await guard(BrowserRoute)).toBeUndefined();
+    },
+  );
 });
 
 test("the answer is each organization's own: switching to one without Learning takes it away", async () => {
@@ -213,9 +215,9 @@ test("the answer is each organization's own: switching to one without Learning t
   expect(requested.some((url) => url.includes("/organizations/with/"))).toBe(
     true,
   );
-  expect(
-    requested.some((url) => url.includes("/organizations/without/")),
-  ).toBe(true);
+  expect(requested.some((url) => url.includes("/organizations/without/"))).toBe(
+    true,
+  );
 });
 
 const skill = (slug: string, title: string, ownerUserId: string | null) =>
@@ -262,9 +264,9 @@ async function skillsPage() {
   queryClient.setQueryData(browserKeys.state, { available: true });
   queryClient.setQueryData(agentListQueryOptions().queryKey, []);
   queryClient.setQueryData(agentListQueryOptions(true).queryKey, []);
-  await (
-    SkillsRoute.options.loader as (match: unknown) => Promise<void>
-  )({ context: { queryClient } });
+  await (SkillsRoute.options.loader as (match: unknown) => Promise<void>)({
+    context: { queryClient },
+  });
   const root = createRootRoute();
   const routes = [
     createRoute({
@@ -323,9 +325,9 @@ test("Skills lists the skills the person wrote, and nothing of Learning, where t
       .filter((link) => link.getAttribute("href") === "/browser"),
   ).toEqual([]);
   expect(
-    view.queryAllByRole("button").filter((button) =>
-      button.hasAttribute("aria-pressed"),
-    ),
+    view
+      .queryAllByRole("button")
+      .filter((button) => button.hasAttribute("aria-pressed")),
   ).toEqual([]);
   // And nothing of Learning's was asked of the server.
   expect(requested.filter((url) => url.includes("learning"))).toEqual([]);
@@ -348,9 +350,9 @@ test.each([
       .filter((link) => link.getAttribute("href") === "/browser"),
   ).toHaveLength(1);
   expect(
-    view.getAllByRole("button").filter((button) =>
-      button.hasAttribute("aria-pressed"),
-    ),
+    view
+      .getAllByRole("button")
+      .filter((button) => button.hasAttribute("aria-pressed")),
   ).toHaveLength(3);
   expect(skillLinks(view)).toEqual([
     "/skills/weekly-report",

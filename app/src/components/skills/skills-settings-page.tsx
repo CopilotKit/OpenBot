@@ -317,28 +317,28 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
             <>
               {learning ? (
                 <PageSection title="Learning">
-                {browser.data?.available && (
-                  <PageRows>
-                    <Item render={<Link to="/browser" />} size="sm">
-                      <ItemMedia variant="icon">
-                        <IconChalkboardTeacher />
-                      </ItemMedia>
-                      <ItemContent>
-                        <ItemTitle>Record a task</ItemTitle>
-                        <ItemDescription>
-                          Show a Bot a task once in your browser. When Learning
-                          is on, OpenBot automatically checks your recording for
-                          skills.
-                        </ItemDescription>
-                      </ItemContent>
-                      <ItemActions>
-                        <IconChevronRight className="size-4 text-muted-foreground" />
-                      </ItemActions>
-                    </Item>
-                  </PageRows>
-                )}
-                <LearningReview heldAbove={heldAbove} />
-              </PageSection>
+                  {browser.data?.available && (
+                    <PageRows>
+                      <Item render={<Link to="/browser" />} size="sm">
+                        <ItemMedia variant="icon">
+                          <IconChalkboardTeacher />
+                        </ItemMedia>
+                        <ItemContent>
+                          <ItemTitle>Record a task</ItemTitle>
+                          <ItemDescription>
+                            Show a Bot a task once in your browser. When
+                            Learning is on, OpenBot automatically checks your
+                            recording for skills.
+                          </ItemDescription>
+                        </ItemContent>
+                        <ItemActions>
+                          <IconChevronRight className="size-4 text-muted-foreground" />
+                        </ItemActions>
+                      </Item>
+                    </PageRows>
+                  )}
+                  <LearningReview heldAbove={heldAbove} />
+                </PageSection>
               ) : null}
               {workspace}
             </>
