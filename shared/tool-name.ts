@@ -1948,6 +1948,19 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     running: "Taking a screenshot",
     done: "Took a screenshot",
   },
+  // The browser's log: what its pages wrote to the console, and the requests they made.
+  openbot_browser_console_messages: {
+    running: "Reading the page's console",
+    done: "Read the page's console",
+  },
+  openbot_browser_network_requests: {
+    running: "Checking the page's requests",
+    done: "Checked the page's requests",
+  },
+  openbot_browser_network_request: {
+    running: "Reading a request",
+    done: "Read a request",
+  },
 
   // The person's own signed-in browser, through OpenBot Recorder. Every step says whose browser it is.
   // Deprecated (8 Dec 2026): no Bot is offered these any more; kept so a call already in a
