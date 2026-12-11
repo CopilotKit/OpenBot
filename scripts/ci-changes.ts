@@ -71,8 +71,12 @@ export const MAX_ANCESTORS = 50;
 /** The number of shards ci.yml's `test` job runs the suite in. */
 export const SHARDS = 5;
 
-/** The number of shards ci.yml's `app-browser-webkit` job runs its list in. */
-export const WEBKIT_SHARDS = 3;
+/**
+ * The number of shards ci.yml's `app-browser-webkit` job runs its list in, per engine. Sized so no
+ * shard runs past the 8-minute job budget by its engine's recorded durations
+ * (scripts/browser-timings.ts, `shardBudgets`): with three, Chromium's shards took 9 to 10 minutes.
+ */
+export const WEBKIT_SHARDS = 6;
 
 const matcher = (...patterns: string[]) => {
   const globs = patterns.map((pattern) => new Bun.Glob(pattern));
@@ -1139,7 +1143,7 @@ function fullBrowserFiles(
       const completeShards =
         id === "app-browser-webkit" &&
         job?.name ===
-          `app (real browser, ${engineExpression}) (shard ${shardExpression} of 3)` &&
+          `app (real browser, ${engineExpression}) (shard ${shardExpression} of ${WEBKIT_SHARDS})` &&
         // A draft skips the job and runs it once marked ready (scripts/runner-class.test.ts); a
         // skipped job never passed, so it proves nothing either way.
         [
@@ -1149,8 +1153,11 @@ function fullBrowserFiles(
         JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
           '["engine","shard"]' &&
         JSON.stringify(matrix?.engine) === '["Chromium","WebKit"]' &&
-        JSON.stringify(matrix?.shard) === "[1,2,3]" &&
-        job.env?.TEST_SHARD === `${shardExpression}/3`;
+        JSON.stringify(matrix?.shard) ===
+          JSON.stringify(
+            Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
+          ) &&
+        job.env?.TEST_SHARD === `${shardExpression}/${WEBKIT_SHARDS}`;
       for (const step of job?.steps ?? []) {
         const run = step.run;
         if (

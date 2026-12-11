@@ -9,7 +9,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browserTimingsFile, ENGINES, engineRecord } from "./browser-timings";
+import {
+  browserTimingsFile,
+  ENGINES,
+  engineRecord,
+  JOB_BUDGET_MINUTES,
+  longestShardMinutes,
+  recordMinutes,
+} from "./browser-timings";
 import { WEBKIT_SHARDS } from "./ci-changes";
 
 const ROOT = join(import.meta.dir, "..");
@@ -47,7 +54,7 @@ describe("refreshing an engine's record from a run", () => {
       // Another engine's shards are not this record's.
       "browser-timings-chromium-1": { "app/tests/a.test.tsx": 9 },
     });
-    expect(JSON.parse(engineRecord(at, "webkit"))).toEqual({
+    expect(JSON.parse(engineRecord(at, "webkit", 3))).toEqual({
       version: 1,
       files: {
         "app/tests/a.test.tsx": 1000,
@@ -63,8 +70,25 @@ describe("refreshing an engine's record from a run", () => {
       "browser-timings-chromium-1": { "app/tests/a.test.tsx": 1000 },
       "browser-timings-chromium-3": { "app/tests/c.test.tsx": 3000 },
     });
-    expect(() => engineRecord(at, "chromium")).toThrow(
-      `not one from each of its ${WEBKIT_SHARDS} shards`,
+    expect(() => engineRecord(at, "chromium", 3)).toThrow(
+      "not one from each of its 3 shards",
+    );
+  });
+
+  test("a run with as many shards as WEBKIT_SHARDS refreshes by default, and one with fewer is refused", () => {
+    const at = downloaded(
+      Object.fromEntries(
+        Array.from({ length: WEBKIT_SHARDS }, (_, index) => [
+          `browser-timings-chromium-${index + 1}`,
+          { [`app/tests/${index}.test.tsx`]: 1000 },
+        ]),
+      ),
+    );
+    expect(
+      Object.keys(JSON.parse(engineRecord(at, "chromium")).files),
+    ).toHaveLength(WEBKIT_SHARDS);
+    expect(() => engineRecord(at, "chromium", WEBKIT_SHARDS + 1)).toThrow(
+      `not one from each of its ${WEBKIT_SHARDS + 1} shards`,
     );
   });
 });
@@ -101,6 +125,67 @@ describe("ci.yml's cross-browser shards", () => {
     expect(upload?.with?.path).toBe(
       `scripts/browser-timings/${expression("env.BROWSER_ENGINE")}.json`,
     );
+  });
+
+  // The list as the job runs it, one file per line between `files=(` and `)`.
+  const list = (() => {
+    const run =
+      job?.steps?.find((step) => step.run?.includes("files=("))?.run ?? "";
+    const body = /files=\(\n([\s\S]*?)\n\s*\)/.exec(run)?.[1] ?? "";
+    return body
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith("#"));
+  })();
+
+  test("the matrix runs shard 1 to WEBKIT_SHARDS of WEBKIT_SHARDS in each engine, so every file runs exactly once", () => {
+    // `bun test --shard=i/n` with one record splits the list into n runs that hold every file once,
+    // when every i from 1 to n runs and all of them name the same n.
+    const workflow = job as unknown as {
+      name: string;
+      strategy: { matrix: { engine: string[]; shard: number[] } };
+      env: Record<string, string>;
+    };
+    expect(workflow.strategy.matrix.engine).toEqual(["Chromium", "WebKit"]);
+    expect(workflow.strategy.matrix.shard).toEqual(
+      Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
+    );
+    expect(workflow.env.TEST_SHARD).toBe(
+      `${expression("matrix.shard")}/${WEBKIT_SHARDS}`,
+    );
+    expect(workflow.name).toEndWith(`of ${WEBKIT_SHARDS})`);
+    expect(list.length).toBeGreaterThan(100);
+    expect(new Set(list).size).toBe(list.length);
+    for (const file of list) expect(existsSync(join(ROOT, file))).toBe(true);
+  });
+
+  for (const engine of ENGINES)
+    test(`no ${engine} shard runs past the ${JOB_BUDGET_MINUTES}-minute job budget by its record`, () => {
+      // With three shards Chromium's took 9 to 10 minutes on CI (merge group run 48569718562).
+      const longest = longestShardMinutes(
+        list,
+        recordMinutes(engine, ROOT),
+        WEBKIT_SHARDS,
+      );
+      expect(longest).toBeLessThanOrEqual(JOB_BUDGET_MINUTES);
+    });
+
+  for (const engine of ENGINES)
+    test(`${engine}'s record names at least nine in ten of the list's files`, () => {
+      // A file the record does not name is cut as the median, so a record that misses many cuts the
+      // shards by guesses and no prediction above holds: on 10 December it missed 99 of 242. Refresh
+      // it from a recent run: bun scripts/browser-timings.ts <run id>.
+      const record = recordMinutes(engine, ROOT);
+      const missing = list.filter((file) => !record.has(file));
+      expect(missing.length).toBeLessThanOrEqual(Math.floor(list.length / 10));
+    });
+
+  test("the prediction matches what CI measured with three shards: over the budget", () => {
+    // Run 48569718562 (10 December), three shards: Chromium's jobs took 9.2 to 10.1 minutes, so a
+    // prediction that passed three shards would not hold the budget.
+    expect(
+      longestShardMinutes(list, recordMinutes("chromium", ROOT), 3),
+    ).toBeGreaterThan(JOB_BUDGET_MINUTES);
   });
 
   for (const engine of ENGINES)
