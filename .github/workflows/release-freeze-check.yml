@@ -20,7 +20,9 @@ permissions: {}
 # then runs, so the latest answer is the one that stands.
 concurrency:
   group: release-freeze-check-${{ github.event.pull_request.number }}
-  cancel-in-progress: ${{ github.event.action != 'labeled' && github.event.action != 'unlabeled' }}
+  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
+  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event.action != 'labeled' && github.event.action != 'unlabeled' && github.event.action != 'ready_for_review' }}
 
 #
 # The release's own pull request (release/publish/vX.Y.Z, from this repository) also waits here until
@@ -48,6 +50,8 @@ jobs:
             scripts/release-images.ts
             scripts/fetch-retry.ts
             scripts/release-files.sh
+            scripts/pull-image.sh
+            scripts/retry.sh
             scripts/gh.ts
             scripts/gh.sh
             backend-images.env
