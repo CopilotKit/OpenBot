@@ -259,23 +259,20 @@ describe.skipIf(!asked)("maths a Bot writes", () => {
               await page
                 .waitForSelector(".katex-display", { timeout: 10_000 })
                 .catch(() => {});
-              // The reply fades in as it arrives; read and shoot it once it has landed. Only the
-              // animations that end are waited for: a running step's pulse never does.
-              await page.evaluate(() =>
-                Promise.race([
-                  Promise.all(
-                    document
-                      .getAnimations()
-                      .filter(
-                        (animation) =>
-                          animation.effect?.getComputedTiming().endTime !==
-                          Number.POSITIVE_INFINITY,
-                      )
-                      .map((animation) => animation.finished.catch(() => {})),
-                  ),
-                  new Promise((done) => setTimeout(done, 3000)),
-                ]),
-              );
+              // The reply fades in as it arrives; read and shoot it with that fade at its end.
+              await page.evaluate(() => {
+                // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+                // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+                for (const motion of document.getAnimations()) {
+                  if (
+                    Number.isFinite(
+                      Number(motion.effect?.getComputedTiming().endTime),
+                    )
+                  )
+                    motion.finish();
+                  else motion.cancel();
+                }
+              });
               const seen = await read(page);
               if (shots) {
                 mkdirSync(shots, { recursive: true });

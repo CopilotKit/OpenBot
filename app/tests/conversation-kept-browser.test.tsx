@@ -135,24 +135,21 @@ const onAsk = new Set<() => void>();
  * WAITED FOR, NOT SAMPLED. A conversation opened again draws what was kept the moment it mounts,
  * and asks for its history after, so at the instant the kept words are on screen the read may not
  * have reached the server yet. Counting reads then failed under load (2 where 3 was meant).
+ * Settled only by the server being asked: a read never asked meets the test's own timeout, with no
+ * timer of ours raced against it (tests/real-clock-bounds.test.ts).
  */
 function askedFor(
   threadId: string,
   from: number,
   matches: (ask: (typeof asks)[number]) => boolean,
 ): Promise<(typeof asks)[number]> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      onAsk.delete(look);
-      reject(new Error(`no read of ${threadId} asked as expected`));
-    }, 15_000);
+  return new Promise((resolve) => {
     function look() {
       const found = asks
         .filter((ask) => ask.threadId === threadId)
         .slice(from)
         .find(matches);
       if (!found) return;
-      clearTimeout(timer);
       onAsk.delete(look);
       resolve(found);
     }

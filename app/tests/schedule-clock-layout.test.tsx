@@ -49,6 +49,21 @@ const DEVICE = "UTC";
 const PERSON = "America/Los_Angeles";
 const WIDTHS = [390, 1440] as const;
 
+/**
+ * The moments the page is drawn at, on its own clock, never the real one. The fixture's times are
+ * made off the page's clock (a look 2 hours ago, the next in about 3), so which day each falls on,
+ * and so what the screen writes, turns on the hour: at midday every time is today's ("10:30 AM"); late
+ * in the evening the next look is tomorrow's ("Fri 12:45 AM"); just after midnight the last look was
+ * yesterday's ("Thu 10:30 PM"). Drawn on the real clock, the test met the evening's words only when CI
+ * ran between about 9 PM and 2 AM in California, and went red on 11 Dec 2026 with nothing changed.
+ */
+const MOMENTS = {
+  midday: "2026-12-10T20:30:00Z", // 12:30 PM Pacific Time
+  "late evening": "2026-12-11T05:30:00Z", // 9:30 PM Pacific Time, the next look tomorrow
+  "just after midnight": "2026-12-11T08:30:00Z", // 12:30 AM Pacific Time, the last look yesterday
+} as const;
+type Moment = keyof typeof MOMENTS;
+
 type View = "settings" | "bot" | "tasks" | "activity";
 
 /** What each view shows once it has drawn: its times are all on the page by then. */
@@ -75,7 +90,12 @@ afterAll(async () => {
   await browser?.close();
 }, BROWSER_TEARDOWN_MS);
 
-async function open(view: View, theme: Theme, width: number): Promise<Page> {
+async function open(
+  view: View,
+  theme: Theme,
+  width: number,
+  moment: Moment = "midday",
+): Promise<Page> {
   if (!browser) throw new Error("no browser");
   const page = await browser.newPage({
     viewport: { width, height: 1000 },
@@ -84,6 +104,8 @@ async function open(view: View, theme: Theme, width: number): Promise<Page> {
     timezoneId: DEVICE,
     locale: "en-US",
   });
+  // The page's Date says this moment, before anything on it reads the clock; its timers run as usual.
+  await page.clock.setFixedTime(MOMENTS[moment]);
   page.on("pageerror", (error) => console.error(error));
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -266,28 +288,36 @@ describe.skipIf(!asked)("one clock on every proactive screen", () => {
    * "10:23" over "AM": every browser writes the space before AM as an ordinary one, though Unicode's
    * locale data means it to hold. Every time and date the app writes comes from
    * @openbot/shared/time-text, which keeps them whole, and each screen is measured at every width a
-   * phone has.
+   * phone has, at each moment: a short day with its time ("Fri 12:45 AM") is one piece too, and it
+   * shows only when a look falls on another day.
    */
   for (const view of ["settings", "bot", "tasks", "activity"] as const)
     test(`no time or date on the ${view} screen breaks across lines, at any phone width`, async () => {
-      const page = await open(view, "light", 390);
-      try {
-        await page.getByText(DRAWN[view]).first().waitFor();
-        await restyle(page);
-        await still(page);
-        expect(await brokenTimes(page)).toEqual([]);
-      } finally {
-        await page.close();
+      for (const moment of Object.keys(MOMENTS) as Moment[]) {
+        const page = await open(view, "light", 390, moment);
+        try {
+          await page.getByText(DRAWN[view]).first().waitFor();
+          await restyle(page);
+          await still(page);
+          expect({ moment, broken: await brokenTimes(page) }).toEqual({
+            moment,
+            broken: [],
+          });
+        } finally {
+          await page.close();
+        }
       }
-    }, 60_000);
+    }, 120_000);
 
   test.skipIf(!shots)(
-    "the Tasks tab and Activity, light and dark, on a phone and a desktop",
+    "the Tasks tab and Activity, light and dark, on a phone and a desktop, late in the evening",
     async () => {
+      // Late in the evening the next look is tomorrow's, so its short day is drawn too; and on a
+      // small phone's 320px, where a short day and its time once broke apart.
       for (const view of ["tasks", "activity"] as const)
         for (const theme of THEMES)
-          for (const width of WIDTHS) {
-            const page = await open(view, theme, width);
+          for (const width of [320, ...WIDTHS]) {
+            const page = await open(view, theme, width, "late evening");
             try {
               await page.getByText(DRAWN[view]).first().waitFor();
               await restyle(page);

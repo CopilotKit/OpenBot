@@ -153,6 +153,7 @@ afterEach(() => {
   // A new window: no OpenBot for Business booker has come on screen in it yet.
   forgetBusinessOpened();
   setSystemTime();
+  pinnedAt = null;
   // What the window keeps between launches (`thisComputer.ts`) is one test's own.
   localStorage.clear();
   invokeCalls = [];
@@ -408,12 +409,27 @@ async function emitProgress(payload: ProgressEvent) {
   });
 }
 
+/** Where a test that times its downloads pins the clock, before the window reads it at all. */
+const CLOCK_START = Date.UTC(2026, 11, 10, 12);
+/** The time the test has pinned, or null while the clock is the real one. */
+let pinnedAt: number | null = null;
+
+/** Freezes the clock at `CLOCK_START`, so every time the window reads is one the test set. */
+function pinClock() {
+  pinnedAt = CLOCK_START;
+  setSystemTime(pinnedAt);
+}
+
 /**
  * A download's report again, once it has run long enough for its speed to say a time from: a
- * row says no time left before 3 seconds and 5 MB (`STEADY_SECONDS`, `STEADY_BYTES`).
+ * row says no time left before 3 seconds and 5 MB (`STEADY_SECONDS`, `STEADY_BYTES`). The clock
+ * moves on from the time the test pinned, never from a real reading.
  */
 async function steadied(payload: ProgressEvent) {
-  setSystemTime(new Date(Date.now() + 3_500));
+  if (pinnedAt === null)
+    throw new Error("pinClock() before the window reads the clock");
+  pinnedAt += 3_500;
+  setSystemTime(pinnedAt);
   await emitProgress(payload);
 }
 
@@ -2698,6 +2714,7 @@ test("the first screen says nothing about usage data: that is the last screen's 
 });
 
 test("Install prepares the default Bot in the default folder, with no Bot or folder screen", async () => {
+  pinClock();
   setupRootConfiguration("/tmp/local-eval-install", async () =>
     emptyConfiguration(),
   );
@@ -3563,6 +3580,7 @@ function technicalOn(beats: Beat[]) {
 
 /** What each part of a first run said, from the first screen to OpenBot opening. */
 async function walkFirstRun(platform: "macOS" | "Windows"): Promise<Beat[]> {
+  pinClock();
   setupRootConfiguration(`/tmp/plain-walk-${platform}`, async () =>
     emptyConfiguration(),
   );
