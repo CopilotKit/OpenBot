@@ -91,6 +91,24 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.",
       ),
+    partialNetworkPolicyChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether updateNetworkPolicy is served, changing only the parts of a network policy that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app sets the whole policy with replaceNetworkPolicy, as it last read it.",
+      ),
+    partialWindowsAllowlistChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether updateWindowsAllowlist takes only what changes: enabled alone, apps alone, or addApps and removeApps for single programs. Absent from a server older than it, which needs enabled and apps on every change: an app there sends both as it last read them.",
+      ),
+    partialComponentDraftChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether updateComponentDraft is served, changing only the parts of a component's draft that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app saves the whole draft with replaceComponentDraft, as it last read it.",
+      ),
     conversationSearchWords: zod
       .boolean()
       .optional()
@@ -1009,7 +1027,7 @@ export const GetWindowsAllowlistResponse = zod
   );
 
 /**
- * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
+ * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist), changing only what is sent (UpdateWindowsAllowlistRequest). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
  * @summary Choose the programs Bots may use on Windows computers
  */
 
@@ -1039,19 +1057,57 @@ export const updateWindowsAllowlistBodyAppsItemRegExp = new RegExp(
 );
 export const updateWindowsAllowlistBodyAppsMax = 200;
 
-export const UpdateWindowsAllowlistBody = zod.object({
-  enabled: zod
-    .boolean()
-    .describe(
-      "True uses OpenBot's list, false hands each computer back its own.",
-    ),
-  apps: zod
-    .array(zod.string().regex(updateWindowsAllowlistBodyAppsItemRegExp))
-    .max(updateWindowsAllowlistBodyAppsMax)
-    .describe(
-      "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
-    ),
-});
+export const updateWindowsAllowlistBodyAddAppsOneItemRegExp = new RegExp(
+  '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',
+);
+export const updateWindowsAllowlistBodyAddAppsOneMax = 200;
+
+export const updateWindowsAllowlistBodyRemoveAppsOneItemRegExp = new RegExp(
+  '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',
+);
+export const updateWindowsAllowlistBodyRemoveAppsOneMax = 200;
+
+export const UpdateWindowsAllowlistBody = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True uses OpenBot's list, false hands each computer back its own.",
+      ),
+    apps: zod
+      .array(zod.string().regex(updateWindowsAllowlistBodyAppsItemRegExp))
+      .max(updateWindowsAllowlistBodyAppsMax)
+      .optional()
+      .describe(
+        "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+      ),
+    addApps: zod
+      .array(zod.string().regex(updateWindowsAllowlistBodyAddAppsOneItemRegExp))
+      .max(updateWindowsAllowlistBodyAddAppsOneMax)
+      .describe(
+        "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+      )
+      .optional()
+      .describe(
+        "Programs to put on the list, each kept once, after the ones on it. One already on it changes nothing.",
+      ),
+    removeApps: zod
+      .array(
+        zod.string().regex(updateWindowsAllowlistBodyRemoveAppsOneItemRegExp),
+      )
+      .max(updateWindowsAllowlistBodyRemoveAppsOneMax)
+      .describe(
+        "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+      )
+      .optional()
+      .describe(
+        "Programs to take off the list. One not on it changes nothing.",
+      ),
+  })
+  .describe(
+    "What changes: only the parts sent. A part left out keeps the value it has, so turning the list on never writes back a list another admin changed since, and adding one program never takes off one added elsewhere. A body with enabled and apps, as apps sent before, sets both. apps replaces the whole list; addApps and removeApps change only the programs they name, and can't be sent with apps. A server older than this needs enabled and apps every time; getDeployment says partialWindowsAllowlistChanges where they may be left out.",
+  );
 
 export const updateWindowsAllowlistResponseAppsItemRegExp = new RegExp(
   '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',

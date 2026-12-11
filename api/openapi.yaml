@@ -2561,7 +2561,7 @@ paths:
         - Organization settings
       operationId: updateWindowsAllowlist
       summary: Choose the programs Bots may use on Windows computers
-      description: Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
+      description: Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist), changing only what is sent (UpdateWindowsAllowlistRequest). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
       security:
         - webSession: []
         - appOAuth:
@@ -2581,6 +2581,11 @@ paths:
                   enabled: true
                   apps:
                     - notepad.exe
+              add:
+                summary: Add one program; every other one stays.
+                value:
+                  addApps:
+                    - excel.exe
       responses:
         '200':
           description: The list, as saved.
@@ -3087,6 +3092,61 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Network policies
+      operationId: updateNetworkPolicy
+      summary: Change part of a network policy
+      description: 'Change only the parts of a network policy that are sent, and keep every part left out as it is, so an app sends only what the person changed: a new mode never writes back a list another admin saved since. The list, when sent, replaces the policy''s list, and is checked as the computers read it. The policy reaches every running computer it covers, and the audit trail records it, with the sentence it was written from when it was described in English. A policy that was never set is not found: make it with replaceNetworkPolicy. Only an administrator may change one. getDeployment says partialNetworkPolicyChanges where this is served.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - network-policies:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkPolicyChange'
+            examples:
+              mode:
+                summary: Only the mode changes; the list and the lock stay.
+                value:
+                  mode: allowlist_only
+      responses:
+        '200':
+          description: The policy, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkPolicy'
+              examples:
+                answer:
+                  $ref: '#/components/examples/NetworkPolicyExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/NetworkPolicyNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
         '429':
@@ -9849,6 +9909,61 @@ paths:
                   $ref: '#/components/examples/ComponentExample'
                 created:
                   $ref: '#/components/examples/NewPlaygroundComponentExample'
+        '400':
+          $ref: '#/components/responses/InvalidComponent'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ComponentNotFound'
+        '409':
+          $ref: '#/components/responses/ComponentConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Components
+      operationId: updateComponentDraft
+      summary: Change part of a component's draft
+      description: 'Change only the parts of a component''s draft that are sent, and keep every part left out as it is, so an app sends only what the person changed: a new description never writes back a title or source another admin saved since. The source, when sent, replaces the draft''s source whole. Nothing a Bot sees changes until the component is published. For a component that comes with OpenBot only the description can change; a title or source that differs from what it has is refused. A component that doesn''t exist is not found: make a Playground component with replaceComponentDraft. Recorded on the audit trail. Only an admin may change a draft. getDeployment says partialComponentDraftChanges where this is served.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - components:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComponentDraftChange'
+            examples:
+              description:
+                summary: Only the description changes; the title and source stay.
+                value:
+                  description: Show today's weather for one city, in Celsius.
+      responses:
+        '200':
+          description: The component, with its draft as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Component'
+              examples:
+                saved:
+                  $ref: '#/components/examples/ComponentExample'
         '400':
           $ref: '#/components/responses/InvalidComponent'
         '401':
@@ -36988,6 +37103,15 @@ components:
         partialBotChanges:
           type: boolean
           description: 'Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.'
+        partialNetworkPolicyChanges:
+          type: boolean
+          description: Whether updateNetworkPolicy is served, changing only the parts of a network policy that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app sets the whole policy with replaceNetworkPolicy, as it last read it.
+        partialWindowsAllowlistChanges:
+          type: boolean
+          description: 'Whether updateWindowsAllowlist takes only what changes: enabled alone, apps alone, or addApps and removeApps for single programs. Absent from a server older than it, which needs enabled and apps on every change: an app there sends both as it last read them.'
+        partialComponentDraftChanges:
+          type: boolean
+          description: Whether updateComponentDraft is served, changing only the parts of a component's draft that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app saves the whole draft with replaceComponentDraft, as it last read it.
         conversationSearchWords:
           type: boolean
           description: Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.
@@ -39166,15 +39290,41 @@ components:
     UpdateWindowsAllowlistRequest:
       type: object
       additionalProperties: false
-      required:
-        - enabled
-        - apps
+      minProperties: 1
+      description: 'What changes: only the parts sent. A part left out keeps the value it has, so turning the list on never writes back a list another admin changed since, and adding one program never takes off one added elsewhere. A body with enabled and apps, as apps sent before, sets both. apps replaces the whole list; addApps and removeApps change only the programs they name, and can''t be sent with apps. A server older than this needs enabled and apps every time; getDeployment says partialWindowsAllowlistChanges where they may be left out.'
       properties:
         enabled:
           type: boolean
           description: True uses OpenBot's list, false hands each computer back its own.
         apps:
           $ref: '#/components/schemas/WindowsAllowlistApps'
+        addApps:
+          description: Programs to put on the list, each kept once, after the ones on it. One already on it changes nothing.
+          allOf:
+            - $ref: '#/components/schemas/WindowsAllowlistApps'
+        removeApps:
+          description: Programs to take off the list. One not on it changes nothing.
+          allOf:
+            - $ref: '#/components/schemas/WindowsAllowlistApps'
+    NetworkPolicyChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'What changes about a network policy: only the parts to change. A part left out keeps the value it has. Send at least one of mode, rules and locked; authoring goes with the change it explains.'
+      properties:
+        mode:
+          $ref: '#/components/schemas/NetworkMode'
+        rules:
+          type: array
+          maxItems: 5000
+          description: The whole list, which replaces the policy's list.
+          items:
+            $ref: '#/components/schemas/EgressRule'
+        locked:
+          type: boolean
+          description: For the organization's, whether it applies to every team and group too. A team's or group's is never locked.
+        authoring:
+          $ref: '#/components/schemas/Authoring'
     ConversationRun:
       type: object
       description: One of a Bot's runs in a conversation, and how it ended.
@@ -43533,6 +43683,24 @@ components:
           oneOf:
             - $ref: '#/components/schemas/PlaygroundDraftSource'
             - type: 'null'
+    ComponentDraftChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'What changes about a component''s draft: only the parts to change. A part left out keeps the value it has.'
+      properties:
+        title:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Trimmed. Only a Playground component's can change.
+        description:
+          type: string
+          description: Trimmed. A component that comes with OpenBot needs one; a Playground draft may leave it empty until it is published.
+        source:
+          description: A Playground component's whole source, which replaces the draft's.
+          allOf:
+            - $ref: '#/components/schemas/PlaygroundDraftSource'
     DataFunction:
       type: object
       description: Data a component may read for itself, so the figures it shows come from OpenBot and not from the model.

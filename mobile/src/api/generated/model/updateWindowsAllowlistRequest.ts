@@ -3,8 +3,15 @@
  */
 import type { WindowsAllowlistApps } from "./windowsAllowlistApps";
 
+/**
+ * What changes: only the parts sent. A part left out keeps the value it has, so turning the list on never writes back a list another admin changed since, and adding one program never takes off one added elsewhere. A body with enabled and apps, as apps sent before, sets both. apps replaces the whole list; addApps and removeApps change only the programs they name, and can't be sent with apps. A server older than this needs enabled and apps every time; getDeployment says partialWindowsAllowlistChanges where they may be left out.
+ */
 export interface UpdateWindowsAllowlistRequest {
   /** True uses OpenBot's list, false hands each computer back its own. */
-  enabled: boolean;
-  apps: WindowsAllowlistApps;
+  enabled?: boolean;
+  apps?: WindowsAllowlistApps;
+  /** Programs to put on the list, each kept once, after the ones on it. One already on it changes nothing. */
+  addApps?: WindowsAllowlistApps;
+  /** Programs to take off the list. One not on it changes nothing. */
+  removeApps?: WindowsAllowlistApps;
 }
