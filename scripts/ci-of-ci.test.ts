@@ -315,4 +315,32 @@ describe("`run` checks the format, lint and types of what changed", () => {
       "not checked here: install yaml (bun install)",
     ]);
   });
+
+  // A check never writes: it reports, and the person runs the fix it names.
+  test("the checks change no file in the tree", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        "package.json": JSON.stringify({ name: "repo" }),
+        "scripts/untouched.ts": "export  const  untouched =1\n",
+      },
+      {
+        "scripts/changed.ts": "export  const  changed =2\nvar unused = 3;\n",
+        "e2e/package.json": JSON.stringify({
+          name: "e2e",
+          scripts: { typecheck: "exit 0" },
+        }),
+        "e2e/x.ts": "export  const  x =3\n",
+      },
+    );
+    const snapshot = () =>
+      Bun.spawnSync(["git", "status", "--porcelain", "--untracked-files=all"], {
+        cwd: root,
+      }).stdout.toString() +
+      Bun.spawnSync(["git", "diff", "HEAD"], { cwd: root }).stdout.toString();
+    const before = snapshot();
+    checks(root, "base");
+    expect(snapshot()).toBe(before);
+    expect(before).toBe("");
+  });
 });
