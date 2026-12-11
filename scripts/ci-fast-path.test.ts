@@ -23,6 +23,7 @@ import { dirname, join } from "node:path";
 import {
   buildTestGraph,
   entryModules,
+  readTsconfig,
   undeclaredComputedReads,
 } from "./ci-affected";
 import {
@@ -290,6 +291,24 @@ describe("what runs each job whole", () => {
     expect(decision.run.suite).toBe(true);
     expect(decision.run.app_browser).toBe(true);
     expect(decision.run.app_browser_webkit).toBe(true);
+  });
+
+  test("every tsconfig is read as TypeScript reads it, comments and all, so its aliases resolve", () => {
+    const configs = listed("tsconfig*.json", "**/tsconfig*.json");
+    expect(configs).toContain("app/tsconfig.json");
+    for (const config of configs) {
+      expect({
+        config,
+        read: readTsconfig(join(ROOT, config)) !== undefined,
+      }).toEqual({
+        config,
+        read: true,
+      });
+    }
+    const app = readTsconfig(join(ROOT, "app/tsconfig.json")) as {
+      compilerOptions?: { paths?: Record<string, string[]> };
+    };
+    expect(app.compilerOptions?.paths?.["@/*"]).toEqual(["./src/*"]);
   });
 
   test("no passing commit to compare with: each job whole", () => {

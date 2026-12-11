@@ -404,12 +404,11 @@ function aliases(root: string, file: string): string[] {
   const found: string[] = [];
   let config: string | undefined = join(projectOf(root, file), "tsconfig.json");
   for (let depth = 0; config && existsSync(config) && depth < 5; depth++) {
-    const json = JSON.parse(
-      readFileSync(config, "utf8")
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/(^|[^:"])\/\/.*$/gm, "$1")
-        .replace(/,(\s*[}\]])/g, "$1"),
-    ) as { extends?: string; compilerOptions?: { paths?: object } };
+    // JSON with comments and trailing commas, as TypeScript reads it.
+    const json = Bun.JSONC.parse(readFileSync(config, "utf8")) as {
+      extends?: string;
+      compilerOptions?: { paths?: object };
+    };
     found.push(
       ...Object.keys(json.compilerOptions?.paths ?? {}).map((key) =>
         key.replace(/\*$/, ""),
