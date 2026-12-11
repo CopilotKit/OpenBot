@@ -328,7 +328,7 @@ export const artifactShareParameters = z.object({
           .min(1)
           .max(320)
           .describe(
-            "A person's email address, or the name of a team in the organization. Someone outside the organization is sent an invitation by email.",
+            "A person's email address, or the name of a team or of a person in the organization. Someone outside the organization is sent an invitation by email.",
           ),
         role: shareRole.describe(
           "viewer can open it; editor can also change it.",
@@ -343,7 +343,7 @@ export const artifactShareParameters = z.object({
     .max(50)
     .optional()
     .describe(
-      "Email addresses or team names to take off it. Their access ends at once.",
+      "Email addresses, team names or people's names to take off it. Their access ends at once.",
     ),
 });
 

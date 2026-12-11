@@ -49,6 +49,11 @@ const PRESSED: Record<string, { test: string; finds: string }> = {
     test: "artifact-page-fullscreen-browser.test.ts",
     finds: '"Full screen"',
   },
+  // A page's own Present, put full screen by the page runtime when the page itself doesn't.
+  "lib/artifacts/bridge/page-presenting.ts": {
+    test: "artifact-page-present-browser.test.ts",
+    finds: '"Exit presentation"',
+  },
   // The icons themselves, and the route that opens an artifact full screen, draw no control.
   "components/icons/index.tsx": { test: "", finds: "" },
   "components/artifacts/artifact-full-page.tsx": { test: "", finds: "" },
