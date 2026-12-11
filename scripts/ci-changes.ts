@@ -1802,10 +1802,29 @@ function writeOutput(name: string, value: string) {
   appendFileSync(file, `${name}<<${delimiter}\n${value}\n${delimiter}\n`);
 }
 
+// `draft` alone: the draft state now, for a workflow with no `changes` job of its own
+// (desktop-upgrade.yml). Every job a draft holds back reads it, never the event's flag
+// (scripts/workflow-live-draft.test.ts).
+if (import.meta.main && process.argv[2] === "draft") {
+  writeOutput(
+    "draft",
+    String(
+      liveDraft(
+        process.env.GITHUB_EVENT_NAME ?? "",
+        (process.env.GITHUB_EVENT_PATH
+          ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"))
+          : {}) as PullRequestEvent,
+        process.env.GITHUB_REPOSITORY ?? "",
+      ),
+    ),
+  );
+  process.exit(0);
+}
+
 if (import.meta.main) {
   const workflow = process.argv[2] as Workflow;
   if (workflow !== "ci" && workflow !== "desktop") {
-    console.error("Usage: bun scripts/ci-changes.ts ci|desktop");
+    console.error("Usage: bun scripts/ci-changes.ts ci|desktop|draft");
     process.exit(2);
   }
   const repository = process.env.GITHUB_REPOSITORY ?? "";
