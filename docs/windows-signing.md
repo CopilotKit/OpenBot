@@ -44,11 +44,20 @@ These checks do not test SmartScreen reputation or exercise the app UI.
 
 ## Sign a release
 
-Every release starts this workflow. As soon as `publish-release.yml` has created the tag and
-the release, right after the images, it dispatches this workflow on the tag with
-`signing-mode: keyvault` and `release-tag` set to that version. The tag alone would not start it: GitHub starts no
-workflow from a push made with `GITHUB_TOKEN`, and this workflow has no tag trigger anyway.
-The run still waits for a `windows-signing` reviewer to approve it.
+A stable release is signed at its cut: Create release PR starts
+[Release signing](../.github/workflows/release-signing.yml) on the release PR's branch, which calls
+this workflow beside Desktop macOS signing in one run, and Publish release attaches what it signed
+once the release commit is found to have the very tree it signed (see
+[Signed Mac builds](releasing.md#signed-mac-builds-and-the-updater)). Every approval of that run
+is asked for at its start, so one review approves the Windows build, its updater signature and
+the Mac builds together.
+
+Any other release (a candidate or beta, or a stable release whose tree changed after the cut)
+is signed from its tag: as soon as `publish-release.yml` has created the tag and the release, it
+dispatches this workflow on the tag with `signing-mode: keyvault` and `release-tag` set to that
+version. The tag alone would not start it: GitHub starts no workflow from a push made with
+`GITHUB_TOKEN`, and this workflow has no tag trigger anyway. The run still waits for a
+`windows-signing` reviewer to approve it.
 
 On a tag, the build carries the plain release version, the same as a candidate's unsigned
 installer, and is built by

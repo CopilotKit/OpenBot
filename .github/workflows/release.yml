@@ -56,11 +56,16 @@ jobs:
       # freeze (Release freeze, below).
       actions: write
     steps:
-      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      # Nothing ships from here: the release PR's own required checks run CI on its tree, and
+      # Publish release ships it only on green CI there, reusing main's run when one passed
+      # (scripts/release-ci-gate.ts). So the cut does not wait for main's CI, which took 6 and 12
+      # minutes for 1.2.17 and 1.2.18. It refuses only a commit whose CI already went red.
       - uses: $/.github/actions/main-green
         # A release branch's commit has no run of main's CI; Publish release's own gate holds its
         # release to green CI (scripts/release-ci-gate.ts).
         if: github.ref == 'refs/heads/main'
+        with:
+          mode: cut
       # Two open release PRs would each carry a version computed before the other existed, and
       # whichever merged second would publish notes that skip a release.
       - name: Refuse a second open release PR
@@ -323,6 +328,23 @@ jobs:
           title: "Release v${{ steps.prepare.outputs.version }}"
           base: ${{ steps.prepare.outputs.base }}
           body-path: /tmp/pr-body.md
+
+      # A stable release's Desktop installers are signed from now, on the release PR's branch, while
+      # its images are built and published (release-signing.yml), so the publish only attaches them,
+      # once it finds the release commit is the tree signed here (scripts/release-signed-at-cut.ts).
+      # One run, so the signing environments' reviewers approve it once. A dispatch, the one event
+      # this run's token may start. A candidate or beta is signed from its tag after it is
+      # published: its signed build is pinned to the images it is published with.
+      - name: Start signing the release
+        if: '!inputs.dry_run && inputs.kind == ''stable'''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v${{ steps.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash scripts/gh.sh workflow run release-signing.yml -R "$GITHUB_REPOSITORY" \
+            --ref "release/publish/$VERSION" -f version="$VERSION"
+          echo "Started Release signing for $VERSION on release/publish/$VERSION."
 
       # A stable release, or the final that finishes a candidate, is cut: from now until it is
       # Latest, main takes only this release's own pull requests, in this repository and in those
