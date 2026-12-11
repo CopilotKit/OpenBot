@@ -188,6 +188,25 @@ export type Opened = {
 };
 
 /**
+ * The time on the page's own clock, which a test may have moved on (`page.clock`). A request the
+ * page makes while it goes to another address (Back, from full screen) is answered as its old
+ * document is torn down, and reading the clock there fails with "Execution context was destroyed":
+ * on 11 Dec 2026 that failed "Back says Back and goes back there" twice in one run. The clock the
+ * test installed stays with the page across the move, so it is read again from the new document.
+ */
+async function pageNow(page: Page): Promise<number> {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return await page.evaluate(() => Date.now());
+    } catch (error) {
+      const moving = /context was destroyed|navigation/i.test(String(error));
+      if (!moving || tries >= 20 || page.isClosed()) throw error;
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
+    }
+  }
+}
+
+/**
  * One page of the app: the conversation stand-in or the real app (`entry`), at `path` on the app's
  * address or on the artifacts host (`host`), in a theme and a window, with the server's setup in
  * `query`.
@@ -216,25 +235,6 @@ export async function open(options: {
     acceptDownloads: true,
   });
   page.on("pageerror", (error) => console.error(error));
-  /*
-   * The page's own clock, read from a request handler. A request can arrive while the page is
-   * between documents (Back, goto) or closing, when evaluate throws "Execution context was
-   * destroyed" and the handler's rejection failed whichever test was running. The read waits for
-   * the next document and tries again; a page that has closed keeps the last time it read, since
-   * nothing will see the answer.
-   */
-  let lastNow = Date.now();
-  const pageNow = async (): Promise<number> => {
-    for (let attempt = 0; attempt < 3 && !page.isClosed(); attempt++) {
-      try {
-        lastNow = await page.evaluate(() => Date.now());
-        return lastNow;
-      } catch {
-        await page.waitForLoadState("domcontentloaded").catch(() => {});
-      }
-    }
-    return lastNow;
-  };
   if (options.desktop) await page.addInitScript(installDesktopWindow);
   const inter = join(packageDir("@fontsource-variable/figtree"), "files");
   const script = scripts[options.entry] as string;
@@ -294,7 +294,11 @@ export async function open(options: {
       // page's own clock, which a test may move on.
       if (/\/content$/.test(path)) {
         const madeAt = ticketMadeAt(url.searchParams.get("ticket"));
-        if (madeAt !== null && madeAt + CONTENT_TICKET_MS <= (await pageNow()))
+        if (
+          madeAt !== null &&
+          madeAt + CONTENT_TICKET_MS <=
+            (options.clock ? await pageNow(page) : Date.now())
+        )
           return route.fulfill({
             status: 404,
             body: "Not found",

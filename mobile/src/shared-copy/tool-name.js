@@ -6885,7 +6885,7 @@ function sayClock(iso, clock = {}) {
     return iso;
   const resolved = resolve(clock);
   const time = clockOf(at, resolved);
-  return daysAhead(at, resolved) === 0 ? time : `${weekdayOf(at, resolved, "short")} ${time}`;
+  return daysAhead(at, resolved) === 0 ? time : `${weekdayOf(at, resolved, "short")}${NO_BREAK}${time}`;
 }
 function sayTimeOfDay(iso, clock = {}) {
   const at = parse5(iso);

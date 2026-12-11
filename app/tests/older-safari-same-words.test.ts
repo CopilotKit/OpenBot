@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { seamsOf } from "@/components/audit/audit-cells";
 import { sentencesOf } from "@/lib/boundaries/rules";
 import { EmailAfterBoundary } from "@/lib/markdown-email-links";
@@ -281,10 +281,21 @@ describe("email addresses in a reply", () => {
   test("a long word with no address in it takes as long as with the lookbehind", () => {
     const word = "a".repeat(100_000);
     const finder = new EmailAfterBoundary();
-    const start = performance.now();
-    expect(finder.exec(word)).toBeNull();
-    // Without the lookbehind's start, a regular expression tries every character to the word's
-    // end: about four seconds for this word. Tried only at the start, a few milliseconds.
-    expect(performance.now() - start).toBeLessThan(500);
+    // Without the lookbehind's start, the address is tried from every character to the word's end
+    // (about four seconds for this word). Counted rather than timed, so a slow machine cannot fail
+    // it (tests/real-clock-bounds.test.ts): the sticky address expression is the only one tried
+    // from a given start, so each call of it is one try.
+    const exec = spyOn(RegExp.prototype, "exec");
+    let tries = 0;
+    try {
+      expect(finder.exec(word)).toBeNull();
+      tries = exec.mock.contexts.filter(
+        (self) => self instanceof RegExp && self.sticky,
+      ).length;
+    } finally {
+      exec.mockRestore();
+    }
+    // Tried only where the lookbehind would: the word's start.
+    expect(tries).toBe(1);
   });
 });
