@@ -1,4 +1,8 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
+import {
+  APPROVAL_CHOICES,
+  answeredWords,
+} from "@openbot/shared/approval-choices";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { approvalPhrase, isAppToolAction } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +18,7 @@ import {
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
 import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
+import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
 import {
   type ApprovalDecision,
   type ApprovalRequest,
@@ -39,42 +44,17 @@ import { EASE_OUT } from "@/lib/motion";
  * conversation again, nothing said a Bot had asked or what the person said; only Activity did.
  * However old the conversation is: its own approvals are read too (`useRequestsHere`).
  */
-/** What each answer does, as the row under it says it. */
-const CHOICE_WORDS: Record<
-  ApprovalDecision,
-  { label: string; description: string; done: string; tone: Tone }
-> = {
-  allow_once: {
-    label: "Allow once",
-    description: "The Bot does it this time. You're asked again next time.",
-    done: "Allowed once",
-    tone: "positive",
-  },
-  allow_conversation: {
-    label: "Allow for this conversation",
-    description:
-      "The Bot does it now, and again in this conversation without asking.",
-    done: "Allowed for this conversation",
-    tone: "positive",
-  },
-  allow_always: {
-    label: "Always allow here",
-    description: "The Bot does it now, and here without asking from now on.",
-    done: "Always allowed",
-    tone: "positive",
-  },
-  deny: {
-    label: "Deny",
-    description: "The Bot doesn't do it, and is told you said no.",
-    done: "Denied",
-    tone: "negative",
-  },
-  handled: {
-    label: "I did it myself",
-    description: "You've done it, so the Bot carries on from there.",
-    done: "Done by you",
-    tone: "positive",
-  },
+/**
+ * What each answer is called and does, from the one place every surface reads them
+ * (shared/approval-choices.ts), each naming how far it reaches as the server saves it.
+ */
+const CHOICE_WORDS = APPROVAL_CHOICES;
+const TONE: Record<ApprovalDecision, Tone> = {
+  allow_once: "positive",
+  allow_conversation: "positive",
+  allow_always: "positive",
+  deny: "negative",
+  handled: "positive",
 };
 
 /**
@@ -166,10 +146,17 @@ export function InlineApproval({
       share?.caption ??
       (handOff ? "This one is yours to do." : undefined))
     : undefined;
+  // The Bot an Always allow is saved for, by name: a conversation can hold more than one.
+  const botName = useBotNames();
+  const named = request ? botName(request.action.botId) : "";
+  const doneWords = (choice: ApprovalDecision) => ({
+    label: answeredWords(choice, named === GONE_BOT ? undefined : named),
+    tone: TONE[choice],
+  });
   // What the person answered, once the inbox no longer has it waiting; a rule's own answer has none.
   const said =
     request && !pending && request.decision
-      ? CHOICE_WORDS[request.decision]
+      ? doneWords(request.decision)
       : undefined;
   return (
     <>
@@ -187,14 +174,7 @@ export function InlineApproval({
             }}
           >
             <DecisionCard
-              answer={
-                answered
-                  ? {
-                      label: CHOICE_WORDS[answered].done,
-                      tone: CHOICE_WORDS[answered].tone,
-                    }
-                  : undefined
-              }
+              answer={answered ? doneWords(answered) : undefined}
               caption={caption}
               error={decision.error}
               onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
@@ -236,12 +216,12 @@ export function InlineApproval({
         <ToolLine
           bare
           detail={heading}
-          label={`${said.done}:`}
+          label={`${said.label}:`}
           openKey={`approval:${request.id}`}
         >
           {/* The card as it was answered: what was asked, why, and the answer in place of the choices. */}
           <DecisionCard
-            answer={{ label: said.done, tone: said.tone }}
+            answer={said}
             caption={caption}
             onSubmit={() => {}}
             options={[]}
