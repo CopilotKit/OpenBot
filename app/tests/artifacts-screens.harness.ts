@@ -216,6 +216,25 @@ export async function open(options: {
     acceptDownloads: true,
   });
   page.on("pageerror", (error) => console.error(error));
+  /*
+   * The page's own clock, read from a request handler. A request can arrive while the page is
+   * between documents (Back, goto) or closing, when evaluate throws "Execution context was
+   * destroyed" and the handler's rejection failed whichever test was running. The read waits for
+   * the next document and tries again; a page that has closed keeps the last time it read, since
+   * nothing will see the answer.
+   */
+  let lastNow = Date.now();
+  const pageNow = async (): Promise<number> => {
+    for (let attempt = 0; attempt < 3 && !page.isClosed(); attempt++) {
+      try {
+        lastNow = await page.evaluate(() => Date.now());
+        return lastNow;
+      } catch {
+        await page.waitForLoadState("domcontentloaded").catch(() => {});
+      }
+    }
+    return lastNow;
+  };
   if (options.desktop) await page.addInitScript(installDesktopWindow);
   const inter = join(packageDir("@fontsource-variable/figtree"), "files");
   const script = scripts[options.entry] as string;
@@ -275,10 +294,7 @@ export async function open(options: {
       // page's own clock, which a test may move on.
       if (/\/content$/.test(path)) {
         const madeAt = ticketMadeAt(url.searchParams.get("ticket"));
-        if (
-          madeAt !== null &&
-          madeAt + CONTENT_TICKET_MS <= (await page.evaluate(() => Date.now()))
-        )
+        if (madeAt !== null && madeAt + CONTENT_TICKET_MS <= (await pageNow()))
           return route.fulfill({
             status: 404,
             body: "Not found",
@@ -619,22 +635,20 @@ export const SCREENS: Screen[] = [
       ["card-page", "Pricing calculator"],
       ["card-page-making", "Mortgage calculator"],
     ] as const
-  ).map(
-    ([name, title]): Screen => ({
-      name,
-      entry: "conversation",
-      path: conversation(),
-      ready: cardsReady,
-      press: async (page) => {
-        const card = cardOf(page, title);
-        await card.scrollIntoViewIfNeeded();
-        await card.locator(DRAWN).first().waitFor({ state: "attached" });
-        await card.evaluate((element) =>
-          element.scrollIntoView({ block: "center" }),
-        );
-      },
-    }),
-  ),
+  ).map(([name, title]): Screen => ({
+    name,
+    entry: "conversation",
+    path: conversation(),
+    ready: cardsReady,
+    press: async (page) => {
+      const card = cardOf(page, title);
+      await card.scrollIntoViewIfNeeded();
+      await card.locator(DRAWN).first().waitFor({ state: "attached" });
+      await card.evaluate((element) =>
+        element.scrollIntoView({ block: "center" }),
+      );
+    },
+  })),
   {
     name: "artifacts-grid",
     entry: "app",

@@ -88,6 +88,7 @@ jobs:
       python_harness: ${{ steps.decide.outputs.python_harness }}
       build: ${{ steps.decide.outputs.build }}
       components: ${{ steps.decide.outputs.components }}
+      release_policy: ${{ steps.decide.outputs.release_policy }}
       suite: ${{ steps.decide.outputs.suite }}
       partial: ${{ steps.decide.outputs.partial }}
       tests: ${{ steps.decide.outputs.tests }}
@@ -414,7 +415,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: "22"
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       # OpenBot Mobile is an isolated npm package; adding it to Bun workspaces would change the
@@ -480,7 +481,7 @@ jobs:
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       # A browser test's default time (scripts/browser-test-timeout.ts).
-      TEST_TIMEOUT_MS: '15000'
+      TEST_TIMEOUT_MS: "15000"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -773,7 +774,7 @@ jobs:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
       # A browser test's default time, on every runner (scripts/browser-test-timeout.ts).
-      TEST_TIMEOUT_MS: '15000'
+      TEST_TIMEOUT_MS: "15000"
       # Six shards per engine; strategy.job-total counts all twelve engine/shard jobs.
       TEST_SHARD: ${{ matrix.shard }}/6
       BROWSER_ENGINE: ${{ matrix.engine == 'WebKit' && 'webkit' || 'chromium' }}
@@ -1093,7 +1094,7 @@ jobs:
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       # A browser test's default time (scripts/browser-test-timeout.ts).
-      TEST_TIMEOUT_MS: '15000'
+      TEST_TIMEOUT_MS: "15000"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1804,6 +1805,80 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
+  # release-policy.json, held to the databases the releases it upgrades from really left, on the pull
+  # request that writes it rather than only at publish. 1.2.16's publish refused a starting database
+  # (0242) its policy PR (#3463) had named and nothing had checked. It runs whenever the policy, the
+  # script that checks it or the backend tag changes (scripts/ci-changes.ts), on a release PR, and on
+  # every push to main. When the backend tag is this release's own and its OpenBot images have
+  # published their release files, the database it migrates to and its downtime are checked too;
+  # until then publishing checks those (scripts/release-manifest.ts --before-publish).
+  release-policy:
+    name: release policy
+    needs: changes
+    if: needs.changes.outputs.release_policy == 'true'
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 10 # usually about a minute
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Each starting release's tag, without file contents: its tree says whether it carries
+      # migrations, and the release manifest it attached says which database it left.
+      - name: Fetch the release tags
+        run: git fetch --no-tags --depth=1 --filter=blob:none origin '+refs/tags/v*:refs/tags/v*'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile --ignore-scripts
+      # As publishing does: every download the cosign installer makes is retried on any error.
+      - name: Retry the cosign installer's downloads on any error
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
+        with:
+          cosign-release: v2.6.5
+      # Only once backend-images.env pins the release the policy describes (the release PR) are its
+      # images' release files this release's. Not there yet is said, and publishing checks them.
+      - name: Fetch this release's published release files, once its images are out
+        run: |
+          set -euo pipefail
+          tag="$(sed -n 's/^OPENBOT_BACKEND_TAG=//p' backend-images.env | tail -1)"
+          version="$(jq -r .version release-policy.json)"
+          if [ "$tag" != "$version" ]; then
+            echo "backend-images.env runs '$tag', not $version: its database is checked when $version is published."
+          elif ! scripts/release-files.sh "$tag" "$RUNNER_TEMP/release-files"; then
+            rm -rf "$RUNNER_TEMP/release-files"
+            echo "::warning title=Release policy::The OpenBot images of $version have published no release files yet, so its database and downtime are checked when it is published."
+          fi
+      - name: Fetch the release manifests of the releases this one upgrades from
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-manifests"
+          while IFS= read -r version; do
+            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
+              --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
+              || echo "$version attached no release manifest."
+          done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
+      - name: The release policy matches the databases its releases left
+        env:
+          OPENBOT_RELEASE_FILES: ${{ runner.temp }}/release-files
+          OPENBOT_RELEASE_MANIFESTS: ${{ runner.temp }}/release-manifests
+        run: VERSION="$(jq -r .version release-policy.json)" bun scripts/release-manifest.ts --validate-policy --before-publish
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
+
   # One check for branch protection to require. A new job above is covered by this without anybody
   # remembering to add it to a list, and a job that was skipped for the wrong reason is not a pass.
   # A job `changes` found nothing to do for is skipped and passes; `changes` itself must succeed, so
@@ -1818,7 +1893,29 @@ jobs:
     # minutes for the release's tag (below).
     timeout-minutes: 15
     if: always()
-    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
+    needs:
+      [
+        changes,
+        static,
+        api,
+        mobile,
+        app-browser,
+        app-browser-webkit,
+        app-browser-desktop,
+        test,
+        test-total,
+        changed-tests,
+        startup,
+        langgraph-ts,
+        python-harness,
+        python-harness-compose,
+        build,
+        component-list,
+        component-dockerfiles,
+        server,
+        budget,
+        release-policy,
+      ]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
