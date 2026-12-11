@@ -422,11 +422,17 @@ function openPulls(): Pull[] {
 /**
  * The check's recent runs, enough pages to reach every open pull request's head. A pull request a
  * workflow opened with GITHUB_TOKEN has no pull_request run that ran: its check comes from a
- * dispatch (scripts/bot-pr-checks.ts), and re-running that run keeps its pull request's number.
+ * dispatch (scripts/bot-pr-checks.ts), and re-running that run keeps its pull request's number. A
+ * check that runs on pull_request_target (its workflow file is main's, never the pull request's) is
+ * listed too: a run of that event is on the pull request's head, as a pull_request run is.
  */
 function checkRuns(heads: Set<string>): Run[] {
   const runs: Run[] = [];
-  for (const event of ["pull_request", "workflow_dispatch"]) {
+  for (const event of [
+    "pull_request",
+    "pull_request_target",
+    "workflow_dispatch",
+  ]) {
     const found = new Set<string>();
     for (let page = 1; page <= 10 && found.size < heads.size; page++) {
       const batch = ((
