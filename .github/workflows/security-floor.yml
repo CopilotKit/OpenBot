@@ -73,7 +73,7 @@ jobs:
         with:
           required: SECURITY_FLOOR_SIGNING_KEY
         env:
-          SECURITY_FLOOR_SIGNING_KEY: ${{ secrets.SECURITY_FLOOR_SIGNING_KEY }}
+          SECURITY_FLOOR_SIGNING_KEY: ${{ secrets.SECURITY_FLOOR_SIGNING_KEY != '' }}
       # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
       - uses: $/.github/actions/main-green
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

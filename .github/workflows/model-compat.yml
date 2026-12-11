@@ -94,10 +94,10 @@ jobs:
           optional: |
             XAI_API_KEY: not set yet, so xAI is reported as skipped
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -140,10 +140,10 @@ jobs:
           optional: |
             XAI_API_KEY: not set yet, so xAI is reported as skipped
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -285,10 +285,9 @@ jobs:
         uses: $/.github/actions/secrets-preflight
         timeout-minutes: 1
         with:
-          optional: |
-            OPENBOT_UPGRADE_APP_PRIVATE_KEY: not set, so the refresh pull request is opened with the Actions token
+          required: CI_APP_PRIVATE_KEY
         env:
-          OPENBOT_UPGRADE_APP_PRIVATE_KEY: ${{ secrets.OPENBOT_UPGRADE_APP_PRIVATE_KEY }}
+          CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -401,7 +400,7 @@ jobs:
         with:
           required: STAGING_ALERTS_SLACK_WEBHOOK
         env:
-          STAGING_ALERTS_SLACK_WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK }}
+          STAGING_ALERTS_SLACK_WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK != '' }}
       - name: "Post to #staging-alerts"
         env:
           WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK }}

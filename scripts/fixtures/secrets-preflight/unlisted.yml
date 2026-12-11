@@ -10,7 +10,7 @@ jobs:
         with:
           required: SOME_KEY
         env:
-          SOME_KEY: ${{ secrets.SOME_KEY }}
+          SOME_KEY: ${{ secrets.SOME_KEY != '' }}
       - run: echo "uses both"
         env:
           SOME_KEY: ${{ secrets.SOME_KEY }}

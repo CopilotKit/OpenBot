@@ -12,7 +12,8 @@
  * - the preflight lists every secret the job reads, each as required (the job fails at once, naming
  *   it) or optional with the reason the job runs without it (a notice), and lists nothing it does
  *   not read;
- * - its `env` hands it each listed secret under its own name, and nothing else;
+ * - its `env` hands it, under each listed name, whether that secret is set and never its value, and
+ *   nothing else;
  * - the check itself names what is missing and never prints a value (run here on real inputs).
  *
  * A job that calls a reusable workflow (`uses:` at the job) has no steps: the called file's own jobs
@@ -31,7 +32,15 @@ setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const WORKFLOWS = join(ROOT, ".github/workflows");
-const ACTION = join(ROOT, ".github/actions/secrets-preflight");
+/** The check, as the action runs it (its one step's `run`, under bash -eo pipefail). */
+const RUN = (
+  parse(
+    readFileSync(
+      join(ROOT, ".github/actions/secrets-preflight/action.yml"),
+      "utf8",
+    ),
+  ) as { runs: { steps: { run: string }[] } }
+).runs.steps[0]?.run as string;
 const PREFLIGHT = "$/.github/actions/secrets-preflight";
 const SECRET = /secrets\.([A-Za-z_][A-Za-z0-9_]*)/g;
 
@@ -114,9 +123,11 @@ export function problems(directory = WORKFLOWS): string[] {
             `${where}'s preflight lists ${name}, which the job does not read`,
           );
       for (const name of both)
-        if (first.env?.[name]?.replace(/\s+/g, "") !== `\${{secrets.${name}}}`)
+        if (
+          first.env?.[name]?.replace(/\s+/g, "") !== `\${{secrets.${name}!=''}}`
+        )
           found.push(
-            `${where}'s preflight does not hand it ${name} as \${{ secrets.${name} }} in its env`,
+            `${where}'s preflight is not handed ${name} as \${{ secrets.${name} != '' }} in its env, whether it is set and never its value`,
           );
       for (const name of Object.keys(first.env ?? {}))
         if (!both.includes(name))
@@ -136,7 +147,7 @@ export function problems(directory = WORKFLOWS): string[] {
 }
 
 function check(env: Record<string, string>) {
-  const result = Bun.spawnSync(["bash", join(ACTION, "preflight.sh")], {
+  const result = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", RUN], {
     env: { PATH: process.env.PATH ?? "", ...env },
     stdout: "pipe",
     stderr: "pipe",
@@ -166,28 +177,26 @@ describe("every job a schedule or a run by hand starts checks the secrets it rea
 });
 
 describe("the check", () => {
-  const SECRET_VALUE = "s3cr3t-value-never-printed";
-
-  test("passes when every required secret is set, and prints no value", () => {
+  test("passes when every required secret is set", () => {
     const { code, out } = check({
       PREFLIGHT_REQUIRED: "ONE TWO",
-      ONE: SECRET_VALUE,
-      TWO: SECRET_VALUE,
+      ONE: "true",
+      TWO: "true",
     });
     expect(code).toBe(0);
-    expect(out).not.toContain(SECRET_VALUE);
+    expect(out).toContain("Secrets checked: 2, every required one set");
   });
 
-  test("fails naming every required secret not set, and prints no value", () => {
+  test("fails naming every required secret not set", () => {
     const { code, out } = check({
       PREFLIGHT_REQUIRED: "ONE\nTWO THREE",
-      TWO: SECRET_VALUE,
+      ONE: "false",
+      TWO: "true",
     });
     expect(code).toBe(1);
     expect(out).toContain("::error title=Secret not set::ONE is not set");
     expect(out).toContain("::error title=Secret not set::THREE is not set");
     expect(out).not.toContain("TWO is not set");
-    expect(out).not.toContain(SECRET_VALUE);
   });
 
   test("an optional secret not set is a notice with its reason, and the job goes on", () => {
@@ -195,15 +204,22 @@ describe("the check", () => {
       PREFLIGHT_REQUIRED: "ONE",
       PREFLIGHT_OPTIONAL:
         "XAI_API_KEY: the xAI leg is skipped without it\nTWO: never",
-      ONE: SECRET_VALUE,
-      TWO: SECRET_VALUE,
+      ONE: "true",
+      TWO: "true",
     });
     expect(code).toBe(0);
     expect(out).toContain(
       "::notice title=Optional secret not set::XAI_API_KEY: the xAI leg is skipped without it",
     );
     expect(out).not.toContain("TWO is not set");
-    expect(out).not.toContain(SECRET_VALUE);
+  });
+
+  test("a value handed to it by mistake counts as not set, and is never printed", () => {
+    const value = "s3cr3t-value-never-printed";
+    const { code, out } = check({ PREFLIGHT_REQUIRED: "ONE", ONE: value });
+    expect(code).toBe(1);
+    expect(out).toContain("::error title=Secret not set::ONE is not set");
+    expect(out).not.toContain(value);
   });
 
   test("refuses a name that is not one, or an optional secret with no reason", () => {

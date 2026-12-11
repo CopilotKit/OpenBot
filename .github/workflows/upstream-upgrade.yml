@@ -170,7 +170,7 @@ jobs:
           optional: |
             OPENBOT_UPGRADE_APP_PRIVATE_KEY: not set, so the pull request is opened with the Actions token
         env:
-          OPENBOT_UPGRADE_APP_PRIVATE_KEY: ${{ secrets.OPENBOT_UPGRADE_APP_PRIVATE_KEY }}
+          OPENBOT_UPGRADE_APP_PRIVATE_KEY: ${{ secrets.OPENBOT_UPGRADE_APP_PRIVATE_KEY != '' }}
       # A fresh clone of main. Only main's own reviewed scripts run in this job; the candidate
       # arrives as objects in a bundle and is never checked out.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
