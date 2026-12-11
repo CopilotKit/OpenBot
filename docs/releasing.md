@@ -184,12 +184,31 @@ When it runs:
 
 - pull requests and pushes to `main` that touch the desktop run only **Updater regressions
   (no Apple access)**. It holds no secrets.
-- every release starts it. As soon as `publish-release.yml` has created the tag and the release,
-  right after the images, it dispatches this workflow on the tag with `signing-mode: developer-id`
-  and `release-tag` set to that version, so signing builds while the rest of the publish run
-  finishes. The tag alone would not start it, because GitHub starts no workflow from a push made
-  with `GITHUB_TOKEN`; a `workflow_dispatch` is the exception. The run still waits for a required
-  reviewer of the `macos-signing` environment to approve it.
+- a stable release is signed at its cut. As soon as Create release PR has opened the release PR,
+  it starts [Release signing](../.github/workflows/release-signing.yml) on the PR's branch,
+  `release/publish/vX.Y.Z`. That one run calls this workflow and Desktop Windows signing, so the
+  Mac and Windows builds are signed and notarized while the release's images are built and
+  published. Every job in it that waits for an approval (the two Mac builds, the Windows build and
+  its updater signature) needs no other job, so they all wait from the start of the run and **one
+  review approves them all**: open the run and approve both environments at once. The approval is
+  still each environment's own reviewers'. A build on that branch is a release build of the
+  version the branch names, and package.json must carry the same version
+  ([`scripts/release-build-kind.sh`](../scripts/release-build-kind.sh)). It attaches nothing.
+  Once the release exists, Publish release's `signed installers` job finds that run, checks the
+  commit it signed has exactly the release commit's tree (git's hash of every file, by
+  [`scripts/release-signed-at-cut.ts`](../scripts/release-signed-at-cut.ts)), waits for it if it is
+  still signing, and attaches its installers with the same scripts the signing runs use. The
+  installers carry the release PR's commit as theirs in About OpenBot: the same files as the
+  release commit, a different commit.
+- otherwise publishing starts it from the tag: a candidate or beta (its signed build is pinned to
+  the images it is published with), a release PR changed after its cut, or a signing run at the
+  cut that failed. `signed installers` dispatches this workflow on the tag with
+  `signing-mode: developer-id` and `release-tag` set to that version. The tag alone would not start
+  it, because GitHub starts no workflow from a push made with `GITHUB_TOKEN`; a `workflow_dispatch`
+  is the exception. The run still waits for a required reviewer of the `macos-signing` environment
+  to approve it.
+- the signing jobs start beside the regressions, not after them. Nothing is attached until the
+  regressions have passed.
 - off a pull request, the regressions do not run again on a tree they already passed on by
   themselves, in a run of this workflow (the release PR's, for a release):
   [`scripts/job-passed-on-tree.ts`](../scripts/job-passed-on-tree.ts) looks first, and signing
@@ -341,9 +360,10 @@ On Windows the updater installs the NSIS installer itself, so the file a person 
 file the updater installs are the same signed `-setup.exe`. Its updater signature is made after
 Authenticode signing, over exactly those bytes, by the **Sign the installer for the updater** job
 of [Desktop Windows signing](windows-signing.md#updates). The updater key lives only in the
-`macos-signing` environment, so that job runs there: a Windows release run asks for a
-`windows-signing` approval to build and sign, then a `macos-signing` approval to sign for the
-updater. The job signs with `tauri signer sign`, the same signing `tauri build` does for the Mac
+`macos-signing` environment, so that job runs there. It needs no other job, so its
+`macos-signing` approval is asked for at the start of the run, beside the `windows-signing` one for
+the build, and one review approves both; approved, it waits for the build
+([`scripts/wait-for-job.sh`](../scripts/wait-for-job.sh)). The job signs with `tauri signer sign`, the same signing `tauri build` does for the Mac
 archives, checks the signature against `plugins.updater.pubkey` with minisign, and the attach job
 uploads `OpenBot_<version>_x64-setup.exe.sig` and lists the installer in `latest.json`.
 
@@ -1081,6 +1101,11 @@ Then, in order:
   `release-charts.json` (both charts with their addresses and checksums) and the provenance bundle
   (`release-provenance.sigstore.json`) as assets. A candidate or beta is marked as a
   prerelease and never Latest. A stable release is published not Latest, with no installers yet
+- for a stable release signed at its cut (see
+  [Signed Mac builds](#signed-mac-builds-and-the-updater)), `signed installers` attaches the
+  Windows installer and its updater signature, then the Mac `.dmg` files and archives, lists them
+  all in `latest.json`, and marks the release Latest when `verify` decided it becomes Latest. The
+  steps below are for every other release
 - [Desktop macOS signing](#signed-mac-builds-and-the-updater) is dispatched on the tag straight
   away. It waits for a `macos-signing` reviewer, then builds both Macs and attaches the signed `.dmg`
   files to the release, under both names. For a stable release it also attaches the updater
