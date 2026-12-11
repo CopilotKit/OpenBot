@@ -1776,7 +1776,7 @@ export function liveDraft(
       "--jq",
       ".draft",
     ]).trim();
-    return now === "false" ? false : true;
+    return now !== "false";
   } catch (error) {
     console.log(
       `Could not read whether the pull request is still a draft, so the event's word stands: ${error instanceof Error ? error.message : String(error)}`,

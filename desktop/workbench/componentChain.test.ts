@@ -23,7 +23,7 @@ function stackError(stack: string): Error {
 
 function dom(fiber: FakeFiber | null, parent?: Element): Element {
   const el: Record<string, unknown> = { parentElement: parent ?? null };
-  if (fiber) el["__reactFiber$abc"] = fiber;
+  if (fiber) el.__reactFiber$abc = fiber;
   return el as unknown as Element;
 }
 
