@@ -105,6 +105,7 @@ jobs:
             echo "Installers, kept 30 days:"
             echo
           } >> "$GITHUB_STEP_SUMMARY"
+          # retried: scripts/ci-diagnostic.sh's --tries 5
           bash scripts/ci-diagnostic.sh --tries 5 --within 60 "Installer links" -- \
             bash -c 'gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate \
               --jq ".artifacts[] | select(.name | startswith(\"openbot-desktop-\")) | \"\(.name)\t\(.id)\"" \

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The GitHub CLI, held to the Actions token's API quota. Every `gh` call CI makes goes through here
-# (scripts/gh-policy.test.ts holds every workflow, composite action and CI script to it): from a step
-# as `bash scripts/gh.sh <args>` (or a `gh() { bash scripts/gh.sh "$@"; }` at the top of the step or
-# script), and from TypeScript through scripts/gh.ts.
+# The GitHub CLI, tried again when GitHub's API fails for a moment and held to the Actions token's API
+# quota. Every `gh` call CI makes goes through here (scripts/ci-downloads.test.ts holds every workflow,
+# composite action and CI script to it): from a step as `bash scripts/gh.sh <args>`, and from
+# TypeScript through GH in scripts/gh.ts.
 #
 # WHY. A repository's GITHUB_TOKEN has 1,000 REST requests an hour, shared by every workflow in the
 # repository, and 1,000 GraphQL points (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
@@ -126,10 +126,13 @@ for arg in "$@"; do
   fi
 done
 
-rate_limited() { grep -qiE 'rate limit|HTTP 429|abuse detection' "$err"; }
+# A blip: gh's words when GitHub's API failed for a moment. scripts/gh.ts, and the steps that cannot
+# run this script, keep copies of exactly these words (scripts/ci-downloads.test.ts).
 transient() {
-  grep -qiE 'HTTP (5[0-9][0-9]|408)|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error' "$err"
+  grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error' "$err"
 }
+# Of those, a rate limit, checked first: it is waited out, not tried again a few seconds later.
+rate_limited() { grep -qiE 'rate limit|HTTP 429|abuse detection' "$err"; }
 finish() {
   cat "$out"
   cat "$err" >&2
@@ -152,7 +155,8 @@ for ((attempt = 1; ; attempt++)); do
       cat "$err" >&2
       exit 75
     fi
-    if counted="$(quota fresh)"; then
+    # A secondary limit says so, and GitHub asks for at least a minute's wait: no count to read.
+    if ! grep -qi 'secondary rate limit' "$err" && counted="$(quota fresh)"; then
       read -r remaining limit reset <<<"$counted"
       if [ "$remaining" = 0 ]; then
         wait=$((reset - $(date +%s) + 1))

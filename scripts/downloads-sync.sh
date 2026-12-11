@@ -53,7 +53,7 @@
 # versioned installer must be the same file as its fixed-name copy, so releases/<tag>/ gets the
 # signed build too.
 set -euo pipefail
-# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/ci-downloads.test.ts).
 gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
 gh() { bash "$gh_sh" "$@"; }
 # bash 5.2+ reads an unquoted & in a ${var//pattern/replacement} as the match; the feed rewrite
@@ -87,7 +87,7 @@ elif [ -z "$tag" ]; then
   mode=latest
   # GitHub's Latest is never a prerelease or a draft. Assigned first: a failure inside a command's
   # argument would not stop the script.
-  if ! tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
+  if ! tag="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
     echo "::error::Could not read the Latest release, so nothing was mirrored: $tag"
     exit 1
   fi
@@ -95,7 +95,7 @@ else
   mode=release
 fi
 
-release="$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets)"
+release="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$tag" -R "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets)"
 if [ "$(jq -r '.isDraft' <<<"$release")" != false ]; then
   echo "::error::$tag is a draft, not a published release. Nothing was mirrored."
   exit 1

@@ -125,8 +125,9 @@ jobs:
         env:
           DAYS: ${{ matrix.days }}
         run: |
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun "$DATE_BOMB" run --days "$DAYS" --probe -- \
-            docker run --rm --ipc=host \
+            docker run --rm --pull=never --ipc=host \
               --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
               --volume "$(command -v bun):/usr/local/bin/bun:ro" \
               --volume "$DATE_BOMB_LIB:$DATE_BOMB_LIB:ro" \
@@ -138,9 +139,10 @@ jobs:
           DAYS: ${{ matrix.days }}
         run: |
           mapfile -t files < <(bun scripts/date-bomb.ts files .github/workflows/ci.yml app-browser)
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun "$DATE_BOMB" run --days "$DAYS" --label "app (real browser)" --limit 20 \
             --out "$RUNNER_TEMP/date-bomb/result.json" -- \
-            docker run --rm --ipc=host \
+            docker run --rm --pull=never --ipc=host \
               --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
               --volume "$(command -v bun):/usr/local/bin/bun:ro" \
               --volume "$DATE_BOMB_LIB:$DATE_BOMB_LIB:ro" \

@@ -14,7 +14,7 @@
 #
 # Env: VERSION (`v1.2.3`), PRERELEASE (`true` or `false`), GITHUB_REPOSITORY, GH_TOKEN.
 set -euo pipefail
-# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/ci-downloads.test.ts).
 gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
 gh() { bash "$gh_sh" "$@"; }
 
@@ -26,7 +26,7 @@ if [ "${PRERELEASE:-false}" = true ]; then
   exit 0
 fi
 
-if out="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
+if out="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
   current="$out"
 elif grep -q 'HTTP 404' <<<"$out"; then
   current=""

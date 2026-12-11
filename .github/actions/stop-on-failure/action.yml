@@ -123,17 +123,13 @@ runs:
         # anything (one marked `"stops": false` excepted: the release note, which reads the
         # description, not the code, and is fixed by an edit that runs it alone).
         REQUIRED: ${{ inputs.required }}
-        # GitHub's rate limits (scripts/gh.sh, beside this action): every call through it when it is
-        # there, so a call that hits the token's hourly quota waits out GitHub's reset or gives up
-        # as a warning, and a blip is tried again.
+        # The GitHub CLI through scripts/gh.sh (in this repository's copy beside the action): a blip
+        # is tried again, and a call that meets the token's hourly quota gives up as a warning.
         GH_SH: ${{ github.action_path }}/../../../scripts/gh.sh
         # This step never holds a job for the quota: at a rate limit it goes on (warnings below).
         GH_RATE_LIMIT_MAX_WAIT: "0"
       run: |
         set -uo pipefail
-        if [ -f "${GH_SH:-}" ]; then
-          gh() { bash "$GH_SH" "$@"; }
-        fi
         workflow=".github/workflows/${WORKFLOW_REF#*/.github/workflows/}"
         workflow="${workflow%%@*}"
         # The workflows that stop, from the list as the pull request's head has it (a JSON list of
@@ -147,7 +143,7 @@ runs:
         }
         stopping=""
         if [ "$AT" != start ]; then
-          stopping=$(gh api "repos/$REPOSITORY/contents/$REQUIRED?ref=$HEAD_SHA" \
+          stopping=$(bash "$GH_SH" api "repos/$REPOSITORY/contents/$REQUIRED?ref=$HEAD_SHA" \
             -H "Accept: application/vnd.github.raw+json" 2>/dev/null | stopping_of) || stopping=""
           [ -n "$stopping" ] || say_unlisted
         fi
@@ -164,7 +160,7 @@ runs:
         # One line each: id, status, workflow file.
         others() {
           local out
-          out=$(gh api -X GET "repos/$REPOSITORY/actions/runs" \
+          out=$(bash "$GH_SH" api -X GET "repos/$REPOSITORY/actions/runs" \
             -f head_sha="$HEAD_SHA" -f branch="$HEAD_REF" -f event=pull_request -f per_page=100 \
             --jq ".workflow_runs[] | select(.id != $RUN_ID and .head_sha == \"$HEAD_SHA\" and .head_branch == \"$HEAD_REF\" and .head_repository.full_name == \"$REPOSITORY\") | \"\(.id) \(.status) \(.path | split(\"@\")[0])\"") || return 1
           printf '%s\n' "${out//$'\r'/}" # Windows' gh ends its lines with CRLF.
@@ -179,7 +175,7 @@ runs:
           # One listing of the pull request's runs, every head and every workflow: this pull
           # request's own (its head branch, from this repository), each as
           # "id status head_sha check_suite_node_id workflow-file".
-          listed=$(gh api -X GET "repos/$REPOSITORY/actions/runs" \
+          listed=$(bash "$GH_SH" api -X GET "repos/$REPOSITORY/actions/runs" \
             -f branch="$HEAD_REF" -f event=pull_request -f per_page=100 \
             --jq ".workflow_runs[] | select(.id != $RUN_ID and .head_branch == \"$HEAD_REF\" and .head_repository.full_name == \"$REPOSITORY\") | \"\(.id) \(.status) \(.head_sha) \(.check_suite_node_id // \"-\") \(.path | split(\"@\")[0])\"") \
             || { echo "::warning::Could not list the pull request's runs, so this run goes on and older heads' runs run to the end."; exit 0; }
@@ -194,7 +190,7 @@ runs:
             [ -n "${id:-}" ] || continue
             if [ "$sha" != "$HEAD_SHA" ]; then
               [ "$id" -lt "$RUN_ID" ] && [ "$status" != completed ] || continue
-              if gh run cancel "$id" --repo "$REPOSITORY" >/dev/null 2>&1; then
+              if bash "$GH_SH" run cancel "$id" --repo "$REPOSITORY" >/dev/null 2>&1; then
                 echo "Cancelled run $id ($path): its head is no longer the pull request's."
               fi
             # This head's runs of another workflow: one this run replaced (a re-run, a label) was
@@ -215,7 +211,7 @@ runs:
           for suite in "${suites[@]}"; do ids+=(-f "ids[]=$suite"); done
           # GraphQL answers its errors (a token without `checks: read`, a run gone) beside the data,
           # with `gh` exiting 1, so the answer is read either way.
-          answer=$(gh api graphql -F owner="${REPOSITORY%%/*}" -F name="${REPOSITORY#*/}" \
+          answer=$(bash "$GH_SH" api graphql -F owner="${REPOSITORY%%/*}" -F name="${REPOSITORY#*/}" \
             -f expression="$HEAD_SHA:$REQUIRED" "${ids[@]}" -f query='
               query($owner: String!, $name: String!, $expression: String!, $ids: [ID!]!) {
                 repository(owner: $owner, name: $name) { object(expression: $expression) { ... on Blob { text } } }
@@ -227,7 +223,7 @@ runs:
             # whose job's token lacks `checks: read` gets this, and the warning says to grant it.
             graphql=false
             echo "::warning::Could not read the head's failed checks in one query ($(jq -r '[.errors[]?.message] | unique | join("; ")' 2>/dev/null <<< "$answer")); reading each run's jobs instead. Grant the job \`checks: read\`."
-            stopping=$(gh api "repos/$REPOSITORY/contents/$REQUIRED?ref=$HEAD_SHA" \
+            stopping=$(bash "$GH_SH" api "repos/$REPOSITORY/contents/$REQUIRED?ref=$HEAD_SHA" \
               -H "Accept: application/vnd.github.raw+json" 2>/dev/null | stopping_of) || stopping=""
           else
             stopping=$(jq -r '.data.repository.object.text // empty' <<< "$answer" | stopping_of) || stopping=""
@@ -240,13 +236,15 @@ runs:
             if [ "$graphql" = true ]; then
               failed=$(jq -r --arg suite "$suite" '.data.nodes[] | select(.id == $suite) | .checkRuns.nodes[].name | select(test("^(.+ / )?verify") | not)' <<< "$answer")
             else
-              failed=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+              # A job that failed, or has a failed step (a stopped job is recorded as cancelled, its
+              # failed step as failed).
+              failed=$(bash "$GH_SH" api --paginate "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=100" \
                 --jq '.jobs[] | select((.name | test("^(.+ / )?verify") | not) and (.conclusion == "failure" or any(.steps[]?; .conclusion == "failure"))) | .name') || continue
               failed="${failed//$'\r'/}"
             fi
             if [ -n "$failed" ]; then
               echo "::notice title=Stopped before it started::\"${failed%%$'\n'*}\" already failed in run $id ($path) on this pull request's head, so this run is cancelled."
-              gh run cancel "$RUN_ID" --repo "$REPOSITORY" || echo "::warning::Could not cancel this run."
+              bash "$GH_SH" run cancel "$RUN_ID" --repo "$REPOSITORY" || echo "::warning::Could not cancel this run."
               exit 0
             fi
           done <<< "$listed"
@@ -256,7 +254,7 @@ runs:
         # The job as the checks list shows it (a matrix leg by its own name, not the job id) and the
         # step that failed: this job is the run's job in progress on this runner.
         step=""
-        if [ -z "$GIVEN_JOB" ] && mine=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
+        if [ -z "$GIVEN_JOB" ] && mine=$(bash "$GH_SH" api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
           --jq ".jobs[] | select(.status == \"in_progress\" and .runner_name == \"${RUNNER_NAME:-}\") | \"\(.name)\t\([.steps[]? | select(.conclusion == \"failure\") | .name][0] // \"\")\"") \
           && [ -n "${mine//$'\r'/}" ]; then
           mine="${mine//$'\r'/}"
@@ -280,7 +278,7 @@ runs:
                 # could skip. One that started is cancelling, and is left to finish its always() jobs.
                 case "$status" in
                   queued | waiting | pending | requested)
-                    if gh api -X POST "repos/$REPOSITORY/actions/runs/$id/force-cancel" --silent; then
+                    if bash "$GH_SH" api -X POST "repos/$REPOSITORY/actions/runs/$id/force-cancel" --silent; then
                       echo "Force-cancelled run $id ($path, still $status after its cancel)."
                     else
                       echo "::warning::Could not force-cancel run $id ($path, still $status)."
@@ -291,7 +289,7 @@ runs:
                 ;;
             esac
             done_ids="$done_ids$id "
-            if gh run cancel "$id" --repo "$REPOSITORY"; then
+            if bash "$GH_SH" run cancel "$id" --repo "$REPOSITORY"; then
               echo "Cancelled run $id ($path, $status): $JOB failed in run $RUN_ID ($workflow)."
             else
               echo "::warning::Could not cancel run $id ($path); it may be over already."
@@ -307,7 +305,7 @@ runs:
         # a dispatch that passes it.
         runner_input=()
         [ -n "${STOP_RUNNER:-}" ] && runner_input=(-f runner="$STOP_RUNNER")
-        if gh workflow run stop-run.yml --repo "$REPOSITORY" --ref "$DEFAULT_BRANCH" \
+        if bash "$GH_SH" workflow run stop-run.yml --repo "$REPOSITORY" --ref "$DEFAULT_BRANCH" \
           -f run_id="$RUN_ID" -f job="$JOB" ${runner_input[@]+"${runner_input[@]}"}; then
           echo "Asked Stop a run to cancel this run ($workflow) once $JOB is over."
         else

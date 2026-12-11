@@ -233,13 +233,15 @@ function api(path: string, method = "GET", body?: unknown): unknown {
         .filter((m): m is RegExpExecArray => Boolean(m))
         .map((m) => [(m[1] as string).toLowerCase(), m[2] as string]),
     );
-    const wait = rateLimitWait(
+    const rateLimit = rateLimitWait(
       status,
       headers,
       `${text} ${run.stderr ?? ""}`,
       attempt,
       Math.floor(Date.now() / 1000),
     );
+    // A 5xx or a dropped connection was already tried again by scripts/gh.sh.
+    const wait = rateLimit;
     if (wait === undefined)
       fail(
         `${method} ${path}: ${(run.stderr ?? "").trim() || `gh exited ${run.status}`}`,
@@ -292,6 +294,7 @@ function markerRefs(): { ref: string }[] {
     );
     if (run.status === 0) return lsRemoteRefs(run.stdout);
     console.log(
+      // not a download: the message names the read this loop tries 3 times
       `git ls-remote ${markerRepository}: ${(run.stderr ?? "").trim() || `exited ${run.status}`}`,
     );
     if (attempt < 2) Bun.sleepSync(5000 * (attempt + 1));

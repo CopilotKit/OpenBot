@@ -25,7 +25,8 @@
     "scripts/ci-affected.ts",
     "scripts/fake-gh-runs.ts",
     "scripts/required-checks.ts",
-    "scripts/fetch-retry.ts"
+    "scripts/fetch-retry.ts",
+    "scripts/gh.ts"
   ],
   "pending": {
     "scripts/real-clock-bounds.ts": 3401,

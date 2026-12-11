@@ -302,7 +302,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "$BASE_REF"
           if ! git cat-file -e FETCH_HEAD:api/openapi.yaml 2>/dev/null; then
             echo "::notice::$BASE_REF has no api/openapi.yaml yet, so this pull request cannot break it."
             exit 0
@@ -354,7 +354,7 @@ jobs:
           # holds is never in the way.
           refspecs=()
           for release in "${releases[@]}"; do refspecs+=("+refs/tags/$release:refs/held-releases/$release"); done
-          git fetch --no-tags --depth=1 origin "${refspecs[@]}"
+          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "${refspecs[@]}"
           for release in "${releases[@]}"; do
             if ! git cat-file -e "refs/held-releases/$release:api/openapi.yaml" 2>/dev/null; then
               echo "$release has no api/openapi.yaml, so no client of it uses this API."
@@ -391,7 +391,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "$BASE_REF"
           if ! git cat-file -e FETCH_HEAD:api/asyncapi.yaml 2>/dev/null; then
             echo "::notice::$BASE_REF has no api/asyncapi.yaml yet, so this pull request cannot break it."
             exit 0
@@ -663,8 +663,9 @@ jobs:
             extension/tests/own-browser.browser.test.ts
             extension/tests/recording-mark.browser.test.ts
           )
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
@@ -1109,8 +1110,9 @@ jobs:
             app/tests/workspace-snapshots-layout.test.tsx
             app/tests/writes-answer-at-once-browser.test.tsx
           )
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
@@ -1132,8 +1134,9 @@ jobs:
       # Only that test: the rest of the file runs in Chromium in the job above. Once, on the first shard.
       - if: matrix.engine == 'WebKit' && matrix.shard == 1
         run: |
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
@@ -1186,8 +1189,9 @@ jobs:
             src/setupLayout.browser.test.ts
             src/setupLayout.moveToCloud.browser.test.ts
           )
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
@@ -1196,8 +1200,9 @@ jobs:
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
       - run: |
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINE=webkit \
@@ -1761,7 +1766,6 @@ jobs:
           sparse-checkout: |
             .github/actions/stop-on-failure
             scripts/gh.sh
-            scripts/gh.ts
           sparse-checkout-cone-mode: false
       - name: Switched on
         id: on
@@ -1793,8 +1797,7 @@ jobs:
           REQUEST: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
-          run_id="$(gh api -X POST "repos/$SERVER_REPOSITORY/actions/workflows/openbot-candidate.yml/dispatches" \
+          run_id="$(bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/workflows/openbot-candidate.yml/dispatches" \
             -f ref=main -f "inputs[candidate]=$CANDIDATE" -f "inputs[base]=$BASE" \
             -f "inputs[openbot_prs]=$PULL_REQUEST" -f "inputs[request]=$REQUEST" \
             -F return_run_details=true --jq .workflow_run_id)"
@@ -1806,7 +1809,8 @@ jobs:
           echo "The server's check for $CANDIDATE is run $run_id."
           while :; do
             sleep 20
-            state="$(gh api "repos/$SERVER_REPOSITORY/actions/runs/$run_id" --jq '"\(.status) \(.conclusion // "")"')" \
+            # retried: this loop reads the run again 20 s later
+            state="$(bash scripts/gh.sh api "repos/$SERVER_REPOSITORY/actions/runs/$run_id" --jq '"\(.status) \(.conclusion // "")"')" \
               || { echo "Could not read the run; trying again."; continue; }
             [ "${state%% *}" = completed ] && break
           done
@@ -1908,6 +1912,7 @@ jobs:
           sparse-checkout: |
             scripts/gh.sh
             scripts/gh.ts
+            scripts/retry.sh
             scripts/release-refs.ts
           sparse-checkout-cone-mode: false
       # Every job's result from `needs`, which costs no API request
@@ -1955,13 +1960,13 @@ jobs:
               else empty end
         run: |
           set -euo pipefail
-          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           echo "$RESULTS"
           # What failed, named before every red exit (NAME_FAILURES above says how), on the job and
-          # at the top of the run's summary.
+          # at the top of the run's summary. Through scripts/gh.sh (checked out at the top of this
+          # job): a blip is tried again, and a rate limit gives up at once as a warning.
           name_failures() {
             local named line
-            if ! named=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            if ! named=$(bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
               | jq -rs "$NAME_FAILURES"); then
               echo "::warning::Could not read this run's jobs to name the ones that failed."
               return 0
@@ -2007,7 +2012,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          sha="$(git ls-remote origin "refs/heads/$BASE_REF" | cut -f1)"
+          sha="$(bash scripts/retry.sh git ls-remote origin "refs/heads/$BASE_REF" | cut -f1)"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::No tip for $BASE_REF."; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Wait for the release ahead to be tagged

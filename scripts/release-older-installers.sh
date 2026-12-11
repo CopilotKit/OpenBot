@@ -44,7 +44,7 @@
 #   invalidate the distribution. The bucket is versioned, so a delete only adds a delete marker and
 #   each removed installer can be restored from its earlier version.
 set -euo pipefail
-# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/ci-downloads.test.ts).
 gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
 gh() { bash "$gh_sh" "$@"; }
 
@@ -82,7 +82,7 @@ select_installers() {
 # failure stops here, as reading it as "none" would leave old installers up without saying so.
 latest_tag() {
   local out
-  if out="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
+  if out="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
     printf '%s\n' "$out"
   elif grep -q 'HTTP 404' <<<"$out"; then
     printf '\n'
@@ -118,7 +118,7 @@ if [ -z "$latest" ]; then
 fi
 
 if [ "$mode" = github ]; then
-  releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+  releases="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
     --jq '.[] | {tag: .tag_name, assets: [.assets[].name]}')"
   selected="$(jq -s . <<<"$releases" | select_installers "$latest")"
   count=0
@@ -128,7 +128,7 @@ if [ "$mode" = github ]; then
     if [ "$dry_run" = true ]; then
       echo "Would remove $name from $tag."
     else
-      gh release delete-asset "$tag" "$name" -R "$GITHUB_REPOSITORY" --yes
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release delete-asset "$tag" "$name" -R "$GITHUB_REPOSITORY" --yes
       echo "Removed $name from $tag."
     fi
   done <<<"$selected"

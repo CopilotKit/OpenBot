@@ -16,6 +16,7 @@
  * branch of this repository named the way the release workflows name theirs.
  */
 
+import { GH } from "./gh";
 import { type Group, parseNote } from "./release-notes";
 import { parseVersion } from "./release-version";
 import { GH } from "./gh";

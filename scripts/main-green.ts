@@ -89,9 +89,8 @@ export function verdict(
 }
 
 function api<T>(path: string): T {
-  const run = spawnSync(GH[0] as string, [...GH.slice(1), "api", path], {
-    encoding: "utf8",
-  });
+  const [bash, ...gh] = GH as [string, ...string[]];
+  const run = spawnSync(bash, [...gh, "api", path], { encoding: "utf8" });
   if (run.status !== 0) throw new Error(`gh api ${path}: ${run.stderr.trim()}`);
   return JSON.parse(run.stdout) as T;
 }

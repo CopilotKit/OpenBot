@@ -51,6 +51,7 @@ import {
   type TestsByEngine,
   unusualPath,
 } from "./ci-changes";
+import { GH } from "./gh";
 import { VERSION_ONLY_RULES } from "./release-candidate-check";
 import { GH } from "./gh";
 

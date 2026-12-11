@@ -29,7 +29,7 @@
 # When ATTACHED_LIST names a file, writes "<installer name> <fixed name>" to it, one per line, for
 # the run summary.
 set -euo pipefail
-# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/ci-downloads.test.ts).
 gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
 gh() { bash "$gh_sh" "$@"; }
 
@@ -66,7 +66,7 @@ done
 # attached meanwhile from an upload that failed.
 on_release=""
 read_release() {
-  on_release="$(gh release view "$version" --json assets --jq '.assets[].name')"
+  on_release="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$version" --json assets --jq '.assets[].name')"
 }
 has() {
   grep -qxF "$1" <<<"$on_release"
@@ -77,7 +77,7 @@ add() {
   name="$(basename "$file")"
   if has "$name"; then
     echo kept
-  elif gh release upload "$version" "$file" >&2; then
+  elif bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release upload "$version" "$file" >&2; then
     echo added
   else
     read_release

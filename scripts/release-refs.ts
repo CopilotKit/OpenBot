@@ -38,9 +38,8 @@ type Answer =
   | { ok: false; status: number | null; message: string };
 
 function api(args: string[]): Answer {
-  const run = spawnSync(GH[0] as string, [...GH.slice(1), "api", ...args], {
-    encoding: "utf8",
-  });
+  const [bash, ...gh] = GH as [string, ...string[]];
+  const run = spawnSync(bash, [...gh, "api", ...args], { encoding: "utf8" });
   if (run.status === 0) return { ok: true, body: run.stdout };
   const status = /\(HTTP (\d{3})\)/.exec(run.stderr ?? "");
   return {

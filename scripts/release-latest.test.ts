@@ -338,7 +338,7 @@ test("publish-release.yml publishes a stable release not Latest and hands the de
   expect(publish).not.toMatch(/flags=\(--latest\)/);
   expect(publish).toContain(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own shell text, unexpanded.
-    'gh release edit "$VERSION" --title "$VERSION" --notes-file notes.md "${edit_flags[@]}"',
+    'bash scripts/gh.sh release edit "$VERSION" --title "$VERSION" --notes-file notes.md "${edit_flags[@]}"',
   );
   // The release attaches no installer itself: a stable release carries only the signing runs'
   // builds, and a candidate's unsigned ones come from the `installers` job, for a candidate only.
@@ -356,7 +356,9 @@ test("publish-release.yml publishes a stable release not Latest and hands the de
   const signWindows =
     steps.find((step) => step.name === "Start signing the Windows build")
       ?.run ?? "";
-  expect(signWindows).toContain("gh workflow run desktop-signing.yml");
+  expect(signWindows).toContain(
+    "bash scripts/gh.sh workflow run desktop-signing.yml",
+  );
   expect(signWindows).toContain(
     '-f signing-mode=keyvault -f release-tag="$VERSION"',
   );

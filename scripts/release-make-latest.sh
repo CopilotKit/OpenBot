@@ -30,7 +30,7 @@
 # And it removes the installers of every older release from GitHub
 # (scripts/release-older-installers.sh), with the job's `contents: write`.
 set -euo pipefail
-# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/ci-downloads.test.ts).
 gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
 gh() { bash "$gh_sh" "$@"; }
 
@@ -62,7 +62,7 @@ lists() {
 
 latest_tag() {
   local out
-  if out="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
+  if out="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
     printf '%s\n' "$out"
   elif grep -q 'HTTP 404' <<<"$out"; then
     printf '\n'
@@ -74,7 +74,7 @@ latest_tag() {
 
 if [ "$make_latest" = true ]; then
   # Assigned first: a failure inside a command's argument would not stop the script.
-  attached="$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+  attached="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
   required="$("$root/scripts/release-download-names.sh" --all)"
   missing=()
   while IFS= read -r name; do
@@ -108,23 +108,23 @@ if [ "$make_latest" = true ]; then
       # Assigned first: a failure inside a command's argument would not stop the script.
       kept="$(latest_tag)"
       echo "$RELEASE_TAG is held back from Latest (RELEASE_HOLD_LATEST), so $kept stays Latest."
-      gh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main \
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main \
         -f tag="$RELEASE_TAG" -f rollout=true
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai/rollout/$RELEASE_TAG/."
     elif [ "$becomes" = true ]; then
       # The security floor stays where the apps read it, beside latest.json on the Latest release
       # (scripts/release-security-floor.sh), so it is carried to this release before it becomes Latest.
       "$root/scripts/release-security-floor.sh" "$RELEASE_TAG"
-      gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest
       echo "$RELEASE_TAG is now the latest release."
       # downloads.copilotkit.ai mirrors the Latest release (scripts/downloads-sync.sh). An edit made
       # with the workflow's token starts no workflow, and a dispatch does, so the sync is started
       # here rather than by the release changing. It also runs every six hours in case this fails.
-      gh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
       echo "Started Downloads sync, which copies its signed installers to downloads.copilotkit.ai."
       # The release is Latest, so the freeze its cut put on main ends (scripts/release-freeze.ts
       # sync, which lifts it only once this version or a newer one is Latest).
-      gh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync
+      bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync
       echo "Started the release freeze's sync, which lets main take every pull request again."
       # A fresh install from an older installer lays out this release's server stack, which an
       # older app may not set up as it needs, so the installers of every older release go

@@ -14,7 +14,7 @@
 #
 # Env: GITHUB_REPOSITORY and GH_TOKEN, for `gh`; the token needs contents: write.
 set -euo pipefail
-# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/ci-downloads.test.ts).
 gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
 gh() { bash "$gh_sh" "$@"; }
 
@@ -33,12 +33,12 @@ serial() {
 # not stop the script.
 has() {
   local names
-  names="$(gh release view "$1" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+  names="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$1" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
   grep -qxF "$name" <<<"$names"
 }
 
 if [ -z "$file" ]; then
-  latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> /dev/null || true)"
+  latest="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> /dev/null || true)"
   if [ -z "$latest" ] || [ "$latest" = "$tag" ] || ! has "$latest"; then
     echo "No security floor to carry to $tag."
     exit 0
@@ -71,5 +71,5 @@ fi
 # The upload names the asset after the file, so it goes up from a copy with the published name.
 mkdir -p "$work/upload"
 cp "$file" "$work/upload/$name"
-gh release upload "$tag" -R "$GITHUB_REPOSITORY" "$work/upload/$name" --clobber
+bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release upload "$tag" -R "$GITHUB_REPOSITORY" "$work/upload/$name" --clobber
 echo "$tag now carries security floor $new."

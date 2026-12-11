@@ -50,6 +50,7 @@ import { join } from "node:path";
 import { buildTestGraph, entryModules, type TestGraph } from "./ci-affected";
 import { GH } from "./gh";
 import { changedFiles } from "./release-candidate-check";
+import { GH } from "./gh";
 import { type CiRun, releaseFileViolations } from "./release-ci-gate";
 
 /** How far back along the first parents a commit where a job passed is looked for. */
@@ -1448,7 +1449,7 @@ function jobsOf(
 ): ApiJob[] {
   const pages = JSON.parse(
     command([
-      "gh",
+      ...GH,
       "api",
       "--paginate",
       "--slurp",
@@ -1524,7 +1525,7 @@ function liveDeps(
       runs = (
         JSON.parse(
           historyCommand([
-            "gh",
+            ...GH,
             "api",
             `repos/${repository}/actions/runs?head_sha=${sha}&per_page=100`,
           ]),
@@ -1547,7 +1548,7 @@ function liveDeps(
         const directory = mkdtempSync(join(tmpdir(), "openbot-ci-tree-"));
         try {
           historyCommand([
-            "gh",
+            ...GH,
             "run",
             "download",
             String(run.id),

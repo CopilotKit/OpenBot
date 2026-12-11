@@ -210,6 +210,11 @@ if (state.secondary > 0) {
   state.secondary--; save();
   err(429, "You have exceeded a secondary rate limit.", { "Retry-After": "1" });
 }
+// GitHub's gateway failing for a moment, as gh prints it.
+if (state.blips > 0) {
+  state.blips--; save();
+  err(502, "HTTP 502: Server Error");
+}
 const m = /^repos\\/([^/]+\\/[^/]+)\\/(.+)$/.exec(path);
 if (!m || !state.repos[m[1]]) err(404, "Not Found");
 const repo = state.repos[m[1]];
@@ -277,6 +282,8 @@ type FakeState = {
   limited?: "primary";
   /** The next calls answered with a secondary rate limit's 429. */
   secondary?: number;
+  /** The next calls answered with a 502. */
+  blips?: number;
 };
 const MAIN = "d".repeat(40);
 const OTHER = "CopilotKit/released-with";
@@ -352,6 +359,8 @@ function github() {
           GITHUB_REPOSITORY: repository,
           RELEASE_FREEZE_MARKER_REPOSITORY: repository === REPO ? "" : REPO,
           RELEASE_FREEZE_RATE_LIMIT_WAIT: "3",
+          // A blip is tried again at once here; the 5 s of a real run are scripts/gh.sh's.
+          GH_FIRST_DELAY: "0",
           GITHUB_EVENT_PATH: "",
           FAKE_STATE: statePath,
           FAKE_LOG: log,
@@ -560,6 +569,26 @@ describe("GitHub's rate limit is never a held pull request", () => {
     gh.done();
   });
 
+  test("a 5xx is tried again as scripts/gh.sh tries it, and one that does not clear still fails", () => {
+    const gh = github();
+    freeze(gh);
+    gh.edit((state) => {
+      state.blips = 2;
+    });
+    expect(gh.here("check", String(releasePr.number)).status).toBe(0);
+    expect(gh.rest()).toHaveLength(3);
+    gh.clearLog();
+    gh.edit((state) => {
+      state.blips = 99;
+    });
+    const result = gh.here("on", "v1.2.17");
+    expect(result.status).toBe(1);
+    expect(result.out).toContain("HTTP 502");
+    // The first call and its three tries.
+    expect(gh.rest()).toHaveLength(4);
+    gh.done();
+  });
+
   test("with the quota spent, the sweep and sync warn and end cleanly; switching the freeze fails loudly", () => {
     const gh = github();
     gh.edit((state) => {
@@ -672,7 +701,7 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
       (step) => step.name === "Open the release PR",
     );
     const freeze = steps.findIndex((step) =>
-      /gh workflow run release-freeze\.yml -R "\$GITHUB_REPOSITORY" --ref main \\\n\s*-f action=on -f version="\$VERSION"/.test(
+      /gh\.sh workflow run release-freeze\.yml -R "\$GITHUB_REPOSITORY" --ref main \\\n\s*-f action=on -f version="\$VERSION"/.test(
         step.run ?? "",
       ),
     );
@@ -696,10 +725,10 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
       "utf8",
     );
     const edit = script.indexOf(
-      'gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest',
+      'gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest',
     );
     const sync = script.indexOf(
-      'gh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync',
+      'gh.sh" workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync',
     );
     expect(edit).toBeGreaterThan(0);
     expect(sync).toBeGreaterThan(edit);

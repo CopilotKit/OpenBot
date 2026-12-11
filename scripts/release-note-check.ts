@@ -28,6 +28,7 @@ import {
   deprecationsIn,
   missingFromChangelog,
 } from "../shared/api-deprecations";
+import { GH } from "./gh";
 import { NOTE_HEADING, noteSection, parseNote } from "./release-notes";
 import { GH } from "./gh";
 

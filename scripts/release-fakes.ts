@@ -214,10 +214,8 @@ export function fakeRepo(latest: string): FakeRepo {
       GITHUB_REPOSITORY: "CopilotKit/OpenBot",
       GH_TOKEN: "fake",
       // A fake answers the same every time, so scripts/retry.sh tries once here; its retries are
-      // held to scripts/ci-downloads.test.ts.
+      // held to scripts/ci-downloads.test.ts. The same holds for scripts/gh.sh.
       RETRY_ATTEMPTS: "1",
-      // The same for scripts/gh.sh, which every gh call goes through: one try, so a server error
-      // fails the script at once; its retries are held to scripts/gh-sh.test.ts.
       GH_ATTEMPTS: "1",
     },
     calls: () => readFileSync(log, "utf8").split("\n").filter(Boolean),

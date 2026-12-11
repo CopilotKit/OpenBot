@@ -138,7 +138,7 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew install minisign
+        run: bash scripts/retry.sh brew install minisign
       # What a release signs and attaches: a candidate pinned to its own images with no updater,
       # a stable release made Latest only once its signed Mac and Windows installers are both on
       # it and both listed in one latest.json, the Windows installer signed for the updater with

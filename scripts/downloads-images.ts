@@ -413,7 +413,7 @@ async function releasesToCopy(env: Env): Promise<string[]> {
     fail("GITHUB_REPOSITORY must name the repository.");
   if (env.DOWNLOADS_TAG) return [env.DOWNLOADS_TAG];
   const latest = await run([
-    "gh",
+    ...GH,
     "api",
     `repos/${repository}/releases/latest`,
     "--jq",
@@ -428,7 +428,7 @@ async function releasesToCopy(env: Env): Promise<string[]> {
   // A list given by hand is for one release.
   if (env.DOWNLOADS_IMAGES_FILE || !stableTag.test(tag)) return [tag];
   const listed = await run([
-    "gh",
+    ...GH,
     "release",
     "list",
     "-R",
@@ -473,7 +473,7 @@ async function readList(
     env.GITHUB_REPOSITORY ||
     fail("GITHUB_REPOSITORY must name the repository.");
   const viewed = await run([
-    "gh",
+    ...GH,
     "release",
     "view",
     tag,
@@ -511,7 +511,7 @@ async function readList(
         `GitHub reports no SHA-256 digest for ${name} on ${tag}, so it cannot be checked.`,
       );
     const downloaded = await run([
-      "gh",
+      ...GH,
       "release",
       "download",
       tag,
