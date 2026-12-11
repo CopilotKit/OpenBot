@@ -14,7 +14,6 @@ test("the phone's paused-run card says what the web app's says", () => {
   expect(phone.PAUSE_HEADINGS).toEqual(web.PAUSE_HEADINGS);
   expect(phone.PAUSE_ANSWERS).toEqual(web.PAUSE_ANSWERS);
   expect(phone.PAUSE_ANSWERED).toEqual(web.PAUSE_ANSWERED);
-  expect(phone.PAUSE_NOT_ANSWERED).toBe(web.PAUSE_NOT_ANSWERED);
   expect(phone.PAUSE_ORDER).toEqual(web.PAUSE_ORDER);
   expect(phone.PAUSE_REPEATED_LABEL).toBe(web.PAUSE_REPEATED_LABEL);
   for (const reason of webContract.PAUSE_REASONS)

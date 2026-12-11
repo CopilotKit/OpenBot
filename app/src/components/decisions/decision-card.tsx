@@ -27,6 +27,8 @@ export type DecisionAnswer = {
   /** Words the person typed with it, if any. */
   note?: string;
   tone: Tone;
+  /** The wait closed with nothing chosen: its line carries no tick. */
+  unchosen?: boolean;
 };
 
 /** The value the "something else" row submits. */
@@ -306,11 +308,18 @@ export function DecisionCard({
             transition={{ ...fold, delay: reduceMotion ? 0 : 0.06 }}
           >
             <p className="flex min-w-0 items-center gap-2 border-border border-t px-4 py-2.5 text-sm">
-              <IconCheck
-                aria-hidden
-                className="size-4 shrink-0 text-muted-foreground"
-              />
-              <span className="font-medium">
+              {answer.unchosen ? null : (
+                <IconCheck
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+              )}
+              <span
+                className={cn(
+                  "font-medium",
+                  answer.unchosen && "font-normal text-muted-foreground",
+                )}
+              >
                 {answer.choice ?? answer.label}
               </span>
               {answer.note ? (

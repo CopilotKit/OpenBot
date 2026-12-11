@@ -34,8 +34,6 @@ export const PAUSE_ANSWERED: Record<PauseChoice, string> = {
   stop: "Stopped",
 };
 
-export const PAUSE_NOT_ANSWERED = "Not answered";
-
 export const PAUSE_ORDER: Record<PauseVerdict, PauseChoice[]> = {
   progressing: ["keep_going", "stop"],
   found: ["stop", "keep_going"],

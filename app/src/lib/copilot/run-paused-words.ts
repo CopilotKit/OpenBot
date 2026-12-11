@@ -35,6 +35,9 @@ export const PAUSE_ANSWERED: Record<PauseChoice, string> = {
 
 /** The wait over with no choice: the person wrote instead, or the turn was stopped. */
 export const PAUSE_NOT_ANSWERED = "Not answered";
+/** Its line, where an answer's would be. */
+export const PAUSE_NOT_ANSWERED_LINE =
+  "The conversation went on without an answer.";
 
 /** The answer the verdict points to comes first, so it is the one picked to start with. */
 export const PAUSE_ORDER: Record<PauseVerdict, PauseChoice[]> = {

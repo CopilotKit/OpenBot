@@ -13,6 +13,7 @@ import {
   PAUSE_ANSWERS,
   PAUSE_HEADINGS,
   PAUSE_NOT_ANSWERED,
+  PAUSE_NOT_ANSWERED_LINE,
   PAUSE_ORDER,
   PAUSE_REPEATED_LABEL,
   pausedAfter,
@@ -79,7 +80,12 @@ export function RunPausedCard({
                   tone: "neutral",
                 }
               : answered === "none"
-                ? { label: PAUSE_NOT_ANSWERED, tone: "neutral" }
+                ? {
+                    label: PAUSE_NOT_ANSWERED,
+                    choice: PAUSE_NOT_ANSWERED_LINE,
+                    tone: "neutral",
+                    unchosen: true,
+                  }
                 : undefined
         }
         caption={pausedAfter(args)}

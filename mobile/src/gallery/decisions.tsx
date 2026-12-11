@@ -227,7 +227,8 @@ export function RunPausedCard({ args, arriving, answer, asked }: DecisionArgs) {
         ))}
       </View>
       <Outcome
-        asked={asked}
+        // Over with nothing chosen (the person wrote instead): not answered, as the reply stopped before it was.
+        asked={choice || asked === "waiting" ? asked : "stopped"}
         said={choice ? `${PAUSE_ANSWERED[choice]}.` : undefined}
       />
     </GalleryFrame>
