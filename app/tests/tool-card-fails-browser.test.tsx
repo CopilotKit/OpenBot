@@ -226,13 +226,13 @@ async function open(engine: string, query: string): Promise<Opened> {
     Promise.withResolvers<unknown>();
   const thrown: string[] = [];
   page.on("pageerror", (error) => thrown.push(String(error)));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/transcript.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The error report the page sends to OpenBot, taken as the server takes it.

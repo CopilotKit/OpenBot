@@ -486,12 +486,12 @@ async function open(
   });
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const pathname = new URL(route.request().url()).pathname;
     if (pathname === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, pathname.split("/").pop() ?? "");
+    const font = join(figtree, pathname.split("/").pop() ?? "");
     if (pathname.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (pathname.startsWith("/api/")) {

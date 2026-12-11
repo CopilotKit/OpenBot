@@ -13,7 +13,7 @@ import { useDesktopDownloads } from "@/lib/desktop/downloads";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
 import { useServiceWorkerOpenRequests } from "@/lib/web-push/open-requests";
 import type { RouterContext } from "../router-context";
-import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/figtree/wght.css";
 
 export const Route = createRootRouteWithContext<RouterContext>()({
   component: RootComponent,

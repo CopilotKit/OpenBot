@@ -168,7 +168,7 @@ async function personBrowser(
     reducedMotion: "reduce",
   });
   contexts.push(context);
-  const face = join(packageDir("@fontsource-variable/inter"), "files");
+  const face = join(packageDir("@fontsource-variable/figtree"), "files");
   await context.routeWebSocket(/conversation-events/, (ws) => {
     sockets.push({ who, ws });
   });

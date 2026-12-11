@@ -37,7 +37,6 @@ export const THEME_TOKENS = [
   "warning",
   "in-progress",
   "border",
-  "border-lit",
   "input",
   "ring",
   "chart-1",

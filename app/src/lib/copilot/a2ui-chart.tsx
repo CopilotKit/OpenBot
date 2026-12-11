@@ -68,7 +68,7 @@ export const MAX_BAR_HEIGHT = 20;
 
 /** The type the axes are set in: the app's small text. */
 const TICK_FONT_SIZE = 12;
-const TICK_FONT = `${TICK_FONT_SIZE}px "Inter Variable", ui-sans-serif, system-ui, sans-serif`;
+const TICK_FONT = `${TICK_FONT_SIZE}px "Figtree Variable", ui-sans-serif, system-ui, sans-serif`;
 
 /** The category column of a horizontal chart never takes more than this of a narrow panel. */
 const MAX_LABEL_COLUMN = 168;
@@ -220,7 +220,7 @@ export function categoryColumnWidth(labels: readonly string[]): number {
     (most, label) => Math.max(most, labelWidth(label)),
     0,
   );
-  // A tenth to spare: a measure taken before Inter loaded is of a face that may be narrower.
+  // A tenth to spare: a measure taken before Figtree loaded is of a face that may be narrower.
   return Math.round(
     Math.min(Math.max(widest * 1.1 + 12, MIN_LABEL_COLUMN), MAX_LABEL_COLUMN),
   );
@@ -229,8 +229,8 @@ export function categoryColumnWidth(labels: readonly string[]): number {
 /**
  * The most a category label may take before it is cut: the widest column, less its gap. A label is
  * cut only for being longer than any column, never against the column of the moment. When it was
- * cut against that, a column measured in the fallback face before Inter loaded cut "North America"
- * to "North Ameri…" once the ticks were drawn again in Inter (WebKit on Linux, CI, 2026-12-07).
+ * cut against that, a column measured in the fallback face before Figtree loaded cut "North America"
+ * to "North Ameri…" once the ticks were drawn again in Figtree (WebKit on Linux, CI, 2026-12-07).
  */
 const LABEL_ROOM = MAX_LABEL_COLUMN - 8;
 
@@ -371,8 +371,8 @@ function cartesianChartOf(R: Recharts, chartType: string) {
 }
 
 /**
- * Draws again once the axis type has loaded. Labels are measured in it, and until Inter has
- * loaded a measure is of the fallback face, so the category column is measured again in Inter.
+ * Draws again once the axis type has loaded. Labels are measured in it, and until Figtree has
+ * loaded a measure is of the fallback face, so the category column is measured again in Figtree.
  */
 function useFontsLoaded(): number {
   const [loaded, setLoaded] = useState(0);

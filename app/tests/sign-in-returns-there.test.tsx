@@ -175,7 +175,7 @@ class FakeServers {
       const font = join(
         // The app's own face (app/src/styles.css); Inter is no longer installed, so this served
         // no font at all and the page was measured in the browser's fallback.
-        packageDir("@fontsource-variable/inter"),
+        packageDir("@fontsource-variable/figtree"),
         "files",
         path.split("/").pop() ?? "",
       );

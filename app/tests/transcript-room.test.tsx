@@ -330,8 +330,7 @@ describe.skipIf(!asked)("the room a reply is written into", () => {
       );
       await say(page, [QUESTION, reply(LONG)], true);
       const writing = await whereIsTheReply(page);
-      // Within a pixel: the rows' heights can end on a half pixel, so the reply's end can too.
-      expect(Math.abs(writing.aboveBottom - COLUMN_END)).toBeLessThanOrEqual(1);
+      expect(writing.aboveBottom).toBe(COLUMN_END);
 
       await say(page, [QUESTION, reply(LONG)], false);
       const done = await whereIsTheReply(page);

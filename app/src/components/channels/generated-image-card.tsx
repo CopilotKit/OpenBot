@@ -498,19 +498,9 @@ function Picture({
             </>
           ) : (
             <>
-              {/*
-               * `title` because a long prompt is cut, not wrapped, in the narrow column. A file's
-               * name (the caption a Bot gave, or what shows when nobody asked in words) wraps
-               * instead: it is what the picture is, and on the narrowest card it is wider than the
-               * line.
-               */}
+              {/* `title` because a long prompt is cut, not wrapped, in the narrow column. */}
               <span
-                className={cn(
-                  "block font-medium text-sm",
-                  askedFor && askedFor !== image?.name
-                    ? "truncate"
-                    : "line-clamp-2 break-words",
-                )}
+                className="block truncate font-medium text-sm"
                 title={askedFor || image?.name}
               >
                 {askedFor || image?.name}

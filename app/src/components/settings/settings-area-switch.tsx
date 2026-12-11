@@ -31,10 +31,10 @@ export function SettingsAreaSwitch({ area }: { area: SettingsArea }) {
       <nav aria-label="Settings or Admin">
         <Tabs value={area}>
           {/*
-           * The list sits in the page's card (`CARD_BESIDE_PAGE`), so the switch is drawn as the
-           * page's own tabs are: the chosen side on `card`, the track `muted`.
+           * The track takes the fill these sidebars give their chosen row. The list's own `muted`
+           * is the sidebar's color in light, so on the sidebar the track would not show.
            */}
-          <TabsList className="w-full">
+          <TabsList className="w-full bg-foreground/5">
             <TabsTrigger
               nativeButton={false}
               render={<Link to="/settings" />}

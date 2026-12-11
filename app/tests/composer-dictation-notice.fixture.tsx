@@ -53,7 +53,7 @@ function Home() {
           </h1>
         </div>
         <p className="mt-2 w-full max-w-3xl text-sm font-light text-muted-foreground text-center">
-          OpenBot picks the right Bot. Type @ to choose.
+          OpenBot picks the right Bot. Type @ to choose one.
         </p>
         <div className="mt-12 flex w-full max-w-3xl flex-col">
           {params.get("chips") === "1" ? (

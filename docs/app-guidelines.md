@@ -18,15 +18,13 @@ one of the rules below is not merged.
 The scheme is the set of tokens in [`tokens/src/scheme.ts`](../tokens/src/scheme.ts), each with a
 light and a dark value and what it means: `background`, `foreground`, `card`, `popover`, `primary`,
 `secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `in-progress`, `border`,
-`border-lit`, `input` and `ring`, and the chart and sidebar sets.
+`input` and `ring`, and the chart and sidebar sets.
 
-The grays are nearly neutral, built the way Linear builds its themes: each mode's grays come from
-one base, the sidebar's color, and one contrast level. In light every gray sits on a cool hue, 272,
-with the faintest tint, and the panel is a near-white with none, 1.25:1 above the sidebar. In dark
-they follow Linear's own: a near-black sidebar (#09090a) on hue 286, the panel and the cards each a
-small step above it.
-One indigo, Linear's #5e6ad2, marks only what it means: the `ring`, the selected sidebar row
-(`sidebar-accent`) and the empty pattern. `tokens/tests/grays.test.ts` holds both.
+The grays are quiet blue-grays, the neutrals of the design's UI kit. In light each sits on one of
+Tailwind slate's hues with a fainter tint, and the panel is a near-white with none; in dark every
+gray sits on one hue, 252, with a faint tint, since slate's own dark leans indigo and reads purple.
+CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar row
+(`sidebar-accent`) and the empty pattern. `tokens/tests/slate.test.ts` holds both.
 
 - **Only the tokens.** No color value in a screen or a component: no hex, no `rgb()`, no `oklch()`.
   No class from Tailwind's palette either (`bg-blue-500`, `text-amber-600`). Write `bg-background`,
@@ -228,7 +226,7 @@ Native's, and builds its own only when neither fits. The development build shows
 - **HeroUI Native from its own paths:** `heroui-native/button`, never `heroui-native`, for the same
   reason.
 - **The look is the web app's, in its own type and icons.** Inter and Tabler at a 1.75 line (the
-  web app and OpenBot Desktop use Inter and Hugeicons), buttons as rounded rectangles
+  web app and OpenBot Desktop use Figtree and Hugeicons), buttons as rounded rectangles
   rather than HeroUI's pills, rows as one card with hairline dividers and 32px icon tiles, the
   person's messages in a quiet bubble and a Bot's as plain text, and the message box the one
   control that lights while someone types.
@@ -372,8 +370,8 @@ screen takes the step it needs and never sets one of its own. A size changes onl
 changes, for every screen at once, in a change agreed first.
 
 1. **Colors.** Only the scheme's tokens, as above.
-2. **Type.** Inter on a 15px base, Tailwind's type scale times 15/16: `text-xs` is 11.25px,
-   `text-sm` 13.125px, `text-base` 15px and a page title's `text-2xl` 22.5px. Controls, rows and navigation are
+2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
+   14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
    `text-sm`; labels (a table's column headings among them), times and counts are `text-xs`. A
    button's label is semibold. The line under a row's name (`ItemDescription`) is `text-sm` too, in
    `muted-foreground`: the name's weight and color set it apart. No text size written by hand
@@ -383,11 +381,10 @@ changes, for every screen at once, in a change agreed first.
    message box `rounded-xl` (16.8px), round things `rounded-full`. `rounded-none` squares a part
    off. No other step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
-   (`card`). A card has a hairline border in light and in dark, with a lit top edge (`border-lit`),
-   as menus, dialogs and the message box do. Every line (`border`, a field's `input`, the sidebar's
-   `sidebar-border`) is the text color seen through, 10% in light and 12% in dark, so it is the same
-   small step from any surface: about 1.23:1 in light and 1.30:1 to 1.42:1 in dark. That is a
-   field's edge at rest: under the pointer it darkens to
+   (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
+   `input`, the sidebar's `sidebar-border`) is one opaque gray, the design's `Lines/border`:
+   #E7E7E8 in light and #2B323A in dark, about 1.24:1 against a card in light and 1.38:1 in dark,
+   fainter on a gray fill. That is a field's edge at rest: under the pointer it darkens to
    `foreground/30`. An invalid field keeps its surface and takes a `destructive` edge, with no fill,
    and a read-only one a `muted` fill. A line is never the only cue of a control: a checkbox's edge
    is `muted-foreground`.
@@ -404,10 +401,9 @@ changes, for every screen at once, in a change agreed first.
    Nothing else has a shadow, and none is written by hand.
 6. **Sizes.** Heights, padding and spacing come from the primitives and `PageShell`. A screen
    writes no size by hand (`h-[43px]`); it uses the nearest Tailwind step, never a smaller one.
-7. **Rows and sections.** A list is rows in a card, split by hairline dividers (`PageRows`), as
-   Linear draws its settings: the card has a hairline border with a lit top edge, each row is padded
-   16px in, and the dividers stop where the text starts. A row is as tall as its content: about 60px
-   with a description, never under 60px. A row has no leading icon, unless the icon tells the rows apart: an app's mark, a file's
+7. **Rows and sections.** A list is flat rows split by hairline dividers (`PageRows`), with no
+   card around it. A row is as tall as its content: about 59px with a description, never under
+   48px. A row has no leading icon, unless the icon tells the rows apart: an app's mark, a file's
    kind, an avatar. There the icon is a 16px glyph in `muted-foreground` on a 32px tile with a
    hairline ring (`ItemMedia variant="icon"`). A section's title is a small label above its rows
    (`PageSection`: `text-sm`, `font-medium`, `foreground`), with a count after it when it has one
@@ -420,8 +416,8 @@ changes, for every screen at once, in a change agreed first.
    needs another line says why in a comment.
 10. **Widths** come from `PageShell`. A screen sets no `max-w-*` of its own without a comment.
 11. **Cards.** A card is `PageCard`, for a form, or `Card` (`components/ui/card.tsx`), for one
-    thing such as a Bot's tile. A list of rows is `PageRows`, which draws its own card. No screen
-    draws a bordered `bg-card` box by hand.
+    thing such as a Bot's tile. A list of rows is not a card: it is `PageRows`. No screen draws a
+    bordered `bg-card` box by hand.
 12. **One class, both themes.** No `dark:` override of a color: the token carries both values.
 13. **Home's orb.** Behind Home's message box, OpenBot's orb is spread out as a pale field with
     rings of dots (`components/home/home-field.tsx`), and typing lights it. It is the app's one

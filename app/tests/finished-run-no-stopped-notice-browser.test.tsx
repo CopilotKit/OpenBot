@@ -642,7 +642,7 @@ function watchSockets() {
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   /*
    * The server and the thread's gateway in one, on this computer: the page, the API's and the
    * runtime's answers, and Phoenix's JSON protocol on the gateway's socket.
@@ -672,7 +672,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(inter, path.split("/").pop() ?? "");
+      const font = join(figtree, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))

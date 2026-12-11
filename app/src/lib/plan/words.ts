@@ -119,10 +119,9 @@ export function cardAction(plan: PlanStatus): string {
  */
 export function blockedNotice(plan: PlanStatus): string {
   const admin = plan.addCardUrl !== null;
-  // An admin's bar has Update card beside it, which says what to do: the sentence says what happened.
   if (plan.status === "past_due")
     return admin
-      ? "Your last payment didn't go through, so Bots can't run."
+      ? "Your last payment didn't go through, so Bots can't run. Update your card to carry on."
       : "Bots can't run until an admin updates this organization's card.";
   /*
    * As the server begins its refusal of a run, so the bar, the refused turn and the dialog say the

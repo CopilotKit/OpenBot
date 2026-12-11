@@ -278,7 +278,7 @@ export async function startConversationServer({
   }
 
   const script = await bundle();
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   // The server and the thread's gateway in one: the page, the API, the runtime, and Phoenix's JSON.
   const server = Bun.serve<{ open: boolean }>({
     hostname: "127.0.0.1",
@@ -299,7 +299,7 @@ export async function startConversationServer({
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(inter, path.split("/").pop() ?? "");
+      const font = join(figtree, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))

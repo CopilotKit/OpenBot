@@ -68,20 +68,14 @@ test("a form's card keeps its border in dark", () => {
   expect(classes.filter((name) => name.startsWith("dark:"))).toEqual([]);
 });
 
-test("a list of rows sits in a card with a lit top edge, in light and in dark", () => {
+test("a list of rows is flat: no border, no fill and no corners of its own", () => {
   const view = render(
     <PageRows>
       <div>A row</div>
     </PageRows>,
   );
   const classes = classesOf(view.container.firstElementChild);
-  for (const card of [
-    "border",
-    "border-border",
-    "border-t-border-lit",
-    "bg-card",
-    "rounded-lg",
-  ])
-    expect(classes).toContain(card);
+  for (const card of ["border", "border-border", "bg-card", "rounded-lg"])
+    expect(classes).not.toContain(card);
   expect(classes.filter((name) => name.startsWith("dark:"))).toEqual([]);
 });
