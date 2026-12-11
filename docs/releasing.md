@@ -1032,8 +1032,8 @@ Then, in order:
   `main-images/vX.Y.Z` branch is made at it, before anything else (`release refs`). The workflow's
   token cannot create a ref whose commit's `.github/workflows` differ from `main`'s, and they match
   only until the next workflow change merges, so the refs are made the moment the release PR
-  merges, and the merge queue holds a pull request that changes a workflow until the release is
-  tagged (`scripts/release-refs.ts`). A publish that fails after this leaves the tag without a
+  merges, and a pull request's `verify` holds a change to a workflow until the release is tagged
+  (`scripts/release-refs.ts`). A publish that fails after this leaves the tag without a
   release: re-run its failed jobs, or delete the tag to cut that version again from a new commit
 - the version in the tree is checked against the branch that is publishing it, and the changelog is
   checked for a section with that number
@@ -1170,7 +1170,7 @@ at a commit is that commit's tree. Of the commits that qualify, it uses the one 
 to run, then the nearest:
 
 - **Same tree.** CI already passed on exactly this tree, on the release commit itself (a second
-  attempt at the publish, once main's run of it passed, or the merge queue's run) or on any commit
+  attempt at the publish, once main's run of it passed) or on any commit
   with the same tree, such as the commit before a change that was then reverted. Nothing runs again
   but the 12-month support window, which counts from the day of the release.
 - **Release files only.** The trees differ only in the release files: `CHANGELOG.md` and
@@ -1191,7 +1191,7 @@ to run, then the nearest:
   its version, a diff or a list of engines that could not be read, or no such commit whose CI passed.
 
 A commit's CI passed when one run that tested it finished with every job succeeded or skipped: a run
-of `ci.yml` for a push to this repository's `main` or main's merge queue at exactly that commit, or a
+of `ci.yml` for a push to this repository's `main` at exactly that commit, or a
 Publish release run at that commit whose own `checks` ran and passed (`checks / verify`). A pull
 request's run tests a merge of the PR, not the commit, so it never counts, and neither does the
 publish deciding. A run still in progress on an older commit is waited for, up to 10 minutes, unless

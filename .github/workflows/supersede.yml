@@ -38,7 +38,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     # The reserved runner when there is one: this is not a pull request's run, and on the shared
     # pool it would queue behind the very jobs it is to end (scripts/runner-class.test.ts).
-    runs-on: ${{ github.event_name == 'workflow_run' && vars.OPENBOT_PRIORITY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'workflow_run' && vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       # To list runs and force-cancel them.

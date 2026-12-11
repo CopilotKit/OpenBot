@@ -569,6 +569,12 @@ export const ALLOWED: Allowed[] = [
     why: "GitHub's API, for a CI job's log, never OpenBot's server",
   },
   {
+    file: "scripts/ci-sweep.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the runs of CI and Desktop that finished since the last sweep, never OpenBot's server",
+  },
+  {
     file: "scripts/flaky-tests.ts",
     what: "fetch()",
     rule: "third-party",

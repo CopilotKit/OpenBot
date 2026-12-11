@@ -171,8 +171,13 @@ export function ciRun(overrides: Partial<Run> & { head_sha: string }): Run {
   };
 }
 
-/** CI's run in main's merge queue on the commit it merged: what a queue merge leaves at the commit. */
-export function queueRun(overrides: Partial<Run> & { head_sha: string }): Run {
+/**
+ * CI's run in main's old merge queue on the commit it merged, as the Actions API still lists it for
+ * commits from before the queue was removed. Only main's own push run counts now.
+ */
+export function oldQueueRun(
+  overrides: Partial<Run> & { head_sha: string },
+): Run {
   return ciRun({
     event: "merge_group",
     head_branch:

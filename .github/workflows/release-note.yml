@@ -1,0 +1,58 @@
+name: Release note
+
+# A pull request's release note is in its description, under `## Changelog`
+# (scripts/release-note-check.ts): this fails a pull request that changes CHANGELOG.md, other than
+# the release's own, one with no note (`none` is a note: a change nobody running OpenBot would
+# notice, such as one to CI alone), and one that deprecates part of the API without naming it in its
+# note. And the pull request's own text names nothing that is not public (scripts/public-text.ts
+# text): a squash merge makes its title and description the commit message on main.
+#
+# A required check of its own (`release note`, beside CI's `verify`), apart from CI: editing a
+# description starts this workflow alone and re-reads the note in seconds, and never re-runs or
+# cancels CI's run. A newer edit or push replaces a check still running, in this group only.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: release-note-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  release-note:
+    name: release note
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    timeout-minutes: 5 # usually seconds
+    permissions:
+      contents: read
+      # To read the pull request's description and files.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The check and what it imports.
+          sparse-checkout: |
+            scripts/release-note-check.ts
+            scripts/release-notes.ts
+            scripts/public-text.ts
+            shared/api-deprecations.ts
+            shared/client-version.ts
+            package.json
+            release-policy.json
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      - name: CHANGELOG.md is the release's, and the description has the note
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release-note-check.ts
+      - name: The title and description name nothing that is not public
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/public-text.ts text

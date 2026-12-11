@@ -47,12 +47,19 @@ jobs:
       github.ref == 'refs/heads/main' ||
       (startsWith(github.ref, 'refs/heads/release/') &&
         !startsWith(github.ref, 'refs/heads/release/publish/'))
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: write
+      # To read CI's runs at this commit (.github/actions/main-green).
+      actions: read
     steps:
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      - uses: $/.github/actions/main-green
+        # A release branch's commit has no run of main's CI; Publish release's own gate holds its
+        # release to green CI (scripts/release-ci-gate.ts).
+        if: github.ref == 'refs/heads/main'
       # Two open release PRs would each carry a version computed before the other existed, and
       # whichever merged second would publish notes that skip a release.
       - name: Refuse a second open release PR

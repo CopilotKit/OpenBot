@@ -29,7 +29,6 @@ import {
   CI_RULES,
   type Deps,
   decide,
-  decideMergeGroup,
   isBunTest,
   type PullRequest,
   SUITE_RULE,
@@ -336,25 +335,8 @@ describe("what runs each job whole", () => {
     expect(decision.run.partial).toBe(false);
   });
 
-  test("a merge group is never narrowed, nor the release's call", () => {
-    const files = ["app/tests/checkbox-contrast.fixture.tsx"];
-    const group = decideMergeGroup(
-      "ci",
-      files,
-      {
-        ancestors: () => ["g1", "m0"],
-        passed: (sha) => new Set(sha === "m0" ? ALL_CHECKS : []),
-        diff: () => files.map((path) => ({ path, deleted: false })),
-        mentions,
-        read,
-        releaseViolations: () => [],
-        graph: realGraph,
-      },
-      { head: "g1", base: "m0", pr: { labels: [] } },
-    );
-    expect(group.run.app_browser).toBe(true);
-    expect(group.run.suite).toBe(true);
-    // The release's workflow_call, a schedule and a push are no pull request.
+  test("main's push and the release's call are never narrowed", () => {
+    // The release's workflow_call, a schedule and a push to main are no pull request.
     const call = decide("ci", undefined, {
       ancestors: () => [],
       passed: () => new Set(),
@@ -481,15 +463,15 @@ describe("the fast path in Actions", () => {
         "lib/data.json": '{"answer":43}\n',
       });
       const repository = "CopilotKit/OpenBot";
-      // main's merge-queue run of the base passed every check.
+      // main's push run of the base passed every check.
       const responses: Record<string, unknown> = {
         [`repos/${repository}/actions/runs?head_sha=${base}&per_page=100`]: {
           workflow_runs: [
             {
               id: 1,
-              event: "merge_group",
+              event: "push",
               path: ".github/workflows/ci.yml",
-              head_branch: `gh-readonly-queue/main/pr-1-${base}`,
+              head_branch: "main",
               head_repository: { full_name: repository },
             },
           ],

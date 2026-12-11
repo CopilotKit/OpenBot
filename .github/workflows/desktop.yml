@@ -43,7 +43,7 @@ jobs:
     name: changes
     # A standard runner: it reads the API for a few seconds, and every other job waits on it,
     # so it must not queue behind the 16-core pool's backlog.
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 5 # usually under half a minute
     permissions:
       contents: read
@@ -82,7 +82,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'ubuntu-latest' }}
+          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
 
   # Fast formatting and lint checks. Rust regression tests run once per platform below.
   core:
@@ -91,7 +91,7 @@ jobs:
     if: needs.changes.outputs.core == 'true'
     # Clippy over the whole crate is CPU-bound: the 16-core larger runner, except for forks.
     # A standard runner: about 1.2 minutes from the Rust cache on either (scripts/ci-runners.test.ts).
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 30 # usually about a minute from the Rust cache; a cold clippy takes longer
     permissions:
       contents: read
@@ -138,7 +138,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'ubuntu-latest' }}
+          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
 
   # The Rust regression tests that need a real container engine, on the Linux runner's Docker (the
   # others have none). They run beside the app builds rather than after the Linux one, where they
@@ -150,10 +150,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true' && !github.event.pull_request.draft
     # The runner class (scripts/runner-class.test.ts): a fork's pull request a standard runner; a
-    # release, main, the merge queue and a pull request labelled `release` or `release-blocker` the
+    # release, main and a pull request labelled `release` or `release-blocker` the
     # reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER, which no other pull
     # request can take; every other run the shared 16-core pool. Unset, everything stays on the pool.
-    runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'openbot-ubuntu-16core' }}"
+    runs-on: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04-16' }}"
     timeout-minutes: 30 # usually about 6 minutes
     permissions:
       contents: read
@@ -255,7 +255,7 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'ubuntu-latest' }}
+          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
 
   # The three artifacts, built by the shared workflow. A pull request build is unchanged: unpinned, no CLI, kept 7 days.
   app:
@@ -278,7 +278,7 @@ jobs:
     name: app failed, stop
     needs: app
     if: failure() && needs.app.result == 'failure'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -292,5 +292,5 @@ jobs:
       - if: "!cancelled()"
         uses: $/.github/actions/stop-on-failure
         with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'ubuntu-latest' }}
+          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
           job: app

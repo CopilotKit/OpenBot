@@ -41,7 +41,7 @@ jobs:
   harnesses:
     name: List the harnesses to check
     if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -60,7 +60,7 @@ jobs:
   check:
     name: ${{ matrix.harness }}
     needs: harnesses
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 90
     permissions:
       contents: read
@@ -98,7 +98,7 @@ jobs:
     name: Report
     needs: [harnesses, check]
     if: always() && needs.harnesses.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -172,7 +172,7 @@ jobs:
     name: Refresh the model lock
     needs: [harnesses, check]
     if: always() && needs.harnesses.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write # push the one refresh branch

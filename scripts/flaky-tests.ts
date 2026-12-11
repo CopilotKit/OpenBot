@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Flaky tests, set aside automatically, so a test that flakes never fails a pull request or ejects
- * one from the merge queue.
+ * Flaky tests, set aside automatically, so a test that flakes never fails a pull request or main.
  *
  * RETRY. CI runs every test once more when it fails (`bun test --retry=1`). A test that fails and
  * then passes is flaky: the run passes, and the test is named as flaky in the job's notes.
@@ -185,7 +184,7 @@ function attributes(text: string): Record<string, string> {
 
 /**
  * The tests a JUnit report names, as BunRun, so judge() decides them as it does bun's. Read with no
- * library: this file runs before any install (flaky-tests.yml checks out only these two scripts).
+ * library: this file runs before any install (.github/actions/flaky-tests-watch runs it with no install).
  *
  * - cargo-nextest (https://nexte.st/docs/machine-readable/junit/) writes one <testcase> a test. A
  *   test that failed and then passed on its retry holds a <flakyFailure> for each failed go and no

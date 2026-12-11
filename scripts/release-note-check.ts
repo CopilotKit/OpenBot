@@ -15,7 +15,7 @@
  *   names it, so the release that ships it announces it (shared/api-deprecations.ts).
  *
  * The description is read when the check runs, not from the event, so re-running it after editing
- * the description reads the new one; .github/workflows/release-note-edited.yml re-runs it on an edit.
+ * the description reads the new one; .github/workflows/release-note.yml runs it again on every edit.
  *
  * Usage, in Actions: `bun scripts/release-note-check.ts`. Env: GITHUB_EVENT_PATH, GITHUB_REPOSITORY
  * and GH_TOKEN.

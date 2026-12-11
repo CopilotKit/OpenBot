@@ -12,7 +12,6 @@ import {
   git,
   mainAt,
   publishRun,
-  queueRun,
   release,
   runGate,
   write,
@@ -47,7 +46,6 @@ test("regression: v1.2.10's last release PR runs only its changed test, not the 
   const bin = fakeGh(
     [
       ciRun({ id: 47207322412, head_sha: green }),
-      queueRun({ id: 47204828592, head_sha: green }),
       ciRun({ id: 47210000001, head_sha: cedar, conclusion: "failure" }),
       publishRun({
         id: 47216728264,
@@ -70,7 +68,7 @@ test("regression: v1.2.10's last release PR runs only its changed test, not the 
         conclusion: null,
       }),
     ],
-    { 47207322412: GREEN_CI, 47204828592: GREEN_CI },
+    { 47207322412: GREEN_CI },
   );
   const { exitCode, stdout, outputs } = runGate(repo, bin, sha);
   expect(exitCode).toBe(0);

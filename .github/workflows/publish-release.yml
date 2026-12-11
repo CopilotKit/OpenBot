@@ -30,7 +30,7 @@ jobs:
   # because a commit message is something anybody can write.
   metadata:
     name: classify
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15 # reads the release, in seconds
     permissions:
       contents: read
@@ -118,15 +118,15 @@ jobs:
   # `contents: write` says), and a release commit's workflows match main's only until the next
   # workflow change merges. v1.2.15 was tagged at the end of its publish, after seven had, and was
   # refused. So the tag, and for a stable release from main the `main-images/vX.Y.Z` branch, are
-  # made here, the moment the release PR merges; the merge queue holds a workflow change behind an
-  # untagged release until they exist (CI's `verify`, scripts/release-refs.ts freeze). A re-run
+  # made here, the moment the release PR merges; a pull request's `verify` holds a workflow change
+  # behind an untagged release until they exist (CI's `verify`, scripts/release-refs.ts freeze). A re-run
   # finds them naming this commit and leaves them. A tag no workflow started from: GITHUB_TOKEN's
   # pushes start none, so the signing runs are still dispatched on it by `tag and release`.
   refs:
     name: release refs
     needs: metadata
     if: needs.metadata.outputs.is_release == 'true'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10 # two API calls per ref
     permissions:
       contents: write
@@ -153,7 +153,7 @@ jobs:
           if [ "$GITHUB_REF" = refs/heads/main ] && [ "$PRERELEASE" != true ]; then
             refs+=("refs/heads/main-images/$VERSION")
           fi
-          # The tag last: the merge queue waits for it, so every ref before it exists by then.
+          # The tag last: a pull request's `verify` waits for it, so every ref before it exists by then.
           refs+=("refs/tags/$VERSION")
           bun scripts/release-refs.ts create "$GITHUB_SHA" "${refs[@]}"
 
@@ -164,7 +164,7 @@ jobs:
     # After the refs: a release whose tag cannot be made builds nothing.
     needs: [metadata, refs]
     if: needs.metadata.outputs.is_release == 'true'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60 # checks the release before it is published
     # Reading the releases is all the decision below needs.
     permissions:
@@ -314,7 +314,7 @@ jobs:
     name: checks needed
     needs: [metadata, verify]
     if: needs.metadata.outputs.is_release == 'true'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     # The decision waits up to 10 minutes for CI still running on a commit that would stand in
     # (MAX_WAIT_SECONDS in the script), then the release-file checks below run.
     timeout-minutes: 20
@@ -399,7 +399,7 @@ jobs:
     name: release tests
     needs: [metadata, verify, gate]
     if: needs.metadata.outputs.is_release == 'true' && needs.gate.outputs.mode == 'tests'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 25 # pulls Playwright's image when a browser test changed, then runs a few files
     permissions:
       contents: read
@@ -528,7 +528,7 @@ jobs:
       !cancelled() && needs.metadata.outputs.is_release == 'true' &&
       needs.verify.result == 'success' && needs.images.result == 'success' &&
       needs.image-list.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60 # uploads the release's files
     permissions:
       contents: write
@@ -739,7 +739,7 @@ jobs:
     if: >-
       !cancelled() && needs.metadata.outputs.is_release == 'true' &&
       needs.verify.result == 'success' && needs.images.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
     permissions:
       contents: read
@@ -799,7 +799,7 @@ jobs:
     if: >-
       !cancelled() && needs.metadata.outputs.prerelease == 'true' &&
       needs.github-release.result == 'success' && needs.desktop.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
       contents: write
@@ -867,7 +867,7 @@ jobs:
     if: >-
       !cancelled() && needs.metadata.outputs.final_from_candidate == 'true' &&
       needs.github-release.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20 # opens the merge back to main
     permissions:
       contents: write
@@ -976,7 +976,7 @@ jobs:
       !cancelled() && github.ref == 'refs/heads/main' &&
       needs.metadata.outputs.is_release == 'true' &&
       needs.github-release.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60 # moves main's images to the release
     permissions:
       contents: write

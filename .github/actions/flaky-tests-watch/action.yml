@@ -5,7 +5,8 @@ description: >-
   (scripts/flaky-tests-watch.ts). Never fails: a rate limit or an API error is a warning. The job
   needs `checks: read` and `issues: write`.
 
-# The watch's one home. This repository's flaky-tests.yml runs it, and so can any other repository
+# The watch's one home. This repository runs its script from the CI sweep (ci-sweep.yml), and so
+# can any other repository
 # whose test steps leave the same notes: its own workflow (the `workflow_run` trigger, naming its own
 # workflows) has this as its step, pinned to a full commit sha
 # (`<owner>/<repo>/.github/actions/flaky-tests-watch@<sha>`). The runner fetches the whole repository

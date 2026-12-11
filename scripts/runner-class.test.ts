@@ -1,12 +1,13 @@
 /**
  * Release and blocking runs get runner priority; drafts run the fast set.
  *
- * Every job on the 16-core pool (openbot-ubuntu-16core, openbot-windows-16core) shares it with
- * every pull request, draft and throwaway run of both repositories, and GitHub has no job priority:
- * a queued job takes the next free runner that matches its labels, whatever started it. A release
- * waited 15 minutes behind experiments (1.2.15, 10 December 2026). So each job has a class:
+ * Every job on the 16-core pool (Depot's depot-ubuntu-24.04-16 and depot-windows-2025-16; GitHub's
+ * openbot-ubuntu-16core and openbot-windows-16core until December 2026) shares it with every pull
+ * request, draft and throwaway run, and there is no job priority: a queued job takes the next free
+ * runner that matches its labels, whatever started it. A release waited 15 minutes behind
+ * experiments on GitHub's pool (1.2.15, 10 December 2026). So each job has a class:
  *
- * - priority: a push (main, a tag), the merge queue, a run by hand on main or a release branch,
+ * - priority: a push (main, a tag), a run by hand on main or a release branch,
  *   the release's own call of a workflow (it sees its caller's context), and a pull request that
  *   is a release (`release`), blocks one (`release-blocker`), or targets a release branch. These run
  *   on the reserved runner named by the repository variable OPENBOT_PRIORITY_RUNNER
@@ -14,7 +15,7 @@
  * - standard: a pull request from this repository, a schedule, a run by hand from a branch. Never
  *   the reserved runner.
  * - draft: a draft pull request runs only the fast set; the rest runs when it is marked ready
- *   (`ready_for_review`) and in the merge queue.
+ *   (`ready_for_review`).
  *
  * Each workflow's `runs-on`, `if` and `strategy` are evaluated here with GitHub's own expression
  * evaluator (@actions/expressions) against the contexts each kind of run gets.
@@ -29,8 +30,8 @@ const directory = join(import.meta.dir, "..", ".github/workflows");
 
 /** The shared 16-core pool, and the platform of each label. */
 const SHARED: Record<string, "linux" | "windows"> = {
-  "openbot-ubuntu-16core": "linux",
-  "openbot-windows-16core": "windows",
+  "depot-ubuntu-24.04-16": "linux",
+  "depot-windows-2025-16": "windows",
 };
 /** Stand-ins for the reserved runners' labels, as the repository variables would give them. */
 const RESERVED = { linux: "reserved-linux", windows: "reserved-windows" };
@@ -151,11 +152,6 @@ const pullRequest = (
 const PRIORITY_RUNS: Run[] = [
   { label: "a push to main", event_name: "push", ref: "refs/heads/main" },
   { label: "a release tag", event_name: "push", ref: "refs/tags/v1.2.15" },
-  {
-    label: "the merge queue",
-    event_name: "merge_group",
-    ref: "refs/heads/gh-readonly-queue/main/pr-101-abc",
-  },
   {
     label: "a run by hand on main (the release)",
     event_name: "workflow_dispatch",
@@ -555,12 +551,12 @@ describe("Stop a run runs on the reserved runner every stop passes it", () => {
   });
 
   test.each(stops)(
-    "%s passes the reserved runner, and a standard one until it exists",
+    "%s passes the reserved runner, and Depot's small one until it exists",
     (_, file, step) => {
       const c = { run: READY, file, vars: VARIABLES };
       expect(evaluate(step.with?.runner, c)).toBe(RESERVED.linux);
       expect(evaluate(step.with?.runner, { ...c, vars: {} })).toBe(
-        "ubuntu-latest",
+        "depot-ubuntu-24.04",
       );
     },
   );
