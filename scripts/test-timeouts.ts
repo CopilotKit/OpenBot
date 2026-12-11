@@ -2,8 +2,11 @@
  * A test file that starts real processes (a CLI, git, docker, a server) or launches a browser says
  * how long its tests may take. bun's default of 5 seconds a test (https://bun.com/docs/test,
  * `--timeout`) is sized for work in one process, and a busy runner tips a test that starts
- * processes over it. The same file is kept byte for byte in every repository that uses it, so the
- * rule cannot drift between them.
+ * processes over it. Another repository uses this file at its pinned commit of OpenBot (a git
+ * submodule), never a copy: it hands `allTimeoutProblems` its own test files by path. So a change
+ * here reaches it only when it moves its pin, where its own checks run the new rule on its own tests,
+ * and the rule cannot drift between them. A copy kept byte for byte against this repository's main
+ * turned that repository's checks red the moment a change here merged (11 December 2026).
  *
  * The rule, after what the test runners themselves ship (read 2026-12-10):
  * - A file that starts a process sets `setDefaultTimeout(<ms>)` at its top level, or gives every
