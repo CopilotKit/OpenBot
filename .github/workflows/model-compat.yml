@@ -242,6 +242,7 @@ jobs:
     permissions:
       contents: write # push the one refresh branch
       pull-requests: write # open or update its pull request
+      actions: write # start its required checks (scripts/bot-pr-checks.ts)
     outputs:
       changed: ${{ steps.lock.outputs.changed }}
       pr: ${{ steps.pr.outputs.url }}
@@ -332,7 +333,7 @@ jobs:
             echo "From $RUN_URL. Every run that finds a change updates this pull request. See docs/releasing.md, \"Model lock\"."
             if [ "$TOKEN_KIND" != app ]; then
               echo
-              echo "**CI must be started by hand.** This pull request was opened with \`GITHUB_TOKEN\`, so its CI runs wait for a maintainer to approve them."
+              echo "Opened with \`GITHUB_TOKEN\`, whose pushes start no checks of their own: the refresh starts this pull request's required checks itself (scripts/bot-pr-checks.ts)."
             fi
           } > "$body"
           number=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq ".[0].number // empty")
@@ -344,6 +345,14 @@ jobs:
           fi
           url=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json url --jq ".[0].url // empty")
           echo "url=$url" >> "$GITHUB_OUTPUT"
+      # A push with GITHUB_TOKEN starts no pull_request run (its runs wait for approval instead), so
+      # the refresh sat with no checks: the required ones are dispatched on its branch, every push.
+      - name: Start the pull request's required checks
+        if: steps.pr.outputs.url != '' && steps.app-token.outputs.token == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+        run: bun scripts/bot-pr-checks.ts "$PR_URL"
 
   # One line to #staging-alerts, only for what needs a person (see the top of this file).
   alert:

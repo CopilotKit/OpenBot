@@ -872,12 +872,16 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # To start the merge back's required checks (scripts/bot-pr-checks.ts).
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/release-refs.ts
+          sparse-checkout: |
+            scripts/release-refs.ts
+            scripts/bot-pr-checks.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -956,9 +960,10 @@ jobs:
 
           body="$VERSION was released from $BRANCH. This brings its version and the fixes made on that branch to main."
           body="$body"$'\n\n'"It comes from $MERGE_BRANCH, which is $BRANCH with main's own \`desktop/intelligence-cli.json\` and \`backend-images.env\`. The release pinned the Intelligence CLI and the OpenBot images to exact versions, and main keeps its own choices."
-          body="$body"$'\n\n'"A PR opened with GITHUB_TOKEN does not trigger CI. Push an empty commit to $MERGE_BRANCH or close and reopen this PR to run the checks before merging."
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
-            --title "Merge $BRANCH back into main" --body "$body"
+          body="$body"$'\n\n'"Opened with GITHUB_TOKEN, whose pushes start no checks: the release starts this PR's required checks itself (scripts/bot-pr-checks.ts)."
+          url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
+            --title "Merge $BRANCH back into main" --body "$body")"
+          bun scripts/bot-pr-checks.ts "$url"
 
   # A stable release is cut from main, and its release PR pinned `backend-images.env` to the release's
   # version, so a checkout of the release runs the OpenBot images of that release. main runs the
@@ -966,8 +971,8 @@ jobs:
   # (scripts/release-main-images.sh). It writes `main` rather than copying the line from the commit
   # the release PR merged onto: that copy was v1.2.4 after 1.2.4's own PR went unmerged, and 1.2.5
   # and 1.2.6 put it back. It is a PR and not a push, so a person reviews it. A PR
-  # opened with the workflow's token does not start CI, so the body says to push or close and reopen
-  # it before merging. A candidate, beta or final is published from `release/X.Y`, which keeps its
+  # opened with the workflow's token starts no CI of its own, so the job dispatches its required
+  # checks on its branch (scripts/bot-pr-checks.ts). A candidate, beta or final is published from `release/X.Y`, which keeps its
   # pin; the merge-back above puts main's copy back for a final.
   main-images:
     name: main images
@@ -981,6 +986,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # To start the PR's required checks (scripts/bot-pr-checks.ts).
+      actions: write
     steps:
       # Only for the scripts: the file itself is read and written through the API.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -990,6 +997,7 @@ jobs:
           sparse-checkout: |
             scripts/release-main-images.sh
             scripts/release-refs.ts
+            scripts/bot-pr-checks.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -1045,6 +1053,7 @@ jobs:
             -f content="$(base64 -w0 < "$RUNNER_TEMP/main-copy")" -f branch="$BRANCH" -f sha="${branch_copy%% *}" >/dev/null
 
           body="$VERSION pinned \`$FILE\` to its own version, so a checkout of $VERSION runs the OpenBot images of that release. This sets the line to \`main\` again, so main runs the images built from main."
-          body="$body"$'\n\n'"A PR opened with GITHUB_TOKEN does not trigger CI. Push an empty commit to $BRANCH or close and reopen this PR to run the checks before merging."
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
-            --title "Run main's OpenBot images again after $VERSION" --body "$body"
+          body="$body"$'\n\n'"Opened with GITHUB_TOKEN, whose pushes start no checks: the release starts this PR's required checks itself (scripts/bot-pr-checks.ts)."
+          url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+            --title "Run main's OpenBot images again after $VERSION" --body "$body")"
+          bun scripts/bot-pr-checks.ts "$url"

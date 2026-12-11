@@ -28,6 +28,7 @@
  * Env: GH_TOKEN, GITHUB_REPOSITORY, RUN_ID, AUTO_MERGE ("true" merges the revert once its checks pass).
  */
 import { appendFileSync } from "node:fs";
+import { startChecks } from "./bot-pr-checks.ts";
 
 /** A finished run's conclusions that mean it failed. Cancelled and skipped say nothing. */
 export const RED = new Set(["failure", "timed_out", "startup_failure"]);
@@ -471,6 +472,9 @@ async function main() {
             green: culprit.green,
           }),
         );
+        // A pull request GITHUB_TOKEN opens starts no checks: dispatch the required ones on it.
+        for (const problem of startChecks(repository, revertUrl))
+          console.log(`::error::The revert's checks did not start: ${problem}`);
         if (process.env.AUTO_MERGE === "true")
           gh([
             "pr",

@@ -173,7 +173,8 @@ describe("main-red-revert.yml", () => {
     });
     expect(revert?.permissions).toEqual({
       contents: "write",
-      actions: "read",
+      // To dispatch the revert's required checks (scripts/bot-pr-checks.ts).
+      actions: "write",
       "pull-requests": "write",
       issues: "write",
     });
