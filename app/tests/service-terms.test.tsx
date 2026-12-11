@@ -15,6 +15,7 @@ import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * The terms of service, on OpenBot Cloud and everywhere else.
@@ -370,7 +371,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await still(page);
 }
@@ -479,7 +480,7 @@ const heading = (page: Page, name: string) =>
   page.getByRole("heading", { level: 1, name }).waitFor();
 const at = (page: Page) => new URL(page.url()).pathname;
 
-describe("where agreeing to the terms goes on to", () => {
+describe.concurrent("where agreeing to the terms goes on to", () => {
   test("a page of this app, and nowhere else", () => {
     expect(afterTerms("/settings?tab=ai")).toBe("/settings?tab=ai");
     expect(afterTerms("/invitations/abc123")).toBe("/invitations/abc123");
@@ -491,7 +492,7 @@ describe("where agreeing to the terms goes on to", () => {
   });
 });
 
-describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
+describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
   for (const engine of engines)
     test(`a new person agrees before anything else, then onboarding follows, in ${engine}`, async () => {
       const server = new FakeServer("toAgree");
@@ -717,7 +718,7 @@ const TRANSLATOR_CRASH =
 /** The router's own error screen, which a page that throws shows. */
 const ERROR_SCREEN = "Something went wrong!";
 
-describe("The app's start", () => {
+describe.concurrent("The app's start", () => {
   test("is ready for a page translator before anything draws, as this fixture is", () => {
     const main = readFileSync(join(APP, "src", "main.tsx"), "utf8");
     const ready = main.indexOf("\nsurviveTranslators();");
@@ -727,7 +728,7 @@ describe("The app's start", () => {
   });
 });
 
-describe.skipIf(!asked)("A page the browser translated", () => {
+describe.concurrent.skipIf(!asked)("A page the browser translated", () => {
   /*
    * FOUND ON OPENBOT CLOUD, 8 December 2026. A new person, in Chrome on iOS set to Thai, had the page
    * translated and got the error screen on the terms, so could not get into OpenBot: pressing
@@ -819,44 +820,47 @@ describe.skipIf(!asked)("A page the browser translated", () => {
         }, 60_000);
 });
 
-describe.skipIf(!asked)("A refusal is never read as no terms", () => {
-  /*
-   * Only the API's plain not found is an OpenBot older than the terms. Any other 404 is a refusal
-   * about this request, the organization it names included, and says nothing about whether the
-   * person has agreed: read as no terms, it let them past the terms on OpenBot Cloud.
-   */
-  for (const engine of engines)
-    test(`an organization not found holds the person at the terms, in ${engine}`, async () => {
-      const server = new FakeServer("toAgree", true);
-      server.termsAnswer = {
-        status: 404,
-        json: {
+describe.concurrent.skipIf(!asked)(
+  "A refusal is never read as no terms",
+  () => {
+    /*
+     * Only the API's plain not found is an OpenBot older than the terms. Any other 404 is a refusal
+     * about this request, the organization it names included, and says nothing about whether the
+     * person has agreed: read as no terms, it let them past the terms on OpenBot Cloud.
+     */
+    for (const engine of engines)
+      test(`an organization not found holds the person at the terms, in ${engine}`, async () => {
+        const server = new FakeServer("toAgree", true);
+        server.termsAnswer = {
           status: 404,
-          code: "ORGANIZATION_NOT_FOUND",
-          detail: "That organization wasn't found.",
-        },
-      };
-      const page = await open("/settings", server, engine, "light", WIDE);
-      try {
-        // Wherever the gate sends them, the first page they see is the terms.
-        const first = page.getByRole("heading", { level: 1 }).first();
-        await first.waitFor();
-        expect(await first.textContent()).toBe("Agree to the terms");
-        expect(at(page)).toBe("/terms");
-        // Once the read answers, the person agrees and goes on, as after any failed read.
-        server.termsAnswer = null;
-        await page.getByRole("button", { name: "Try again" }).click();
-        await tick(page);
-        await primary(page).click();
-        await page.locator("[data-app-settings]").waitFor();
-        expect(server.accepts).toEqual([{ version: "2026-11-21" }]);
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
-});
+          json: {
+            status: 404,
+            code: "ORGANIZATION_NOT_FOUND",
+            detail: "That organization wasn't found.",
+          },
+        };
+        const page = await open("/settings", server, engine, "light", WIDE);
+        try {
+          // Wherever the gate sends them, the first page they see is the terms.
+          const first = page.getByRole("heading", { level: 1 }).first();
+          await first.waitFor();
+          expect(await first.textContent()).toBe("Agree to the terms");
+          expect(at(page)).toBe("/terms");
+          // Once the read answers, the person agrees and goes on, as after any failed read.
+          server.termsAnswer = null;
+          await page.getByRole("button", { name: "Try again" }).click();
+          await tick(page);
+          await primary(page).click();
+          await page.locator("[data-app-settings]").waitFor();
+          expect(server.accepts).toEqual([{ version: "2026-11-21" }]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+  },
+);
 
-describe.skipIf(!asked)("On a phone", () => {
+describe.concurrent.skipIf(!asked)("On a phone", () => {
   for (const engine of engines)
     test(`nothing at the end of the terms or of Welcome sits under the fade above the buttons, in ${engine}`, async () => {
       const found: Record<string, number> = {};
@@ -895,7 +899,7 @@ describe.skipIf(!asked)("On a phone", () => {
     }, 60_000);
 });
 
-describe.skipIf(!asked)("No terms to agree to", () => {
+describe.concurrent.skipIf(!asked)("No terms to agree to", () => {
   for (const engine of engines)
     test(`a self-hosted OpenBot never shows the terms, in ${engine}`, async () => {
       const server = new FakeServer("none", true);

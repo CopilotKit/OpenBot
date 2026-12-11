@@ -14,7 +14,9 @@ import {
   ENGINES,
   engineRecord,
   JOB_BUDGET_MINUTES,
+  LONG_BY_DESIGN,
   longestShardMinutes,
+  MAX_FILE_MINUTES,
   recordMinutes,
 } from "./browser-timings";
 import { WEBKIT_SHARDS } from "./ci-changes";
@@ -174,6 +176,29 @@ describe("ci.yml's cross-browser shards", () => {
     });
 
   for (const engine of ENGINES)
+    test(`no file in ${engine}'s record takes longer than ${MAX_FILE_MINUTES} minutes`, () => {
+      // A shard ends no sooner than its longest file: on 11 December every shard was done in under
+      // three minutes but for one or two files of three to four, running on alone.
+      const record = recordMinutes(engine, ROOT);
+      const long = list
+        .filter((file) => (record.get(file) ?? 0) > MAX_FILE_MINUTES)
+        .filter((file) => !(file in LONG_BY_DESIGN))
+        .map((file) => `${file}: ${record.get(file)?.toFixed(1)} min`);
+      expect(long).toEqual([]);
+    });
+
+  test("every file long by design is in the list and still long", () => {
+    // A file that is no longer long leaves the list, so the list never hides a new long one.
+    for (const file of Object.keys(LONG_BY_DESIGN)) {
+      expect(list).toContain(file);
+      const longest = Math.max(
+        ...ENGINES.map((engine) => recordMinutes(engine, ROOT).get(file) ?? 0),
+      );
+      expect(longest).toBeGreaterThan(MAX_FILE_MINUTES);
+    }
+  });
+
+  for (const engine of ENGINES)
     test(`${engine}'s record names at least nine in ten of the list's files`, () => {
       // A file the record does not name is cut as the median, so a record that misses many cuts the
       // shards by guesses and no prediction above holds: on 10 December it missed 99 of 242. Refresh
@@ -183,12 +208,13 @@ describe("ci.yml's cross-browser shards", () => {
       expect(missing.length).toBeLessThanOrEqual(Math.floor(list.length / 10));
     });
 
-  test("the prediction matches what CI measured with three shards: over the budget", () => {
-    // Run 48569718562 (10 December), three shards: Chromium's jobs took 9.2 to 10.1 minutes, so a
-    // prediction that passed three shards would not hold the budget.
+  test("the prediction errs long against what CI measured with six shards", () => {
+    // Run 48866454335 (11 December), six shards, a long file's tests side by side: WebKit's
+    // longest job took 2.8 minutes, start to end. A prediction under what CI took would let a
+    // shard cut pass here and run over its budget there.
     expect(
-      longestShardMinutes(list, recordMinutes("chromium", ROOT), 3),
-    ).toBeGreaterThan(JOB_BUDGET_MINUTES);
+      longestShardMinutes(list, recordMinutes("webkit", ROOT), WEBKIT_SHARDS),
+    ).toBeGreaterThanOrEqual(2.8);
   });
 
   for (const engine of ENGINES)
@@ -207,4 +233,18 @@ describe("ci.yml's cross-browser shards", () => {
         ),
       ).toBe(true);
     });
+});
+
+test("a browser file whose tests run side by side adds its stylesheet without a handle", () => {
+  // page.addStyleTag hands back a handle that Playwright updates on its own a moment later, and with
+  // a file's tests side by side its client threw on such an update outside any test, failing the run
+  // (app/tests/page-style.ts). addStyle there adds the same stylesheet with nothing coming back.
+  const glob = new Bun.Glob("{app/tests,desktop/src}/**/*.{ts,tsx}");
+  const offenders = [...glob.scanSync({ cwd: ROOT })].filter((file) => {
+    const text = readFileSync(join(ROOT, file), "utf8");
+    return (
+      text.includes("describe.concurrent") && text.includes(".addStyleTag(")
+    );
+  });
+  expect(offenders).toEqual([]);
 });

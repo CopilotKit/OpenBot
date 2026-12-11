@@ -172,28 +172,38 @@ function survivingEach(body: (...row: unknown[]) => unknown) {
 
 /**
  * bun's `test`, where a test the browser's renderer crashed in runs again: called directly, or
- * through `test.skipIf`, `test.if` and `test.each`. Everything else on it is bun's own.
+ * through `test.skipIf`, `test.if`, `test.each`, `test.serial` and `test.concurrent`. Everything
+ * else on it is bun's own.
+ *
+ * A long file whose tests each open their own page, context or server runs them side by side by
+ * marking its groups `describe.concurrent` (bun's, as Vitest's `describe.concurrent` and
+ * Playwright's `describe.configure({ mode: 'parallel' })`); CI caps them at four at a time
+ * (`--max-concurrency`). A test in such a group that must run alone says so with `test.serial`.
  */
 export const test: typeof bunTest = new Proxy(bunTest, {
   apply: (target, _this, [name, body, options]: [string, Body, Options]) =>
     target(name, surviving(body), options),
   get: (target, key) =>
-    key === "skipIf" || key === "if"
-      ? (condition: boolean) => (name: string, body: Body, options?: Options) =>
-          target[key](condition)(name, surviving(body), options)
-      : key === "each"
-        ? (table: unknown[]) =>
-            (
-              name: string,
-              body: (...row: unknown[]) => unknown,
-              options?: Options,
-            ) =>
-              (target.each as (rows: unknown[]) => typeof target)(table)(
-                name,
-                survivingEach(body) as Body,
-                options,
-              )
-        : bunsOwn(target, key),
+    key === "serial" || key === "concurrent"
+      ? (name: string, body: Body, options?: Options) =>
+          target[key](name, surviving(body), options)
+      : key === "skipIf" || key === "if"
+        ? (condition: boolean) =>
+            (name: string, body: Body, options?: Options) =>
+              target[key](condition)(name, surviving(body), options)
+        : key === "each"
+          ? (table: unknown[]) =>
+              (
+                name: string,
+                body: (...row: unknown[]) => unknown,
+                options?: Options,
+              ) =>
+                (target.each as (rows: unknown[]) => typeof target)(table)(
+                  name,
+                  survivingEach(body) as Body,
+                  options,
+                )
+          : bunsOwn(target, key),
 });
 
 /*
