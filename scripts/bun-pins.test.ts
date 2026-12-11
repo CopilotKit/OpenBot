@@ -5,9 +5,12 @@
  * download. A pin left behind on an upgrade runs that job, image or install on the old Bun while the
  * rest moved on, and nothing else notices: an upgrade from 1.4.3 to 1.4.5 touched about fifty lines.
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const SKIP_DIRECTORIES = new Set([

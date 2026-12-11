@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -61,6 +68,9 @@ beforeAll(() => {
   // The window's own scripts, as it runs them on the page (desktop/src/windowPageScripts.ts).
   for (const script of desktopPageScripts({ connected: false }))
     new Function(script)();
+});
+// Before each test, since every file starts with the app's query client empty (tests/preload.ts).
+beforeEach(() => {
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     artifactsOrigin: ARTIFACTS,
   } as DeploymentCapabilities);

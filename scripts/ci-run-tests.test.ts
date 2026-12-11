@@ -8,9 +8,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+import { browserParallel } from "./ci-run-tests";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (170 ms on a laptop), at least 15 s, not bun's default 5 s.
 setDefaultTimeout(15_000);
@@ -139,6 +140,14 @@ if (process.env.FAIL_WEBKIT === "1" && process.env.OPENBOT_APP_ENGINE === "webki
   }
 }
 
+test("changed browser files run side by side as a shard runs them, and gently on a fork's 4 cores", () => {
+  // Depot's 16 cores: eight files at once, four of a file's tests at a time, as ci.yml's lists.
+  expect(browserParallel(16)).toEqual(["--parallel=8", "--max-concurrency=4"]);
+  // GitHub's standard runner, a fork's: two files, one test at a time each.
+  expect(browserParallel(4)).toEqual(["--parallel=2", "--max-concurrency=1"]);
+  expect(browserParallel(1)[0]).toBe("--parallel=1");
+});
+
 describe("changed desktop browser tests", () => {
   test("setup-window test-only edits retain the full job's WebKit scenario", () => {
     const result = runDesktopTests([
@@ -153,6 +162,8 @@ describe("changed desktop browser tests", () => {
         args: [
           "test",
           "--timeout=15000",
+          // Side by side, as the desktop setup window's job runs them.
+          ...browserParallel(availableParallelism()),
           "--retry=1",
           "./src/setupLayout.browser.test.ts",
           "./src/other.browser.test.ts",

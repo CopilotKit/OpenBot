@@ -31,7 +31,7 @@ withSetupWindow();
  * and reopened OpenBot to get past it. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each,
  * light and dark, taken before anything is asserted.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the move to OpenBot Cloud at the window's size",
   () => {
     const shots = process.env.OPENBOT_APP_SHOTS;
@@ -669,7 +669,7 @@ const headingsSeen = (page: Page) =>
  * Chromium, and with `OPENBOT_APP_ENGINE=webkit` in the engine the Mac window draws with.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each screen.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the move to OpenBot Cloud, due at a relaunch that would update OpenBot",
   () => {
     const shots = process.env.OPENBOT_APP_SHOTS;

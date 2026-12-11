@@ -45,6 +45,7 @@ import {
 } from "./organizations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * After a move to OpenBot Cloud, the apps the move listed to connect again (their sign-ins stay on
@@ -939,7 +940,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(250);
 }
@@ -1038,7 +1039,7 @@ async function reconnectThrough(
   await page.waitForURL(`${ORIGIN}/reconnect`);
 }
 
-describe.skipIf(!asked)("apps to reconnect after a move", () => {
+describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
   for (const engine of engines)
     test(`the person works through the list and is taken home when done, in ${engine}`, async () => {
       const server = new FakeServer([finishedMove([GMAIL, CALENDAR])]);

@@ -12,13 +12,18 @@
  *   - every model the lock verifies (shared/model-lock.json), any engine, any provider;
  *   - every default: shared/model-providers.json (each provider's default_model and each Bot's
  *     model), the named address rows in shared/ai-providers.ts (the Desktop, the web app and
- *     OpenBot Mobile read them), and the defaults written into other source files (SOURCE_DEFAULTS).
+ *     OpenBot Mobile read them), and the defaults written into other source files (SOURCE_DEFAULTS);
+ *   - every model ID a `--defaults` file names: another repository's or a deployment's own
+ *     hard-coded IDs, checked as defaults.
  *
  * WHERE THE ANSWER COMES FROM, per provider (each provider's own API or published schedule):
  *   - Anthropic, GET /v1/models: `lifecycle` (active, deprecated, retired), `deprecated_at`,
  *     `retires_at`. "deprecated" is "closed to new adopters"
- *     (https://platform.claude.com/docs/en/api/models/list).
- *   - OpenAI, GET /v1/models: `shutdown_date`, the announced shutdown date or null
+ *     (https://platform.claude.com/docs/en/api/models/list). Its deprecations page, which Anthropic
+ *     serves as Markdown, names each retired model's replacement and retirement date
+ *     (https://platform.claude.com/docs/en/about-claude/model-deprecations).
+ *   - OpenAI, GET /v1/models: `shutdown_date`, the announced shutdown date or null; its deprecations
+ *     page, served as Markdown, names each model's shutdown date and recommended replacement
  *     (https://developers.openai.com/api/docs/deprecations).
  *   - Google: v1beta/models (absent = gone), the deprecations page Google publishes as Markdown
  *     (https://ai.google.dev/gemini-api/docs/deprecations: shutdown dates and replacements), and
@@ -32,12 +37,23 @@
  * with a key whose catalogue could not be read (a blind check must not pass). A model the lock
  * verifies with a future date is listed as a warning: people may pick it until the date, and the
  * lock refresh refuses it (scripts/model-compat.ts `lock --lifecycle`) the day it is retired.
+ * A deprecations page that can't be read or yields no rows fails too, as a catalogue does.
+ *
+ * THE REPLACEMENT. Where the provider names one (Anthropic's, OpenAI's and Google's deprecations
+ * pages), the verdict's words end `replacement: \`<id>\``, so the lock's refused reason carries it
+ * and `replacementOf` (shared/model-lock.ts) reads it back for anything that moves a person on.
  *
  *   bun scripts/model-lifecycle.ts [--env-file .env] [--out lifecycle.json] [--summary file.md]
- *     [--listed] [--exit-zero] [--lock another-model-lock.json ...]
+ *     [--listed] [--exit-zero] [--lock another-model-lock.json ...] [--defaults defaults.json ...]
  *
  * --lock adds another model lock in the same format, whose verified models are shipped too: the
  * backend runs this against its built-in agent's `server/model-lock.json`.
+ *
+ * --defaults adds model IDs hard-coded elsewhere (another repository's, or a deployment's own), as
+ * defaults: a JSON array of `{ "model": "openai/gpt-6.1-terra", "where": "src/sign-in.ts: fallback" }`,
+ * `model` as `vendor/id` or a bare ID of a known family. A scheduled shutdown of any of them fails
+ * the check, so the alert comes before the provider's 404. An ID of no provider checked here (a
+ * gateway's own name) is listed under "Not checked".
  *
  * --listed also classifies every chat model each provider lists, for the lock refresh: a model the
  * check's grandfathered key still gets an answer from is refused when its provider has retired it.
@@ -67,6 +83,11 @@ export const SOURCES = {
   // The Markdown form Google serves for agents (https://aistudio.google.com/llms.txt); the HTML
   // page at https://ai.google.dev/gemini-api/docs/deprecations redirects to its app.
   googleDeprecations: "https://aistudio.google.com/docs/deprecations.md",
+  // The Markdown forms OpenAI and Anthropic serve for agents; the HTML pages
+  // (platform.openai.com/docs/deprecations, platform.claude.com/.../model-deprecations) say the same.
+  openaiDeprecations: "https://developers.openai.com/api/docs/deprecations.md",
+  anthropicDeprecations:
+    "https://platform.claude.com/docs/en/about-claude/model-deprecations.md",
   xai: "https://api.x.ai/v1/language-models",
 } as const;
 
@@ -125,13 +146,47 @@ export function providerOfModel(
   return provider ? { provider, id } : undefined;
 }
 
+/** A model ID hard-coded somewhere this repository can't read, handed in with `--defaults`. */
+export type DefaultModel = { model: string; where: string };
+
+/** A `--defaults` file: a JSON array of `{ model, where }`. Anything else is an error, not a skip. */
+export function readDefaults(path: string): DefaultModel[] {
+  const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+  const ok =
+    Array.isArray(parsed) &&
+    parsed.every(
+      (entry) =>
+        typeof entry?.model === "string" &&
+        entry.model.trim() &&
+        typeof entry?.where === "string" &&
+        entry.where.trim(),
+    );
+  if (!ok)
+    throw new Error(
+      `${path}: expected a JSON array of { "model": "<vendor/id>", "where": "<file: place>" }`,
+    );
+  return (parsed as DefaultModel[]).map(({ model, where }) => ({
+    model: model.trim(),
+    where: where.trim(),
+  }));
+}
+
+/** The `--defaults` entries no provider checked here serves (a gateway's own names). */
+export function uncheckedDefaults(
+  defaults: readonly DefaultModel[],
+): DefaultModel[] {
+  return defaults.filter(({ model }) => !providerOfModel(model));
+}
+
 /**
  * Every model ID OpenBot ships. `locks` are more model locks in the same format, such as the
  * backend's `server/model-lock.json` for the built-in agent, whose verified models are shipped too.
+ * `defaults` are model IDs hard-coded elsewhere (`--defaults`), shipped as defaults.
  */
 export function shippedModels(
   root: string = ROOT,
   locks: readonly string[] = [],
+  defaults: readonly DefaultModel[] = [],
 ): Shipped[] {
   const found = new Map<string, Shipped>();
   const add = (
@@ -192,6 +247,11 @@ export function shippedModels(
       const known = providerOfModel(model);
       if (known) add(known.provider, known.id, file, true);
     }
+
+  for (const { model, where } of defaults) {
+    const known = providerOfModel(model);
+    if (known) add(known.provider, known.id, where, true);
+  }
 
   const examples = join(root, "examples");
   for (const example of readdirSync(examples, { withFileTypes: true })) {
@@ -299,6 +359,112 @@ function findListed<T>(
     .sort((a, b) => idOf(b).localeCompare(idOf(a)))[0];
 }
 
+/** One model row of a provider's deprecations page. */
+export type Scheduled = {
+  id: string;
+  /** `YYYY-MM-DD`, when the page gives a date. */
+  shutdown?: string;
+  /** The date cell as the page says it. */
+  shutdownSaid: string;
+  /** The replacement cell as the page says it: "`gpt-6.1-terra`", "No one-to-one replacement". */
+  replacement: string;
+};
+
+/**
+ * The model tables of a deprecations page served as Markdown (OpenAI's and Anthropic's): every pipe
+ * table with a shutdown or retirement date column, a model column and a replacement column, one
+ * row per model ID in backticks. The first row naming an ID wins (both pages list newest first).
+ * Endpoints (`/v1/edits`) and fine-tuning rows are not models.
+ */
+export function parseDeprecationTables(page: string): Scheduled[] {
+  const rows: Scheduled[] = [];
+  const seen = new Set<string>();
+  const cellsOf = (line: string) =>
+    line
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((cell) => cell.trim());
+  const lines = page.split("\n");
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const header = lines[i] ?? "";
+    if (!/^\s*\|/.test(header) || !/^\s*\|\s*:?-{3,}/.test(lines[i + 1] ?? ""))
+      continue;
+    const names = cellsOf(header);
+    const date = names.findIndex((name) =>
+      /shutdown date|retirement date/i.test(name),
+    );
+    const model = names.findIndex(
+      (name) => /model/i.test(name) && !/replacement/i.test(name),
+    );
+    const replacement = names.findIndex((name) => /replacement/i.test(name));
+    i += 1;
+    if (date < 0 || model < 0 || replacement < 0) continue;
+    while (i + 1 < lines.length && /^\s*\|/.test(lines[i + 1] ?? "")) {
+      i += 1;
+      const cells = cellsOf(lines[i] ?? "");
+      const modelCell = cells[model] ?? "";
+      if (/^fine-tuning/i.test(modelCell)) continue;
+      const shutdownSaid = (cells[date] ?? "").replace(/\*\*/g, "").trim();
+      const shutdown = dayOf(shutdownSaid);
+      for (const [, id] of modelCell.matchAll(/`([a-z0-9][a-z0-9.:-]*)`/gi)) {
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        rows.push({
+          id,
+          shutdownSaid,
+          ...(shutdown ? { shutdown } : {}),
+          replacement: (cells[replacement] ?? "").trim(),
+        });
+      }
+    }
+  }
+  return rows;
+}
+
+/**
+ * A catalogue's verdict with what the provider's deprecations page adds: a retirement the
+ * catalogue no longer shows (Anthropic drops a retired model from its list), a date it doesn't
+ * give yet, and the replacement the provider names, in the provider's words.
+ */
+function withSchedule(
+  verdict: Verdict,
+  schedule: readonly Scheduled[],
+  id: string,
+  now: number,
+  bySnapshot: boolean,
+): Verdict {
+  // Anthropic's bare alias names one dated snapshot. OpenAI's page lists the aliases it means, so a
+  // bare alias reads a snapshot's row only when the catalogue gives it the same shutdown date
+  // (`gpt-4o` and "GPT-4o (`gpt-4o-2024-08-06`, `gpt-4o-2024-11-20`)", both 2027-01-14).
+  const snapshot = findListed(schedule, (entry) => entry.id, id);
+  const row =
+    bySnapshot ||
+    snapshot?.id === id ||
+    (!!verdict.date && snapshot?.shutdown === verdict.date)
+      ? snapshot
+      : undefined;
+  if (!row) return verdict;
+  const fromPage: Verdict | undefined = row.shutdown
+    ? {
+        status: past(row.shutdown, now) ? "retired" : "deprecated",
+        date: row.shutdown,
+        said: verdict.said,
+      }
+    : undefined;
+  const next = fromPage ? worse(verdict, fromPage) : verdict;
+  if (next.status === "active") return verdict;
+  const said = [
+    next.said,
+    next === fromPage ? `deprecations page: ${row.shutdownSaid}` : "",
+    row.replacement ? `replacement: ${row.replacement}` : "",
+  ]
+    .filter(Boolean)
+    .join("; ");
+  return { ...next, said };
+}
+
 type AnthropicModel = {
   id: string;
   lifecycle?: string;
@@ -306,11 +472,23 @@ type AnthropicModel = {
   retires_at?: string | null;
 };
 
+/** `schedule` is Anthropic's deprecations page (parseDeprecationTables). */
 export function classifyAnthropic(
   body: unknown,
   id: string,
   now: number,
+  schedule: readonly Scheduled[] = [],
 ): Verdict {
+  return withSchedule(
+    catalogueAnthropic(body, id, now),
+    schedule,
+    id,
+    now,
+    true,
+  );
+}
+
+function catalogueAnthropic(body: unknown, id: string, now: number): Verdict {
   const data = ((body as { data?: AnthropicModel[] })?.data ?? []).filter(
     (row) => typeof row?.id === "string",
   );
@@ -348,11 +526,17 @@ export function classifyAnthropic(
 
 type OpenAIModel = { id: string; shutdown_date?: string | null };
 
+/** `schedule` is OpenAI's deprecations page (parseDeprecationTables). */
 export function classifyOpenAI(
   body: unknown,
   id: string,
   now: number,
+  schedule: readonly Scheduled[] = [],
 ): Verdict {
+  return withSchedule(catalogueOpenAI(body, id, now), schedule, id, now, false);
+}
+
+function catalogueOpenAI(body: unknown, id: string, now: number): Verdict {
   const data = ((body as { data?: OpenAIModel[] })?.data ?? []).filter(
     (row) => typeof row?.id === "string",
   );
@@ -398,9 +582,12 @@ const MONTHS = [
   "december",
 ];
 
-function googleDay(text: string): string | undefined {
-  const match = /([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})/.exec(text);
-  const month = match ? MONTHS.indexOf((match[1] ?? "").toLowerCase()) : -1;
+/** `YYYY-MM-DD` of "December 1, 2026" (Google's, Anthropic's) or "Dec 11, 2026" (OpenAI's). */
+function dayOf(text: string): string | undefined {
+  const match = /([A-Za-z]+)\.?\s+(\d{1,2}),\s*(\d{4})/.exec(text);
+  const name = (match?.[1] ?? "").toLowerCase();
+  const month =
+    name.length >= 3 ? MONTHS.findIndex((full) => full.startsWith(name)) : -1;
   if (!match || month < 0) return undefined;
   return `${match[3]}-${String(month + 1).padStart(2, "0")}-${String(match[2]).padStart(2, "0")}`;
 }
@@ -421,9 +608,7 @@ export function parseGoogleDeprecations(page: string): GoogleSchedule[] {
       rows.push({
         id,
         shutdownSaid,
-        ...(googleDay(shutdownSaid)
-          ? { shutdown: googleDay(shutdownSaid) }
-          : {}),
+        ...(dayOf(shutdownSaid) ? { shutdown: dayOf(shutdownSaid) } : {}),
         replacement: (cells[3] ?? "").trim(),
         inDeprecatedSection: /deprecated models/i.test(heading),
       });
@@ -759,17 +944,46 @@ async function pool<T, R>(
   return out;
 }
 
+/**
+ * A provider's deprecations page, parsed. A page that can't be read, or that yields no rows, is an
+ * error: the replacement and the dates would be missing, and a blind check must not pass.
+ */
+export async function readSchedule<T>(
+  label: string,
+  url: string,
+  parse: (page: string) => T[],
+  errors: string[],
+): Promise<T[]> {
+  try {
+    const page = await fetchWithRetry(url);
+    const text = await page.text();
+    const rows = page.ok ? parse(text) : [];
+    if (!rows.length)
+      errors.push(
+        `${label} (${url}): HTTP ${page.status}, no schedule rows found; its format may have changed`,
+      );
+    return rows;
+  } catch (error) {
+    errors.push(`${label} (${url}): ${String(error)}`);
+    return [];
+  }
+}
+
 export async function run(options: {
   envFile?: string;
   listed?: boolean;
   now?: number;
   locks?: readonly string[];
+  defaults?: readonly DefaultModel[];
 }): Promise<Report> {
   const now = options.now ?? Date.now();
   const keys = readKeys(options.envFile);
   const scrub = scrubber(keys);
-  const shipped = shippedModels(ROOT, options.locks);
-  const notes: string[] = [];
+  const shipped = shippedModels(ROOT, options.locks, options.defaults);
+  const notes: string[] = uncheckedDefaults(options.defaults ?? []).map(
+    ({ model, where }) =>
+      `\`${model}\` (${where}): no provider catalogue checked here serves this name.`,
+  );
   const errors: string[] = [];
   const rows: Row[] = [];
   const byProvider = (provider: LockProvider) =>
@@ -812,6 +1026,14 @@ export async function run(options: {
       unknown(byProvider(provider), got.error);
       continue;
     }
+    const schedule = await readSchedule(
+      `${label}'s deprecations page`,
+      provider === "anthropic"
+        ? SOURCES.anthropicDeprecations
+        : SOURCES.openaiDeprecations,
+      parseDeprecationTables,
+      errors,
+    );
     const listedIds = (
       (got.body as { data?: { id: string }[] }).data ?? []
     ).map((m) => m.id);
@@ -822,8 +1044,8 @@ export async function run(options: {
       rows.push({
         ...model,
         ...(provider === "anthropic"
-          ? classifyAnthropic(got.body, model.id, now)
-          : classifyOpenAI(got.body, model.id, now)),
+          ? classifyAnthropic(got.body, model.id, now, schedule)
+          : classifyOpenAI(got.body, model.id, now, schedule)),
       });
   }
 
@@ -834,18 +1056,12 @@ export async function run(options: {
     unknown(byProvider("google"), "no key");
   } else {
     const listing = await googleListing(googleKey, scrub);
-    let schedule: GoogleSchedule[] = [];
-    try {
-      const page = await fetchWithRetry(SOURCES.googleDeprecations);
-      const text = await page.text();
-      schedule = page.ok ? parseGoogleDeprecations(text) : [];
-      if (!schedule.length)
-        errors.push(
-          `Google's deprecations page (${SOURCES.googleDeprecations}): HTTP ${page.status}, no schedule rows found; its format may have changed`,
-        );
-    } catch (error) {
-      errors.push(`Google's deprecations page: ${String(error)}`);
-    }
+    const schedule = await readSchedule(
+      "Google's deprecations page",
+      SOURCES.googleDeprecations,
+      parseGoogleDeprecations,
+      errors,
+    );
     if (!listing.ok) {
       errors.push(`Google model list: ${listing.error}`);
       unknown(byProvider("google"), listing.error);
@@ -930,10 +1146,12 @@ if (import.meta.main) {
   let listed = false;
   let exitZero = false;
   const locks: string[] = [];
+  const defaults: DefaultModel[] = [];
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === "--env-file") envFile = argv[++i];
     else if (flag === "--lock") locks.push(argv[++i]);
+    else if (flag === "--defaults") defaults.push(...readDefaults(argv[++i]));
     else if (flag === "--out") out = argv[++i];
     else if (flag === "--summary") summary = argv[++i];
     else if (flag === "--alert") alert = argv[++i];
@@ -941,7 +1159,7 @@ if (import.meta.main) {
     else if (flag === "--exit-zero") exitZero = true;
     else throw new Error(`Unknown option ${flag}`);
   }
-  const report = await run({ envFile, listed, locks });
+  const report = await run({ envFile, listed, locks, defaults });
   const markdown = renderReport(report);
   // `retired` is what `bun scripts/model-compat.ts lock --lifecycle <out>` refuses.
   if (out)

@@ -23,7 +23,7 @@ jobs:
     name: bot pull request canary
     if: github.repository == 'CopilotKit/OpenBot'
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 10 # five minutes of waiting at most
+    timeout-minutes: 15 # nine minutes of waiting at most: five for the check, four to settle its runs
     # Holds CI_APP_PRIVATE_KEY, the CI App's key. Only the jobs that open a bot's pull request name
     # this environment (scripts/bot-prs.test.ts).
     environment: ci-app
@@ -33,12 +33,22 @@ jobs:
       actions: write
       # To see its check start.
       checks: read
+      # To read the pull request back: a private repository refuses the read without it.
+      pull-requests: read
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: CI_APP_PRIVATE_KEY
+        env:
+          CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
           sparse-checkout: |
+            .github/actions/secrets-preflight
             scripts/bot-pr-canary.ts
             scripts/gh.ts
             scripts/gh.sh
