@@ -243,10 +243,15 @@ paths:
       operationId: updateBot
       summary: Change a Bot
       description: >-
-        Replace a Bot's name, title, role description and visibility, which are
-        all required, and change any optional field that is present. An absent
-        endpoint, key, isolated or default model leaves that setting as it is, so an edit to
-        a name never drops a key or moves a Bot between computers. Only whoever
+        Change the fields that are present and leave every absent one as it
+        is, so an app sends only what the person changed: a rename sends the
+        name alone, and never writes back a title or description that changed
+        since the app read it. An absent endpoint, key, isolated or default
+        model leaves that setting as it is too, so an edit to a name never
+        drops a key or moves a Bot between computers. A body with every field,
+        as apps sent before, changes what it says. A server older than this
+        needs name, title, roleDescription and visibility on every change, and
+        says partialBotChanges in getDeployment once it doesn't. Only whoever
         may manage the Bot may change it, and a Bot that comes with OpenBot
         cannot be changed. Making a Bot public reports what that means for the
         shared app accounts it uses.
@@ -264,6 +269,11 @@ paths:
               $ref: '#/components/schemas/UpdateBotRequest'
             examples:
               rename:
+                summary: Only the name changes
+                value:
+                  name: Expense Review Desk
+              everything:
+                summary: Every field, as apps sent before
                 value:
                   name: Expense Review Desk
                   title: Finance Operations
@@ -2182,34 +2192,6 @@ components:
       description: >-
         New instructions for the starter Bot, 1 to 5000 characters once
         trimmed. Absent leaves them as they are; every other Bot ignores them.
-    BotFields:
-      type: object
-      additionalProperties: false
-      required: [name, title, roleDescription, visibility]
-      properties:
-        name:
-          $ref: '#/components/schemas/BotName'
-        title:
-          $ref: '#/components/schemas/BotTitle'
-        roleDescription:
-          $ref: '#/components/schemas/BotRoleDescription'
-        visibility:
-          $ref: '#/components/schemas/BotVisibility'
-        endpoint:
-          $ref: '#/components/schemas/BotEndpoint'
-        auth:
-          $ref: '#/components/schemas/BotKey'
-        isolated:
-          $ref: '#/components/schemas/BotIsolated'
-        computer:
-          $ref: '#/components/schemas/BotComputer'
-        instructions:
-          $ref: '#/components/schemas/BotInstructions'
-        defaultModel:
-          $ref: '#/components/schemas/BotDefaultModelInput'
-          description: >-
-            A model from the connected provider and its thinking level. Null resets
-            to the deployment default. Omit to keep the current setting.
     BotDefaultModelInput:
       type: [object, 'null']
       additionalProperties: false
@@ -2241,7 +2223,7 @@ components:
     CreateBotRequest:
       description: >-
         A new Bot: a Bot's fields, and the framework it is built on. One closed
-        object, not BotFields with harness added in an allOf, because each
+        object, not a Bot's fields with harness added in an allOf, because each
         closed part of an allOf would refuse the other's fields.
       type: object
       additionalProperties: false
@@ -2302,9 +2284,40 @@ components:
             - langroid
             - mastra
     UpdateBotRequest:
-      description: A Bot's fields after the change.
-      allOf:
-        - $ref: '#/components/schemas/BotFields'
+      description: >-
+        What changes about a Bot: only the fields to change. A field left out
+        keeps the value it has, so a change to one field never writes another
+        back as an app last read it. Sending every field, as apps did before,
+        still works and changes what it says. A server older than this needed
+        name, title, roleDescription and visibility on every change; getDeployment
+        says partialBotChanges where they may be left out.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          $ref: '#/components/schemas/BotName'
+        title:
+          $ref: '#/components/schemas/BotTitle'
+        roleDescription:
+          $ref: '#/components/schemas/BotRoleDescription'
+        visibility:
+          $ref: '#/components/schemas/BotVisibility'
+        endpoint:
+          $ref: '#/components/schemas/BotEndpoint'
+        auth:
+          $ref: '#/components/schemas/BotKey'
+        isolated:
+          $ref: '#/components/schemas/BotIsolated'
+        computer:
+          $ref: '#/components/schemas/BotComputer'
+        instructions:
+          $ref: '#/components/schemas/BotInstructions'
+        defaultModel:
+          $ref: '#/components/schemas/BotDefaultModelInput'
+          description: >-
+            A model from the connected provider and its thinking level. Null resets
+            to the deployment default. Omit to keep the current setting.
     BotConnectionTestRequest:
       type: object
       additionalProperties: false
