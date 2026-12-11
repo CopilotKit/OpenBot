@@ -313,25 +313,18 @@ function markerRefs(): { ref: string }[] {
 }
 
 /**
- * The pull request now, through the API. If GitHub's rate limit has not cleared in time, the
- * event's own copy of it: the event that started this run, as GitHub sent it (a label change
- * starts a run of its own, so its labels are the ones that run sees).
+ * The pull request, from the event that started this run when it is that pull request's (its
+ * number, head, base and labels, as GitHub sent them: no REST call). A label change starts a run
+ * of its own, so its labels are the ones that run sees, and the sweep starts again the latest run
+ * for a head. Only without that payload (run by hand) does it read through the API.
  */
 function readPull(number: string): Pull | undefined {
-  try {
-    return api(`repos/${repository}/pulls/${number}`) as Pull | undefined;
-  } catch (error) {
-    if (!(error instanceof RateLimited)) throw error;
-    const path = process.env.GITHUB_EVENT_PATH;
-    const event = path
-      ? (JSON.parse(readFileSync(path, "utf8")) as { pull_request?: Pull })
-      : {};
-    if (event.pull_request?.number !== Number(number)) throw error;
-    console.log(
-      `${error.message} Deciding from the event's copy of #${number} instead.`,
-    );
-    return event.pull_request;
-  }
+  const path = process.env.GITHUB_EVENT_PATH;
+  const event = path
+    ? (JSON.parse(readFileSync(path, "utf8")) as { pull_request?: Pull })
+    : {};
+  if (event.pull_request?.number === Number(number)) return event.pull_request;
+  return api(`repos/${repository}/pulls/${number}`) as Pull | undefined;
 }
 
 function frozenFor(): string | undefined {
@@ -441,8 +434,7 @@ function main(command: string | undefined, rest: string[]) {
       console.log(verdict({} as Pull, repository, undefined).message);
       return;
     }
-    // Read now, not from the event: a run started again by the sweep keeps its first payload, and
-    // the labels may have changed since.
+    // From the event on a pull request's own run: no REST call there either.
     const pull = readPull(rest[0] as string);
     if (!pull) fail(`${repository}#${rest[0]} does not exist.`);
     const result = verdict(pull, repository, version);

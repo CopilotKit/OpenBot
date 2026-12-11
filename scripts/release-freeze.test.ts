@@ -512,19 +512,25 @@ describe("GitHub's rate limit is never a held pull request", () => {
     gh.done();
   });
 
-  test("with the quota spent during a freeze, the event's copy decides: the release's own passes, any other is held", () => {
+  test("on a pull request's event, the check makes no REST call, frozen or not: the release's own passes, any other is held, a label counts", () => {
     const gh = github();
-    freeze(gh);
     gh.edit((state) => {
       state.limited = "primary";
     });
     gh.onEvent(open(ciOnly));
+    expect(gh.here("check", String(ciOnly.number)).status).toBe(0);
+    freeze(gh);
     const held = gh.here("check", String(ciOnly.number));
     expect(held.status).toBe(1);
     expect(held.out).toContain("v1.2.17 is being released");
     expect(held.out).toContain("not part of the release");
     gh.onEvent(open(releasePr));
     expect(gh.here("check", String(releasePr.number)).status).toBe(0);
+    gh.onEvent(labelled(open(policy)));
+    expect(gh.here("check", String(policy.number)).status).toBe(0);
+    gh.onEvent(fork);
+    expect(gh.here("check", String(fork.number)).status).toBe(1);
+    expect(gh.rest()).toEqual([]);
     gh.done();
   });
 
