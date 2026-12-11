@@ -1361,10 +1361,8 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           expect(name.y).toBeGreaterThan(card.y + card.height / 2);
           // The name's box takes one of two columns.
           expect(box.width).toBeLessThanOrEqual(column.width / 2);
-          // A card held in the hand: smaller than the column, with a tile big enough to read as a
-          // logo, square with soft corners rather than a pill.
-          expect(card.width).toBeLessThanOrEqual(400);
-          // Set in the middle of a backdrop as wide as the column, so the small card still fills it.
+          // A tile big enough to read as a logo, square with soft corners rather than a pill (below).
+          // The card set in a backdrop as wide as the column, 40px in from each side.
           const backdrop = await page
             .locator("[data-card-backdrop]")
             .boundingBox();
@@ -1372,13 +1370,16 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           expect(Math.abs(backdrop.width - column.width)).toBeLessThanOrEqual(
             1,
           );
-          expect(card.width).toBeLessThanOrEqual(backdrop.width * 0.7);
+          expect(Math.abs(card.x - backdrop.x - 41)).toBeLessThanOrEqual(1);
+          expect(
+            Math.abs(backdrop.x + backdrop.width - (card.x + card.width) - 41),
+          ).toBeLessThanOrEqual(1);
           expect(
             Math.abs(
               card.x + card.width / 2 - (backdrop.x + backdrop.width / 2),
             ),
           ).toBeLessThanOrEqual(1);
-          expect(card.y).toBeGreaterThan(backdrop.y + 16);
+          expect(Math.abs(card.y - backdrop.y - 41)).toBeLessThanOrEqual(1);
           const tile = page.locator("[data-card-logo]");
           const size = await tile.boundingBox();
           if (!size) throw new Error("no tile");
