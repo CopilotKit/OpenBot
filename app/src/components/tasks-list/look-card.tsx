@@ -16,7 +16,7 @@ import type {
   TaskListSpeed,
 } from "@/lib/api/generated/model";
 import { usePersonClock } from "@/lib/schedule-clock";
-import { groupBrief } from "@/lib/tasks-list/groups";
+import { groupBrief, standingFor } from "@/lib/tasks-list/groups";
 import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import {
   DoneEntry,
@@ -88,9 +88,7 @@ export function LookCard({ args }: { args: LookCardArgs }) {
   const { words, icon } = wokenBy(args);
   // "9:48 PM": when the look ended, on the person's own kept clock, named when this device keeps another.
   const at = sayTimeOfDay(args.at, usePersonClock());
-  const now = new Map(
-    (list.data?.entries ?? []).map((entry) => [entry.id, entry]),
-  );
+  const listed = list.data?.entries ?? [];
   // Until the list is read (loading, offline, refused): each entry as it was raised, still needing
   // the person. The card never waits on the list to say what the look found.
   const unread = !list.data;
@@ -100,7 +98,9 @@ export function LookCard({ args }: { args: LookCardArgs }) {
     speed: one.speed,
     bots: one.bots,
     firstStep: null,
-    current: now.get(one.entryId) ?? null,
+    // What stands for it on the list now: a task whose run asks the person something is the question
+    // it asks, still Needs you, never Done.
+    current: standingFor(one.entryId, listed),
   }));
   const grouped = unread
     ? { needsYou: entries, beingHandled: [], done: [], now: 0 }
