@@ -132,6 +132,8 @@ export const ACTIONS: Record<string, string> = {
     "p-retry around the installation lookup and the token request: 4 tries on a 5xx or a network error (lib/main.js createTokenRetryOptions)",
   "actions/attest-build-provenance":
     "actions/attest: Fulcio, Rekor and the timestamp authority through @sigstore/sign fetchWithRetry (4 tries), the attestations API through @octokit/plugin-retry (6 tries)",
+  "actions/attest":
+    "the action attest-build-provenance wraps: Fulcio, Rekor and the timestamp authority through @sigstore/sign fetchWithRetry (4 tries), the attestations API through @octokit/plugin-retry (6 tries)",
   "expo/expo-github-action":
     "installs eas-cli with npm, which tries a download 3 times by default (fetch-retries 2)",
   "peter-evans/create-pull-request":

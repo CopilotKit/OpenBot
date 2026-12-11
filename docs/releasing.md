@@ -1049,9 +1049,17 @@ Then, in order:
   `ghcr.io/copilotkit/openbot-<name>`. Those are `linux/amd64` and `linux/arm64`, built on native
   runners of each architecture and joined into one manifest list, because the machines pulling them
   are laptops as well as servers. `.github/published-images.json` is the list, and CI fails if it
-  stops matching the Dockerfiles in the tree
+  stops matching the Dockerfiles in the tree. Build once, promote by digest: every push to `main`
+  builds them under `sha-<commit>` (`commit-images.yml`), and a Bot whose Dockerfile inputs have not
+  changed since such a build is not built again. Its digest is tagged with the release's version
+  after its provenance verifies (images.yml of this repository, from `main` or a release branch, an
+  ancestor of the release commit, at most 7 days old, both architectures), so the release ships the
+  bytes `main` built. The run's summary says which Bots were reused and why each other one was built
+  (`scripts/image-reuse.ts`)
 - a build provenance attestation is signed with the workflow's OIDC identity and pushed alongside
-  every one of those
+  every image built, and a reused image gets a promotion attestation
+  (`https://open.bot/attestations/promotion/v1`) naming the tags it was given and the build it came
+  from
 - a GitHub Release is created on the tag, carrying the changelog section as its notes
   (for a candidate or beta, what is under `## Unreleased`), `container-images.json`, the source
   archive, the `openbot` and `openbot-bundle` chart packages, the release manifest,
@@ -1130,6 +1138,10 @@ gh attestation verify oci://ghcr.io/copilotkit/openbot-agent-langgraph-agui:v1.0
 ```
 
 The OpenBot images of releases up to 1.0.3 carry an attestation, checked the way the Bot image is.
+
+A Bot image a release reused from `main` verifies the same way; its provenance names the `main`
+commit that built it. Its promotion to the release's tags is checked with
+`--predicate-type https://open.bot/attestations/promotion/v1`.
 
 ## What has to be green
 
