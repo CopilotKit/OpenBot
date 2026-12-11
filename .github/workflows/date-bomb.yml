@@ -93,8 +93,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # CI's Chromium list of the app's real-browser tests (ci.yml's `app-browser`, read from there so
-  # it never drifts), in Playwright's image as CI runs it, with the library mounted in and the clock
+  # CI's Chromium list of the app's real-browser tests (ci.yml's `app-browser`, found from the tree
+  # by the same scripts/browser-files.ts so it never drifts), in Playwright's image as CI runs it, with the library mounted in and the clock
   # moved for the test runner, the server it starts and the browser.
   browser:
     name: app (real browser, +${{ matrix.days }} days)
@@ -138,7 +138,8 @@ jobs:
         env:
           DAYS: ${{ matrix.days }}
         run: |
-          mapfile -t files < <(bun scripts/date-bomb.ts files .github/workflows/ci.yml app-browser)
+          mapfile -t files < <(bun scripts/browser-files.ts app-browser)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser"; exit 1; }
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun "$DATE_BOMB" run --days "$DAYS" --label "app (real browser)" --limit 20 \
             --out "$RUNNER_TEMP/date-bomb/result.json" -- \

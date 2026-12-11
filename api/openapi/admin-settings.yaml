@@ -1312,7 +1312,8 @@ paths:
         can't update itself, so it tells them. It looks once a day, from the
         server and never from a browser, and sends nothing about itself: it
         reads the newest release from the repository it was built from, and
-        CopilotKit's signed security floor. The answer is kept between looks,
+        the signed security floor of OpenBot by CopilotKit. The answer is kept
+        between looks,
         so asking costs nothing. An OpenBot is updated as a whole, so this is
         answered only in the organization `default`, and only to its
         administrators. Where it doesn't look (OpenBot Cloud, the OpenBot
@@ -1793,8 +1794,8 @@ components:
           description: >-
             Whether this OpenBot looks for newer releases of itself and tells
             its administrators when one is out (getOpenBotUpdate). Only an
-            OpenBot a company runs itself does: never OpenBot Cloud, which
-            CopilotKit updates, nor the OpenBot that OpenBot Desktop runs,
+            OpenBot a company runs itself does: never OpenBot Cloud, which is
+            kept up to date for its people, nor the OpenBot that OpenBot Desktop runs,
             which updates with the app. False where whoever runs it turned the
             check off (OPENBOT_UPDATE_CHECK=off), as an installation with no
             way out to the internet does. Absent from a server older than it:
@@ -1823,10 +1824,10 @@ components:
         security:
           type: boolean
           description: >-
-            True when CopilotKit has said this release has a security problem
-            (the signed security floor names a lowest safe release above
-            current), so updating fixes it. False when it hasn't, or when
-            that isn't known.
+            True when OpenBot by CopilotKit has said this release has a
+            security problem (the signed security floor names a lowest safe
+            release above current), so updating fixes it. False when it
+            hasn't, or when that isn't known.
         releaseNotesUrl:
           type: string
           format: uri

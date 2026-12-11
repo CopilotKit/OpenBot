@@ -1,6 +1,4 @@
 import { describe, expect, test, setDefaultTimeout } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { launchBrowserEngines, ownBrowsersAsked } from "./browser-engines";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
@@ -105,26 +103,6 @@ describe("a file that opens its own browsers", () => {
       }),
     ).toThrow("Unsupported browser engine: firefox");
   });
-
-  test("CI's cross-browser list: every file opens only the engine its run selects, or runs once", () => {
-    // The list runs once per engine. A file that ignored the selection ran in full in both runs:
-    // artifacts-screens, the slowest file, twice. Each file must read OPENBOT_APP_ENGINES, launch
-    // through launchBrowserEngines, or gate on ownBrowsersAsked.
-    const root = join(import.meta.dir, "..", "..");
-    const ci = Bun.YAML.parse(
-      readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
-    ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
-    const listed = (ci.jobs["app-browser-webkit"]?.steps ?? []).flatMap(
-      (step) =>
-        (step.run ?? "").match(/app\/tests\/[\w.-]+\.test\.tsx?/g) ?? [],
-    );
-    expect(listed.length).toBeGreaterThan(50);
-    const ignoring = [...new Set(listed)].filter(
-      (file) =>
-        !/OPENBOT_APP_ENGINES|launchBrowserEngines|ownBrowsersAsked/.test(
-          readFileSync(join(root, file), "utf8"),
-        ),
-    );
-    expect(ignoring).toEqual([]);
-  });
+  // CI's cross-browser list holds only files that open the engine their run selects, or run once:
+  // scripts/browser-files.ts puts a file there by that, and scripts/browser-files.test.ts holds it.
 });

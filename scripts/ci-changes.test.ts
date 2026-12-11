@@ -12,6 +12,13 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  type BrowserJob,
+  BROWSER_JOBS as BROWSER_JOB_IDS,
+  browserFilesAt,
+  discoveryLine,
+  IN_NO_JOB,
+} from "./browser-files";
+import {
   type Change,
   CI_RULES,
   DESKTOP_RULES,
@@ -909,6 +916,56 @@ describe("a pull request push", () => {
             : "process.env.OPENBOT_APP_BROWSER",
       });
       expect(result.browserTests).toEqual([file]);
+    }
+  });
+
+  test("only a job's own discovery line, unaltered, proves it covers the files it finds", () => {
+    const file = "app/tests/selected-engines.test.tsx";
+    const source =
+      "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES";
+    const line = discoveryLine("app-browser-webkit");
+    const run = `${line}\n[ "\${#files[@]}" -gt 0 ] || exit 1\nbun test --parallel "\${files[@]}"`;
+    for (const [step, covered, fileSource] of [
+      [{ run }, true, source],
+      // The file is found for the Chromium list, not this job.
+      [{ run }, false, "process.env.OPENBOT_APP_BROWSER"],
+      // Another job's line, a filtered or extended list, or another directory proves nothing.
+      [
+        { run: run.replace("app-browser-webkit", "app-browser") },
+        false,
+        source,
+      ],
+      [{ run: run.replace(line, `${line} | head -1`) }, false, source],
+      [{ run: `${run}\nfiles+=(app/tests/other.test.tsx)` }, false, source],
+      [{ run: `${run}\nunset 'files[0]'` }, false, source],
+      [
+        {
+          run: run.replace(line, line.replace("mapfile -t", "mapfile -t -n 1")),
+        },
+        false,
+        source,
+      ],
+      [{ run, "working-directory": "app" }, false, source],
+      [{ run, if: "matrix.shard == 1" }, false, source],
+    ] as const) {
+      const base = deps({ passed: { c2: ALL_CI }, changes: {} });
+      const result = decide("ci", PR, {
+        ...base,
+        diff: (from, to) =>
+          from === PR.base
+            ? [{ path: file, deleted: false }]
+            : base.diff(from, to),
+        read: (path) =>
+          path === ".github/workflows/ci.yml"
+            ? JSON.stringify({
+                jobs: { "app-browser-webkit": { steps: [step] } },
+              })
+            : fileSource,
+      });
+      expect({ step, covered: result.browserTests.length === 0 }).toEqual({
+        step,
+        covered,
+      });
     }
   });
 
@@ -2731,10 +2788,14 @@ describe("the rules name the jobs the workflows run", () => {
     ]) {
       const lists = (parsed.jobs[job]?.steps ?? [])
         .map((step) => step.run ?? "")
-        .filter((run) => /\bbun test\b/.test(run) && !/\s-t\s/.test(run));
+        // A run narrowed by `bun test -t` (not mapfile's own -t) is the one exception.
+        .filter(
+          (run) =>
+            /\bbun test\b/.test(run) && !/\bbun test\b.*\s-t\s/.test(run),
+        );
       expect({ job, steps: lists.length }).toEqual({ job, steps: 1 });
-      const files = lists[0]?.match(/\S+\.test\.tsx?\b/g) ?? [];
-      if (files.length > 1) {
+      // A list of more than one file runs them side by side; a new file joins a list by itself.
+      if (browserFilesAt(job as BrowserJob, ROOT).length > 1) {
         expect({
           job,
           parallel: /\bbun test --parallel\b/.test(lists[0] ?? ""),
@@ -2746,46 +2807,96 @@ describe("the rules name the jobs the workflows run", () => {
     }
   });
 
-  test("ci.yml: each real-browser list names one file per line, sorted", () => {
-    // The lists were one long line each, so every pull request that added a browser test changed
-    // that one line, and on a busy night every such pull request conflicted with every other. One
-    // file per line in order puts two additions on different lines, and git merges them.
+  test("ci.yml: no real-browser job names its files; each finds them in the tree by its one line", () => {
+    // Each job held a written list, so a pull request that only added a browser test had to change
+    // ci.yml, which runs everything (.github/ci-run-everything.json): #3577 ran every job whole for
+    // one new file. scripts/browser-files.ts finds each job's files, and scripts/ci-changes.ts trusts
+    // exactly this line to prove what a running job covers.
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
-    for (const job of ["app-browser", "app-browser-webkit"]) {
-      const run = (parsed.jobs[job]?.steps ?? [])
-        .map((step) => step.run ?? "")
-        .find((step) => /\bbun test --parallel\b/.test(step));
-      const list = run?.match(/^files=\(\n([\s\S]*?)\n\)$/m)?.[1] ?? "";
-      const files = list.split("\n").map((line) => line.trim());
-      expect({ job, files: files.length > 1 }).toEqual({ job, files: true });
+    for (const job of BROWSER_JOB_IDS) {
+      const runs = (parsed.jobs[job]?.steps ?? []).map(
+        (step) => step.run ?? "",
+      );
+      const full = runs.filter((run) => run.includes(`"\${files[@]}"`));
+      expect({ job, steps: full.length }).toEqual({ job, steps: 1 });
       expect({
         job,
-        lines: files.filter((file) => !/^\S+\.test\.tsx?$/.test(file)),
-      }).toEqual({ job, lines: [] });
-      expect({ job, files }).toEqual({ job, files: files.toSorted() });
+        finds: full[0]
+          ?.split("\n")
+          .some((line) => line.trim() === discoveryLine(job)),
+      }).toEqual({ job, finds: true });
+      // No literal list: a `files=(` array or a test file named on a full run.
+      expect({ job, literal: /\bfiles=\(/.test(full[0] ?? "") }).toEqual({
+        job,
+        literal: false,
+      });
       expect({
         job,
-        outside: (run ?? "").replace(list, "").match(/\S+\.test\.tsx?\b/g),
-      }).toEqual({ job, outside: null });
-      expect(run).toContain(` "\${files[@]}"`);
+        named: (full[0] ?? "").match(/\S+\.test\.tsx?\b/g),
+      }).toEqual({ job, named: null });
     }
+    // And no step anywhere in ci.yml writes a list of browser test files out.
+    expect(
+      Object.values(parsed.jobs)
+        .flatMap((job) => job.steps ?? [])
+        .filter((step) => /^\s*files=\(\s*$/m.test(step.run ?? "")),
+    ).toEqual([]);
+  });
+
+  test("a pull request that only adds a browser test runs it alone, in its engines, and main's full jobs then run it", () => {
+    // Before, the new file ran only once a ci.yml list named it, and that edit ran every job whole.
+    const added = "app/tests/brand-new-browser.test.tsx";
+    const files = {
+      [added]:
+        'import { test } from "./renderer-crash"; process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES;',
+      ".github/workflows/ci.yml": readTracked(
+        ".github/workflows/ci.yml",
+      ) as string,
+    };
+    // Only the new file: no full browser job, the file in `tests (changed files)` in both engines.
+    const only = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { m0: ALL_CI },
+        changes: { m0: [added], main: [added] },
+        files,
+      }),
+    );
+    expect(only.run.app_browser).toBe(false);
+    expect(only.run.app_browser_webkit).toBe(false);
+    expect(only.run.suite).toBe(false);
+    expect(only.run.partial).toBe(true);
+    expect(only.browserTests).toEqual([added]);
+    expect(only.webkitTests).toEqual([added]);
+    // With app code too, the full jobs run, and the cross-browser matrix runs the new file in both
+    // engines: nothing is left to run again in `tests (changed files)`.
+    const withCode = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { m0: ALL_CI },
+        changes: {
+          m0: ["app/src/main.tsx", added],
+          main: ["app/src/main.tsx", added],
+        },
+        files,
+      }),
+    );
+    expect(withCode.run.app_browser_webkit).toBe(true);
+    expect(withCode.browserTests).toEqual([]);
+    expect(withCode.webkitTests).toEqual([]);
   });
 
   test("ci.yml: every real-browser test file is in a real-browser job, or on the shrinking list of those not yet", () => {
     // A real-browser test skips itself unless OPENBOT_APP_BROWSER=1, which only the real-browser
-    // jobs set, and those jobs name their files one by one. A file nobody named never ran in CI:
-    // approval-answered-layout.test.tsx failed all 8 of its cases on main for days (a later change
-    // folded the answer it looks for into its turn's work line) and nothing went red. A new file has
-    // to be named in a job; the files below were never named when this rule came in, and come off
-    // this list as each is made to pass and named. A name left here once its file is named, or
-    // gone, fails too, so the list only shrinks.
-    const NOT_YET_IN_CI = [
-      // Loads the built print page the export worker serves: it waits for a build step in its job.
-      "app/tests/artifact-print-browser.test.ts",
-    ];
-    const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    // jobs set. A file no job ran never ran in CI: approval-answered-layout.test.tsx failed all 8
+    // of its cases on main for days (a later change folded the answer it looks for into its turn's
+    // work line) and nothing went red. Each job now finds its files (scripts/browser-files.ts), so a
+    // new file is in one by itself; IN_NO_JOB names the few kept out, and only shrinks: a name left
+    // there once its file is gone, or no longer a browser test, fails too.
     const browserTests = ["app/tests", "extension/tests"].flatMap((dir) =>
       readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" })
         .filter((file) => /\.test\.tsx?$/.test(file))
@@ -2796,16 +2907,19 @@ describe("the rules name the jobs the workflows run", () => {
           ),
         ),
     );
-    const named = (file: string) =>
-      new RegExp(`(^|\\s)${file.replaceAll(".", "\\.")}(\\s|$)`, "m").test(ci);
-    expect(
-      browserTests.filter(
-        (file) => !named(file) && !NOT_YET_IN_CI.includes(file),
+    const inJobs = new Set(
+      BROWSER_JOB_IDS.flatMap((job) =>
+        browserFilesAt(job, ROOT).map((file) =>
+          job === "app-browser-desktop" ? `desktop/${file}` : file,
+        ),
       ),
+    );
+    expect(
+      browserTests.filter((file) => !inJobs.has(file) && !(file in IN_NO_JOB)),
     ).toEqual([]);
     expect(
-      NOT_YET_IN_CI.filter(
-        (file) => !browserTests.includes(file) || named(file),
+      Object.keys(IN_NO_JOB).filter(
+        (file) => !browserTests.includes(file) || inJobs.has(file),
       ),
     ).toEqual([]);
   });
@@ -2830,19 +2944,26 @@ describe("the rules name the jobs the workflows run", () => {
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
-    const inWebKit = Object.values(parsed.jobs)
-      .flatMap((job) => job.steps ?? [])
-      .map((step) => step.run ?? "")
+    const inWebKit = Object.entries(parsed.jobs)
+      .flatMap(([id, job]) =>
+        (job.steps ?? []).map((step) => [id, step.run ?? ""] as const),
+      )
       // The cross-browser list names its engine by the matrix's BROWSER_ENGINE, WebKit in one leg.
-      .filter((run) =>
+      .filter(([, run]) =>
         /OPENBOT_APP_ENGINES?=(?:\S*\bwebkit\b|"\$BROWSER_ENGINE")/.test(run),
       )
-      .flatMap((run) => {
+      .flatMap(([id, run]) => {
         const folder = run.match(
           /--workdir "\$GITHUB_WORKSPACE\/([^"]+)"/,
         )?.[1];
-        return (run.match(/\S+\.test\.tsx?\b/g) ?? []).map((file) =>
-          folder ? `${folder}/${file}` : file,
+        // The files a step names, and those its job finds in the tree (scripts/browser-files.ts).
+        const found =
+          (BROWSER_JOB_IDS as readonly string[]).includes(id) &&
+          run.includes(discoveryLine(id as BrowserJob))
+            ? browserFilesAt(id as BrowserJob, ROOT)
+            : [];
+        return [...(run.match(/\S+\.test\.tsx?\b/g) ?? []), ...found].map(
+          (file) => (folder ? `${folder}/${file}` : file),
         );
       });
     const askForEngines = ["app/tests", "extension/tests"].flatMap((dir) =>
@@ -2913,8 +3034,11 @@ describe("the rules name the jobs the workflows run", () => {
       .map((step) => step.run ?? "")
       .find((run) => /\bbun test --parallel\b/.test(run));
     expect(list).toContain(
-      'bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" ',
+      'bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" ',
     );
+    // A file that marks its groups `describe.concurrent` runs four of its tests at a time on the
+    // larger runners, and one at a time on a fork's 4 cores, where two files at once fill them.
+    expect(job?.env?.TEST_CONCURRENCY).toBe(`\${{ ${fork} && '1' || '4' }}`);
   });
 
   test("desktop.yml: core, each platform the shared build makes, and the live tests beside them", () => {
@@ -2961,6 +3085,7 @@ describe("the rules name the jobs the workflows run", () => {
       runs.map((step) => step.run?.match(/--lib (\S+) --/)?.[1]).sort(),
     ).toEqual([
       "ai_connection::tests::real_engine",
+      "app_update::tests::live",
       "host_access::live",
       "local_eval::stack_lost_live::engine",
       "local_images::live",

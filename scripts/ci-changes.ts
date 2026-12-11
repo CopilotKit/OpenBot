@@ -53,6 +53,12 @@ import {
   type TestGraph,
   testHarness,
 } from "./ci-affected";
+import {
+  type BrowserJob,
+  BROWSER_JOBS as BROWSER_JOB_IDS,
+  browserJobOf,
+  discoveryLine,
+} from "./browser-files";
 import { changedFiles } from "./release-candidate-check";
 import { GH } from "./gh";
 import { type CiRun, releaseFileViolations } from "./release-ci-gate";
@@ -68,7 +74,7 @@ export const SHARDS = 3;
  * shard runs past the 8-minute job budget by its engine's recorded durations
  * (scripts/browser-timings.ts, `shardBudgets`): with three, Chromium's shards took 9 to 10 minutes.
  */
-export const WEBKIT_SHARDS = 6;
+export const WEBKIT_SHARDS = 8;
 
 const matcher = (...patterns: string[]) => {
   const globs = patterns.map((pattern) => new Bun.Glob(pattern));
@@ -658,9 +664,13 @@ const isModule = (path: string) => /\.(?:[cm]?[jt]sx?)$/.test(path);
  * one after another (scripts/test-timings.json, scripts/browser-timings/). The suite's files there run
  * side by side on 16 cores (scripts/ci-run-tests.ts, SUITE_PARALLEL), so up to one shard's share of
  * the whole suite (about 2,500 s over 5 shards) finishes no later than the sharded run; more, and
- * the shards are the faster way, so they run instead. The browser files there run one after another.
+ * the shards are the faster way, so they run instead. The browser files there run side by side as a
+ * shard runs them (scripts/ci-run-tests.ts, browserParallel), where a shard's recorded file-minutes
+ * pass about six to a minute (scripts/browser-timings.ts, RECORDED_MINUTES_PER_MINUTE): 720 s of
+ * them is about two minutes, under one shard's test step. One after another, as they ran before,
+ * the budget was 300 s and took five.
  */
-export const NARROW_BUDGET_MS = { suite: 480_000, browser: 300_000 };
+export const NARROW_BUDGET_MS = { suite: 480_000, browser: 720_000 };
 
 /** A test's recorded duration when it has none: a new file. */
 const UNKNOWN_MS = { suite: 2_000, browser: 30_000 };
@@ -834,7 +844,7 @@ export function narrowPullRequest(
       reasons.push(
         `Fast path: the real-browser jobs run whole, ${appWhole} is a module no test reaches but the app loads.`,
       );
-    } else if (webkitList.size === 0) {
+    } else if (!webkitList.known) {
       reasons.push(
         "Fast path: the real-browser jobs run whole, their WebKit list could not be read.",
       );
@@ -1076,7 +1086,7 @@ function decideSuite(
     browser: boolean,
     fullJob = false,
     forceWebKit = false,
-    covered?: Set<string>,
+    covered?: { has: (file: string) => boolean },
   ) => {
     if (!changes) return;
     const named = changes
@@ -1143,7 +1153,7 @@ function decideSuite(
   // A changed file in the cross-browser list runs there, in each engine it asks for, when that job
   // runs; running it again in `tests (changed files)` repeats work.
   const coveredByCrossBrowser = run.app_browser_webkit
-    ? fullBrowserFiles(deps, ["app-browser-webkit"])
+    ? fullBrowserFiles(deps, ["app-browser-webkit", "app-browser-soak"])
     : new Set<string>();
   Object.assign(
     decision,
@@ -1177,15 +1187,27 @@ function decideSuite(
 /** The real-browser jobs each browser rule's output runs, by job id in ci.yml. */
 const BROWSER_JOBS: Record<string, string[]> = {
   app_browser: ["app-browser", "app-browser-desktop"],
-  app_browser_webkit: ["app-browser-webkit"],
+  app_browser_webkit: ["app-browser-webkit", "app-browser-soak"],
 };
 
-/** Only literal full arrays in the current browser jobs prove file coverage. Unknown is no proof. */
+/** Whether a full browser job runs a file, by its path from the repository root. */
+type BrowserCoverage = {
+  has: (file: string) => boolean;
+  /** False when no job's list could be read: then nothing is proven covered. */
+  known: boolean;
+};
+
+/**
+ * Only full lists in the current browser jobs prove file coverage: a literal array, or the one
+ * discovery line (scripts/browser-files.ts, discoveryLine), whose files are worked out here with the
+ * same function on this checkout, the tree the job runs. Unknown is no proof.
+ */
 function fullBrowserFiles(
   deps: Pick<Deps, "read">,
-  jobs = ["app-browser", "app-browser-webkit", "app-browser-desktop"],
-): Set<string> {
+  jobs: readonly string[] = BROWSER_JOB_IDS,
+): BrowserCoverage {
   const files = new Set<string>();
+  const discovered = new Set<string>();
   try {
     const workflow = Bun.YAML.parse(
       deps.read(".github/workflows/ci.yml") ?? "",
@@ -1197,7 +1219,11 @@ function fullBrowserFiles(
           if?: unknown;
           strategy?: { matrix?: Record<string, unknown> };
           env?: Record<string, unknown>;
-          steps?: { run?: string; if?: unknown }[];
+          steps?: {
+            run?: string;
+            if?: unknown;
+            "working-directory"?: unknown;
+          }[];
         }
       >;
     } | null;
@@ -1251,6 +1277,11 @@ function fullBrowserFiles(
                     flag,
                   ) ||
                   /^--timeout=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(flag) ||
+                  // A file's tests side by side change how long it takes, never which files run.
+                  flag === "--concurrent" ||
+                  /^--max-concurrency=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(
+                    flag,
+                  ) ||
                   // A failed test run once more still runs every file (scripts/flaky-tests.ts).
                   /^--retry=[1-9]\d*$/.test(flag) ||
                   (completeShards && flag === '--shard="$TEST_SHARD"') ||
@@ -1266,8 +1297,25 @@ function fullBrowserFiles(
           })
         )
           continue;
-        if ((run.match(/^[ \t]*files(?:\+|\[[^\]]+\])?=/gm) ?? []).length !== 1)
+        const assignments = (
+          run.match(/^[ \t]*files(?:\+|\[[^\]]+\])?=/gm) ?? []
+        ).length;
+        const reads = run
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => /\b(?:mapfile|readarray|unset)\b/.test(line));
+        // Read from the tree, by exactly the job's own discovery line from the repository root.
+        if (
+          assignments === 0 &&
+          reads.length === 1 &&
+          (BROWSER_JOB_IDS as readonly string[]).includes(id) &&
+          reads[0] === discoveryLine(id as BrowserJob) &&
+          step["working-directory"] === undefined
+        ) {
+          discovered.add(id);
           continue;
+        }
+        if (assignments !== 1 || reads.length > 0) continue;
         const body = run.match(
           /^[ \t]*files=\([ \t]*\r?\n([\s\S]*?)^[ \t]*\)[ \t]*\r?$/m,
         )?.[1];
@@ -1290,10 +1338,16 @@ function fullBrowserFiles(
         for (const path of paths) files.add(`${root}${path}`);
       }
     }
-    return files;
+    return {
+      has: (file) =>
+        files.has(file) ||
+        (discovered.size > 0 &&
+          discovered.has(browserJobOf(file, deps.read) ?? "")),
+      known: files.size > 0 || discovered.size > 0,
+    };
   } catch {
     // An unreadable or unrecognised manifest must leave every changed browser file owed.
-    return new Set();
+    return { has: () => false, known: false };
   }
 }
 

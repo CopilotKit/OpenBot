@@ -123,6 +123,17 @@ info:
     program of your own need not send the header.
 
 
+    An app names the IANA time zone its device is set to in the header
+    `OpenBot-Time-Zone`, on every request, such as
+    `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has
+    no time zone of their own yet, OpenBot keeps it as theirs: the one their
+    morning brief and every run no app starts are read in. A zone kept is
+    never changed from here, by this device or another; the person changes
+    it with updateMorningBriefSettings. A device's UTC, and a name that is no
+    IANA zone, are never kept. Optional: a request without it keeps nothing,
+    and nothing is refused for it.
+
+
     Every answer carries `X-Request-Id`, the id OpenBot's server logs the
     request under, and a problem's requestId is the same id. So does every
     other answer under /api, the four addresses outside /api/v2 included.

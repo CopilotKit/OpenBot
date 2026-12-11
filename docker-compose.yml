@@ -7,7 +7,11 @@ x-openbot-scheduled-work: server
 
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    # PINNED BY DIGEST, with what it is in the tag: pgvector 1.0.0 on PostgreSQL 17, Debian 13.
+    # `pg17` alone moved under every install with no change here (pgvector 0.8 to 1.0, Debian 12 to
+    # 13, which dropped the old IANA zone names PostgreSQL then refused). Renovate proposes each new
+    # digest and tag as a pull request of its own (renovate.json); the server's tests run it.
+    image: pgvector/pgvector:1.0.0-pg17-trixie@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     # Off the network the Bots are on, because a Bot's computer is on it and a Bot has a shell.
     #
     # With no `networks:` anywhere, Compose puts every service on one network with DNS by service
@@ -669,7 +673,7 @@ services:
   # published, never built from this tree.
   agent-harness:
     profiles: ["harness"]
-    image: ${PICKED_HARNESS_IMAGE:-busybox:1.37}
+    image: ${PICKED_HARNESS_IMAGE:-busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec}
     pull_policy: missing
     ports:
       # Loopback, and on the image's own port on both sides. The server is a host process, so it
@@ -735,7 +739,7 @@ services:
   # `up` still starts only the services named.
   agent-claude-plan:
     profiles: ["claude-plan", "harness"]
-    image: ${CLAUDE_PLAN_IMAGE:-busybox:1.37}
+    image: ${CLAUDE_PLAN_IMAGE:-busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec}
     pull_policy: missing
     environment:
       MANAGED_AGENT_TOKEN: ${MANAGED_AGENT_TOKEN:-}
@@ -764,7 +768,7 @@ services:
   # server reaches it by name (CHATGPT_PLAN_HARNESS_URL), and it is the plan's Bot.
   agent-chatgpt-plan:
     profiles: ["chatgpt-plan", "harness"]
-    image: ${CHATGPT_PLAN_IMAGE:-busybox:1.37}
+    image: ${CHATGPT_PLAN_IMAGE:-busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec}
     pull_policy: missing
     environment:
       MANAGED_AGENT_TOKEN: ${MANAGED_AGENT_TOKEN:-}
