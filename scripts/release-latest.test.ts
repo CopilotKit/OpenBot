@@ -355,16 +355,16 @@ test("publish-release.yml publishes a stable release not Latest and hands the de
       step.run?.includes("scripts/release-attach-installers.sh"),
     ),
   ).toBe(true);
-  expect(sign).toContain('-f "inputs[make-latest]=$BECOMES_LATEST"');
+  expect(sign).toContain('-f make-latest="$BECOMES_LATEST"');
   const signWindows =
     signing.find((step) => step.name === "Start signing the Windows build")
       ?.run ?? "";
   expect(signWindows).toContain(
-    'bash scripts/gh.sh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-signing.yml/dispatches"',
+    "bash scripts/gh.sh workflow run desktop-signing.yml",
   );
   expect(signWindows).toContain(
-    '-f "inputs[signing-mode]=keyvault" -f "inputs[release-tag]=$VERSION"',
+    '-f signing-mode=keyvault -f release-tag="$VERSION"',
   );
   // Both carry the decision: whichever finishes second makes the release Latest.
-  expect(signWindows).toContain('-f "inputs[make-latest]=$BECOMES_LATEST"');
+  expect(signWindows).toContain('-f make-latest="$BECOMES_LATEST"');
 });

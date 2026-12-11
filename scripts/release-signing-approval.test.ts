@@ -155,7 +155,7 @@ test("Create release PR starts signing a stable release as soon as its PR is ope
   const step = steps[sign] as Step;
   expect(step.if).toBe("!inputs.dry_run && inputs.kind == 'stable'");
   expect(oneLine(step.run)).toContain(
-    'bash scripts/gh.sh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/release-signing.yml/dispatches" -f ref="release/publish/$VERSION" -f "inputs[version]=$VERSION" --silent',
+    'bash scripts/gh.sh workflow run release-signing.yml -R "$GITHUB_REPOSITORY" --ref "release/publish/$VERSION" -f version="$VERSION"',
   );
   expect(step.env?.VERSION).toBe(
     `v${expression("steps.prepare.outputs.version")}`,
@@ -182,9 +182,9 @@ test("the publish attaches what was signed at the cut, and signs from the tag on
     const step = steps.find((each) => each.name === name);
     expect(step?.if).toBe("steps.cut.outputs.run == ''");
     expect(oneLine(step?.run)).toContain(
-      `api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/${workflowFile}/dispatches" -f ref="$VERSION"`,
+      `workflow run ${workflowFile} -R "$GITHUB_REPOSITORY" --ref "$VERSION"`,
     );
-    expect(step?.run).toContain('-f "inputs[make-latest]=$BECOMES_LATEST"');
+    expect(step?.run).toContain('-f make-latest="$BECOMES_LATEST"');
   }
   expect(job.env?.BECOMES_LATEST).toBe(
     expression("needs.verify.outputs.becomes_latest"),

@@ -15,7 +15,8 @@
  *   conclusion, and the run is completed as cancelled; a run already over answers 409.
  *   A run with `ignores_cancel` answers the cancel and stays as it is, as a run waiting for a runner
  *   did on 10 Dec 2026; `api -X POST .../force-cancel` cancels it.
- * - `api -X POST .../workflows/FILE/dispatches -f ref=REF -f inputs[k]=v` records the dispatch.
+ * - `workflow run FILE -f k=v` (or `api -X POST .../workflows/FILE/dispatches -f ref=REF
+ *   -f inputs[k]=v`) records the dispatch.
  * - `api repos/R/contents/PATH` is "Get repository content" with the raw media type: the file the
  *   test gave (`files`), or a 404.
  * --jq is applied with jq, as gh does.
@@ -75,6 +76,14 @@ if (args[0] === "api" && forced) {
   const run = state.runs.find((r) => String(r.id) === forced[1]);
   state.forceCancelled.push(forced[1]);
   if (run) cancel(run);
+  save();
+  process.exit(0);
+}
+// gh workflow run FILE -f k=v: the dispatch as CI sends it (scripts/github-requests.test.ts).
+if (args[0] === "workflow" && args[1] === "run") {
+  const inputs = {};
+  for (let i = 2; i < args.length; i++) if (args[i] === "-f") { const [k, ...v] = args[++i].split("="); inputs[k] = v.join("="); }
+  state.dispatched.push({ workflow: args[2], inputs });
   save();
   process.exit(0);
 }

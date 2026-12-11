@@ -58,7 +58,7 @@ test("the publish workflow hands the Latest decision to both signing runs, or to
     "Start signing the Windows build",
   ]) {
     const step = job?.steps?.find((candidate) => candidate.name === name);
-    expect(step?.run).toContain('-f "inputs[make-latest]=$BECOMES_LATEST"');
+    expect(step?.run).toContain('-f make-latest="$BECOMES_LATEST"');
   }
   // Installers signed at the cut are attached by the same scripts, with the same decision.
   for (const script of [

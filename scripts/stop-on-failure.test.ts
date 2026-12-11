@@ -46,7 +46,7 @@ const action = yaml<{ runs: { using: string; steps: Step[] } }>(
   ".github/actions/stop-on-failure/action.yml",
 );
 const stopStep = action.runs.steps.find((step) =>
-  step.run?.includes("stop-run.yml/dispatches"),
+  step.run?.includes("workflow run stop-run.yml"),
 );
 
 const allWorkflows = readdirSync(join(ROOT, WORKFLOWS))

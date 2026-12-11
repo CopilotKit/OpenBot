@@ -170,17 +170,14 @@ const PERSON_RUN =
   /^(scripts\/(start|composio-smoke)\.sh|desktop\/scripts\/local-build\.sh):/;
 /**
  * gh commands that spend several of the token's 1,000 requests an hour where the REST API takes one:
- * `gh run cancel` reads the run and its workflow before it cancels (3), and `gh workflow run` looks
- * the workflow up before it dispatches (2, 3 without --ref).
+ * `gh run cancel` reads the run and its workflow before it cancels (3). A dispatch stays
+ * `gh workflow run`, two requests, which checks its inputs against the workflow as GitHub does:
+ * scripts/github-requests.test.ts sends each one to a stand-in that answers as GitHub would.
  */
 const MANY_REQUESTS: [RegExp, string][] = [
   [
     /(^|[\s"'`(|;&$/[])(gh|gh\.sh"?|GH_SH"?) run cancel\b|["'`]run["'`],\s*["'`]cancel["'`]/,
     'gh run cancel costs three requests; cancel in one: gh api -X POST "repos/$REPOSITORY/actions/runs/$ID/cancel" (202, or 409 when the run is over)',
-  ],
-  [
-    /(^|[\s"'`(|;&$/[])(gh|gh\.sh"?|GH_SH"?) workflow run\b|["'`]workflow["'`],\s*["'`]run["'`]/,
-    'gh workflow run costs two requests or more; dispatch in one: gh api -X POST "repos/$REPOSITORY/actions/workflows/FILE/dispatches" -f ref=REF -f "inputs[NAME]=VALUE"',
   ],
 ];
 type Step = { run?: unknown; env?: Record<string, unknown>; name?: unknown };
@@ -770,23 +767,26 @@ ${before.replace("docker run --rm", "docker run --rm --pull=never")}`;
       'gh api -X POST "repos/$REPOSITORY/actions/runs/$id/cancel" --silent',
       'gh release upload "$tag" -R "$GITHUB_REPOSITORY" latest.json --clobber',
       'gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/downloads-sync.yml/dispatches" -f ref=main --silent',
-      // Through gh.sh, so retried, but three requests and two where one would do.
+      // Through gh.sh, so retried, but three requests where one would do.
       'if bash "$GH_SH" run cancel "$id" --repo "$REPOSITORY"; then',
-      'bash scripts/gh.sh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main',
       'if retry gh run cancel "$RUN_ID" --repo "$REPOSITORY"; then',
       'curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 "https://api.github.com/advisories?ecosystem=actions"',
     ];
     for (const line of bad)
       expect(problems("scripts/x.sh", line), line).toHaveLength(1);
-    // A cancel or a dispatch that spends several requests says how to make it one.
+    // A cancel that spends several requests says how to make it one.
     expect(
       problems("scripts/x.sh", 'bash scripts/gh.sh run cancel "$id"'),
     ).toEqual([
       'scripts/x.sh:1: gh run cancel costs three requests; cancel in one: gh api -X POST "repos/$REPOSITORY/actions/runs/$ID/cancel" (202, or 409 when the run is over)',
     ]);
+    // A dispatch through gh.sh stays `gh workflow run` (scripts/github-requests.test.ts sends it).
     expect(
-      problems("scripts/x.ts", '  run([...GH, "workflow", "run", file]);'),
-    ).toHaveLength(1);
+      problems(
+        "scripts/x.sh",
+        'bash scripts/gh.sh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main',
+      ),
+    ).toEqual([]);
     // TypeScript runs gh as an argument list.
     for (const line of [
       '  const result = Bun.spawnSync(["gh", "api", path], {',

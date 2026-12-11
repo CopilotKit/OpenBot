@@ -214,16 +214,15 @@ export function startChecks(
   );
   const problems = [...plan.problems];
   for (const d of plan.dispatches) {
-    // One request ("Create a workflow dispatch event"); `gh workflow run` looks the workflow up first.
     const args = [
-      "api",
-      "-X",
-      "POST",
-      `repos/${repository}/actions/workflows/${d.file}/dispatches`,
-      "-f",
-      `ref=${pull.head.ref}`,
-      ...(d.pullRequestInput ? ["-f", `inputs[pull_request]=${number}`] : []),
-      "--silent",
+      "workflow",
+      "run",
+      d.file,
+      "--repo",
+      repository,
+      "--ref",
+      pull.head.ref,
+      ...(d.pullRequestInput ? ["-f", `pull_request=${number}`] : []),
     ];
     if (opts.dryRun) {
       console.log(`Would run: gh ${args.join(" ")}`);

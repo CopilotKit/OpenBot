@@ -344,8 +344,8 @@ jobs:
           VERSION: v${{ steps.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          bash scripts/gh.sh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/release-signing.yml/dispatches" \
-            -f ref="release/publish/$VERSION" -f "inputs[version]=$VERSION" --silent
+          bash scripts/gh.sh workflow run release-signing.yml -R "$GITHUB_REPOSITORY" \
+            --ref "release/publish/$VERSION" -f version="$VERSION"
           echo "Started Release signing for $VERSION on release/publish/$VERSION."
 
       # Right after signing, the longest wait, has started: the PR's required checks, which its
@@ -370,6 +370,6 @@ jobs:
           VERSION: v${{ steps.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          bash scripts/gh.sh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/release-freeze.yml/dispatches" -f ref=main \
-            -f "inputs[action]=on" -f "inputs[version]=$VERSION" --silent
+          bash scripts/gh.sh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f action=on -f version="$VERSION"
           echo "Started the release freeze for $VERSION: main takes only its own pull requests until it is Latest."

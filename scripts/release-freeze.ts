@@ -402,23 +402,23 @@ function openPulls(): Pull[] {
  * The check's recent runs, enough pages to reach every open pull request's head. A pull request a
  * workflow opened with GITHUB_TOKEN has no pull_request run that ran: its check comes from a
  * dispatch (scripts/bot-pr-checks.ts), and re-running that run keeps its pull request's number.
+ * The check runs on those two events only, so one listing of every event reads both: a page a
+ * request, not one per event (.github/api-budgets.json, "release-freeze sweep, nothing to change").
  */
 function checkRuns(heads: Set<string>): Run[] {
   const runs: Run[] = [];
-  for (const event of ["pull_request", "workflow_dispatch"]) {
-    const found = new Set<string>();
-    for (let page = 1; page <= 10 && found.size < heads.size; page++) {
-      const batch = ((
-        api(
-          `repos/${repository}/actions/workflows/${CHECK_WORKFLOW}/runs?event=${event}&per_page=100&page=${page}`,
-        ) as { workflow_runs?: Run[] } | undefined
-      )?.workflow_runs ?? []) as Run[];
-      for (const run of batch) {
-        runs.push(run);
-        if (heads.has(run.head_sha)) found.add(run.head_sha);
-      }
-      if (batch.length < 100) break;
+  const found = new Set<string>();
+  for (let page = 1; page <= 10 && found.size < heads.size; page++) {
+    const batch = ((
+      api(
+        `repos/${repository}/actions/workflows/${CHECK_WORKFLOW}/runs?per_page=100&page=${page}`,
+      ) as { workflow_runs?: Run[] } | undefined
+    )?.workflow_runs ?? []) as Run[];
+    for (const run of batch) {
+      runs.push(run);
+      if (heads.has(run.head_sha)) found.add(run.head_sha);
     }
+    if (batch.length < 100) break;
   }
   return runs;
 }

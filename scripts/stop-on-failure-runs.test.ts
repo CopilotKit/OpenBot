@@ -307,11 +307,11 @@ describe("a failure anywhere cancels every other run of this pull request's head
           inputs: { run_id: String(OWN), job: "test (3)" },
         },
       ]);
-      // One request, from the default branch.
+      // From the default branch, through `gh workflow run` (scripts/github-requests.test.ts).
       expect(
-        after.calls.filter((call) => call.includes("/dispatches")),
+        after.calls.filter((call) => call.startsWith("workflow run")),
       ).toEqual([
-        `api -X POST repos/${REPOSITORY}/actions/workflows/stop-run.yml/dispatches -f ref=main -f inputs[run_id]=${OWN} -f inputs[job]=test (3) --silent`,
+        `workflow run stop-run.yml --repo ${REPOSITORY} --ref main -f run_id=${OWN} -f job=test (3)`,
       ]);
     },
   );
@@ -544,7 +544,7 @@ describe("what a start and a stop cost of the token's hour", () => {
         ? "list"
         : call.includes("/jobs")
           ? "jobs"
-          : call.includes("/dispatches")
+          : call.startsWith("workflow run")
             ? "dispatch"
             : call.endsWith("/cancel --silent")
               ? "cancel"

@@ -74,9 +74,10 @@ inputs:
 # before it was out (11 Dec 2026). Now a start costs nothing but in CI, which lists the pull
 # request's runs once (cancel-older-heads) and reads the required list only when a run of its head
 # ended failed. The stop lists once and cancels only runs not yet completed, and lists again only
-# when it cancelled a run still waiting to start (a cancel GitHub may not apply). Each cancel and
-# the dispatch of Stop a run is one request: `gh run cancel` reads the run and its workflow first,
-# and `gh workflow run` looks the workflow up first.
+# when it cancelled a run still waiting to start (a cancel GitHub may not apply). Each cancel is one
+# request: `gh run cancel` reads the run and its workflow first. The dispatch of Stop a run stays
+# `gh workflow run`, which checks its inputs against the workflow as GitHub does
+# (scripts/github-requests.test.ts).
 #
 # A run that only starts after the failure (GitHub created it late, or it was queued behind a
 # concurrency group) runs. A run's own conclusion cannot tell a head that failed elsewhere, since
@@ -283,14 +284,13 @@ runs:
         # This run's other jobs. Cancelling a run cancels every job in it, this one too, and GitHub
         # has no call that cancels one job, so cancelling it from here would record this job as
         # cancelled rather than failed. Stop a run (stop-run.yml) cancels it once this job is over,
-        # recorded as failed. A dispatch is the one event this job's token can start a run with, and
-        # one request ("Create a workflow dispatch event").
+        # recorded as failed. A dispatch is the one event this job's token can start a run with.
         # The runner only when one is named: a Stop a run that does not take the input yet refuses
         # a dispatch that passes it.
         runner_input=()
-        [ -n "${STOP_RUNNER:-}" ] && runner_input=(-f "inputs[runner]=$STOP_RUNNER")
-        if bash "$GH_SH" api -X POST "repos/$REPOSITORY/actions/workflows/stop-run.yml/dispatches" -f ref="$DEFAULT_BRANCH" \
-          -f "inputs[run_id]=$RUN_ID" -f "inputs[job]=$JOB" ${runner_input[@]+"${runner_input[@]}"} --silent; then
+        [ -n "${STOP_RUNNER:-}" ] && runner_input=(-f runner="$STOP_RUNNER")
+        if bash "$GH_SH" workflow run stop-run.yml --repo "$REPOSITORY" --ref "$DEFAULT_BRANCH" \
+          -f run_id="$RUN_ID" -f job="$JOB" ${runner_input[@]+"${runner_input[@]}"}; then
           echo "Asked Stop a run to cancel this run ($workflow) once $JOB is over."
         else
           echo "::warning::Could not ask Stop a run to cancel this run, so its other jobs run to the end."
