@@ -489,10 +489,10 @@
  * a section or a transparent one, and a Card inside another, stay unfilled.
  */
 .a2ui-surface
-[data-a2ui-card="top"]:not(
-  [data-a2ui-card-variant="section"],
-  [data-a2ui-card-variant="transparent"]
-) {
+  [data-a2ui-card="top"]:not(
+    [data-a2ui-card-variant="section"],
+    [data-a2ui-card-variant="transparent"]
+  ) {
   background-color: var(--card);
 }
 
