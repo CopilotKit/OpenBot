@@ -83,6 +83,7 @@ import { Route as AdminNewTeamRoute } from "@/routes/_authed/admin/teams_.new";
 import { Route as SettingsTeamsRoute } from "@/routes/_authed/settings/teams";
 import { Route as SettingsTeamRoute } from "@/routes/_authed/settings/teams_.$teamId";
 import { Route as SettingsNewTeamRoute } from "@/routes/_authed/settings/teams_.new";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -492,7 +493,7 @@ afterAll(async () => {
   await settleReactWork();
   globalThis.WebSocket = originalWebSocket;
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function Detail() {
   const { teamId } = useParams({ strict: false }) as { teamId: string };

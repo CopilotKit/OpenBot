@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 
 /**
@@ -123,7 +124,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The primitives' own classes, which a screen draws only once it is used (a menu, a pressed state). */
 const PRIMITIVES = [

@@ -479,7 +479,7 @@ describe("a pull request push", () => {
       "scripts/ci-run-tests.test.ts",
     ];
     for (const source of [false, true]) {
-      const paths = [...scripts, ...(source ? ["server/src/main.ts"] : [])];
+      const paths = [...scripts, ...(source ? ["core/src/main.ts"] : [])];
       const base = deps({
         passed: { c2: ALL_CI },
         changes: { c2: paths },
@@ -794,7 +794,7 @@ describe("a pull request push", () => {
         },
         changes: {
           c2: ["README.md"],
-          c1: ["server/src/main.ts", file, "README.md"],
+          c1: ["core/src/main.ts", file, "README.md"],
         },
         files: {
           [file]:
@@ -875,7 +875,7 @@ describe("a pull request push", () => {
         deps({
           passed: { c2: ALL_CI },
           changes: {
-            c2: [...(source ? ["server/src/main.ts"] : []), app, desktop],
+            c2: [...(source ? ["core/src/main.ts"] : []), app, desktop],
           },
           files: { [app]: "process.env.OPENBOT_APP_BROWSER" },
         }),
@@ -1061,7 +1061,7 @@ describe("a pull request push", () => {
       PR,
       deps({
         passed: { c2: ALL_CI },
-        changes: { c2: ["server/src/routes/bots.ts"] },
+        changes: { c2: ["core/src/routes/bots.ts"] },
       }),
     );
     expect(decision.run.app_browser).toBe(true);
@@ -1076,7 +1076,7 @@ describe("a pull request push", () => {
         passed: { c2: ALL_CI },
         changes: {
           c2: [
-            "server/src/routes/bots.ts",
+            "core/src/routes/bots.ts",
             "app/tests/composer-dictation-language.test.tsx",
           ],
         },
@@ -2112,7 +2112,7 @@ describe("the Desktop workflow", () => {
           changes: {
             c2: [
               "desktop/src/App.test.tsx",
-              ...(source ? ["server/src/main.ts"] : []),
+              ...(source ? ["core/src/main.ts"] : []),
             ],
           },
         }),
@@ -2356,16 +2356,25 @@ describe("the rules name the jobs the workflows run", () => {
     ) as { dependencies?: Record<string, string> };
     const version = root.dependencies?.["playwright-core"];
     expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    const pinned = new RegExp(
+      `^mcr\\.microsoft\\.com/playwright:v${version?.replaceAll(".", "\\.")}-noble@sha256:[0-9a-f]{64}$`,
+    );
     for (const job of [
       "app-browser",
       "app-browser-webkit",
       "app-browser-desktop",
     ]) {
-      expect(parsed.jobs[job]?.env?.PLAYWRIGHT_IMAGE ?? "").toMatch(
-        new RegExp(
-          `^mcr\\.microsoft\\.com/playwright:v${version?.replaceAll(".", "\\.")}-noble@sha256:[0-9a-f]{64}$`,
+      expect(parsed.jobs[job]?.env?.PLAYWRIGHT_IMAGE ?? "").toMatch(pinned);
+    }
+    // And every other place a workflow names the image (the changed tests, the release's tests).
+    for (const file of ["ci.yml", "publish-release.yml"]) {
+      const named = [
+        ...readFileSync(join(ROOT, ".github/workflows", file), "utf8").matchAll(
+          /PLAYWRIGHT_IMAGE: (\S+)/g,
         ),
-      );
+      ].map((match) => match[1]);
+      expect(named.length).toBeGreaterThan(0);
+      for (const image of named) expect(image ?? "").toMatch(pinned);
     }
   });
 

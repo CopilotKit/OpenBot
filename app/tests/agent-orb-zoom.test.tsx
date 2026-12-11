@@ -2,6 +2,7 @@ import { afterAll, describe, expect } from "bun:test";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import AgentOrb from "../src/components/agents/orb/agent-orb";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -61,7 +62,7 @@ if (asked) {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The orb drawn at this device pixel ratio, as a PNG of its own box. */
 async function shot(

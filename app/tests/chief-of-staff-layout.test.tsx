@@ -8,6 +8,7 @@ import {
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
@@ -421,7 +422,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** `view` drawn and styled, in a window `windowWidth` wide; `ready` is text that says it has loaded. */
 async function open(

@@ -100,7 +100,7 @@ function cleanDetails(details: DeclinedDetails): DeclinedDetails {
 }
 
 /**
- * OpenBot's model gateway saying a model declined (openbot-backend `model-gateway`): it ends an
+ * OpenBot's model gateway saying a model declined: it ends an
  * answer whose provider stopped with a classifier refusal in the wire's own error, so a Bot that
  * knows nothing of refusals still fails its run and is told why. Its words carry this marker:
  * "Claude declined to answer this request. [openbot_model_declined category=cyber model=claude-opus-5-5]

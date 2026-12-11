@@ -139,7 +139,7 @@ export function RunRoutineCard({
  * The ask before Run now: the sentence, then what the run does, as the done card draws the routine.
  * A run changes nothing about the routine, so its rows are values, never a before and an after: the
  * shared rows drew "Not set" over each one, as if running the routine made it. The server sends each
- * as a row with nothing before it (`prepareRoutineOperationCall` in openbot-backend).
+ * as a row with nothing before it (`prepareRoutineOperationCall` on the server).
  */
 export const RunRoutineApproval: SettingsApprovalBody = ({ change }) => {
   const rows = (change.changes ?? []).filter(

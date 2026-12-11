@@ -80,6 +80,8 @@ export type BunTest = {
   status: BunStatus;
   /** 1 on the first go; 2 when it took the retry. */
   attempt: number;
+  /** A failure bun tied to no test, which it said was a hook that ran out of time. */
+  hookTimedOut?: boolean;
 };
 export type BunRun = {
   tests: BunTest[];
@@ -92,6 +94,10 @@ const FILE_HEADER = /^([^\s()][^\s]*\.[cm]?[jt]sx?):$/;
 const RESULT =
   /^\((pass|fail|skip|todo)\) (.+?)(?: \(attempt (\d+)\))?(?: \[[\d.]+m?s\])?$/;
 const COUNT = /^(\d+) (pass|fail|skip|todo|errors?)$/;
+/** Bun's name for a failure it ties to no test, such as a file's afterAll. */
+export const UNNAMED = "(unnamed)";
+/** What bun says under such a failure when it was a hook that ran out of time. */
+const HOOK_TIMED_OUT = /^\^ a beforeEach\/afterEach hook timed out/;
 
 /**
  * The tests bun's console reporter names, and its closing counts. Each file's results follow a line
@@ -122,6 +128,15 @@ export function parseBunOutput(text: string, root = ""): BunRun {
         status: result[1] as BunStatus,
         attempt: Number(result[3] ?? 1),
       });
+      continue;
+    }
+    const last = tests.at(-1);
+    if (
+      last?.status === "fail" &&
+      last.name === UNNAMED &&
+      HOOK_TIMED_OUT.test(line)
+    ) {
+      last.hookTimedOut = true;
       continue;
     }
     const count = COUNT.exec(line);
@@ -647,7 +662,11 @@ export async function fetchQuarantine(
 // ---------------------------------------------------------------------------------------------
 // The verdict.
 
-export type Outcome = "flaky" | "quarantined-failed" | "quarantined-passed";
+export type Outcome =
+  | "flaky"
+  | "quarantined-failed"
+  | "quarantined-passed"
+  | "teardown";
 export type Observation = { outcome: Outcome; name: string; file: string };
 export type Verdict = {
   /** Whether the step fails. */
@@ -668,6 +687,14 @@ export type Verdict = {
  * test. Anything bun could not tie to a test (a file that failed to load, an error between tests, a
  * run that never reached its counts) still fails, as Trunk's quarantine does for a failure that is
  * not a test's.
+ *
+ * But for one: a file's teardown that ran out of time after every test in it passed (bun's
+ * "(unnamed)" failure, "a beforeEach/afterEach hook timed out", in a file with passing tests and no
+ * failing one). Nothing it tested failed; closing a browser on a loaded runner took longer than the
+ * hook's time (CI run 48636293759, move-to-cloud-settings.test.tsx in WebKit). It is named as a
+ * flaky teardown, which the watcher tracks as it does a flaky test, and does not fail the step. A
+ * hook that ran out of time before its file's tests ran (a beforeAll) leaves no passing test there,
+ * and still fails.
  */
 export function judge(
   run: BunRun,
@@ -676,7 +703,29 @@ export function judge(
 ): Verdict {
   const observations: Observation[] = [];
   const failed: BunTest[] = [];
+  const named = (file: string, status: BunStatus) =>
+    run.tests.some(
+      (test) =>
+        test.file === file && test.name !== UNNAMED && test.status === status,
+    );
+  let excused = 0;
   for (const test of run.tests) {
+    if (
+      test.status === "fail" &&
+      test.name === UNNAMED &&
+      test.hookTimedOut &&
+      test.file &&
+      named(test.file, "pass") &&
+      !named(test.file, "fail")
+    ) {
+      excused += 1;
+      observations.push({
+        outcome: "teardown",
+        name: identity(`teardown of ${test.file}`),
+        file: test.file,
+      });
+      continue;
+    }
     const id = identity(test.name);
     const setAside = quarantine.has(id);
     if (test.status === "pass" && test.attempt > 1) {
@@ -710,9 +759,9 @@ export function judge(
     reason = "bun did not reach its closing counts";
   } else if ((run.counts.error ?? 0) > 0) {
     reason = `bun counted ${run.counts.error} error(s) outside a test`;
-  } else if (run.counts.fail !== failed.length) {
-    reason = `bun counted ${run.counts.fail} failure(s) and named ${failed.length}`;
-  } else if (failed.length === 0) {
+  } else if (run.counts.fail !== failed.length + excused) {
+    reason = `bun counted ${run.counts.fail} failure(s) and named ${failed.length + excused}`;
+  } else if (failed.length === 0 && excused === 0) {
     reason = `bun exited with ${exitCode} and named no failing test`;
   } else if (counting.length > 0) {
     reason = `${counting.length} failing test(s) are not set aside`;
@@ -727,6 +776,7 @@ const SAID: Record<Outcome, string> = {
   flaky: "Failed, then passed on its retry",
   "quarantined-failed": "Set aside, failed (not counted)",
   "quarantined-passed": "Set aside, passed",
+  teardown: "Its teardown ran out of time after every test passed",
 };
 
 /** One line of the notice: what happened, the test, and its file. */

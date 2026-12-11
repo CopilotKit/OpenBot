@@ -14,6 +14,7 @@ import {
   MessageScrollerViewport,
 } from "../src/components/ui/message-scroller";
 import { deploymentKeys } from "../src/lib/deployment/queries";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * The Bot's orb at the top of a conversation looks the same on the dark page as on the light one.
@@ -144,7 +145,7 @@ if (asked) ({ page, css, browser } = await ready());
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Theme = "light" | "dark";
 

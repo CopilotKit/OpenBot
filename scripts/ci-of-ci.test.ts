@@ -1,7 +1,7 @@
 /**
  * The CI-of-CI set is derived (scripts/ci-of-ci.ts): every test file that reads a workflow, an
  * action or a CI script, itself or through a helper, in any folder. A hand-picked list
- * (`grep -rl '\.github' tests scripts`) missed openbot-backend's e2e/ runner test, and its main went
+ * (`grep -rl '\.github' tests scripts`) missed a test that pins a workflow's runners, and main went
  * red on a CI-only change; here it would miss app/ and desktop/.
  */
 import { afterEach, describe, expect, test } from "bun:test";
@@ -67,7 +67,7 @@ describe("the CI-of-CI set is derived from what each test reads", () => {
 
 /**
  * An admin merge at head skips CI's own format, lint and type jobs, so `run` checks the files the
- * change touched: on openbot-backend, #1577 merged a test file biome then failed on main.
+ * change touched: an admin merge once landed a test file that biome then failed on main.
  */
 describe("`run` checks the format, lint and types of what changed", () => {
   const git = (root: string, ...args: string[]) => {
@@ -144,8 +144,8 @@ describe("`run` checks the format, lint and types of what changed", () => {
     expect(failed(checks(root, "base"))).toEqual([]);
   });
 
-  // openbot-backend #1583: e2e/ imported a package only the root lists. It passed here, where the root's
-  // node_modules answered, and failed CI's `e2e (types and stub)`, where e2e installs alone.
+  // A package that installs alone imported a package only the root lists. It passed locally, where the
+  // root's node_modules answered, and failed in CI, where the package installs alone.
   test("a changed file in a package that installs alone fails when it imports what only the root lists, and runs that package's typecheck", () => {
     const root = change(
       {
@@ -169,7 +169,7 @@ describe("`run` checks the format, lint and types of what changed", () => {
         }),
       },
       {
-        "e2e/harness/runners.test.ts":
+        "e2e/runners.test.ts":
           'import { parse } from "yaml";\n\nexport const runners = parse("a: 1");\n',
         "server/uses-root.ts":
           'import { parse } from "yaml";\n\nexport const ok = parse("a: 1");\n',
@@ -178,7 +178,7 @@ describe("`run` checks the format, lint and types of what changed", () => {
     const results = checks(root, "base");
     expect(failed(results)).toEqual(["dependencies", "typecheck (e2e)"]);
     const dependencies = results.find((c) => c.name === "dependencies");
-    expect(dependencies?.output).toContain("e2e/harness/runners.test.ts");
+    expect(dependencies?.output).toContain("e2e/runners.test.ts");
     expect(dependencies?.output).toContain("yaml");
     // The root's workspaces install with it: the server may use what the root lists.
     expect(dependencies?.output).not.toContain("server/uses-root.ts");
@@ -209,7 +209,7 @@ describe("`run` checks the format, lint and types of what changed", () => {
         }),
       },
       {
-        "e2e/harness/runners.test.ts":
+        "e2e/runners.test.ts":
           'import { parse } from "yaml";\n\nexport const runners = parse("a: 1");\n',
       },
     );
@@ -231,5 +231,36 @@ describe("`run` checks the format, lint and types of what changed", () => {
       },
     );
     expect(failed(checks(root, "base"))).toEqual([]);
+  });
+
+  // app/tests/artifacts-kit.test.ts writes a page's source, imports at the start of its lines, in a
+  // template literal: those imports are the page's, not the test's.
+  test("an import starting a line of a template literal is not the file's own", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        "package.json": JSON.stringify({ name: "repo" }),
+      },
+      {
+        "scripts/page.test.ts":
+          'export const page = `\nimport { Button } from "@openbot/ui";\nexport default Button;\n`;\n',
+      },
+    );
+    expect(failed(checks(root, "base"))).toEqual([]);
+  });
+
+  test("an import of the file's own outside a template literal still fails when nothing lists it", () => {
+    const root = change(
+      {
+        ".gitignore": "node_modules\n",
+        "package.json": JSON.stringify({ name: "repo" }),
+      },
+      {
+        "scripts/page.test.ts":
+          'import { Button } from "@openbot/ui";\nexport const page = [`page`, Button];\n',
+      },
+    );
+    // Types fail too: nothing installs the package. What matters here is that dependencies does.
+    expect(failed(checks(root, "base"))).toContain("dependencies");
   });
 });

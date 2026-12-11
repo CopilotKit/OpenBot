@@ -85,11 +85,11 @@ afterAll(async () => {
 
 // ——— the notes, as the server writes them ———
 
-/** `ALREADY_FETCHED` in the backend's `server/src/plugins/run-calls.ts`, above a read answered again. */
+/** `ALREADY_FETCHED` in the server, above a read answered again. */
 const ALREADY_FETCHED =
   "Already fetched earlier in this run with these same arguments, so this is that result again rather than a new read. Use it; there is no need to ask for it again.";
 
-/** `steerNote("repeating", …)` in the backend's `toolkit/src/run-guard.ts`, after a step's last result. */
+/** `steerNote("repeating", …)` in the server, after a step's last result. */
 const STEER =
   "[OpenBot: you are repeating yourself] You have called mcp__openbot-settings__how_do_i with the same arguments 3 times in this task and got the same answer each time. Calling it again will not change the answer. Use what you already have: if it answers the task, finish now; if something is missing, try a different route, or say what is missing and why. Do not repeat a call whose answer you already have.";
 

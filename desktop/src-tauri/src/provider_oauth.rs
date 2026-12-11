@@ -1485,7 +1485,7 @@ mod tests {
     }
     /// How long a lock owner has to say it holds the lock, or to exit. Every owner answers by
     /// itself: the Bun helper is stopped after 60 seconds (`WINDOWS_LOCK_HELPER_ANSWER_MS` in
-    /// server/src/provider-oauth-lock.ts) and the native lock gives up after 5 seconds of waiting.
+    /// the server) and the native lock gives up after 5 seconds of waiting.
     /// This outlasts both, so a failure is the owner's own answer. A shorter wait gave up first
     /// while Windows PowerShell was still starting on a busy runner.
     const LOCK_OWNER_ANSWER: Duration = Duration::from_secs(90);

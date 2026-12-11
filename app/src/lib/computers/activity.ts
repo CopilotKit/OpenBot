@@ -470,7 +470,7 @@ const KINDS: Record<string, ComputerActivity["kind"]> = {
 /**
  * The browser steps, which the pane lists as well.
  *
- * Every step the computer's browser takes for a Bot (`COMPUTER_TOOLS` in `server/src/computer/schema.ts`),
+ * Every step the computer's browser takes for a Bot (`COMPUTER_TOOLS` in the server),
  * reading a page included: a run that only researches is all reading, and it is still what the Bot did.
  */
 const BROWSER_STEPS = [
@@ -771,7 +771,7 @@ function browserDidOf(
 
 /**
  * The label each snapshot gave each ref, by the snapshot's id: `{ snapshotId, elements: [{ ref,
- * name }] }` is what `computer_snapshot` answers (`SnapshotResult` in `server/src/computer/schema.ts`).
+ * name }] }` is what `computer_snapshot` answers (`SnapshotResult` in the server).
  */
 type SnapshotLabels = Map<number, Map<string, string>>;
 

@@ -225,7 +225,7 @@ function actionOf(event: AuditEvent): string | undefined {
 }
 
 /**
- * A folder action recorded before folder actions were a computer's (`server/src/host-access/tools.ts`):
+ * A folder action recorded before folder actions were a computer's (the server):
  * a `configuration.changed` row naming the operation and how it went. Read in the same words, since
  * the trail cannot be rewritten; it keeps its own event type, so the views by type leave it out.
  */

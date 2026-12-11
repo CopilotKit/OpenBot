@@ -301,7 +301,7 @@ function NewBotFlow({
   const giveable = useQuery(giveableAppsQueryOptions()).data ?? [];
   /*
    * In the personal edition there is nothing to pick: every Bot gets every tool of every app that is
-   * turned on, at its first run (`withPersonalDefaults` in server/src/plugins/personal-defaults.ts),
+   * turned on, at its first run (`withPersonalDefaults` in the server),
    * and one Bot can't be left out of one. So the sheet lists every app that is turned on, the same
    * list Connections shows as on, and not only the ones this person could give.
    */
@@ -1221,7 +1221,7 @@ function TemplateNote({
 /**
  * The personal edition's apps: every app that is turned on, by name, with nothing to tick. A new Bot
  * gets all of them, as every Bot has, and turning one off in Connections takes it from every Bot
- * (`EVERY_BOT_REFUSAL` in server/src/plugins/personal-defaults.ts). A box to untick would promise a
+ * (`EVERY_BOT_REFUSAL` in the server). A box to untick would promise a
  * choice the server doesn't offer.
  */
 function EveryAppList({

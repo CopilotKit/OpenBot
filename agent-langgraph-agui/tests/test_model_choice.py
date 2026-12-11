@@ -403,7 +403,7 @@ async def test_a_refusal_inside_the_streamed_answer_ends_the_run_with_a_terminal
     assert types[-1] == "RUN_ERROR", "every run ends with a terminal event"
     assert "RUN_FINISHED" not in types
     # The provider's words, marked as a refusal, so the server says it in words of its own
-    # (server/src/agents/provider-refusal.ts) and keeps these for its log.
+    # (the server) and keeps these for its log.
     assert events[-1]["code"] == "OPENBOT_MODEL_REFUSED"
     assert SCHEMA_REFUSAL in events[-1]["message"]
     # The tools went to the backend: this is the request the backend refused.

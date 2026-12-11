@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
 import { answerBotsList } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationOf, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -164,7 +165,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** One conversation on the server's side: its one Bot now, and every move it was sent. */
 type Held = {

@@ -122,11 +122,11 @@ test("rejects a Cargo.lock change to another package's version", () => {
 test("rejects source files and the intelligence cli pin", () => {
   const change = { before: "a", after: "b" };
   const files = new Map([
-    ["server/src/index.ts", change],
+    ["core/src/index.ts", change],
     ["desktop/intelligence-cli.json", change],
   ]);
   expect(allowedDiff(files)).toEqual([
-    "server/src/index.ts: may not change between a candidate and its final release",
+    "core/src/index.ts: may not change between a candidate and its final release",
     "desktop/intelligence-cli.json: may not change between a candidate and its final release",
   ]);
 });

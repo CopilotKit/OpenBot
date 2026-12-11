@@ -26,7 +26,7 @@ jobs:
     name: re-run the release note
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.changes.body != null
+      (github.event.changes.body != null || github.event.changes.title != null)
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5 # seconds
     permissions:

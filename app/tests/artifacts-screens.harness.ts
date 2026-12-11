@@ -19,6 +19,7 @@ import {
   THUMBNAIL_LIGHT_SHA,
   ticketMadeAt,
 } from "./artifacts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 
@@ -169,7 +170,7 @@ export function withArtifactsBrowser(asked: boolean) {
   afterAll(async () => {
     await browser?.close();
     files?.stop(true);
-  });
+  }, BROWSER_TEARDOWN_MS);
 }
 
 /** What a sandboxed page artifact's content looks like when the artifacts host serves it. */

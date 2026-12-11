@@ -100,6 +100,7 @@ import {
   turnsLeftRunning,
   turnsNoLongerAway,
 } from "@/lib/channels/turns-finished-away";
+import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
 import { useConversationActivity } from "@/lib/computers/activity";
 import {
@@ -2450,6 +2451,8 @@ export function ChannelChat({
       // After the conversation has joined its thread: a run going then streams in through that join.
       await joinSettled();
       let waitMs = CARRY_ON_FIRST_LOOK_MS;
+      // When the conversation was last read from the server, or a run of it last heard here.
+      let lastSure = Date.now();
       while (current && serverRunsRef.current) {
         const target = agentRef.current;
         // This tab's own turn follows the server's runs itself (`deliver`), and a join is a run.
@@ -2470,7 +2473,24 @@ export function ChannelChat({
         if (followed !== null) {
           if (carriedByServerRef.current) lastCarriedRun.current = followed;
           waitMs = CARRY_ON_FIRST_LOOK_MS;
+          lastSure = Date.now();
           continue;
+        }
+        /*
+         * THE SERVER SAYS NO RUN IS GOING: ITS WORK IS READ AGAIN, NOT TAKEN ON TRUST. The work said
+         * the server was carrying the turn, and only the socket's word that it was over ended it
+         * here. Found on OpenBot Cloud (Sofía, 2026-12-11): the server carried a turn on once Notion
+         * was ready, answered in 22 seconds and let go of it, and the conversation went on saying the
+         * Bot was working for as long as anybody looked, the answer folded into its steps and "try
+         * now", typed meanwhile, never sent. This loop asked the server every five seconds whether a
+         * run was going, heard no each time, and still waited on a word that never came. So once the
+         * server says no run is going, the work is read again, no oftener than
+         * `CARRY_ON_LOOK_CAP_MS` (`readWorkAgain`): between two runs of a turn it still lists the
+         * turn and the conversation goes on working; a turn that is over is over here too.
+         */
+        if (!busyHere && Date.now() - lastSure >= CARRY_ON_LOOK_CAP_MS) {
+          lastSure = Date.now();
+          void readWorkAgain(queryClient, channel.id);
         }
         /*
          * NOTHING TO JOIN YET: ASKED AGAIN SOON. The server says it is running the turn as the turn
@@ -2803,7 +2823,7 @@ export function ChannelChat({
     /*
      * NO SKILL ROW. A `/` skill stays at the start of the person's words as `/<command>`, and the
      * server gives the Bot that skill's stored instructions in the instructions it writes for the run
-     * (server/src/plugins/picked-skill.ts). A system row added here never reached a Bot as an
+     * (the server). A system row added here never reached a Bot as an
      * instruction: a built-in Bot's runtime drops it, and every harness reads one the browser wrote
      * as conversation data.
      */
@@ -4258,7 +4278,7 @@ export function ChannelChat({
               //
               // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
               // skill stays at the start of the words as `/<command>`, where the server finds it and
-              // gives the Bot its instructions (server/src/plugins/picked-skill.ts).
+              // gives the Bot its instructions (the server).
               const asked =
                 draft.attachments.length === 0 && draft.commandIds.length === 0
                   ? await waitingQuestion()
@@ -4350,7 +4370,7 @@ export function ChannelChat({
              *
              * `runError` carries whatever ended the turn, in that thing's own words. A Bot that stopped
              * streaming says so, because the deployment's stall watchdog writes that sentence into the
-             * run before closing it; see server/src/channels/stall-guard.ts.
+             * run before closing it; see the server.
              */
             stopped={stoppedTurn ?? undefined}
             // Each turn the server refused, under its own message, kept as later turns are sent.

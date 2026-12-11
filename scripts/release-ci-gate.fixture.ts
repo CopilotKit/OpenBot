@@ -127,7 +127,7 @@ export function mainAt(): { repo: string; parent: string } {
     "backend-images.env": images("main"),
     "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n- A fix.\n\n## 0.3.1\n",
     "release-policy.json": policy("v0.3.1", ["v0.3.0"]),
-    "server/src/index.ts": "export const answer = 42;\n",
+    "core/src/index.ts": "export const answer = 42;\n",
     "app/src/home.tsx": "export const Home = () => null;\n",
     [CI_PATH]: CI_YML,
     ...TESTS,

@@ -14,6 +14,7 @@ import { setupServer } from "msw/node";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { getGetWindowsComputerResponseMock } from "@/lib/api/generated/windows-computer/windows-computer.msw";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * A conversation's computer panel for a Bot set to work on a Windows computer (Bot.computer): the person's own, for
@@ -69,7 +70,7 @@ afterAll(() => {
   globalThis.WebSocket = realWebSocket;
   server.close();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function drawPanel(agentId: string) {
   const client = new QueryClient({

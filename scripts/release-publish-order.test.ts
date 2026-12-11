@@ -127,7 +127,13 @@ test("the changed tests run on their own, in each engine, only when the gate say
     (step) => step.run === "bun scripts/ci-run-tests.ts",
   );
   expect(runner).toBeDefined();
-  expect((runner as Step & { env?: Record<string, string> }).env).toEqual({
+  const env = (runner as Step & { env?: Record<string, string> }).env ?? {};
+  // Browser tests in Playwright's image, as CI's real-browser jobs run them, never apt's packages.
+  expect(env.PLAYWRIGHT_IMAGE).toMatch(
+    /^mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[0-9a-f]{64}$/,
+  );
+  expect(env).toEqual({
+    PLAYWRIGHT_IMAGE: env.PLAYWRIGHT_IMAGE,
     TESTS: expression("needs.gate.outputs.tests"),
     BROWSER_TESTS: expression("needs.gate.outputs.browser_tests"),
     WEBKIT_TESTS: expression("needs.gate.outputs.webkit_tests"),
@@ -136,10 +142,7 @@ test("the changed tests run on their own, in each engine, only when the gate say
     ),
   });
   const runs = steps.map((step) => step.run ?? "").join("\n");
-  expect(runs).toContain(
-    "playwright-core install --with-deps --no-shell chromium",
-  );
-  expect(runs).toContain("playwright-core install --with-deps webkit");
+  expect(runs).not.toContain("--with-deps");
 });
 
 test("the full checks run only when the gate says so", () => {

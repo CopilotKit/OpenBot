@@ -13,7 +13,7 @@ import { settleReactWork } from "./settle-react-work";
  * An app's tool that OpenBot asks about is decided in the conversation, where the person is.
  *
  * An app's tool runs on the server, and the server stops the turn and opens a request for the
- * person (`HeadlessToolSuspension`, server/src/approvals/service.ts). The conversation drew that
+ * person (`HeadlessToolSuspension`, the server). The conversation drew that
  * call as a line still running, with no card, so the only place to answer was the Bots page. A
  * browser step's card was drawn in the conversation all along.
  */

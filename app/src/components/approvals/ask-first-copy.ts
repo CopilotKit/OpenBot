@@ -2,7 +2,7 @@
  * The words for what always asks and for the "Extra vigilant" switch, shared by
  * onboarding's Welcome and Settings → Approvals so the two never say different things.
  *
- * Each sentence is what server/src/approvals/policy.ts does:
+ * Each sentence is what the server does:
  * - Deleting, sending, sharing, posting and paying in an app or on a website ask with the switch
  *   off. Open by default: the person can allow each once, for a conversation, or always, unless the
  *   admin set that kind to ask every time.

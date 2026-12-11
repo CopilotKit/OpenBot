@@ -16,7 +16,7 @@ const {
 /*
  * A step that was not carried out comes back with a sentence written to the Bot, and the app drew it
  * as it stood: a person read "Do not try this action ... again" about their own decision. These are
- * the sentences the server sends (server/src/approvals/service.ts re-exports these constants), each
+ * the sentences the server sends (the server re-exports these constants), each
  * with what the person reads instead.
  */
 

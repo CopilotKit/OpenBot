@@ -332,7 +332,7 @@ test("a pull request's run reads its own jobs, and adds its whole-run times to t
 });
 
 test("a pull request from a branch older than the budget's limits is not counted, and does not crash", () => {
-  // In openbot-backend, run 47517953953 crashed CI watch: the pull request's own
+  // In another repository running this CI process, a run crashed CI watch: the pull request's own
   // .github/ci-budgets.json, from a branch cut before the limits (#2988 here), had none ("undefined
   // is not an object (evaluating 'file.limits[key]')"). This is this repository's file as it was
   // then, with this repository's workflows beside it.

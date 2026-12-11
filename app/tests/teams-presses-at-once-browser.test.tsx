@@ -4,6 +4,7 @@ import type { Team, TeamMember } from "@/lib/api/generated/model";
 import { personBody } from "./accounts-api";
 import { bundle } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   AT_ONCE_MS,
   alerts,
@@ -186,7 +187,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The Sales team's page, answered by `server`. */
 async function salesPage(

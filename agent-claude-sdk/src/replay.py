@@ -50,17 +50,17 @@ logger = logging.getLogger(__name__)
 MODEL_QUERY_TIMEOUT_SECONDS = 300
 
 # The ids the server gives the system messages it writes for a remote Bot: `standingRoleMessage`
-# and `holdingsMessageFor` in server/src/copilot.ts. The server drops every incoming message whose
+# and `holdingsMessageFor` in the server. The server drops every incoming message whose
 # id starts with one of these before it adds its own, so in a run it sends only its own carry one.
 # The browser inserts system rows too (a skill's instructions arrive that way), and those are part
 # of the conversation, not the Bot's instructions.
 SERVER_INSTRUCTION_ID_PREFIXES = ("standing-role:", "granted-tools:")
 # And the Bot's learned Skills catalog (`RemoteLearnedSkillsMiddleware` in
-# server/src/learning/remote.ts), which the server also drops from a request and writes itself.
+# the server), which the server also drops from a request and writes itself.
 SERVER_INSTRUCTION_IDS = frozenset({"openbot:learned-skills"})
 
 # Context entries that carry data and never instructions: the person's memory, its records quoted
-# as untrusted data by the server (`PersonalMemoryMiddleware` in server/src/memory/tools.ts).
+# as untrusted data by the server (`PersonalMemoryMiddleware` in the server).
 DATA_CONTEXT = frozenset({"OpenBot personal memory"})
 # The row a data entry is replayed as, among the conversation, never in the system prompt.
 DATA_ROW_ID = "openbot:personal-memory"

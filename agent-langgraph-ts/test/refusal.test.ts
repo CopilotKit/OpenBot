@@ -9,8 +9,8 @@
  * https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/handle-streaming-refusals
  * and https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback, and OpenAI's
  * `finish_reason: "content_filter"`), read by the real vendor SDK under LangChain, through the real
- * AG-UI endpoint. And OpenBot's model gateway's own error for a refusal it saw (openbot-backend
- * `model-gateway`), which a Bot that knows nothing of refusals fails on.
+ * AG-UI endpoint. And OpenBot's model gateway's own error for a refusal it saw,
+ * which a Bot that knows nothing of refusals fails on.
  *
  * Every one ends in one RUN_ERROR with category "refusal" and the provider's category, explanation
  * and model in its metadata, after ONE model request: the same request is refused again, so this

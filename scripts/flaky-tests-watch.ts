@@ -278,7 +278,9 @@ export function plan(
       const said =
         observation.outcome === "flaky"
           ? "failed, then passed on its retry"
-          : "failed while set aside";
+          : observation.outcome === "teardown"
+            ? "ran out of time closing down after every test in it passed"
+            : "failed while set aside";
       if (!open) {
         const wasClosed = w.issue !== undefined;
         w.state = {
@@ -300,7 +302,12 @@ export function plan(
         );
       } else {
         // Only a fail-then-pass takes an issue on: a test it never set aside cannot fail set aside.
-        if (!w.state && observation.outcome !== "flaky") continue;
+        if (
+          !w.state &&
+          observation.outcome !== "flaky" &&
+          observation.outcome !== "teardown"
+        )
+          continue;
         adopt(w, observation, run);
       }
       if (!w.state) continue;

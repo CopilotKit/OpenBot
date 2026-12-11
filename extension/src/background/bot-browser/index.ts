@@ -71,7 +71,7 @@ import {
 } from "./tabs";
 
 export const BOT_BROWSER_ALARM = "recorder-bot-browser";
-/** The longest OpenBot holds a poll (server/src/long-poll.ts LONG_POLL_MAX_SECONDS). */
+/** The longest OpenBot holds a poll (the server LONG_POLL_MAX_SECONDS). */
 const WAIT_SECONDS = 25;
 /** A poll is cut here: under the 30 s Chrome gives a fetch before it stops the worker. */
 const POLL_CUT_MS = 29_000;

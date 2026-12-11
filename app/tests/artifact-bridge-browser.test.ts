@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Frame, Page } from "playwright-core";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -195,7 +196,7 @@ if (asked) await ready();
 afterAll(async () => {
   await browser?.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Event = {
   frame: string;

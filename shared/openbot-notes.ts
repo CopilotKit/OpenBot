@@ -5,10 +5,10 @@
  * Two notes reach a result today:
  * - above a read the server answered again from earlier in the same run: "Already fetched earlier
  *   in this run with these same arguments, …" (`ALREADY_FETCHED`, the backend's
- *   `server/src/plugins/run-calls.ts`);
+ *   the server);
  * - after a step's last result, when the run guard tells a Bot it is repeating itself:
  *   "[OpenBot: you are repeating yourself] …" (`STEER_MARK` and `steerNote`, the backend's
- *   `toolkit/src/run-guard.ts`).
+ *   the server).
  *
  * They are the harness talking to the model, as a system reminder is in Claude Code; they are not the
  * tool's answer. FOUND IN THE PRODUCT (2026-12-09): a Bot asked `how_do_i` the same question again,

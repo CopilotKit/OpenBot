@@ -74,7 +74,7 @@ const TRANSLATION: NetworkAllowlistTranslation = {
   warning: null,
 };
 
-/** What the replay answered for the visits in server/tests/network-allowlist-replay.integration.test.ts. */
+/** What the replay answered for the visits the server's own test recorded. */
 const REPORT: NetworkReplayReport = {
   scanned: 6,
   covered: 5,

@@ -27,6 +27,7 @@ import { ME_PATH, meResponse } from "./accounts-api";
 import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
 import { bundle } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import {
   alerts,
@@ -342,7 +343,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function browserFor(engine: string): Browser {
   const browser = browsers.find(([name]) => name === engine)?.[1];
