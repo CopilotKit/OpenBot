@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import { SignInTool } from "@/lib/copilot/sign-in-tool";
@@ -71,12 +72,100 @@ const request = {
 };
 const LIST = "/api/v2/organizations/default/people/me/sign-in-requests";
 
+/*
+ * `?state=login` is Sam's (10 December, OpenBot Desktop): the login step, where "Take over to sign in" is pressed.
+ * The Computer beside the conversation is the real one, and the Bot's computer answers as the server does: the
+ * take-over asks for a person (`handBrowser`), a take of that request hands them the wheel, and handing it back
+ * finishes the sign-in (`handedBack`).
+ */
+if (state === "login") request.status = "pending";
+const COMPUTER = `/api/v2/organizations/default/computers/${BOT}`;
+/** A 1x1 PNG: the picture the Computer draws until the live screen connects. */
+const PIXEL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const since = new Date(0).toISOString();
+let control: Record<string, unknown> = {
+  holder: "bot",
+  since,
+  requested: false,
+  transitioning: false,
+  resumeSnapshotRequired: false,
+  recoveryRequired: false,
+};
+const signInControl = {
+  id: "control-1",
+  status: "waiting",
+  reason: `Sign in to ${SITE}: To read your deals.`,
+  source: "bot",
+  createdAt: since,
+  updatedAt: since,
+};
+if (state === "taken")
+  control = { ...control, requested: true, request: signInControl };
+
 const original = window.fetch.bind(window);
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input), location.origin);
   const path = url.pathname;
   const method = (init?.method ?? "GET").toUpperCase();
   if (!path.startsWith("/api/")) return original(input, init);
+  if (path === `${LIST}/${request.id}/take-over` && method === "POST") {
+    request.status = "taken_over";
+    request.controlRequestId = "control-1";
+    control = { ...control, requested: true, request: signInControl };
+    return Response.json({ signInRequest: request });
+  }
+  if (path === COMPUTER) return Response.json({ botId: BOT, state: "ready" });
+  if (path === `${COMPUTER}/screenshot`)
+    return Response.json({
+      base64: PIXEL,
+      width: 1280,
+      height: 800,
+      capturedAt: since,
+      url: `${SITE}/login`,
+      title: "Log in | HubSpot",
+    });
+  if (path === `${COMPUTER}/control/take` && method === "POST") {
+    control = {
+      ...control,
+      holder: "human",
+      heldBy: "usr_me",
+      requested: false,
+      request: { ...signInControl, status: "taken" },
+    };
+    return Response.json(control);
+  }
+  if (path === `${COMPUTER}/control/release` && method === "POST") {
+    control = {
+      ...control,
+      holder: "bot",
+      heldBy: undefined,
+      request: { ...signInControl, status: "completed" },
+    };
+    request.status = "signed_in";
+    return Response.json(control);
+  }
+  if (path === `${COMPUTER}/control`) return Response.json(control);
+  if (path === `${COMPUTER}/browser`)
+    return Response.json({
+      open: true,
+      tabs: [
+        {
+          id: "tab-1",
+          url: `${SITE}/login`,
+          title: "Log in | HubSpot",
+          active: true,
+        },
+      ],
+      recorder: {
+        connected: false,
+        phase: "idle",
+        actions: 0,
+        narration: "external",
+      },
+      mine: true,
+      recordingIsMine: false,
+    });
   if (path === DEPLOYMENT_PATH)
     return Response.json({
       generativeUi: true,
@@ -170,9 +259,9 @@ function Conversation() {
       {screen ? (
         <aside
           aria-label="Computer"
-          className="flex w-96 shrink-0 items-center justify-center border-border border-l bg-muted text-muted-foreground text-sm"
+          className="w-96 shrink-0 overflow-y-auto border-border border-l"
         >
-          The Bot's screen
+          <ComputerViewPanel agentId={BOT} name="HubSpot Bot" />
         </aside>
       ) : null}
     </div>

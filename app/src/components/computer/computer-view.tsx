@@ -40,6 +40,7 @@ import {
   supplySecret,
   waitingReason,
 } from "@/lib/computers/control";
+import { onDriveRequest, takeDriveRequest } from "@/lib/computers/panel-view";
 import {
   type ComputerFailure,
   type ComputerState,
@@ -53,6 +54,8 @@ import {
 } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
+import { passwordKeys } from "@/lib/passwords/queries";
 import { queryClient } from "@/query-client";
 import { ChannelAvatar } from "../channels/avatar";
 import { BotBrowserBar } from "./bot-browser";
@@ -480,6 +483,11 @@ type Props = {
   toolCallId?: string;
   /** How long to wait for a first frame before calling it a problem. Shortened by tests. */
   startupGraceMs?: number;
+  /**
+   * This is the Computer panel's live screen, which opens full size when the person asks to drive this computer
+   * (`driveComputer`: a sign-in they took over). Only one view of a computer answers that, so only the panel's.
+   */
+  opensToDrive?: boolean;
 };
 
 export function ComputerView({
@@ -494,6 +502,7 @@ export function ComputerView({
   finished,
   toolCallId,
   startupGraceMs = STARTUP_GRACE_MS,
+  opensToDrive = false,
 }: Props) {
   const [shot, setShot] = useState<Screenshot | null>(null);
   /**
@@ -914,6 +923,21 @@ export function ComputerView({
         : null;
     setExpanded(true);
   };
+  /*
+   * ASKED TO DRIVE, IT OPENS FULL SIZE. A sign-in the person took over puts them at the wheel and sends them here: the
+   * live browser, large, with the keyboard on it, as ChatGPT, Gemini and Chrome open their agent's browser on "Take
+   * over". Asked before this panel mounted (it opens for the ask), the ask waits for it.
+   */
+  const openToDrive = useRef(openExpanded);
+  openToDrive.current = openExpanded;
+  useEffect(() => {
+    if (!opensToDrive) return;
+    if (takeDriveRequest(computerId)) openToDrive.current();
+    return onDriveRequest((asked) => {
+      if (asked === computerId && takeDriveRequest(computerId))
+        openToDrive.current();
+    });
+  }, [opensToDrive, computerId]);
   /** Back to what opened it, or to the picture that opens it when that has gone. */
   const focusAfterClose = () =>
     opener.current?.isConnected
@@ -1049,6 +1073,8 @@ export function ComputerView({
    * believed somebody was driving it.
    */
   const wheelHere = driving && !settled;
+  /** The sign-in the person holds the wheel for, whose hand-back is "I've signed in" (`useSignInAtWheel`). */
+  const signInAtWheel = useSignInAtWheel(control, wheelHere);
   /** What the Bot asked for the wheel for, when it asked, and that the page wants a passkey once it does. */
   const reason = waitingReason(control);
   /** The page in front of the person holding the wheel asked for a passkey: the way through, said where they are. */
@@ -1106,11 +1132,15 @@ export function ComputerView({
               if (await changeControl?.("release")) {
                 setLeaving(false);
                 setExpanded(false);
+                if (signInAtWheel)
+                  void queryClient.invalidateQueries({
+                    queryKey: passwordKeys.all,
+                  });
               }
             }}
             size="sm"
           >
-            Hand back
+            {signInAtWheel ? "I've signed in" : "Hand back"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1660,7 +1690,11 @@ export function ComputerView({
                 // A computer refused a start has no screen to take, and so nothing to record either.
                 actions={
                   startBlocked ? null : (
-                    <ComputerControlButton computerId={computerId} />
+                    <ComputerControlButton
+                      computerId={computerId}
+                      // Signed in: back to the conversation, where the Bot carries on (ChatGPT, Gemini, Chrome).
+                      onSignedIn={() => setExpanded(false)}
+                    />
                   )
                 }
                 notice={wheelNotice}

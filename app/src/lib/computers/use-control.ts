@@ -41,7 +41,8 @@ const EMPTY: Snapshot = {
 type ControlStore = {
   getSnapshot: () => Snapshot;
   refresh: () => Promise<void>;
-  change: (action: Action) => Promise<boolean>;
+  /** `requestId` names the request a take answers, when the caller knows it better than the last read does. */
+  change: (action: Action, requestId?: string) => Promise<boolean>;
   subscribe: (listener: () => void) => () => void;
 };
 const stores = new Map<string, ControlStore>();
@@ -179,10 +180,13 @@ function createControlStore(computerId: string): ControlStore {
       if (!listeners.size && !snapshot.busy && stores.get(computerId) === store)
         stores.delete(computerId);
     });
-  const change = async (action: Action): Promise<boolean> => {
+  const change = async (
+    action: Action,
+    answering?: string,
+  ): Promise<boolean> => {
     if (snapshot.busy || snapshot.control?.transitioning) return false;
     const control = snapshot.control;
-    const requestId = control?.request?.id;
+    const requestId = answering ?? control?.request?.id;
     if (action !== "take" && !requestId) {
       publish({
         ...snapshot,
@@ -199,7 +203,7 @@ function createControlStore(computerId: string): ControlStore {
         action === "take"
           ? await takeControl(
               computerId,
-              control?.requested ? requestId : undefined,
+              answering ?? (control?.requested ? requestId : undefined),
             )
           : requestId
             ? action === "release"
@@ -294,6 +298,24 @@ function createControlStore(computerId: string): ControlStore {
   };
   return store;
 }
+/**
+ * Take the wheel for the person, answering the request that asked for them (a sign-in they chose to finish by hand),
+ * through the same store every view of this computer reads, so each of them shows the person holding it at once.
+ * Pressing "Take over to sign in" is the person taking over: ChatGPT's "Take over browser", Gemini's "Take control"
+ * and Chrome's "Take over task" all put them at the wheel with that one press, never a second "Take control".
+ */
+export function takeComputerFor(
+  computerId: string,
+  requestId: string | null | undefined,
+): Promise<boolean> {
+  let store = stores.get(computerId);
+  if (!store) {
+    store = createControlStore(computerId);
+    stores.set(computerId, store);
+  }
+  return store.change("take", requestId ?? undefined);
+}
+
 const noSubscription = () => () => undefined;
 const emptySnapshot = () => EMPTY;
 /**
