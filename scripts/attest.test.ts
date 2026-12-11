@@ -452,6 +452,52 @@ describe(".github/actions/attest, run the way GitHub runs it", () => {
     expect(run.sleeps).toEqual([15]);
   });
 
+  test("a statement of our own (images.yml's promotion): a checksums file and a predicate, tried again like provenance", async () => {
+    const dir = mkdtempSync(join(work, "promotion-"));
+    writeFileSync(
+      join(dir, "subjects.txt"),
+      `${"a".repeat(64)}  ghcr.io/copilotkit/openbot-x\n${"b".repeat(64)}  ghcr.io/copilotkit/openbot-y\n`,
+    );
+    writeFileSync(join(dir, "promotion.json"), "{}");
+    const promotion = {
+      "subject-checksums": "subjects.txt",
+      "predicate-type": "https://open.bot/attestations/promotion/v1",
+      "predicate-path": "promotion.json",
+    };
+    const run = await runAction({ inputs: promotion, failures: 1, cwd: dir });
+    expect(run.failed).toBe(false);
+    expect(run.rekorCalls).toBe(2);
+    expect(run.sleeps).toEqual([15]);
+    // Every try hands the three to actions/attest-build-provenance, which passes them to actions/attest.
+    for (const step of action.runs.steps.filter((each) => each.uses))
+      for (const name of Object.keys(promotion))
+        expect(step.with?.[name]).toBe(`\${{ inputs.${name} }}`);
+
+    // What trying again cannot fix fails at once: a predicate with no file, a type with no predicate,
+    // a checksums file that is missing or malformed, a checksums file beside a digest.
+    writeFileSync(join(dir, "bad.txt"), "sha256:abc ghcr.io/x\n");
+    const broken: Record<string, string>[] = [
+      { ...promotion, "predicate-path": "missing.json" },
+      {
+        "subject-checksums": "subjects.txt",
+        "predicate-type": promotion["predicate-type"],
+      },
+      { ...promotion, "subject-checksums": "missing.txt" },
+      { ...promotion, "subject-checksums": "bad.txt" },
+      {
+        ...promotion,
+        "subject-name": "ghcr.io/copilotkit/openbot-x",
+        "subject-digest": DIGEST,
+      },
+    ];
+    for (const inputs of broken) {
+      const failed = await runAction({ inputs, failures: 0, cwd: dir });
+      expect(failed.failed).toBe(true);
+      expect(failed.rekorCalls).toBe(0);
+      expect(failed.sleeps).toEqual([]);
+    }
+  });
+
   test("every try is the same pinned action with the same inputs, and only the last can fail the job", () => {
     const tries = action.runs.steps.filter((step) => step.uses !== undefined);
     expect(tries.length).toBe(5);
