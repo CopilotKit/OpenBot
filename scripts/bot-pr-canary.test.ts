@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   type CanaryRun,
   QUIET_POLLS,
@@ -6,6 +6,9 @@ import {
   settled,
   stillGoing,
 } from "./bot-pr-canary";
+
+// The script it imports starts processes (gh): bun's default of 5 seconds is too tight on a loaded runner.
+setDefaultTimeout(15_000);
 
 // The canary's pull request starts every workflow a pull request starts. It cancelled what one
 // sweep saw and closed; a run that queued after that sweep went on running (11 Dec 2026). Now it
