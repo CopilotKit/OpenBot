@@ -133,18 +133,27 @@ export function sortKey(
     return Number.isNaN(time) ? value.toLowerCase() : time;
   }
   if (type === "number" || type === "currency" || type === "percent") {
-    const number = Number(value.replace(/[^0-9.-]/g, ""));
-    return Number.isNaN(number) ? value.toLowerCase() : number;
+    if (!value.trim()) return "";
+    const plain = Number(value);
+    if (Number.isFinite(plain)) return plain;
+    const digits = value.replace(/[^0-9.-]/g, "");
+    const number = digits ? Number(digits) : NaN;
+    return Number.isFinite(number) ? number : value.toLowerCase();
   }
   return value.toLowerCase();
 }
 
 /** Compare two sort keys: numbers before text, empties last. */
-export function compareKeys(a: number | string, b: number | string): number {
+export function compareKeys(
+  a: number | string,
+  b: number | string,
+  direction = 1,
+): number {
   if (a === "" && b !== "") return 1;
   if (b === "" && a !== "") return -1;
-  if (typeof a === "number" && typeof b === "number") return a - b;
+  if (typeof a === "number" && typeof b === "number")
+    return direction * (a - b);
   if (typeof a === "number") return -1;
   if (typeof b === "number") return 1;
-  return a.localeCompare(b);
+  return direction * a.localeCompare(b);
 }
