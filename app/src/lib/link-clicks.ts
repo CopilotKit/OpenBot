@@ -40,8 +40,16 @@ export function isSecondaryClick(event: Clicked): boolean {
  * or on a Mac the shortcut menu), which the browser, not the app, decides.
  */
 export function isPlainClick(event: Clicked): boolean {
+  return !event.defaultPrevented && isUnmodifiedClick(event);
+}
+
+/**
+ * The primary button with no modifier, whoever took the click: for something that follows a press
+ * the router has already handled (the router cancels the click it follows in place), such as the
+ * phone's sidebar closing once a link in it was followed.
+ */
+export function isUnmodifiedClick(event: Clicked): boolean {
   return (
-    !event.defaultPrevented &&
     event.button === 0 &&
     !event.metaKey &&
     !event.ctrlKey &&
