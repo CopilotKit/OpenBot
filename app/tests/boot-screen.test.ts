@@ -236,10 +236,10 @@ async function open(
     await tab.clock.install({ time: start });
     await tab.clock.pauseAt(start);
   }
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await tab.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (/\.woff2?$/.test(where) && existsSync(font))
       return route.fulfill({ path: font });
     if (where === "/assets/main.js") {

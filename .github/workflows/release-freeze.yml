@@ -18,7 +18,9 @@ on:
         description: on (with version), off, sync, sweep or status
         required: true
         type: choice
-        options: [on, off, sync, sweep, status]
+        # Quoted: GitHub checks a dispatch against these read as YAML 1.1, where a bare on and off
+        # are true and false, and it refused `action=on` (scripts/github-yaml.ts).
+        options: ["on", "off", sync, sweep, status]
       version:
         description: For `on`, the stable release being cut, such as v1.2.17
         required: false
