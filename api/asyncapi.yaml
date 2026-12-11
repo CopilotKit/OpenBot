@@ -1523,10 +1523,12 @@ components:
             person hid it, pinned it or changed how it may reach them
             (listBots, getBot, getBotLifecycle). `activity`: what a Bot is
             doing for the person changed, when a piece of its work (a
-            follow-up, a routine or a goal and their runs, a hop to another
-            Bot, a wait on the person) is scheduled, changed, handed over,
-            stopped or finished (getBotActivity); never for each message or
-            step of a turn. `routines`: a routine was made, changed or
+            follow-up, a routine or a goal and their runs, a check-in and its
+            looks, the Chief of Staff's included, a hop to another Bot, a wait
+            on the person) is scheduled, changed, handed over, started,
+            stopped or finished (getBotActivity, listCheckIns,
+            getChiefOfStaff, listProactivityActivity); never for each message
+            or step of a turn. `routines`: a routine was made, changed or
             removed, or one of its runs started or ended (listRoutines,
             listRoutineRuns). `computers`: a Bot's computer changed hands
             or is changing them (the Bot, or a person, has control; a
