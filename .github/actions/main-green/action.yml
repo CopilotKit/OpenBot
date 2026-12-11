@@ -19,6 +19,13 @@ inputs:
     description: The token that reads the runs.
     required: false
     default: ${{ github.token }}
+  mode:
+    description: >-
+      `wait` (the default) waits for CI at the commit to pass. `cut` is for a release cut, where
+      nothing ships yet: it reads once and stops only on CI already red at the commit
+      (scripts/main-green.ts, cutVerdict).
+    required: false
+    default: wait
 
 runs:
   using: composite
@@ -33,6 +40,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         SHA: ${{ inputs.sha || github.sha }}
         MAIN_GREEN_WAIT_MINUTES: ${{ inputs.wait-minutes }}
+        MAIN_GREEN_MODE: ${{ inputs.mode }}
         # This action's own copy of the repository, whose root is three folders above it.
         SCRIPT: ${{ github.action_path }}/../../../scripts/main-green.ts
       run: bun "$SCRIPT" "$SHA"

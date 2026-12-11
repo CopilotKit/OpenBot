@@ -22,10 +22,8 @@ import {
 import { markdownComponents } from "@/lib/markdown";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
-import {
-  TAURI_OPENER_INIT_SCRIPT,
-  TAURI_OPENER_VERSION,
-} from "./tauri-opener-script";
+import { desktopPageScripts } from "../../desktop/src/windowPageScripts";
+import { TAURI_OPENER_VERSION } from "../../desktop/src/tauriOpenerScript";
 
 /**
  * A Bot's link to the person's own artifact opens the artifact in the app, where they are signed
@@ -41,20 +39,28 @@ const ARTIFACTS = "http://127.0.0.1:3011";
 /** The artifact in Heidi's report, by the id its link named. */
 const HEIDIS_ARTIFACT = "9ZcusAQXh1O5TAE11sM24w";
 
-/** What the window's opener was asked to open in the system browser. */
+/**
+ * What left the window for the system browser: asked of the opener (`plugin:opener|open_url`), or
+ * handed to the window's guard as a navigation, which opens a site outside OpenBot there.
+ */
 const opened: string[] = [];
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: `${APP}/` });
-  (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ =
-    {
-      invoke: (command: string, args: { url?: URL }) => {
-        if (command === "plugin:opener|open_url") opened.push(String(args.url));
-        return Promise.resolve();
-      },
-    };
-  // The window's own script, as Tauri runs it on the page (tests/tauri-opener-script.ts).
-  new Function(TAURI_OPENER_INIT_SCRIPT)();
+  const page = window as unknown as {
+    __TAURI_INTERNALS__: unknown;
+    __openbotNavigate: (to: string) => void;
+  };
+  page.__TAURI_INTERNALS__ = {
+    invoke: (command: string, args: { url?: URL }) => {
+      if (command === "plugin:opener|open_url") opened.push(String(args.url));
+      return Promise.resolve();
+    },
+  };
+  page.__openbotNavigate = (to) => opened.push(to);
+  // The window's own scripts, as it runs them on the page (desktop/src/windowPageScripts.ts).
+  for (const script of desktopPageScripts({ connected: false }))
+    new Function(script)();
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     artifactsOrigin: ARTIFACTS,
   } as DeploymentCapabilities);
@@ -140,7 +146,7 @@ test("the vendored opener script is the one OpenBot Desktop pins", () => {
   const pinned = /name = "tauri-plugin-opener"\nversion = "([^"]+)"/.exec(
     lock,
   )?.[1];
-  // A new version: copy its src/init-iife.js into tests/tauri-opener-script.ts and say so here.
+  // A new version: copy its src/init-iife.js into desktop/src/tauriOpenerScript.ts and say so here.
   expect(pinned).toBe(TAURI_OPENER_VERSION);
 });
 
