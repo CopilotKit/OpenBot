@@ -273,10 +273,7 @@ describe.skipIf(!asked)("a Mac's Control-click on a conversation", () => {
         const tabs: string[] = [];
         context.on("page", (opened) => tabs.push(opened.url()));
         page.on("pageerror", (error) => console.error(error));
-        const figtree = join(
-          packageDir("@fontsource-variable/figtree"),
-          "files",
-        );
+        const inter = join(packageDir("@fontsource-variable/inter"), "files");
         await page.route(`${ORIGIN}/**`, (route) => {
           const path = new URL(route.request().url()).pathname;
           if (path === "/rows.js")
@@ -284,7 +281,7 @@ describe.skipIf(!asked)("a Mac's Control-click on a conversation", () => {
               contentType: "text/javascript",
               body: script,
             });
-          const font = join(figtree, path.split("/").pop() ?? "");
+          const font = join(inter, path.split("/").pop() ?? "");
           if (path.startsWith("/files/") && existsSync(font))
             return route.fulfill({ path: font });
           if (path.startsWith("/api/")) return answer(route);
