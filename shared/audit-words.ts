@@ -151,6 +151,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.sign_in_completed": "Sign in on the computer",
   "computer.sign_in_failed": "Sign in on the computer",
   "computer.sign_in_cancelled": "Cancel a sign-in",
+  "computer.sign_in_back_to_form": "Go back to the private sign-in",
   "computer.stopped": "Stop the computer",
   "computer.reset": "Reset the computer",
   "computer.browser_cleared": "Clear the browser",
