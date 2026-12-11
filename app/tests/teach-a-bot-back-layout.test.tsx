@@ -8,6 +8,7 @@ import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * Teach a Bot has a Back to Skills, on screen above its title, in every shape the page takes.
