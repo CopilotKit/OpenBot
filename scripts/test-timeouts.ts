@@ -24,6 +24,8 @@
  * `.skip` and `.todo` tests, are left alone.
  *
  *   bun scripts/test-timeouts.ts   lists what breaks the rule, and fails when anything does
+ *
+ * ci-reads: ** (every bun test file, and the modules each imports)
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
