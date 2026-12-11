@@ -174,9 +174,7 @@ function tab(path: string) {
     router,
     /** The tab reads the boundaries again, as it does when it is brought back to the front. */
     reread: () =>
-      act(() =>
-        client.invalidateQueries({ queryKey: computerKeys.policy() }),
-      ),
+      act(() => client.invalidateQueries({ queryKey: computerKeys.policy() })),
   };
 }
 
@@ -184,10 +182,15 @@ const names = (server: ReturnType<typeof serve>) =>
   (server.stored.rules ?? []).map((one) => one.name ?? one.id);
 
 test("Trial mode switched in a tab that saved before keeps the rule another tab added since", async () => {
-  const server = serve(rule("rule_rm", { cel: custom, name: "No rm" }), everythingElse);
+  const server = serve(
+    rule("rule_rm", { cel: custom, name: "No rm" }),
+    everythingElse,
+  );
   const b = tab("/admin/boundaries");
   const trial = () =>
-    b.screen.findByRole("switch", { name: "Trial mode" }) as Promise<HTMLElement>;
+    b.screen.findByRole("switch", {
+      name: "Trial mode",
+    }) as Promise<HTMLElement>;
 
   // Tab B switches Trial mode on.
   fireEvent.click(await trial());
@@ -251,7 +254,10 @@ test("a rule rewritten in a tab opened before another tab removed a rule doesn't
 });
 
 test("another admin's change to the rule being edited keeps what is typed", async () => {
-  const server = serve(rule("rule_rm", { cel: custom, name: "No rm" }), everythingElse);
+  const server = serve(
+    rule("rule_rm", { cel: custom, name: "No rm" }),
+    everythingElse,
+  );
   // Tab B starts rewriting "No rm".
   const b = tab("/admin/boundaries/rule_rm");
   const typing = await b.ruleBox();
@@ -269,14 +275,10 @@ test("another admin's change to the rule being edited keeps what is typed", asyn
   // Tab B reads the rule again: what was typed there is still there, ready to save.
   await b.reread();
   await waitFor(() =>
-    expect(
-      b.router.state.location.pathname,
-    ).toBe("/admin/boundaries/rule_rm"),
+    expect(b.router.state.location.pathname).toBe("/admin/boundaries/rule_rm"),
   );
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(
-    (await b.ruleBox()).value,
-  ).toBe(NO_DELETING);
+  expect((await b.ruleBox()).value).toBe(NO_DELETING);
   expect(
     (b.screen.getByRole("button", { name: "Save rule" }) as HTMLButtonElement)
       .disabled,
@@ -284,7 +286,10 @@ test("another admin's change to the rule being edited keeps what is typed", asyn
 });
 
 test("an untouched editor follows another admin's change to its rule", async () => {
-  const server = serve(rule("rule_rm", { cel: custom, name: "No rm" }), everythingElse);
+  const server = serve(
+    rule("rule_rm", { cel: custom, name: "No rm" }),
+    everythingElse,
+  );
   const b = tab("/admin/boundaries/rule_rm");
   const box = await b.ruleBox();
   expect(box.value).toBe(custom);
@@ -298,9 +303,7 @@ test("an untouched editor follows another admin's change to its rule", async () 
 
   await b.reread();
   await waitFor(async () =>
-    expect(
-      (await b.ruleBox()).value,
-    ).toBe(NO_DELETING),
+    expect((await b.ruleBox()).value).toBe(NO_DELETING),
   );
   // Nothing typed here, so nothing to save.
   expect(b.screen.queryByRole("button", { name: "Save rule" })).toBeNull();

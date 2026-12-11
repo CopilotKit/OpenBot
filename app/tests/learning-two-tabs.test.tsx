@@ -137,9 +137,7 @@ test("a tab that changed only the switch keeps another tab's change to a Bot", a
   await user.click(
     a.screen.getByRole("button", { name: "Save Learning settings" }),
   );
-  await waitFor(() =>
-    expect(server.settings.bots).toEqual({ "bot-a": null }),
-  );
+  await waitFor(() => expect(server.settings.bots).toEqual({ "bot-a": null }));
 
   // Tab B reads the settings again, then saves.
   await b.reread();

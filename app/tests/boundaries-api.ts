@@ -75,7 +75,10 @@ const NOTHING_REPLAYED = {
 };
 
 let made = 0;
-const newId = () => `rule_new_${(made += 1)}`;
+function newId() {
+  made += 1;
+  return `rule_new_${made}`;
+}
 
 function gone() {
   return Response.json(

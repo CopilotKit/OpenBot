@@ -102,7 +102,10 @@ export function edited(
   if ("enabled" in change)
     return {
       ...edits,
-      enabled: { from: edits.enabled?.from ?? saved.enabled, to: change.enabled },
+      enabled: {
+        from: edits.enabled?.from ?? saved.enabled,
+        to: change.enabled,
+      },
     };
   if ("defaultTarget" in change)
     return {
