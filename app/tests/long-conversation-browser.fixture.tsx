@@ -1,6 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -12,6 +12,12 @@ import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { GroupChat } from "@/components/channels/group-chat";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
+import {
+  type ChannelPage,
+  type ChannelSummary,
+  channelKeys,
+} from "@/lib/channels/queries";
 import { readableTurns, withOlderPage } from "@/lib/copilot/thread-messages";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -96,10 +102,50 @@ function Conversation() {
 /* `?screen=group`: a group conversation instead, read from the API the test plays. */
 const group = search.get("screen") === "group";
 
+/*
+ * `?readThrough=<line>`: the person last read the group when line <line> was the newest, so every
+ * line after it is unread. The roster says so, as the server's list does, and opening the group
+ * marks it read, as its route does.
+ */
+const readThrough = search.get("readThrough");
+const lineTime = (index: number) =>
+  new Date(Date.UTC(2026, 10, 1) + index * 60_000).toISOString();
+if (readThrough !== null)
+  queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
+    pages: [
+      {
+        channels: [
+          {
+            id: "group-long",
+            name: "Errand Helper",
+            agentIds: ["errands"],
+            threadId: "group-long-thread",
+            active: true,
+            lastMessageAt: lineTime(999),
+            lastMessage: "Line 999. The errands are booked for Thursday.",
+            lastMessageAgentId: "errands",
+            createdAt: lineTime(0),
+            pinned: false,
+            lastReadAt: lineTime(Number(readThrough)),
+            group: true,
+          } as unknown as ChannelSummary,
+        ],
+        nextCursor: null,
+      },
+    ],
+    pageParams: [""],
+  });
+
+/** A group as its route draws it: opening it marks it read. */
+function Group() {
+  useMarkOpenChannelRead("group-long");
+  return <GroupChat channelId="group-long" />;
+}
+
 const rootRoute = createRootRoute({
   component: () => (
     <div className="flex h-svh flex-col bg-background text-foreground">
-      {group ? <GroupChat channelId="group-long" /> : <Conversation />}
+      {group ? <Group /> : <Conversation />}
     </div>
   ),
 });

@@ -33,6 +33,8 @@ jobs:
       actions: write
       # To see its check start.
       checks: read
+      # To read the pull request back: a private repository refuses the read without it.
+      pull-requests: read
     steps:
       - name: Secrets this job reads are set
         uses: $/.github/actions/secrets-preflight
