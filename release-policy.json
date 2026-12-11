@@ -1,12 +1,13 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.2.17",
+  "version": "v1.2.18",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
     "extensionApi": 1,
     "database": {
       "from": [
+        "0263_proactive_item_news",
         "0262_chief_of_staff_why",
         "0241_bot_browser_sign_ins_backfill",
         "0233_users_signup_reported",
@@ -41,6 +42,7 @@
   },
   "upgrade": {
     "fromVersions": [
+      "v1.2.17",
       "v1.2.16",
       "v1.2.15",
       "v1.2.14",
