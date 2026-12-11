@@ -284,7 +284,8 @@ test("the PR that runs main's images writes `main`, never a line copied from an 
     step.uses?.startsWith("actions/checkout@"),
   );
   expect(checkout?.with?.["sparse-checkout"]).toBe(
-    "scripts/release-main-images.sh\nscripts/release-refs.ts\n",
+    // With scripts/gh.sh and scripts/gh.ts, which every gh call goes through (gh-policy.test.ts).
+    "scripts/release-main-images.sh\nscripts/release-refs.ts\nscripts/gh.sh\nscripts/gh.ts\n",
   );
 });
 

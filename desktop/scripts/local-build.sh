@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Build OpenBot Desktop on this Mac as an internal build would, from this checkout's HEAD.
 #
+# gh: not through scripts/gh.sh. It runs on a person's Mac with their own login, never in CI, so it
+# spends no workflow token's quota.
+#
 # What the Internal build workflow does on GitHub (images.yml, then desktop-build.yml), done here:
 #
 #   1. HEAD is pushed to its branch on origin. A pinned app lays out its deployment from

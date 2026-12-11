@@ -135,7 +135,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/release-refs.ts
+          sparse-checkout: |
+            scripts/release-refs.ts
+            scripts/gh.sh
+            scripts/gh.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -246,9 +249,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           mkdir -p "$RUNNER_TEMP/release-manifests"
           while IFS= read -r version; do
-            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
+            bash scripts/retry.sh bash scripts/gh.sh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
               --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
               || echo "$version attached no release manifest."
           done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
@@ -386,7 +390,7 @@ jobs:
         if: steps.decide.outputs.full_checks == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+        run: bash scripts/retry.sh bash scripts/gh.sh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
       - name: The 12-month support window holds on the day this is published
         if: steps.decide.outputs.full_checks == 'false'
         run: bun scripts/support-window.ts check --releases "$RUNNER_TEMP/releases.json"
@@ -450,6 +454,9 @@ jobs:
       # CI's `changes` asks for it, to read the tests set aside (open flaky-test issues,
       # scripts/flaky-tests.ts).
       issues: read
+      # CI's `changes` asks for it, for the stop's `at: start` on a pull request, which on this push
+      # reads nothing.
+      checks: read
 
   # The images, built once from the commit that passed the checks above, and tagged with this
   # release's version and `latest`, with the server, computer and supervisor pinned at the tag this
@@ -570,11 +577,12 @@ jobs:
           VERSION: ${{ needs.metadata.outputs.version }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           published="$RUNNER_TEMP/published"
           mkdir -p "$published"
           if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/existing-assets.json" 2>/dev/null; then
             if [ "$(jq '.assets | length' "$RUNNER_TEMP/existing-assets.json")" -gt 0 ]; then
-              bash scripts/retry.sh gh release download "$VERSION" --clobber --repo "$GITHUB_REPOSITORY" --dir "$published"
+              bash scripts/retry.sh bash scripts/gh.sh release download "$VERSION" --clobber --repo "$GITHUB_REPOSITORY" --dir "$published"
             fi
             echo "OPENBOT_PUBLISHED_ASSETS=$published" >> "$GITHUB_ENV"
           fi
@@ -629,6 +637,7 @@ jobs:
           BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           # The notes are the section a person wrote, not a list of commits. A candidate or beta
           # has no section of its own yet, so its notes are what is under Unreleased.
           if [ "$PRERELEASE" = true ]; then
@@ -712,6 +721,7 @@ jobs:
           BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           gh workflow run desktop-macos-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
             -f signing-mode=developer-id -f release-tag="$VERSION" -f make-latest="$BECOMES_LATEST"
       # Windows signing, started the same way and for the same reason. It attaches the signed
@@ -724,6 +734,7 @@ jobs:
           BECOMES_LATEST: ${{ needs.verify.outputs.becomes_latest }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           gh workflow run desktop-signing.yml -R "$GITHUB_REPOSITORY" --ref "$VERSION" \
             -f signing-mode=keyvault -f release-tag="$VERSION" -f make-latest="$BECOMES_LATEST"
 
@@ -877,7 +888,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/release-refs.ts
+          sparse-checkout: |
+            scripts/release-refs.ts
+            scripts/gh.sh
+            scripts/gh.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -889,6 +903,7 @@ jobs:
           VERSION: ${{ needs.metadata.outputs.version }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           # The release branch is the one the version names: v0.3.0 was cut from release/0.3.
           if ! [[ "$VERSION" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
             echo "::error::'$VERSION' is not a stable version, so it has no release branch."
@@ -990,6 +1005,8 @@ jobs:
           sparse-checkout: |
             scripts/release-main-images.sh
             scripts/release-refs.ts
+            scripts/gh.sh
+            scripts/gh.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -1002,6 +1019,7 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           FILE=backend-images.env
           BRANCH="main-images/$VERSION"
           repo="repos/$GITHUB_REPOSITORY"

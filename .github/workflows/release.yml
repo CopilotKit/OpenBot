@@ -119,6 +119,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           current=$(bun -e 'console.log(require("./package.json").version)')
 
           # The version in package.json must be one that was actually released, or the bump is
@@ -301,6 +302,7 @@ jobs:
           SHA: ${{ steps.prepare.outputs.sha }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$SHA"
 
       # A pull request opened by a workflow does not trigger the pull_request workflows, so the
@@ -333,6 +335,7 @@ jobs:
           VERSION: v${{ steps.prepare.outputs.version }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           gh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main \
             -f action=on -f version="$VERSION"
           echo "Started the release freeze for $VERSION: main takes only its own pull requests until it is Latest."

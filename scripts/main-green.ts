@@ -18,6 +18,7 @@
  * MAIN_GREEN_POLL_SECONDS (default 60) bound the wait. Everything goes through `gh api`.
  */
 import { spawnSync } from "node:child_process";
+import { GH } from "./gh";
 
 export type Run = {
   id: number;
@@ -88,7 +89,7 @@ export function verdict(
 }
 
 function api<T>(path: string): T {
-  const run = spawnSync("gh", ["api", path], { encoding: "utf8" });
+  const run = spawnSync(GH[0] as string, [...GH.slice(1), "api", path], { encoding: "utf8" });
   if (run.status !== 0) throw new Error(`gh api ${path}: ${run.stderr.trim()}`);
   return JSON.parse(run.stdout) as T;
 }

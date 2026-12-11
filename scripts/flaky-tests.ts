@@ -52,7 +52,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { fetchWithRetry } from "./fetch-retry";
+import { fetchWithRetry, rateLimited } from "./fetch-retry";
 
 export const LABEL = "flaky-test";
 export const TITLE_PREFIX = "Flaky test: ";
@@ -642,12 +642,13 @@ export async function fetchQuarantine(
             Accept: "application/vnd.github+json",
           },
         },
-        { timeoutMs: 10_000 },
+        // A rate limit is said at once, never waited out: the job that reads this has minutes.
+        { timeoutMs: 10_000, maxRateLimitWaitMs: 0 },
       );
       if (!response.ok) {
         return {
           tests: new Map(),
-          error: `GitHub answered HTTP ${response.status}${response.headers.get("x-ratelimit-remaining") === "0" ? " (rate limit)" : ""}`,
+          error: `GitHub answered HTTP ${response.status}${(await rateLimited(response)) ? " (rate limit)" : ""}`,
         };
       }
       const issues = (await response.json()) as IssueListing[];

@@ -52,6 +52,7 @@ import {
   unusualPath,
 } from "./ci-changes";
 import { VERSION_ONLY_RULES } from "./release-candidate-check";
+import { GH } from "./gh";
 
 /** The workflow whose runs stand in for the release commit's own checks. */
 export const CI_WORKFLOW = ".github/workflows/ci.yml";
@@ -687,7 +688,7 @@ function pages<T>(path: string, key: string): T[] {
   const all: T[] = [];
   for (let page = 1; ; page++) {
     const body = JSON.parse(
-      run(["gh", "api", `${path}&per_page=100&page=${page}`]),
+      run([...GH, "api", `${path}&per_page=100&page=${page}`]),
     ) as Record<string, unknown> & { total_count: number };
     const items = body[key];
     if (!Array.isArray(items) || typeof body.total_count !== "number") {

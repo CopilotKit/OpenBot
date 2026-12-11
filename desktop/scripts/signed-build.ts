@@ -39,6 +39,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { GH } from "../../scripts/gh";
 import { isPrerelease } from "../../scripts/release-version";
 import { plan as helperPlan } from "./onepassword-helper";
 
@@ -378,7 +379,14 @@ export function buildEnv(
 }
 
 const realRun: Runner = (cmd, cwd) => {
-  const result = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
+  // `gh` through scripts/gh.sh (GitHub's rate limits, a blip tried again). Not on Windows, whose
+  // `bash` from a spawned process may be WSL's rather than Git's: there gh runs as it is.
+  const viaPolicy = cmd[0] === "gh" && process.platform !== "win32";
+  const result = Bun.spawnSync(viaPolicy ? [...GH, ...cmd.slice(1)] : cmd, {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   return {
     code: result.exitCode ?? 1,
     stdout: result.stdout.toString(),

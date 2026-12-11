@@ -62,6 +62,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fetchWithRetry } from "./fetch-retry";
+import { GH } from "./gh";
 
 export const TAG_CACHE = "public, max-age=300";
 export const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -202,7 +203,8 @@ async function run(
   args: string[],
   options: { stdout?: string } = {},
 ): Promise<Run> {
-  const child = Bun.spawn(args, {
+  // `gh` through scripts/gh.sh (GitHub's rate limits, a blip tried again).
+  const child = Bun.spawn(args[0] === "gh" ? [...GH, ...args.slice(1)] : args, {
     stdin: "ignore",
     stdout: options.stdout ? Bun.file(options.stdout) : "pipe",
     stderr: "pipe",

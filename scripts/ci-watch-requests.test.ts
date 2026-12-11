@@ -71,7 +71,13 @@ type Issue = {
 /** Runs CI watch on one run, as the workflow_run event hands it over; its requests and its exit. */
 function watch(
   watched: Recorded,
-  world: { issues?: Issue[]; fail?: boolean; earlier?: Recorded[] } = {},
+  world: {
+    issues?: Issue[];
+    fail?: boolean;
+    earlier?: Recorded[];
+    /** The earlier failed runs of its commit as the sweep hands them over, already listed. */
+    handed?: unknown[];
+  } = {},
   args: string[] = [],
 ) {
   const name = `${watched.run.id}-${Math.random().toString(36).slice(2)}`;
@@ -89,7 +95,13 @@ function watch(
   writeFileSync(log, "");
   const output = join(dir, `${name}.output`);
   writeFileSync(output, "");
-  writeFileSync(event, JSON.stringify({ workflow_run: watched.run }));
+  writeFileSync(
+    event,
+    JSON.stringify({
+      workflow_run: watched.run,
+      ...(world.handed ? { earlier_failed_runs: world.handed } : {}),
+    }),
+  );
   const result = Bun.spawnSync(["bun", "scripts/ci-watch.ts", ...args], {
     cwd: ROOT,
     env: {
@@ -258,6 +270,49 @@ describe("a run on main", () => {
     expect(out).toContain("still over, #2790");
     expect(out).toContain("::warning title=CI over budget::");
     expect(exit).toBe(0);
+  });
+
+  // The sweep hands every run it watches over with the failed runs it already listed, so a watch
+  // from the sweep does not list its commit's failed runs again: on 10 Dec 2026 that read, once for
+  // every run in every tick, helped spend the token's 1,000 requests an hour. Run on its own (a
+  // workflow_run event, `--run`), it still reads them. .github/api-budgets.json holds both.
+  test("from the sweep, with its commit's failed runs handed over, a run costs one request fewer", () => {
+    const budgets = JSON.parse(
+      readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number }>;
+    const alone = watch(newest, { issues: [record, ...overIssues] });
+    const swept = watch(newest, {
+      issues: [record, ...overIssues],
+      handed: [],
+    });
+    expect(alone.requests.length).toBeLessThanOrEqual(
+      budgets["ci-watch per run"]?.rest ?? -1,
+    );
+    expect(swept.requests.length).toBeLessThanOrEqual(
+      budgets["ci-watch per run, from the sweep"]?.rest ?? -1,
+    );
+    expect(swept.requests.length).toBe(alone.requests.length - 1);
+    expect(
+      swept.requests.some((r) => r.some((a) => a.includes("status=failure"))),
+    ).toBe(false);
+    expect(swept.exit).toBe(0);
+  });
+
+  test("a failed run the sweep handed over is a flake source, as the one it would have read", () => {
+    // A failed earlier run of the same commit: what the watch would have listed is what it is given.
+    const failed = { ...newest.run, id: newest.run.id - 1, conclusion: "failure" };
+    const alone = watch(newest, {
+      issues: [record, ...overIssues],
+      earlier: [{ run: failed, jobs: newest.jobs } as unknown as Recorded],
+    });
+    const swept = watch(newest, {
+      issues: [record, ...overIssues],
+      earlier: [{ run: failed, jobs: newest.jobs } as unknown as Recorded],
+      handed: [failed],
+    });
+    const read = (r: ReturnType<typeof watch>) =>
+      r.requests.filter((q) => q.some((a) => a.includes(`/runs/${failed.id}/jobs`))).length;
+    expect(read(swept)).toBe(read(alone));
   });
 
   test("a record from the merge queue's days drops the queue's whole-run times, which would never move again", () => {

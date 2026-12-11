@@ -48,6 +48,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildTestGraph, entryModules, type TestGraph } from "./ci-affected";
+import { GH } from "./gh";
 import { changedFiles } from "./release-candidate-check";
 import { type CiRun, releaseFileViolations } from "./release-ci-gate";
 
@@ -1407,10 +1408,16 @@ function exec(
   allowedExitCode?: number,
   timeout?: number,
 ): string {
-  const result = Bun.spawnSync(cmd, {
+  // `gh` through scripts/gh.sh. Its reads here are the history's, which is best effort within its
+  // own few seconds: a rate limit ends it at once (GH_RATE_LIMIT_MAX_WAIT 0), never waits.
+  const viaPolicy = cmd[0] === "gh";
+  const result = Bun.spawnSync(viaPolicy ? [...GH, ...cmd.slice(1)] : cmd, {
     stdout: "pipe",
     stderr: "pipe",
     timeout,
+    env: viaPolicy
+      ? { ...process.env, GH_RATE_LIMIT_MAX_WAIT: "0" }
+      : process.env,
   });
   if (result.exitCode !== 0 && result.exitCode !== allowedExitCode) {
     throw new Error(`${cmd.join(" ")}: ${result.stderr.toString().trim()}`);

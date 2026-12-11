@@ -219,6 +219,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           # Everything below comes from this job's own verification, not from the report the
           # integration job wrote, which upstream code could have changed.
           {

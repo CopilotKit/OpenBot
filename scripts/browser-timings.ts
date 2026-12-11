@@ -24,6 +24,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WEBKIT_SHARDS } from "./ci-changes";
+import { GH } from "./gh";
 import { mergeTimings } from "./test-floor";
 
 /** The engines the cross-browser list runs in, as OPENBOT_APP_ENGINES names them. */
@@ -128,7 +129,7 @@ if (import.meta.main) {
   try {
     const download = Bun.spawnSync(
       [
-        "gh",
+        ...GH,
         "run",
         "download",
         run,

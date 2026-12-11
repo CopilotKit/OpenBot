@@ -25,6 +25,9 @@
 # one, and under its fixed download name (scripts/release-download-names.sh), so the address a web
 # page links to serves the signed build too. Both happen before the release can become Latest.
 set -euo pipefail
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" && pwd)/gh.sh"
+gh() { bash "$gh_sh" "$@"; }
 
 : "${RELEASE_TAG:?RELEASE_TAG must name the release}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must name the repository}"

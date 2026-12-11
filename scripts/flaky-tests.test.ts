@@ -20,7 +20,7 @@ import {
 import {
   GitHub,
   type Issue,
-  LEAVE_FOR_OTHERS,
+  RESERVE_PERCENT,
   MAX_REQUESTS,
   ownerOf,
   plan,
@@ -528,7 +528,12 @@ describe("the watch of one finished run makes a bounded number of requests", () 
       async fetch(request) {
         const url = new URL(request.url);
         calls.push(`${request.method} ${url.pathname}`);
-        const headers = { "x-ratelimit-remaining": String(remaining) };
+        // As GitHub sends them on every answer (a token with 5,000 an hour).
+        const headers = {
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": String(remaining),
+          "x-ratelimit-resource": "core",
+        };
         if (remaining === 0) {
           return Response.json(
             { message: "API rate limit exceeded for installation." },
@@ -666,14 +671,14 @@ describe("the watch of one finished run makes a bounded number of requests", () 
     );
   });
 
-  test(`a token with fewer than ${LEAVE_FOR_OTHERS} requests left this hour stops the watch at its first`, async () => {
+  test(`a token with less than ${RESERVE_PERCENT}% of its hour left stops the watch after its first answer says so`, async () => {
     jobs = 45;
     notes = 5;
-    remaining = LEAVE_FOR_OTHERS - 1;
+    remaining = (5000 * RESERVE_PERCENT) / 100 - 1;
     try {
       const { said } = await watch();
       expect(calls).toHaveLength(1);
-      expect(said.join("\n")).toContain("kept for other workflows");
+      expect(said.join("\n")).toContain(`under the ${RESERVE_PERCENT}% kept`);
     } finally {
       remaining = 4000;
     }

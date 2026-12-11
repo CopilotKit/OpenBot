@@ -82,11 +82,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           names="$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
           if grep -qxF security-floor.json <<<"$names"; then
-            bash scripts/retry.sh gh release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern security-floor.json --dir "$RUNNER_TEMP/published"
+            bash scripts/retry.sh bash scripts/gh.sh release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern security-floor.json --dir "$RUNNER_TEMP/published"
           fi
       - name: Sign
         env:
@@ -132,4 +133,4 @@ jobs:
       - name: Copy it to downloads.copilotkit.ai
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main
+        run: bash scripts/gh.sh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main

@@ -14,6 +14,9 @@
 #
 # Env: GITHUB_REPOSITORY and GH_TOKEN, for `gh`; the token needs contents: write.
 set -euo pipefail
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
+gh() { bash "$gh_sh" "$@"; }
 
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must name the repository}"
 tag="${1:?usage: release-security-floor.sh <tag> [<file>]}"
@@ -41,7 +44,7 @@ if [ -z "$file" ]; then
     exit 0
   fi
   mkdir "$work/latest"
-  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$latest" -R "$GITHUB_REPOSITORY" --pattern "$name" --dir "$work/latest" --clobber
+  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" bash "$gh_sh" release download "$latest" -R "$GITHUB_REPOSITORY" --pattern "$name" --dir "$work/latest" --clobber
   file="$work/latest/$name"
 fi
 
@@ -57,7 +60,7 @@ fi
 
 if has "$tag"; then
   mkdir "$work/held"
-  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern "$name" --dir "$work/held" --clobber
+  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" bash "$gh_sh" release download "$tag" -R "$GITHUB_REPOSITORY" --pattern "$name" --dir "$work/held" --clobber
   held="$(serial "$work/held/$name")"
   if [[ "$held" =~ ^[0-9]+$ ]] && [ "$held" -ge "$new" ]; then
     echo "$tag already carries security floor $held, so floor $new is not put there."

@@ -28,6 +28,9 @@
 # (scripts/release-make-latest.sh). So the Windows address a web page links to never serves the
 # unsigned installer, and a Windows app is offered every release its updater can install.
 set -euo pipefail
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" && pwd)/gh.sh"
+gh() { bash "$gh_sh" "$@"; }
 
 : "${RELEASE_TAG:?RELEASE_TAG must name the release}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must name the repository}"

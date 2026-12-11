@@ -25,16 +25,20 @@
  *     commit. When <base-sha> is a release PR's merge and <head-sha> changes `.github/workflows`,
  *     wait until that release's tag exists. Anything else passes at once.
  *
- * GITHUB_REPOSITORY names the repository. Everything goes through `gh api`.
+ * GITHUB_REPOSITORY names the repository. Everything else goes through `gh api`, by way of
+ * scripts/gh.sh. With RELEASE_REFS_GIT=1 (CI's `verify`), `freeze` reads <base-sha>'s title over
+ * git, one shallow fetch from origin, so a pull request's common path spends no API request; it
+ * falls back to the API when git cannot.
  */
 import { spawnSync } from "node:child_process";
+import { GH } from "./gh";
 
 type Answer =
   | { ok: true; body: string }
   | { ok: false; status: number | null; message: string };
 
 function api(args: string[]): Answer {
-  const run = spawnSync("gh", ["api", ...args], { encoding: "utf8" });
+  const run = spawnSync(GH[0] as string, [...GH.slice(1), "api", ...args], { encoding: "utf8" });
   if (run.status === 0) return { ok: true, body: run.stdout };
   const status = /\(HTTP (\d{3})\)/.exec(run.stderr ?? "");
   return {
@@ -125,12 +129,26 @@ function create(sha: string, refs: string[]) {
 const RELEASE_TITLE =
   /^Release (v\d+\.\d+\.\d+(?:-(?:rc|beta)\.[1-9]\d*)?) \(#(\d+)\)$/;
 
+/** A commit's title over git (a shallow fetch of that commit), or undefined. */
+function gitTitle(sha: string): string | undefined {
+  if (process.env.RELEASE_REFS_GIT !== "1" || !/^[0-9a-f]{40}$/.test(sha))
+    return undefined;
+  const git = (args: string[]) => spawnSync("git", args, { encoding: "utf8" });
+  if (git(["cat-file", "-e", `${sha}^{commit}`]).status !== 0)
+    git(["fetch", "--quiet", "--no-tags", "--depth=1", "origin", sha]);
+  const log = git(["log", "-1", "--format=%s", sha]);
+  return log.status === 0 ? log.stdout.trim() : undefined;
+}
+
 async function freeze(base: string, head: string) {
-  const commit = api([`repos/${repository}/commits/${base}`]);
-  if (!commit.ok) fail(`Could not read ${base}: ${commit.message}`);
-  const title = (
-    JSON.parse(commit.body) as { commit: { message: string } }
-  ).commit.message.split("\n")[0];
+  let title = gitTitle(base);
+  if (title === undefined) {
+    const commit = api([`repos/${repository}/commits/${base}`]);
+    if (!commit.ok) fail(`Could not read ${base}: ${commit.message}`);
+    title = (
+      JSON.parse(commit.body) as { commit: { message: string } }
+    ).commit.message.split("\n")[0];
+  }
   const match = RELEASE_TITLE.exec(title ?? "");
   if (!match) {
     console.log("This merge is not behind a release.");

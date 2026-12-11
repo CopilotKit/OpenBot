@@ -29,6 +29,7 @@ import {
   missingFromChangelog,
 } from "../shared/api-deprecations";
 import { NOTE_HEADING, noteSection, parseNote } from "./release-notes";
+import { GH } from "./gh";
 
 /** The account the release workflows open their pull requests as (GITHUB_TOKEN). */
 export const RELEASE_AUTHOR = "github-actions[bot]";
@@ -121,7 +122,7 @@ export function releaseNoteProblems(
 // Running it in Actions.
 
 function gh(args: string[]): string {
-  const result = Bun.spawnSync(["gh", ...args], {
+  const result = Bun.spawnSync([...GH, ...args], {
     stdout: "pipe",
     stderr: "pipe",
   });

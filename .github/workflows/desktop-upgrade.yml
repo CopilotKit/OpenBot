@@ -60,7 +60,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
+          bash scripts/retry.sh bash scripts/gh.sh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
           releases="$(bun desktop/scripts/upgrade-legs.ts window --releases "$RUNNER_TEMP/releases.json")"
           echo "Upgrading from (window): $releases"
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
@@ -73,6 +74,9 @@ jobs:
       contents: read
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
       actions: write
+      # To read in one GraphQL query whether the head already failed elsewhere (the stop's
+      # `at: start`), not one request per run.
+      checks: read
     if: ${{ !cancelled() && !github.event.pull_request.draft && (github.event_name == 'pull_request' || (needs.legs.result == 'success' && needs.legs.outputs.releases != '[]')) }}
     # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
     # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
@@ -110,8 +114,9 @@ jobs:
           RELEASE: ${{ matrix.release }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           if [ "$RELEASE" = previous ]; then
-            bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+            bash scripts/retry.sh bash scripts/gh.sh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
             RELEASE="$(bun desktop/scripts/upgrade-legs.ts previous --releases "$RUNNER_TEMP/releases.json" | jq -r '.[0] // empty')"
           fi
           echo "Upgrading from: ${RELEASE:-no earlier release, nothing to upgrade}"

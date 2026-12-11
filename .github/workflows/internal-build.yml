@@ -77,7 +77,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/ci-diagnostic.sh
+          sparse-checkout: |
+            scripts/ci-diagnostic.sh
+            scripts/gh.sh
+            scripts/gh.ts
           sparse-checkout-cone-mode: false
       # Diagnostic (scripts/ci-diagnostic.sh): the links read back the run's artifacts, which the
       # artifact service can miss for a while after they were uploaded. Tried again, then a warning:
@@ -91,6 +94,7 @@ jobs:
           BACKEND_TAG: ${{ inputs.backend_tag }}
         run: |
           set -uo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           {
             echo "## Internal build"
             echo

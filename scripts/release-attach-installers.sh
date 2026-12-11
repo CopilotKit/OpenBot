@@ -29,6 +29,9 @@
 # When ATTACHED_LIST names a file, writes "<installer name> <fixed name>" to it, one per line, for
 # the run summary.
 set -euo pipefail
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
+gh() { bash "$gh_sh" "$@"; }
 
 version="${1:?usage: release-attach-installers.sh <version> <installers folder>}"
 folder="${2:?usage: release-attach-installers.sh <version> <installers folder>}"
@@ -108,7 +111,7 @@ for i in "${!installers[@]}"; do
   else
     if [ "$outcome" = kept ]; then
       # The installer as the release has it, which may be the signed one.
-      bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$version" --pattern "$name" --dir "$from_release" --clobber
+      bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" bash "$gh_sh" release download "$version" --pattern "$name" --dir "$from_release" --clobber
       cp "$from_release/$name" "$fixed_dir/$fixed"
     else
       cp "$installer" "$fixed_dir/$fixed"

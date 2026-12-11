@@ -18,6 +18,7 @@
 
 import { type Group, parseNote } from "./release-notes";
 import { parseVersion } from "./release-version";
+import { GH } from "./gh";
 
 /** A merged pull request, as `GET /repos/{repo}/commits/{sha}/pulls` describes it. */
 export type ApiPull = {
@@ -243,7 +244,7 @@ export function liveCollectDeps(root: string, repository: string): CollectDeps {
       JSON.parse(
         exec(
           [
-            "gh",
+            ...GH,
             "api",
             `repos/${repository}/commits/${sha}/pulls?per_page=100`,
           ],

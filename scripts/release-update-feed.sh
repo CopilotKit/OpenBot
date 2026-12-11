@@ -25,6 +25,9 @@
 # second always finds the first one's entries. The release becomes Latest only once its feed lists
 # every platform below (scripts/release-make-latest.sh).
 set -euo pipefail
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
+gh() { bash "$gh_sh" "$@"; }
 
 # Every platform a stable release's feed lists: the keys the updater looks up, `{os}-{arch}`.
 platforms() {
@@ -75,7 +78,7 @@ done
 assets="$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
 theirs='{}'
 if grep -qxF latest.json <<<"$assets"; then
-  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$work" --clobber
+  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" bash "$gh_sh" release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$work" --clobber
   if ! jq -e '(.platforms // {}) | type == "object"' "$work/latest.json" > /dev/null 2>&1; then
     echo "::error::The latest.json on $RELEASE_TAG is not an update feed. Remove it from the release and sign again."
     exit 1

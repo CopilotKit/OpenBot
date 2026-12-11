@@ -35,6 +35,11 @@
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { rateLimitWait } from "./fetch-retry";
+import { GH, RATE_LIMITED } from "./gh";
+
+// The one rule for a rate limit's wait, kept in scripts/fetch-retry.ts with the `fetch` side's.
+export { rateLimitWait };
 
 export const CHECK_NAME = "release freeze";
 export const CHECK_WORKFLOW = "release-freeze-check.yml";
@@ -161,32 +166,6 @@ export function stale(
   return out;
 }
 
-/**
- * How long to wait before calling again, when a response is a rate limit (GitHub's REST rate
- * limits, docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api, read 11
- * December 2026): `retry-after` when it is given; `x-ratelimit-reset` when the quota is spent
- * (`x-ratelimit-remaining: 0`); otherwise at least a minute, doubling on each retry. A 403 or 429
- * that is neither is not a rate limit: undefined.
- */
-export function rateLimitWait(
-  status: number,
-  headers: Record<string, string>,
-  body: string,
-  attempt: number,
-  nowSeconds: number,
-): number | undefined {
-  if (status !== 403 && status !== 429) return undefined;
-  const after = Number(headers["retry-after"]);
-  if (headers["retry-after"] !== undefined && Number.isFinite(after))
-    return Math.max(after, 1);
-  if (headers["x-ratelimit-remaining"] === "0") {
-    const reset = Number(headers["x-ratelimit-reset"]);
-    if (Number.isFinite(reset)) return Math.max(reset - nowSeconds, 1);
-  }
-  if (status === 429 || /rate limit/i.test(body)) return 60 * 2 ** attempt;
-  return undefined;
-}
-
 /** The refs `git ls-remote` printed: one `<sha>\t<ref>` a line. */
 export function lsRemoteRefs(out: string): { ref: string }[] {
   return out
@@ -219,11 +198,15 @@ function api(path: string, method = "GET", body?: unknown): unknown {
   const call = ["api", "-i", "-X", method, path];
   if (body !== undefined) call.push("--input", "-");
   for (let attempt = 0; ; attempt++) {
-    const run = spawnSync("gh", call, {
+    // Through scripts/gh.sh: a sweep's reserve (GH_RESERVE_PERCENT) and a blip's retry. It waits
+    // for no rate limit here (GH_RATE_LIMIT_MAX_WAIT 0): this reads `retry-after` from the headers
+    // `-i` prints, which gh.sh cannot, and waits below.
+    const run = spawnSync(GH[0] as string, [...GH.slice(1), ...call], {
       encoding: "utf8",
       input: body === undefined ? undefined : JSON.stringify(body),
       // A page of 100 open pull requests is several megabytes.
       maxBuffer: 256 * 1024 * 1024,
+      env: { ...process.env, GH_RATE_LIMIT_MAX_WAIT: "0" },
     });
     // `gh api -i` prints the status line and headers, a blank line, then the body, on an error too.
     const out = run.stdout ?? "";
@@ -237,6 +220,11 @@ function api(path: string, method = "GET", body?: unknown): unknown {
     );
     if (run.status === 0) return text.trim() ? JSON.parse(text) : null;
     if (status === 404) return undefined;
+    // Not called at all: the sweep's reserve of the hour's requests is reached.
+    if (run.status === RATE_LIMITED && !status)
+      throw new RateLimited(
+        `${method} ${path}: ${(run.stderr ?? "").trim() || "the token's reserve is reached"}`,
+      );
     const headers = Object.fromEntries(
       head
         .split(/\r?\n/)

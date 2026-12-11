@@ -144,6 +144,8 @@ type World = {
   /** Each tick's notice, by tick id. */
   notices: Record<number, string>;
   remaining: number;
+  /** Paths answered as GitHub answers a spent token: 403, its message, remaining 0. */
+  refuse?: RegExp;
 };
 
 /** The Actions API, for the sweep and Flaky tests: answers from the world, records each path. */
@@ -157,9 +159,45 @@ function serve(world: World) {
       const path = url.pathname.replace(/^\//, "");
       seen.push(`${path}${url.search}`);
       const page = Number(url.searchParams.get("page") ?? "1");
-      const ok = (body: unknown) => Response.json(body);
+      // Every answer carries the token's count, as GitHub's do
+      // (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#checking-the-status-of-your-rate-limit).
+      const reset = Math.floor(Date.now() / 1000) + 1800;
+      const ok = (body: unknown) =>
+        Response.json(body, {
+          headers: {
+            "x-ratelimit-limit": "1000",
+            "x-ratelimit-remaining": String(world.remaining),
+            "x-ratelimit-reset": String(reset),
+            "x-ratelimit-resource": "core",
+          },
+        });
+      if (world.refuse?.test(path))
+        return Response.json(
+          {
+            message:
+              "API rate limit exceeded for installation ID 12345678. If you reach out to GitHub Support for help, please include the request ID 0000:0000:0000:0000:00000000.",
+            documentation_url:
+              "https://docs.github.com/rest/overview/rate-limits-for-the-rest-api",
+            status: "403",
+          },
+          {
+            status: 403,
+            headers: {
+              "x-ratelimit-limit": "1000",
+              "x-ratelimit-remaining": "0",
+              "x-ratelimit-used": "1000",
+              "x-ratelimit-reset": String(reset),
+              "x-ratelimit-resource": "core",
+            },
+          },
+        );
+      // `rate_limit` is free: it is not counted against the limit.
       if (path === "rate_limit")
-        return ok({ resources: { core: { remaining: world.remaining } } });
+        return ok({
+          resources: {
+            core: { remaining: world.remaining, limit: 1000, reset },
+          },
+        });
       if (path.endsWith("/actions/workflows/ci-sweep.yml/runs"))
         return ok({ total_count: ticks.length, workflow_runs: ticks });
       for (const [file, runs] of [
@@ -195,6 +233,8 @@ async function tick(
   own: SweptRun,
   world: World,
   ghWorld: { runs: Recorded[]; issues: unknown[] } = { runs: [], issues: [] },
+  /** Filled with CI watch's `gh api` requests, each as its arguments. */
+  ghRequests: string[][] = [],
 ) {
   const { server, seen } = serve(world);
   const name = `${own.id}-${Math.random().toString(36).slice(2)}`;
@@ -227,10 +267,12 @@ async function tick(
       new Response(child.stderr).text(),
       child.exited,
     ]);
-    const gh = readFileSync(ghLog, "utf8")
+    const requests = readFileSync(ghLog, "utf8")
       .split("\n")
       .filter(Boolean)
-      .map((line) => (JSON.parse(line) as string[]).join(" "));
+      .map((line) => JSON.parse(line) as string[]);
+    ghRequests.push(...requests);
+    const gh = requests.map((r) => r.join(" "));
     return {
       exit,
       out,
@@ -287,6 +329,79 @@ describe("each tick", () => {
       .map((r) => r.check_suite_id);
     expect(pushes.length).toBeGreaterThan(0);
     expect([...first.flaky, ...second.flaky].sort()).toEqual(pushes.sort());
+  });
+
+  // 10 Dec 2026: the sweeps and CI watch spent the token's 1,000 requests an hour. A tick costs a
+  // few requests to find its window, one listing page for each workflow it watches, and CI watch's
+  // requests for each run, with the failed runs of its commit handed over rather than listed again
+  // (.github/api-budgets.json).
+  test("a tick stays within its request budget: its window, a listing per workflow, and each run's watch", async () => {
+    const budgets = JSON.parse(
+      readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number }>;
+    // One run CI watch can read whole (a push to main, recorded), among the window's others.
+    const recorded = JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "ci-budget.fixtures", "merge-queue-runs.json"),
+        "utf8",
+      ),
+    ) as Recorded[];
+    const [newest] = recorded.map(({ run, jobs }) => ({
+      run: { ...run, event: "push", head_branch: "main" },
+      jobs,
+    })) as [Recorded];
+    const listed = {
+      ...newest.run,
+      status: "completed",
+      updated_at: "2026-12-10T23:50:00Z",
+      check_suite_id: 1,
+    } as unknown as SweptRun;
+    const ghLogs: string[][] = [];
+    const result = await tick(
+      t4,
+      world({ ci: [listed, ...ciRuns], notices: { [t3.id]: started(t3) } }),
+      { runs: [newest], issues: [] },
+      ghLogs,
+    );
+    // CI watch read the recorded run whole (its own count is held in ci-watch-requests.test.ts).
+    expect(
+      ghLogs.some((r) => r.some((a) => a.includes(`/runs/${newest.run.id}/jobs`))),
+    ).toBe(true);
+    const sweep = result.seen.filter(
+      (p) => p !== "rate_limit" && !/check-suites|check-runs\/\d+\/annotations\?per_page=100/.test(p),
+    );
+    const listings = sweep.filter((p) => /\/actions\/workflows\/(ci|desktop)\.yml\/runs/.test(p));
+    expect(sweep.length - listings.length).toBeLessThanOrEqual(
+      budgets["ci-sweep per tick, finding its window"]?.rest ?? -1,
+    );
+    expect(listings.length).toBeLessThanOrEqual(
+      2 * (budgets["ci-sweep per tick, per workflow listed"]?.rest ?? -1),
+    );
+    expect(result.watched.length).toBeGreaterThan(0);
+    // CI watch from the sweep never lists the commit's failed runs.
+    expect(ghLogs.flat().some((r) => r.includes("status=failure"))).toBe(false);
+  });
+
+  test("refused for GitHub's rate limit, a tick stops green at once and the next starts where this one would have", async () => {
+    const started_ = Date.now();
+    const refused = await tick(
+      t4,
+      world({
+        notices: { [t3.id]: started(t3) },
+        refuse: /\/actions\/workflows\/ci\.yml\/runs/,
+      }),
+    );
+    expect(refused.exit).toBe(0);
+    expect(refused.watched).toEqual([]);
+    expect(refused.out).toContain("::warning title=CI sweep stopped::");
+    expect(refused.out).toContain("HTTP 403");
+    // No notice: the next tick reads this one's start from the tick before.
+    expect(refused.out).not.toContain("::notice title=CI sweep window::");
+    // Asked once, never waited on: the sweep gives the hour back to the checks people wait on.
+    expect(
+      refused.seen.filter((p) => p.includes("/actions/workflows/ci.yml/runs")),
+    ).toHaveLength(1);
+    expect(Date.now() - started_).toBeLessThan(15_000);
   });
 
   test("when the token's hour runs low, reads nothing more and the next tick starts where it stopped", async () => {

@@ -80,6 +80,7 @@ import {
   writeLedger,
 } from "./ci-budget";
 import { fetchWithRetry } from "./fetch-retry";
+import { GH } from "./gh";
 
 export {
   type Budgets,
@@ -217,11 +218,18 @@ export function quiet(text: string, max = 200): string {
  */
 export class ApiError extends Error {}
 
+/** `gh api`, through scripts/gh.sh beside this file: GitHub's rate limits, and a caller's reserve. */
 function gh(args: string[], input?: string): string {
-  const result = Bun.spawnSync(["gh", "api", ...args], {
+  // Through scripts/gh.sh. A rate limit stops the watch green at once (below) rather than holding a
+  // runner for GitHub's reset, unless the caller says how long it may wait.
+  const result = Bun.spawnSync([...GH, "api", ...args], {
     stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
     stdout: "pipe",
     stderr: "pipe",
+    env: {
+      ...process.env,
+      GH_RATE_LIMIT_MAX_WAIT: process.env.GH_RATE_LIMIT_MAX_WAIT ?? "0",
+    },
   });
   if (result.exitCode !== 0) {
     throw new ApiError(
@@ -568,16 +576,17 @@ async function main() {
     process.exit(2);
   }
   const runArgument = process.argv.indexOf("--run");
-  const run: Run =
+  const event =
     runArgument > 0
-      ? json<Run>([
-          `repos/${repository}/actions/runs/${process.argv[runArgument + 1]}`,
-        ])
-      : (
-          JSON.parse(
-            readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"),
-          ) as { workflow_run: Run }
-        ).workflow_run;
+      ? undefined
+      : (JSON.parse(
+          readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"),
+        ) as { workflow_run: Run; earlier_failed_runs?: Run[] });
+  const run: Run = event
+    ? event.workflow_run
+    : json<Run>([
+        `repos/${repository}/actions/runs/${process.argv[runArgument + 1]}`,
+      ]);
   const summary: string[] = [
     `### ${run.name} run ${run.id}, attempt ${run.run_attempt}`,
   ];
@@ -600,9 +609,14 @@ async function main() {
     // not the code.
     if (run.conclusion === "success") {
       const flaky = flakyInRun(jobs, latest);
-      const earlierRuns = json<{ workflow_runs: Run[] }>([
-        `repos/${repository}/actions/workflows/${run.workflow_id}/runs?head_sha=${run.head_sha}&status=failure&per_page=20`,
-      ]).workflow_runs.filter(
+      // The CI sweep hands over the failed runs of this commit it already listed
+      // (`earlier_failed_runs`, scripts/ci-sweep.ts); a `workflow_run` event, or --run, has none.
+      const earlierRuns = (
+        event?.earlier_failed_runs ??
+        json<{ workflow_runs: Run[] }>([
+          `repos/${repository}/actions/workflows/${run.workflow_id}/runs?head_sha=${run.head_sha}&status=failure&per_page=20`,
+        ]).workflow_runs
+      ).filter(
         (r) => r.id !== run.id && r.created_at < run.created_at,
       );
       const current = jobs.filter((j) => j.run_attempt === latest);

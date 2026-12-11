@@ -53,6 +53,9 @@
 # versioned installer must be the same file as its fixed-name copy, so releases/<tag>/ gets the
 # signed build too.
 set -euo pipefail
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
+gh() { bash "$gh_sh" "$@"; }
 # bash 5.2+ reads an unquoted & in a ${var//pattern/replacement} as the match; the feed rewrite
 # needs it literal (bash 3.2, macOS's, has no such option).
 shopt -u patsub_replacement 2>/dev/null || true
@@ -224,7 +227,7 @@ if [ -n "$served" ]; then
   # URL, so every signature stays as the signing run wrote it. The release's own latest.json is
   # left as it is. It is compared and uploaded by the SHA-256 of what this run wrote, and last.
   feed="$work/assets/latest.json"
-  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$work/assets"
+  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" bash "$gh_sh" release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$work/assets"
   if [ "$(openssl dgst -sha256 -binary "$feed" | od -An -v -tx1 | tr -d ' \n')" != "$(digest latest.json)" ]; then
     echo "::error::latest.json downloaded from $tag does not match the digest GitHub reports for it. Nothing was mirrored."
     exit 1
@@ -298,7 +301,7 @@ for key in "${uploads[@]}"; do
   asset="$(awk -F '\t' -v key="$key" '$1 == key { print $2 }' "$plan")"
   sha="$(awk -F '\t' -v key="$key" '$1 == key { print $3 }' "$plan")"
   if [ ! -f "$work/assets/$asset" ]; then
-    bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$work/assets"
+    bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" bash "$gh_sh" release download "$tag" --clobber -R "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$work/assets"
   fi
   got="$(openssl dgst -sha256 -binary "$work/assets/$asset" | od -An -v -tx1 | tr -d ' \n')"
   if [ "$got" != "$sha" ]; then

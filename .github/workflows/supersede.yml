@@ -51,6 +51,8 @@ jobs:
           TRIGGER: ${{ github.event.workflow_run.id }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        # gh: not through scripts/gh.sh. This job checks nothing out (above), so it has no copy of
+        # it; it reads once, one listing, and a rate limit there is a warning.
         run: |
           set -uo pipefail
           if ! [[ "$TRIGGER" =~ ^[0-9]+$ ]]; then

@@ -534,6 +534,19 @@ describe("GitHub's rate limit is never a held pull request", () => {
     gh.done();
   });
 
+  // The schedule runs the sweep all day, so what it costs with nothing to change is held to
+  // .github/api-budgets.json, as every sweep's is.
+  test("a sweep with nothing to change stays within its request budget", () => {
+    const budgets = JSON.parse(
+      readFileSync(join(root, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number }>;
+    const gh = github();
+    expect(gh.here("sweep").status).toBe(0);
+    const budget = budgets["release-freeze sweep, nothing to change"]?.rest;
+    expect(gh.rest().length).toBeLessThanOrEqual(budget ?? -1);
+    gh.done();
+  });
+
   test("a secondary rate limit is waited out as its Retry-After says, then the call is made again", () => {
     const gh = github();
     freeze(gh);

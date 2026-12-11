@@ -73,9 +73,25 @@ jobs:
       # package's install scripts.
       - name: The scripts' packages
         run: bun install --frozen-lockfile --ignore-scripts
+      # The token's quota, read for free, before this tick spends any: under 20% of an hourly limit
+      # opens one `api-quota` issue, the way a red main opens its issue; back over 50% closes it
+      # (scripts/api-quota-alert.ts). It keeps no reserve: the alert matters most when it is low.
+      - name: Say when the API quota is low
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          bun scripts/api-quota-alert.ts "${args[@]}"
       - name: CI watch and flaky tests
         env:
           GH_TOKEN: ${{ github.token }}
+          # A sweep is low priority: every `gh` call keeps 30% of the hour for the checks people wait
+          # on, and never waits out a rate limit (scripts/gh.sh); the next tick takes up the rest.
+          GH_RESERVE_PERCENT: "30"
+          GH_RATE_LIMIT_MAX_WAIT: "0"
           RUN_ID: ${{ inputs.run }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
@@ -89,6 +105,8 @@ jobs:
         if: ${{ !cancelled() && !inputs.run }}
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_RESERVE_PERCENT: "30"
+          GH_RATE_LIMIT_MAX_WAIT: "0"
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           set -euo pipefail

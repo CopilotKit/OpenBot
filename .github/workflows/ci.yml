@@ -75,6 +75,9 @@ jobs:
       actions: write
       # To read the tests set aside (the open flaky-test issues), once for the whole run.
       issues: read
+      # To read in one GraphQL query whether the head already failed elsewhere (the stop's
+      # `at: start`), not one request per run.
+      checks: read
     outputs:
       # The tests set aside, as JSON, for every test job's flaky-tests-quarantine step.
       flaky_tests: ${{ steps.flaky.outputs.list }}
@@ -319,7 +322,7 @@ jobs:
       - name: The published releases
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+        run: bash scripts/retry.sh bash scripts/gh.sh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
       # The spec of every release whose apps this tree's server still serves (scripts/support-window.ts
       # held-releases): each release of the last 12 months at or below this tree's version, and the
       # last release even once it has aged out, so a fix on a release branch is held to its own line.
@@ -443,9 +446,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           mkdir -p "$RUNNER_TEMP/release-manifests"
           while IFS= read -r version; do
-            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
+            bash scripts/retry.sh bash scripts/gh.sh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
               --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
               || echo "$version attached no release manifest."
           done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
@@ -1754,7 +1758,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/actions/stop-on-failure
+          sparse-checkout: |
+            .github/actions/stop-on-failure
+            scripts/gh.sh
+            scripts/gh.ts
           sparse-checkout-cone-mode: false
       - name: Switched on
         id: on
@@ -1786,6 +1793,7 @@ jobs:
           REQUEST: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           run_id="$(gh api -X POST "repos/$SERVER_REPOSITORY/actions/workflows/openbot-candidate.yml/dispatches" \
             -f ref=main -f "inputs[candidate]=$CANDIDATE" -f "inputs[base]=$BASE" \
             -f "inputs[openbot_prs]=$PULL_REQUEST" -f "inputs[request]=$REQUEST" \
@@ -1823,7 +1831,7 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
           RUN: ${{ steps.check.outputs.run }}
-        run: gh api -X POST "repos/$SERVER_REPOSITORY/actions/runs/$RUN/cancel" > /dev/null || true
+        run: bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/runs/$RUN/cancel" > /dev/null || true
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -1893,11 +1901,25 @@ jobs:
       # To read the release PR a pull request sits behind (the wait for its tag, below).
       pull-requests: read
     steps:
+      # The rate-limit policy (scripts/gh.sh) and the release wait's script; git, not the API.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/gh.sh
+            scripts/gh.ts
+            scripts/release-refs.ts
+          sparse-checkout-cone-mode: false
+      # Every job's result from `needs`, which costs no API request
+      # (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context):
+      # a green run reads nothing. Only a red one reads its jobs, once, to name what failed; a rate
+      # limit there is a warning and never holds the answer (GH_RATE_LIMIT_MAX_WAIT 0).
       - name: Require every check
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHANGES: ${{ needs.changes.result }}
           GH_TOKEN: ${{ github.token }}
+          GH_RATE_LIMIT_MAX_WAIT: "0"
           REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -1933,6 +1955,7 @@ jobs:
               else empty end
         run: |
           set -euo pipefail
+          gh() { bash scripts/gh.sh "$@"; } # every gh call through the rate-limit policy
           echo "$RESULTS"
           # What failed, named before every red exit (NAME_FAILURES above says how), on the job and
           # at the top of the run's summary.
@@ -1969,13 +1992,8 @@ jobs:
       # them to the workflow's token once main's .github/workflows differ from the release
       # commit's. So a pull request that changes a workflow, while main's tip is a release not yet
       # tagged, waits here until it is; any other passes at once (scripts/release-refs.ts freeze). Read against main's tip now, not the pull
-      # request's base commit, so a release that merged after the push still counts.
-      - if: github.event_name == 'pull_request'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts/release-refs.ts
-          sparse-checkout-cone-mode: false
+      # request's base commit, so a release that merged after the push still counts. (The checkout
+      # at the top of this job has the script.)
       - if: github.event_name == 'pull_request'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -1984,10 +2002,14 @@ jobs:
       - name: The base branch's tip now
         id: main-tip
         if: github.event_name == 'pull_request'
+        # Over git, which spends none of the token's API requests.
         env:
-          GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
-        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BASE_REF" --jq .sha)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          sha="$(git ls-remote origin "refs/heads/$BASE_REF" | cut -f1)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::No tip for $BASE_REF."; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Wait for the release ahead to be tagged
         if: github.event_name == 'pull_request'
         env:
@@ -1995,4 +2017,6 @@ jobs:
           BASE_SHA: ${{ steps.main-tip.outputs.sha }}
           # The pull request's merge with main, which is what merges.
           HEAD_SHA: ${{ github.sha }}
+          # The base commit's title over git, not the API (scripts/release-refs.ts).
+          RELEASE_REFS_GIT: "1"
         run: bun scripts/release-refs.ts freeze "$BASE_SHA" "$HEAD_SHA"

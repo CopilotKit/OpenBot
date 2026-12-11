@@ -50,6 +50,9 @@ jobs:
       # To read which jobs passed on earlier commits, and to cancel this run at its first failure
       # (.github/actions/stop-on-failure).
       actions: write
+      # To read in one GraphQL query whether the head already failed elsewhere (the stop's
+      # `at: start`), not one request per run.
+      checks: read
     outputs:
       core: ${{ steps.decide.outputs.core }}
       app: ${{ steps.decide.outputs.app }}
@@ -289,7 +292,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/actions/stop-on-failure
+          sparse-checkout: |
+            .github/actions/stop-on-failure
+            scripts/gh.sh
+            scripts/gh.ts
           sparse-checkout-cone-mode: false
       - if: "!cancelled()"
         uses: $/.github/actions/stop-on-failure

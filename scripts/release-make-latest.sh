@@ -30,6 +30,9 @@
 # And it removes the installers of every older release from GitHub
 # (scripts/release-older-installers.sh), with the job's `contents: write`.
 set -euo pipefail
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
+gh() { bash "$gh_sh" "$@"; }
 
 : "${RELEASE_TAG:?RELEASE_TAG must name the release}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must name the repository}"
@@ -81,7 +84,7 @@ if [ "$make_latest" = true ]; then
   done < <(printf '%s\n%s\n' latest.json "$required")
   if [ "${#missing[@]}" -eq 0 ]; then
     feed="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/release-feed.XXXXXX")"
-    bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$feed" --clobber
+    bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" bash "$gh_sh" release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir "$feed" --clobber
     while IFS= read -r platform; do
       if ! lists "$feed/latest.json" "${RELEASE_TAG#v}" "$platform"; then
         missing+=("$platform in latest.json")

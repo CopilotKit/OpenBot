@@ -25,9 +25,16 @@
  * and attempt, so a run listed twice is read once.
  *
  * The Actions token's requests are shared by every workflow in the repository: before each run it
- * checks what is left this hour, and when it is low (LEAVE_FOR_OTHERS, as Flaky tests keeps), it
- * stops, green, and says where it stopped, so the next tick starts there and nothing is lost or
- * read twice.
+ * checks what is left this hour (`rate_limit`, which costs none), and when what the run may take
+ * would leave less than RESERVE_PERCENT of the hour's limit (scripts/fetch-retry.ts: the one rule
+ * Flaky tests and scripts/gh.sh keep too), it stops, green, and says where it stopped, so the next
+ * tick starts there and nothing is lost or read twice. A run whose CI watch met the reserve or a
+ * rate limit (GH_LIMITED_FILE, scripts/gh.sh) is the last of the tick the same way. It never waits
+ * for a rate limit: the next tick is ten minutes away, and a check people wait on needs the hour
+ * more.
+ *
+ * CI watch is handed each run as its event, with the failed runs of the same workflow and commit
+ * this tick already listed (`earlier_failed_runs`), so it reads neither the run nor that list again.
  *
  * Env: GITHUB_REPOSITORY, GITHUB_RUN_ID (this tick's run), GH_TOKEN (actions: read, checks: read,
  * issues: write, pull-requests: read). `--run <id>` reads that one run and no window; `--dry-run`
@@ -44,13 +51,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ciRoot, type Run } from "./ci-budget";
-import { fetchWithRetry } from "./fetch-retry";
 import {
-  type FinishedRun,
-  GitHub,
-  LEAVE_FOR_OTHERS,
-  watchRun,
-} from "./flaky-tests-watch";
+  belowReserve,
+  fetchWithRetry,
+  type Quota,
+  RESERVE_PERCENT,
+  reserveText,
+} from "./fetch-retry";
+import { type FinishedRun, GitHub, watchRun } from "./flaky-tests-watch";
 
 /** This workflow's file, whose earlier runs say where they stopped. */
 export const SWEEP_WORKFLOW = "ci-sweep.yml";
@@ -168,21 +176,45 @@ function api() {
     "",
   );
   const get = async <T>(path: string): Promise<T> => {
-    const response = await fetchWithRetry(`${base}/${path}`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
+    const response = await fetchWithRetry(
+      `${base}/${path}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+        },
       },
-    });
+      // A sweep never waits out a rate limit: it stops, and the next tick takes up its window.
+      { maxRateLimitWaitMs: 0 },
+    );
     if (!response.ok)
       throw new ApiError(`GET ${path}: HTTP ${response.status}`);
     return (await response.json()) as T;
   };
-  /** Requests left this hour; reading it costs none (https://docs.github.com/en/rest/rate-limit). */
-  const left = async () =>
-    (await get<{ resources: { core: { remaining: number } } }>("rate_limit"))
-      .resources.core.remaining;
+  /** The hour's count; reading it costs none (https://docs.github.com/en/rest/rate-limit). */
+  const left = async (): Promise<Quota> =>
+    (await get<{ resources: { core: Quota } }>("rate_limit")).resources.core;
   return { token, base, get, left };
+}
+
+/** Under the reserve once a group of runs takes what it may: stop before them. */
+export function stopBefore(quota: Quota, runs: number): boolean {
+  return belowReserve({
+    ...quota,
+    remaining: quota.remaining - REQUESTS_PER_RUN * runs,
+  });
+}
+
+/** The failed runs of a run's workflow and commit, created before it, from this tick's list. */
+export function earlierFailed(run: SweptRun, listed: SweptRun[]): SweptRun[] {
+  return listed.filter(
+    (r) =>
+      r.id !== run.id &&
+      r.workflow_id === run.workflow_id &&
+      r.head_sha === run.head_sha &&
+      r.conclusion === "failure" &&
+      r.created_at < run.created_at,
+  );
 }
 
 /** Where the tick before this one stopped, from its notice. */
@@ -293,6 +325,8 @@ async function main() {
 
   const runArgument = process.argv.indexOf("--run");
   let runs: SweptRun[];
+  /** Every run this tick listed, for each run's earlier failed runs. */
+  let listed: SweptRun[] | undefined;
   let window: Window | undefined;
   if (runArgument > 0) {
     runs = [
@@ -313,7 +347,8 @@ async function main() {
     const previous = await previousStop(get, repository, own, ticks);
     window = windowOf(own.run_started_at ?? own.created_at, previous);
     const since = iso(Date.parse(window.from) - RUN_HOURS * 3_600_000);
-    runs = due(await completedSince(get, repository, since), window);
+    listed = await completedSince(get, repository, since);
+    runs = due(listed, window);
     say(
       `Window ${window.from} to ${window.to}${previous ? "" : ` (no earlier tick said where it stopped: the last ${FIRST_WINDOW_MINUTES} minutes)`}: ${runs.length} completed run(s) of CI and Desktop.`,
     );
@@ -322,21 +357,25 @@ async function main() {
   let stoppedAt: string | undefined;
   const overRun: { workflow: string; verdict: string }[] = [];
   const failedRuns: SweptRun[] = [];
+  /** Why the tick stops at the next completion time: a watch met the reserve or a rate limit. */
+  let limited: string | undefined;
+  let quota: Quota | undefined;
   for (let i = 0; i < runs.length; i++) {
     const run = runs[i] as SweptRun;
     // Stop only between completion times, so the next tick's window takes up exactly the rest.
     const first = i === 0 || runs[i - 1]?.updated_at !== run.updated_at;
     if (first && window) {
       const group = runs.filter((r) => r.updated_at === run.updated_at).length;
-      let why: string | undefined;
-      try {
-        const remaining = await left();
-        if (remaining < LEAVE_FOR_OTHERS + REQUESTS_PER_RUN * group)
-          why = `the token has ${remaining} requests left this hour, kept for other workflows`;
-      } catch (error) {
-        if (!(error instanceof ApiError)) throw error;
-        why = `GitHub's API did not answer (${error.message})`;
-      }
+      let why: string | undefined = limited;
+      if (!why)
+        try {
+          quota = await left();
+          if (stopBefore(quota, group))
+            why = `${reserveText(quota)} (a run may take ${REQUESTS_PER_RUN})`;
+        } catch (error) {
+          if (!(error instanceof ApiError)) throw error;
+          why = `GitHub's API did not answer (${error.message})`;
+        }
       if (why) {
         stoppedAt = run.updated_at;
         say(`Stopped before run ${run.id}: ${why}. The next tick starts here.`);
@@ -351,8 +390,18 @@ async function main() {
     const name = `${run.id}-${run.run_attempt}`;
     const event = join(work, `${name}.event.json`);
     const output = join(work, `${name}.output`);
-    writeFileSync(event, JSON.stringify({ workflow_run: run }));
+    const limitedFile = join(work, `${name}.limited`);
+    // The event as `workflow_run` gave it, and the failed runs of its commit this tick already
+    // listed, so CI watch reads neither again (scripts/ci-watch.ts, `earlier_failed_runs`).
+    writeFileSync(
+      event,
+      JSON.stringify({
+        workflow_run: run,
+        ...(listed ? { earlier_failed_runs: earlierFailed(run, listed) } : {}),
+      }),
+    );
     writeFileSync(output, "");
+    writeFileSync(limitedFile, "");
     const args = [join(import.meta.dir, "ci-watch.ts")];
     if (dryRun) args.push("--dry-run");
     if (
@@ -372,11 +421,18 @@ async function main() {
         GITHUB_EVENT_PATH: event,
         GITHUB_OUTPUT: output,
         CI_ROOT: root,
+        // Its `gh` calls keep the sweep's reserve and never wait (scripts/gh.sh).
+        GH_RESERVE_PERCENT: String(RESERVE_PERCENT),
+        GH_RATE_LIMIT_MAX_WAIT: "0",
+        GH_LIMITED_FILE: limitedFile,
       },
       stdout: "inherit",
       stderr: "inherit",
     });
     if (watched.exitCode !== 0) failedRuns.push(run);
+    const quotaSaid = readFileSync(limitedFile, "utf8").trim();
+    if (quotaSaid && !limited)
+      limited = `CI watch on run ${run.id} met GitHub's quota (${quotaSaid.split("\n")[0]})`;
     const verdict = /^over_budget=(.*)$/m.exec(
       readFileSync(output, "utf8"),
     )?.[1];
@@ -385,6 +441,8 @@ async function main() {
     // Flaky tests, on a push's run: its own GitHub client, so its own cap of requests.
     if (flakyWatched(run)) {
       const github = new GitHub(base, token);
+      // The count the sweep last read, so the watch keeps the reserve from its first request.
+      github.quota = quota;
       let lines: string[];
       try {
         lines = await watchRun(github, repository, run, {
@@ -397,6 +455,9 @@ async function main() {
         lines = [`Stopped: ${message}.`];
         console.log(`::warning title=Flaky tests watch::Stopped: ${message}.`);
       }
+      quota = github.quota ?? quota;
+      if (belowReserve(quota) && !limited)
+        limited = `Flaky tests on run ${run.id}: ${reserveText(quota as Quota)}`;
       for (const line of lines) say(`Flaky tests, run ${run.id}: ${line}`);
     }
   }

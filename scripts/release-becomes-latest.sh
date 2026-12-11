@@ -14,6 +14,9 @@
 #
 # Env: VERSION (`v1.2.3`), PRERELEASE (`true` or `false`), GITHUB_REPOSITORY, GH_TOKEN.
 set -euo pipefail
+# Every `gh` call through scripts/gh.sh, the rate-limit policy (scripts/gh-policy.test.ts).
+gh_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh.sh"
+gh() { bash "$gh_sh" "$@"; }
 
 : "${VERSION:?VERSION must name the release, such as v1.2.3}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must name the repository}"
