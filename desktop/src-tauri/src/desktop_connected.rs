@@ -1681,29 +1681,11 @@ fn learn_account<R: tauri::Runtime>(
     signed_in: SignedInNow,
     organization: Option<&str>,
 ) {
-    use openbot_desktop_lib::move_to_cloud::{their_own_organization, Api};
     let app = app.clone();
     let organization = organization.map(str::to_owned);
     let address = address.to_owned();
     std::thread::spawn(move || {
-        let credentials = signed_in.credentials();
-        let cloud = match &organization {
-            Some(organization) => Api::at(&address, credentials, organization),
-            None => Api::open(&address, credentials, their_own_organization),
-        };
-        match cloud.and_then(|cloud| cloud.account_and_version()) {
-            // Only while that sign-in still shows: one signed out meanwhile is not named.
-            Ok((account, version))
-                if connected_address(&app).as_deref() == Some(address.as_str()) =>
-            {
-                remember_account(&app, &address, &account.email, version.as_deref())
-            }
-            Ok(_) => {}
-            Err(detail) => log::warn!(
-                "[connect] could not ask {} which account this app is signed in to: {detail}",
-                openbot_desktop_lib::connected::host_of(&address)
-            ),
-        }
+        learn_account_now(&app, &address, signed_in, organization.as_deref());
         state(&app)
             .connected
             .learning
@@ -1711,19 +1693,105 @@ fn learn_account<R: tauri::Runtime>(
     });
 }
 
+/// `learn_account`'s question, asked on the calling thread. Blocking.
+fn learn_account_now<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    address: &str,
+    signed_in: SignedInNow,
+    organization: Option<&str>,
+) {
+    use openbot_desktop_lib::move_to_cloud::{their_own_organization, Api};
+    let credentials = signed_in.credentials();
+    let cloud = match organization {
+        Some(organization) => Api::at(address, credentials, organization),
+        None => Api::open(address, credentials, their_own_organization),
+    };
+    match cloud.and_then(|cloud| cloud.account_and_version()) {
+        // Only while that sign-in still shows: one signed out meanwhile is not named.
+        Ok((account, version)) if connected_address(app).as_deref() == Some(address) => {
+            remember_account(app, address, &account.email, version.as_deref())
+        }
+        Ok(_) => {}
+        Err(detail) => log::warn!(
+            "[connect] could not ask {} which account this app is signed in to: {detail}",
+            openbot_desktop_lib::connected::host_of(address)
+        ),
+    }
+}
+
+/**
+Ask the company's OpenBot the window shows which release it runs now (`getPerson`'s
+`openbotVersion`), with the sign-in the app already holds there, and keep the answer
+(`company_release`). Blocking: the update feed's schedule, a check somebody asked for, and a page
+load in the window ask it, each on a thread of its own. Not OpenBot Cloud, whose release never
+bounds what this app is offered, and nothing while the window shows no OpenBot.
+*/
+pub(crate) fn refresh_company_release<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Some((address, signed_in)) = signed_in_now(app) else {
+        return;
+    };
+    if openbot_desktop_lib::connected::cloud::of(&address).is_some() {
+        return;
+    }
+    learn_account_now(app, &address, signed_in, chosen(app).organization_id.as_deref());
+}
+
+/**
+The release the company's OpenBot this app is connected to runs, as it last said
+(`refresh_company_release`), or as it said in the run before (`app_update::remembered_server`)
+until it has been asked in this one: what bounds the updates this app is offered
+(`app_update::Feed::offer`). None on this computer's own OpenBot and on OpenBot Cloud, and for an
+OpenBot that named no stable release (`app_update::server_release`).
+*/
+pub fn company_release<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<semver::Version> {
+    let chosen = chosen(app);
+    let address = chosen.connected_to()?;
+    if openbot_desktop_lib::connected::cloud::of(address).is_some() {
+        return None;
+    }
+    let said_now = state(app)
+        .connected
+        .signed_in_as
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|known| known.address == address)
+        .map(|known| known.version.clone());
+    let said = match said_now {
+        Some(said) => said,
+        None => config_dir(app)
+            .and_then(|dir| openbot_desktop_lib::app_update::remembered_server(&dir, address)),
+    };
+    said.as_deref()
+        .and_then(openbot_desktop_lib::app_update::server_release)
+}
+
 /// The account the app is signed in to at `address`, and the release that OpenBot runs when it
-/// said, for About, which is built again to say them.
+/// said, for About, which is built again to say them, and for the updates this app is offered
+/// (`company_release`), which keep the release for the next launch too.
 pub(crate) fn remember_account<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     address: &str,
     email: &str,
     version: Option<&str>,
 ) {
-    *state(app).connected.signed_in_as.lock().unwrap() = Some(SignedInAs {
+    let said = SignedInAs {
         address: address.to_owned(),
         email: email.to_owned(),
         version: version.map(str::to_owned),
-    });
+    };
+    let before = state(app).connected.signed_in_as.lock().unwrap().replace(said);
+    if before.as_ref().is_some_and(|before| {
+        before.address == address && before.email == email && before.version.as_deref() == version
+    }) {
+        return;
+    }
+    if let Some(dir) = config_dir(app) {
+        if let Err(error) = openbot_desktop_lib::app_update::remember_server(&dir, address, version)
+        {
+            log::warn!("[connect] could not keep the release the OpenBot runs: {error}");
+        }
+    }
     crate::refresh_menus(app);
 }
 
