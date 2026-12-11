@@ -3,7 +3,14 @@
 // carries exactly what CopilotKit's own click capture added for the same click on the same page, recorded from real
 // CopilotKit (fixtures/agent-traffic/sse/clicks.json): the exact message (with its tool call) first, else the open Thread,
 // else the open Threads' ambiguity.
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { CapturedEvent } from "@openbot/shared/recorder-masking";
 import {
@@ -27,6 +34,9 @@ import {
   settle,
   sinkEvents,
 } from "./agent-traffic";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://127.0.0.1:4000/" }));
 afterAll(() => GlobalRegistrator.unregister());

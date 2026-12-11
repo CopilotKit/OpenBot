@@ -361,7 +361,7 @@ function textContrasts(page: Page) {
   });
 }
 
-describe.skipIf(!asked)("a person's theme stays readable", () => {
+describe.concurrent.skipIf(!asked)("a person's theme stays readable", () => {
   for (const theme of THEMES)
     test(`a cream deck and dashboard read in ${theme}: every text at WCAG AA on what it sits on`, async () => {
       const { page, errors } = await open(
@@ -461,7 +461,7 @@ describe.skipIf(!asked)("a person's theme stays readable", () => {
   }, 60_000);
 });
 
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "each kind draws, in light and dark, narrow and wide",
   () => {
     for (const kind of Object.keys(READY))
@@ -485,7 +485,7 @@ describe.skipIf(!asked)(
   },
 );
 
-describe.skipIf(!asked)("slides", () => {
+describe.concurrent.skipIf(!asked)("slides", () => {
   test("arrow keys, the rail and Present move through the deck; notes follow", async () => {
     const { page, errors } = await open(
       "slides",
@@ -699,7 +699,7 @@ describe.skipIf(!asked)("slides", () => {
     }, 120_000);
 });
 
-describe.skipIf(!asked)("dashboard", () => {
+describe.concurrent.skipIf(!asked)("dashboard", () => {
   test("a filter narrows every widget and Clear filters brings them back", async () => {
     const { page, errors } = await open(
       "dashboard",
@@ -783,7 +783,7 @@ describe.skipIf(!asked)("dashboard", () => {
   }, 60_000);
 });
 
-describe.skipIf(!asked)("sheet", () => {
+describe.concurrent.skipIf(!asked)("sheet", () => {
   test("tabs, sorting, the formula bar and a header that stays put", async () => {
     const { page, errors } = await open(
       "sheet",
@@ -843,7 +843,7 @@ describe.skipIf(!asked)("sheet", () => {
   }, 60_000);
 });
 
-describe.skipIf(!asked)("diagrams and documents", () => {
+describe.concurrent.skipIf(!asked)("diagrams and documents", () => {
   test("Mermaid draws in OpenBot's colours and draws again in dark", async () => {
     const colours: string[] = [];
     for (const theme of THEMES) {
@@ -938,7 +938,7 @@ describe.skipIf(!asked)("diagrams and documents", () => {
  * With OPENBOT_APP_SHOTS, each kind's page beside the app's own gallery cards in one picture
  * (side-by-side-<kind>-<theme>.png), to compare the two looks by eye.
  */
-describe.skipIf(!asked || !shots)(
+describe.concurrent.skipIf(!asked || !shots)(
   "side by side with the app's own cards",
   () => {
     for (const theme of THEMES)

@@ -11,10 +11,13 @@
  * Each workflow's `concurrency` is evaluated here with GitHub's own expression evaluator
  * (@actions/expressions) against the contexts GitHub gives each kind of run.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 const directory = join(root, ".github/workflows");
