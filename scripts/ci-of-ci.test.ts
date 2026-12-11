@@ -62,9 +62,11 @@ describe("the CI-of-CI set is derived from what each test reads", () => {
 
   test("this repository's set holds the tests outside scripts/ that read CI, and the workflow guards", () => {
     const set = ciOfCi(ROOT);
+    // app/tests/browser-engines.test.ts read ci.yml's cross-browser list until the lists were found
+    // in the tree (scripts/browser-files.ts); scripts/browser-files.test.ts holds that list now.
     for (const file of [
-      "app/tests/browser-engines.test.ts",
       "desktop/scripts/signing-workflows.test.ts",
+      "scripts/browser-files.test.ts",
       "scripts/runner-class.test.ts",
       "scripts/ci-budgets.test.ts",
       "scripts/workflow-concurrency.test.ts",
