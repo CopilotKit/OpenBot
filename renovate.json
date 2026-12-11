@@ -2,9 +2,26 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["local>CopilotKit/renovate"],
   "dependencyDashboard": false,
-  "enabledManagers": ["github-actions", "bun"],
+  "enabledManagers": [
+    "github-actions",
+    "bun",
+    "dockerfile",
+    "docker-compose",
+    "custom.regex"
+  ],
+  "customManagers": [
+    {
+      "description": "An image Compose runs unless a variable names another (`${PICKED_HARNESS_IMAGE:-busybox:1.37@sha256:…}`): the docker-compose manager skips a reference with a variable in it, so this reads the default after `:-`, and keeps its digest current as it does every other image's.",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)docker-compose\\.ya?ml$/"],
+      "matchStrings": [
+        ":-(?<depName>[a-z0-9][a-z0-9./_-]*):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]{64})\\}"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "constraints": { "bun": "1.4.5" },
-  "prConcurrentLimit": 4,
+  "prConcurrentLimit": 6,
   "prBodyTemplate": "{{{header}}}{{{table}}}{{{warnings}}}{{{notes}}}\n\n## Changelog\n\nnone\n\n## Upstream release notes\n\n{{{changelogs}}}{{{configDescription}}}{{{controls}}}{{{footer}}}",
   "packageRules": [
     {
@@ -56,7 +73,7 @@
       "platformAutomerge": true
     },
     {
-      "description": "One pull request a week that moves the Vercel AI SDK to its newest minor or patch release, three days old at least, with bun.lock. Labelled full-ci. Majors stay a decision for a person: ai 7 needs @ai-sdk/* 4 and code changes. prConcurrentLimit is 4 (the shared preset's is 2), one for each pull request this file can open (GitHub Actions, runner images, CopilotKit and AG-UI, the AI SDK), so one sitting red never keeps another from being proposed.",
+      "description": "One pull request a week that moves the Vercel AI SDK to its newest minor or patch release, three days old at least, with bun.lock. Labelled full-ci. Majors stay a decision for a person: ai 7 needs @ai-sdk/* 4 and code changes. prConcurrentLimit is 6 (the shared preset's is 2), one for each pull request this file can open (GitHub Actions, runner images, CopilotKit and AG-UI, the AI SDK, container images, the PostgreSQL image), so one sitting red never keeps another from being proposed.",
       "matchManagers": ["bun"],
       "matchFileNames": [
         "package.json",
@@ -83,6 +100,33 @@
     {
       "description": "Majors stay a decision for a person. This is its own rule because the one above has to enable the packages before their releases are looked up, and an update type is only known after.",
       "matchManagers": ["bun"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "EVERY CONTAINER IMAGE IS PINNED BY DIGEST, AND A NEW ONE COMES AS A PULL REQUEST. A tag is a label its publisher can move: `pgvector/pgvector:pg17` went from pgvector 0.8 on Debian 12 to pgvector 1.0 on Debian 13 under every OpenBot Desktop install with no change here, and Debian 13 has no old IANA zone names, so PostgreSQL refused India's (11 December 2026). Docker's build guide (docs.docker.com/build/building/best-practices, 'Pin base image versions') and Renovate's Docker docs (docs.renovatebot.com/docker, 'Digest Pinning') both say to pin to a digest and take each new one as a reviewable pull request. Renovate keeps the tag beside the digest, so the pull request says what changed. One pull request a week for the images, three days after a release where the registry gives a time (minimumReleaseAgeBehaviour timestamp-optional: Docker Hub gives none for a digest, and since Renovate 42 a release with no time never passes minimumReleaseAge). Labelled full-ci. Never merged automatically: a person takes each image, as they would a dependency.",
+      "matchDatasources": ["docker"],
+      "pinDigests": true,
+      "groupName": "container images",
+      "groupSlug": "container-images",
+      "schedule": ["* 20-23 * * 1", "* 0-3 * * 2"],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "rebaseWhen": "conflicted",
+      "updateNotScheduled": false,
+      "labels": ["full-ci"],
+      "automerge": false
+    },
+    {
+      "description": "The database every Desktop and Compose install runs is a pull request of its own, never grouped with the rest: a new PostgreSQL or pgvector, or a new Debian under them, changes what every person's data lives in. The server's own copy of this reference moves with the openbot pin, and its tests hold the two to one image.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["pgvector/pgvector"],
+      "groupName": "PostgreSQL image",
+      "groupSlug": "postgresql-image"
+    },
+    {
+      "description": "A new major of an image (Python 4, Node 24 for a Node 22 image, pgvector 2) is a decision for a person, not a weekly pull request.",
+      "matchDatasources": ["docker"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     }

@@ -39,7 +39,7 @@ Start also brings the local Intelligence up to date. When it runs a release olde
 
 ## What is laid out
 
-Every OpenBot container runs from an image the release pins by digest, the server's migrations and the tenant package included; PostgreSQL is `pgvector/pgvector:pg17`, by tag. So a deployment is the Compose file and image list (`deployment::LAYOUT`), and nothing runs on the host: the person's own browser runs on the one computer, shown in the OpenBot window. Nothing of `server/`, `app/`, `worker/`, `agent-computer/`, `shared/`, `toolkit/`, `scripts/`, `patches/` or `examples/` is laid out, and nothing is installed with Bun. An installation laid out by an earlier app keeps those folders until its next upgrade sets them aside with the previous version; nothing reads them.
+Every OpenBot container runs from an image the release pins by digest, the server's migrations and the tenant package included; PostgreSQL is `pgvector/pgvector:1.0.0-pg17-trixie`, pinned by digest too (`docker-compose.yml`), and Renovate proposes each new one as a pull request. So a deployment is the Compose file and image list (`deployment::LAYOUT`), and nothing runs on the host: the person's own browser runs on the one computer, shown in the OpenBot window. Nothing of `server/`, `app/`, `worker/`, `agent-computer/`, `shared/`, `toolkit/`, `scripts/`, `patches/` or `examples/` is laid out, and nothing is installed with Bun. An installation laid out by an earlier app keeps those folders until its next upgrade sets them aside with the previous version; nothing reads them.
 
 ## Distribution policy
 
