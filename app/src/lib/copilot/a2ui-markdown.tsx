@@ -61,10 +61,9 @@ function ReplyMarkdown({
  * that word without backticks. Anything left that Shiki does not know is drawn plain, as in a reply.
  */
 export function codeFence(text: string, language?: string): string {
-  const longestRun = Math.max(
-    0,
-    ...(text.match(/`+/g) ?? []).map((run) => run.length),
-  );
+  let longestRun = 0;
+  for (const [run] of text.matchAll(/`+/g))
+    longestRun = Math.max(longestRun, run.length);
   const fence = "`".repeat(Math.max(3, longestRun + 1));
   const info = (language ?? "").replace(/`/g, "").trim().split(/\s+/)[0];
   return `${fence}${info}\n${text}\n${fence}`;
