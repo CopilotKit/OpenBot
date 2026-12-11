@@ -990,6 +990,7 @@ jobs:
             app/tests/import-grok-steps-layout.test.tsx
             app/tests/import-repeat-presses-browser.test.tsx
             app/tests/import-screens-browser.test.tsx
+            app/tests/learning-offered-layout.test.tsx
             app/tests/live-screen-phone-keyboard-browser.test.tsx
             app/tests/live-turn-memory.test.tsx
             app/tests/long-conversation-browser.test.tsx
