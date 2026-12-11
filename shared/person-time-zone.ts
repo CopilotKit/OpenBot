@@ -16,6 +16,16 @@
 export const PERSON_TIME_ZONE_PROP = "openbotTimeZone";
 
 /**
+ * The header every OpenBot app names the device's IANA zone in, on every request it sends, not only
+ * a chat's run: `OpenBot-Time-Zone: America/Los_Angeles`. The server keeps it as the person's zone
+ * while they have none (a device's UTC excepted), so their morning brief and every run nobody's
+ * browser starts read their clock. Until then their brief has no time: on 11 December 2026 most
+ * people had no zone kept and were briefed at 08:00 UTC, midnight in California, because only a chat
+ * in the web app carried one. Optional: a server that doesn't read it ignores it.
+ */
+export const TIME_ZONE_HEADER = "OpenBot-Time-Zone";
+
+/**
  * Longer than any zone the IANA database names; anything past it is not one. The API's
  * `TimeZoneName` schema holds the same limit (api/openapi-time-zones.test.ts keeps them one rule).
  */

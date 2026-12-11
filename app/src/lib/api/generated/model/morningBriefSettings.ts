@@ -14,7 +14,7 @@ export interface MorningBriefSettings {
    * @pattern ^([01][0-9]|2[0-3]):[0-5][0-9]$
    */
   time: string;
-  /** The IANA time zone the time is read in: the person's own, or UTC when OpenBot doesn't know theirs. */
+  /** The IANA time zone the time is read in: the person's own, or UTC when OpenBot doesn't know theirs yet. While it doesn't, no brief comes and nextAt is null: the person is never briefed at UTC's time. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person's Slack or Teams profile; or the person sets it here. */
   timeZone: TimeZoneName;
   /**
    * The days it briefs on, ISO numbered (1 Monday to 7 Sunday). Monday to Friday.
@@ -23,7 +23,7 @@ export interface MorningBriefSettings {
    */
   weekdays: number[];
   /**
-   * When it next briefs. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff.
+   * When it next briefs. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.
    * @nullable
    */
   nextAt: string | null;
