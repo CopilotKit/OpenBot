@@ -352,74 +352,80 @@ describe("which runs CI watch reads", () => {
       conclusion: "failure",
       created_at: "2026-12-10T20:00:00Z",
     };
-    const cases: [string, SweptRun, SweptRun[], string | undefined][] = [
-      ["a merge group's green run, first try", base, [], undefined],
-      ["the same, re-run", { ...base, run_attempt: 2 }, [], "flake"],
-      ["the same, after a failed run on its commit", base, [failed], "flake"],
+    const cases: [string, SweptRun, SweptRun[], ReturnType<typeof watchFor>][] =
       [
-        "a failed run on a merge group",
-        { ...base, conclusion: "failure" },
-        [],
-        undefined,
-      ],
-      [
-        "a dispatch on main",
-        { ...base, event: "workflow_dispatch", head_branch: "main" },
-        [],
-        undefined,
-      ],
-      [
-        "a push to main",
-        { ...base, event: "push", head_branch: "main", conclusion: "failure" },
-        [],
-        "budget",
-      ],
-      [
-        "the nightly run",
-        { ...base, event: "schedule", head_branch: "main" },
-        [],
-        "budget",
-      ],
-      [
-        "a pull request's run of CI, cancelled",
-        { ...base, event: "pull_request", conclusion: "cancelled" },
-        [],
-        "budget",
-      ],
-      [
-        "a pull request's run of a workflow with no budget and no run-time matrix",
-        {
-          ...base,
-          event: "pull_request",
-          name: "Release note",
-          path: ".github/workflows/release-note.yml",
-        },
-        [],
-        undefined,
-      ],
-      [
-        "a pull request's run of Desktop",
-        {
-          ...base,
-          event: "pull_request",
-          name: "Desktop",
-          path: ".github/workflows/desktop.yml",
-        },
-        [],
-        "budget",
-      ],
-      [
-        "a fork's pull request, re-run green",
-        {
-          ...base,
-          event: "pull_request",
-          run_attempt: 2,
-          head_repository: { full_name: "someone/fork" },
-        },
-        [],
-        undefined,
-      ],
-    ];
+        ["a merge group's green run, first try", base, [], undefined],
+        ["the same, re-run", { ...base, run_attempt: 2 }, [], "flake"],
+        ["the same, after a failed run on its commit", base, [failed], "flake"],
+        [
+          "a failed run on a merge group",
+          { ...base, conclusion: "failure" },
+          [],
+          undefined,
+        ],
+        [
+          "a dispatch on main",
+          { ...base, event: "workflow_dispatch", head_branch: "main" },
+          [],
+          undefined,
+        ],
+        [
+          "a push to main",
+          {
+            ...base,
+            event: "push",
+            head_branch: "main",
+            conclusion: "failure",
+          },
+          [],
+          "budget",
+        ],
+        [
+          "the nightly run",
+          { ...base, event: "schedule", head_branch: "main" },
+          [],
+          "budget",
+        ],
+        [
+          "a pull request's run of CI, cancelled",
+          { ...base, event: "pull_request", conclusion: "cancelled" },
+          [],
+          "budget",
+        ],
+        [
+          "a pull request's run of a workflow with no budget and no run-time matrix",
+          {
+            ...base,
+            event: "pull_request",
+            name: "Release note",
+            path: ".github/workflows/release-note.yml",
+          },
+          [],
+          undefined,
+        ],
+        [
+          "a pull request's run of Desktop",
+          {
+            ...base,
+            event: "pull_request",
+            name: "Desktop",
+            path: ".github/workflows/desktop.yml",
+          },
+          [],
+          "budget",
+        ],
+        [
+          "a fork's pull request, re-run green",
+          {
+            ...base,
+            event: "pull_request",
+            run_attempt: 2,
+            head_repository: { full_name: "someone/fork" },
+          },
+          [],
+          undefined,
+        ],
+      ];
     for (const [what, run, listed, why] of cases)
       expect(watchFor(run, listed, holds, REPOSITORY), what).toBe(why);
   });
