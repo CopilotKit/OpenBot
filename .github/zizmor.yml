@@ -23,9 +23,13 @@ rules:
   # code, downloads no artifact, and acts on runs through the API alone. Flaky tests needs it to read
   # the notes one finished run of the merge queue or main left. It checks out only two scripts from
   # the default branch, never the run's code, downloads no artifact, runs nothing from the run, and
-  # leaves runs from forks and pull requests alone (scripts/flaky-tests-watch.ts).
+  # leaves runs from forks and pull requests alone (scripts/flaky-tests-watch.ts). Supersede needs
+  # it to end an older head's run the moment a newer one is requested, which nothing in the pending
+  # new run can do. It checks nothing out, downloads nothing, runs nothing from the run, cancels by
+  # exact id within the same pull request only, and leaves forks alone.
   dangerous-triggers:
     ignore:
       - ci-watch.yml
       - contributor-ci.yml
       - flaky-tests.yml
+      - supersede.yml
