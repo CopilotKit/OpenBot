@@ -3,7 +3,7 @@
   "version": "1.2.18",
   "license": "MIT",
   "private": true,
-  "packageManager": "bun@1.4.3",
+  "packageManager": "bun@1.4.5",
   "workspaces": [
     "app",
     "shared",
