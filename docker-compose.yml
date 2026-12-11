@@ -191,6 +191,11 @@ services:
       # `development`, because unset is what a host server has, and libraries that look at this
       # treat the two alike.
       NODE_ENV: ""
+      # The release this server runs as. The image carries no release version (one image serves as
+      # any release of its commit), so whatever runs it says it: the release that was accepted when
+      # an update names one, else the tag the image was pulled by, as the Helm chart does. With
+      # neither, an image built by OpenBot's CI reports the release its source is.
+      OPENBOT_BUILD_VERSION: ${OPENBOT_BUILD_VERSION:-${OPENBOT_BACKEND_TAG:-}}
       # Every address below names a service on this network rather than the loopback port the host
       # server reaches it on.
       DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
