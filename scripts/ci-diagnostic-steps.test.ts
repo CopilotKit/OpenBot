@@ -178,6 +178,12 @@ const REQUIRED: Record<string, string> = {
     "the CI watch's own job, in a workflow_run of its own: it never fails a test run",
   ".github/workflows/flaky-tests.yml | watch | $/.github/actions/flaky-tests-watch":
     "the flaky-test watch's own job, in a run of its own",
+  ".github/workflows/date-bomb.yml | tests | actions/upload-artifact date-bomb-${{ matrix.days }}-tests-${{ matrix.shard }}":
+    "the leg's result, which the date-bomb issue is written from: a leg without one keeps the night red",
+  ".github/workflows/date-bomb.yml | browser | actions/upload-artifact date-bomb-${{ matrix.days }}-browser":
+    "the leg's result, which the date-bomb issue is written from: a leg without one keeps the night red",
+  ".github/workflows/date-bomb.yml | issue | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
+    "the legs' results the date-bomb issue is written from",
 };
 
 const steps = allSteps();

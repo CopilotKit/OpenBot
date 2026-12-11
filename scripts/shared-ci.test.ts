@@ -29,6 +29,12 @@ import { fakeGitHub, OWN, ownRun, type Step, stepEnv } from "./fake-gh-runs";
 
 const ROOT = join(import.meta.dir, "..");
 const THIS = "CopilotKit/OpenBot";
+/**
+ * Public open-source projects a shared piece builds from, at a pinned commit and hash: what they name
+ * is a dependency's source, not a caller's repository. libfaketime moves the Date bomb's clock
+ * (scripts/date-bomb.ts).
+ */
+const UPSTREAM_SOURCES = new Set(["wolfcw/libfaketime"]);
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 const yaml = <T>(path: string) => Bun.YAML.parse(read(path)) as T;
 
@@ -177,6 +183,7 @@ describe("every shared piece is here, and works from another repository", () => 
         .map((match) => (match[1] ?? match[2] ?? "").replace(/\.git$/, ""))
         .filter((repo) => !/^(docs\.github\.com|en|actions)\//.test(repo))
         .filter((repo) => repo.toLowerCase() !== THIS.toLowerCase())
+        .filter((repo) => !UPSTREAM_SOURCES.has(repo))
         .filter((repo) => !repo.startsWith("<owner>"));
       expect({ path, named }).toEqual({ path, named: [] });
       expect({ path, secrets: /secrets\.|vars\./.test(text) }).toEqual({

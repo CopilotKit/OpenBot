@@ -581,6 +581,12 @@ export const ALLOWED: Allowed[] = [
     why: "GitHub's API, for the notes CI's test jobs left on a run, never OpenBot's server",
   },
   {
+    file: "scripts/date-bomb.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "libfaketime's source at its pinned commit, from GitHub, never OpenBot's server",
+  },
+  {
     file: "scripts/model-compat.ts",
     what: /^(fetch\(\)|\/health|\/api\/agents\/openbot\/generate)$/,
     rule: "third-party",

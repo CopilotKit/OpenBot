@@ -1,0 +1,698 @@
+#!/usr/bin/env bun
+/**
+ * Date bombs: tests that pass on the day they are written and fail days later, because they judge a
+ * fixed or recorded date against the real clock. The nightly Date bomb workflow runs the suites with
+ * the clock moved forward (+7 and +30 days) and keeps one `date-bomb` issue naming each test that
+ * fails, and at which offset, before the date arrives.
+ *
+ * THE CLOCK. libfaketime (https://github.com/wolfcw/libfaketime), loaded with LD_PRELOAD, moves the
+ * wall clock every dynamically linked process reads through the C library: the test runner, every
+ * process it spawns (LD_PRELOAD is inherited), and a container started with the library mounted and
+ * the same variables passed in (a browser, a database). Built from a pinned commit of its newest
+ * release. Bun's own `setSystemTime` moves only the runner's clock, and a test that calls it with no
+ * date puts the real one back; Linux time namespaces move CLOCK_MONOTONIC and CLOCK_BOOTTIME, never
+ * the wall clock (time_namespaces(7)). The monotonic clock is left alone
+ * (FAKETIME_DONT_FAKE_MONOTONIC): timers and durations stay real, only the date moves.
+ *
+ * What it does NOT move: programs that read the clock without the C library (Go binaries, such as
+ * the docker CLI or an S3 store written in Go; anything statically linked), a container started
+ * without the library, and timestamps the kernel writes (a file's mtime).
+ *
+ *   bun scripts/date-bomb.ts build
+ *     builds the library (once; kept in DATE_BOMB_CACHE or the temp folder) and prints its path.
+ *
+ *   bun scripts/date-bomb.ts run --days <n> [--label <leg>] [--out <result.json>] [--root <dir>]
+ *       [--probe] -- <command...>
+ *     runs a command with the clock moved <n> days forward (0 runs it through the same path,
+ *     unmoved). For a `bun test` command it writes what failed to <result.json>. With --probe the
+ *     command is `bun scripts/date-bomb.ts probe` (directly, or inside `docker run`), and the run
+ *     fails unless every clock the probe read was moved by <n> days.
+ *
+ *   bun scripts/date-bomb.ts probe [--browser] [--clock -- <command...>]
+ *     prints the clocks it can see: its own, a spawned process's, that one's child's, a page's in
+ *     Chromium, and the milliseconds another command prints (a database's clock).
+ *
+ *   bun scripts/date-bomb.ts files <workflow> <job>
+ *     prints the test files a CI job's `files=(...)` list names, one a line, so a leg here runs the
+ *     same list and never a copy of it.
+ *
+ *   bun scripts/date-bomb.ts file --results <dir> --expect <n> [--dry-run]
+ *     reads the legs' results and opens or updates the one `date-bomb` issue (GITHUB_REPOSITORY,
+ *     GH_TOKEN with issues: write, the run from GITHUB_RUN_ID). Through the flaky-test watch's
+ *     counted client: never more than its budget, never below what it leaves the other workflows,
+ *     and never fails its step.
+ */
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { identity, parseBunOutput, readableBunEnv } from "./flaky-tests";
+import { GitHub } from "./flaky-tests-watch";
+
+/** libfaketime v0.9.14, released 17 November 2026: its source at the tag's commit, by its hash. */
+export const LIBFAKETIME = {
+  tag: "v0.9.14",
+  commit: "c88b79b4e9cc1c94294037b4677b69185861c2a1",
+  source:
+    "https://codeload.github.com/wolfcw/libfaketime/tar.gz/c88b79b4e9cc1c94294037b4677b69185861c2a1",
+  sha256: "3c5db61c08753e98bff2c4c7e924f4d0af017e837143ba4de776d2877ea15bd3",
+};
+
+export const LABEL = "date-bomb";
+export const TITLE = "Date bomb: tests that fail with the clock moved forward";
+export const STATE_MARK = "date-bomb-state";
+/** Green nights in a row that close the issue, as the flaky-test watch closes one after a streak. */
+export const GREEN_TO_CLOSE = 7;
+const DAY = 86_400_000;
+/** How far a clock may sit from where it should, for the time a probe and its children take. */
+const TOLERANCE = 15 * 60_000;
+
+// ---------------------------------------------------------------------------------------------
+// The clock.
+
+function sh(command: string[], cwd?: string): void {
+  const result = Bun.spawnSync(command, {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `${command.join(" ")} exited with ${result.exitCode}: ${result.stderr.toString().slice(-2000)}`,
+    );
+  }
+}
+
+/** Where the built library lives: DATE_BOMB_LIB when set, else the cache. */
+export function libraryPath(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  if (env.DATE_BOMB_LIB) return env.DATE_BOMB_LIB;
+  const cache =
+    env.DATE_BOMB_CACHE ||
+    join(tmpdir(), `libfaketime-${LIBFAKETIME.commit.slice(0, 12)}`);
+  return join(cache, "libfaketime.so.1");
+}
+
+/**
+ * Builds libfaketime from its pinned commit, once. Linux only: on macOS the library is loaded with
+ * DYLD_INSERT_LIBRARIES, which the system strips from signed runtimes such as Bun's.
+ */
+export async function buildLibrary(
+  env: Record<string, string | undefined> = process.env,
+): Promise<string> {
+  const path = libraryPath(env);
+  if (existsSync(path)) return path;
+  if (process.platform !== "linux") {
+    throw new Error(
+      `libfaketime moves the clock on Linux only (this is ${process.platform})`,
+    );
+  }
+  const folder = join(path, "..");
+  mkdirSync(folder, { recursive: true });
+  const work = mkdtempSync(join(tmpdir(), "libfaketime-build-"));
+  try {
+    const response = await fetch(LIBFAKETIME.source, {
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!response.ok) {
+      throw new Error(`${LIBFAKETIME.source}: HTTP ${response.status}`);
+    }
+    const archive = new Uint8Array(await response.arrayBuffer());
+    const sha256 = new Bun.CryptoHasher("sha256").update(archive).digest("hex");
+    if (sha256 !== LIBFAKETIME.sha256) {
+      throw new Error(
+        `libfaketime's source is not the pinned one (sha256 ${sha256}, not ${LIBFAKETIME.sha256})`,
+      );
+    }
+    writeFileSync(join(work, "source.tar.gz"), archive);
+    sh(["tar", "-xzf", "source.tar.gz", "--strip-components=1"], work);
+    sh(["make", "-C", join(work, "src"), "libfaketime.so.1"]);
+    // Moved into place whole, so two builds at once never leave half a library.
+    const built = join(folder, `.libfaketime.so.1.${process.pid}`);
+    renameSync(join(work, "src", "libfaketime.so.1"), built);
+    renameSync(built, path);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  return path;
+}
+
+/** The variables that move the clock of a process and of everything it starts. */
+export function clockEnv(
+  library: string,
+  days: number,
+  realNow: number,
+  env: Record<string, string | undefined> = process.env,
+): Record<string, string> {
+  const others = (env.LD_PRELOAD ?? "")
+    .split(/[\s:]+/)
+    .filter((entry) => entry && entry !== library);
+  return {
+    LD_PRELOAD: [library, ...others].join(" "),
+    FAKETIME: `+${days}d`,
+    // Timers and durations stay real: only the date moves.
+    FAKETIME_DONT_FAKE_MONOTONIC: "1",
+    // A child starts from the same offset, not from a start date of its own.
+    FAKETIME_DONT_RESET: "1",
+    // The real time when the leg started, for a probe that can no longer read it.
+    DATE_BOMB_REAL_NOW: String(realNow),
+    DATE_BOMB_DAYS: String(days),
+  };
+}
+
+/**
+ * The real time, from inside a leg too: there this process's own clock is moved by the leg's days,
+ * and a run started from here (this script's own test, run in a leg) replaces that offset with its
+ * own rather than adding to it.
+ */
+export function realClock(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const days = Number(env.DATE_BOMB_DAYS);
+  return env.LD_PRELOAD && env.FAKETIME && Number.isFinite(days)
+    ? Date.now() - days * DAY
+    : Date.now();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The probe: every clock it can see.
+
+export type Probe = Record<string, number>;
+export const PROBE_MARK = "date-bomb-probe";
+
+async function readNumber(command: string[]): Promise<number> {
+  const proc = Bun.spawn(command, { stdout: "pipe", stderr: "inherit" });
+  const out = await new Response(proc.stdout).text();
+  await proc.exited;
+  const found = /-?\d{12,}/.exec(out)?.[0];
+  if (!found)
+    throw new Error(`${command.join(" ")} printed no time: ${out.trim()}`);
+  return Number(found);
+}
+
+export async function probe(options: {
+  browser: boolean;
+  clock?: string[];
+}): Promise<Probe> {
+  const bun = process.execPath;
+  const clocks: Probe = { runner: Date.now() };
+  clocks.child = await readNumber([bun, "-e", "console.log(Date.now())"]);
+  clocks.grandchild = await readNumber([
+    bun,
+    "-e",
+    `const r = Bun.spawnSync([${JSON.stringify(bun)}, "-e", "console.log(Date.now())"]); console.log(r.stdout.toString().trim())`,
+  ]);
+  if (options.browser) {
+    const { chromium } = await import("playwright-core");
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      clocks.browser = await page.evaluate(() => Date.now());
+    } finally {
+      await browser.close();
+    }
+  }
+  if (options.clock?.length) clocks.clock = await readNumber(options.clock);
+  return clocks;
+}
+
+/** The clocks a probe read that were not moved by `days`, from the real time the leg started. */
+export function unmoved(
+  clocks: Probe,
+  days: number,
+  realNow: number,
+  finished: number,
+): string[] {
+  const from = realNow + days * DAY - TOLERANCE;
+  const to = finished + days * DAY + TOLERANCE;
+  return Object.entries(clocks)
+    .filter(([, at]) => at < from || at > to)
+    .map(
+      ([name, at]) =>
+        `${name} read ${new Date(at).toISOString()}, not ${new Date(realNow + days * DAY).toISOString()}`,
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// One leg.
+
+export type Failure = { name: string; file: string };
+export type LegResult = {
+  label: string;
+  days: number;
+  exitCode: number;
+  /** The tests that failed, on their retry too. */
+  failures: Failure[];
+  /** Why the leg is not a clean result when no test explains its failure. */
+  reason?: string;
+};
+
+/** What one `bun test` leg said, from bun's output. */
+export function legResult(
+  label: string,
+  days: number,
+  exitCode: number,
+  stderr: string,
+  root = "",
+): LegResult {
+  const run = parseBunOutput(stderr, root);
+  // A test's last word: a retry that passed is the flaky watch's business, not a date bomb.
+  const last = new Map<string, { file: string; status: string }>();
+  for (const test of run.tests) {
+    last.set(identity(test.name), { file: test.file, status: test.status });
+  }
+  const failures = [...last.entries()]
+    .filter(([, test]) => test.status === "fail")
+    .map(([name, test]) => ({ name, file: test.file }));
+  let reason: string | undefined;
+  if (exitCode !== 0 && failures.length === 0) {
+    reason =
+      run.counts.fail === undefined
+        ? `it exited with ${exitCode} before bun reached its closing counts`
+        : `it exited with ${exitCode} and bun named no failing test`;
+  } else if ((run.counts.error ?? 0) > 0) {
+    reason = `bun counted ${run.counts.error} error(s) outside a test`;
+  }
+  return { label, days, exitCode, failures, ...(reason ? { reason } : {}) };
+}
+
+async function runLeg(own: string[], command: string[]): Promise<number> {
+  const option = (name: string) => {
+    const at = own.indexOf(name);
+    return at >= 0 ? own[at + 1] : undefined;
+  };
+  const days = Number(option("--days"));
+  if (!Number.isInteger(days) || days < 0) {
+    console.error("--days takes a whole number of days, 0 or more");
+    return 2;
+  }
+  const label = option("--label") ?? command.join(" ").slice(0, 80);
+  const out = option("--out");
+  const root = option("--root") ?? "";
+  const library = await buildLibrary();
+  const realNow = realClock();
+  const proc = Bun.spawn(command, {
+    env: { ...readableBunEnv(), ...clockEnv(library, days, realNow) },
+    stdin: "inherit",
+    stdout: own.includes("--probe") ? "pipe" : "inherit",
+    stderr: "pipe",
+  });
+  let stdout = "";
+  const reading = own.includes("--probe")
+    ? new Response(proc.stdout as ReadableStream).text().then((text) => {
+        stdout = text;
+        process.stdout.write(text);
+      })
+    : Promise.resolve();
+  const chunks: string[] = [];
+  const decoder = new TextDecoder();
+  for await (const chunk of proc.stderr) {
+    process.stderr.write(chunk);
+    chunks.push(decoder.decode(chunk, { stream: true }));
+  }
+  chunks.push(decoder.decode());
+  await reading;
+  const exitCode = await proc.exited;
+
+  if (own.includes("--probe")) {
+    const line = stdout
+      .split("\n")
+      .find((text) => text.includes(`"${PROBE_MARK}"`));
+    const clocks = line
+      ? (JSON.parse(line) as Record<string, Probe>)[PROBE_MARK]
+      : undefined;
+    if (exitCode !== 0 || !clocks) {
+      console.error(
+        `::error title=Date bomb::The probe did not report its clocks (exit ${exitCode}).`,
+      );
+      return exitCode || 1;
+    }
+    const wrong = unmoved(clocks, days, realNow, realClock());
+    if (wrong.length) {
+      console.error(
+        `::error title=Date bomb::The clock was not moved ${days} day(s) everywhere: ${wrong.join("; ")}.`,
+      );
+      return 1;
+    }
+    console.log(
+      `Moved ${days} day(s) forward: ${Object.keys(clocks).join(", ")} all read ${new Date(realNow + days * DAY).toISOString().slice(0, 10)}.`,
+    );
+    return 0;
+  }
+
+  const result = legResult(label, days, exitCode, chunks.join(""), root);
+  if (out) {
+    mkdirSync(join(out, ".."), { recursive: true });
+    writeFileSync(out, `${JSON.stringify(result)}\n`);
+  }
+  for (const failure of result.failures) {
+    console.log(
+      `::error title=Date bomb (+${days} days)::${failure.name} (${failure.file || "file not named"})`,
+    );
+  }
+  return exitCode;
+}
+
+/** The files a CI job's `files=(...)` list names, so a leg here runs the same list. */
+export function jobFiles(workflow: string, job: string): string[] {
+  const parsed = Bun.YAML.parse(workflow) as {
+    jobs?: Record<string, { steps?: { run?: string }[] }>;
+  };
+  const steps = parsed.jobs?.[job]?.steps ?? [];
+  for (const step of steps) {
+    const list = /files=\(\n([\s\S]*?)\n\s*\)/.exec(step.run ?? "")?.[1];
+    if (list) {
+      return list
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith("#"));
+    }
+  }
+  throw new Error(`job ${job} has no files=(...) list`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The issue.
+
+export type State = {
+  v: 1;
+  /** Green nights in a row since the last red one. */
+  green: number;
+  /** What failed on the last red night, as "<offset>|<test>". */
+  failing: string[];
+  /** The runs already counted, newest last. */
+  runs: number[];
+};
+
+export type Issue = {
+  number: number;
+  title: string;
+  state: "open" | "closed";
+  body: string | null;
+};
+
+export type Night = {
+  id: number;
+  url: string;
+  /** The legs' results that arrived. */
+  results: LegResult[];
+  /** How many legs ran. */
+  expected: number;
+};
+
+export type Action =
+  | { kind: "none"; why: string }
+  | { kind: "open"; title: string; body: string }
+  | {
+      kind: "update";
+      number: number;
+      body: string;
+      state?: "open" | "closed";
+      comment?: string;
+    };
+
+const STATE_BLOCK = new RegExp(`<!-- ${STATE_MARK} (\\{.*?\\}) -->`, "s");
+
+export function readState(body: string | null): State | undefined {
+  const json = STATE_BLOCK.exec(body ?? "")?.[1];
+  if (!json) return undefined;
+  try {
+    const state = JSON.parse(json) as State;
+    return state.v === 1 ? state : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const cell = (text: string) =>
+  text.replaceAll("|", "\\|").replaceAll("\n", " ");
+
+function renderBody(night: Night, state: State, red: boolean): string {
+  const byTest = new Map<string, { file: string; days: Set<number> }>();
+  for (const result of night.results) {
+    for (const failure of result.failures) {
+      const entry = byTest.get(failure.name) ?? {
+        file: failure.file,
+        days: new Set<number>(),
+      };
+      entry.days.add(result.days);
+      byTest.set(failure.name, entry);
+    }
+  }
+  const unfinished = unfinishedLegs(night);
+  const lines = [
+    "The nightly Date bomb workflow runs the suites with the clock moved forward (scripts/date-bomb.ts). A test named here passes today and fails once that many days have passed: it judges a fixed or recorded date against the real clock. Fix the test (pin its clock, or make its dates relative to the clock it reads), not the product's dates.",
+    "",
+    red
+      ? `**Last night: red,** in [run ${night.id}](${night.url}).`
+      : `**Last night: green,** in [run ${night.id}](${night.url}): ${state.green} of ${GREEN_TO_CLOSE} green nights in a row close this.`,
+  ];
+  if (byTest.size) {
+    lines.push(
+      "",
+      "| Test | File | Fails at |",
+      "| --- | --- | --- |",
+      ...[...byTest.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(
+          ([name, test]) =>
+            `| ${cell(name)} | \`${cell(test.file || "not named")}\` | ${[
+              ...test.days,
+            ]
+              .sort((a, b) => a - b)
+              .map((days) => `+${days} days`)
+              .join(", ")} |`,
+        ),
+    );
+  }
+  if (unfinished.length) {
+    lines.push(
+      "",
+      "Legs that did not finish with a result (their tests are not judged above):",
+      ...unfinished.map((leg) => `- ${leg}`),
+    );
+  }
+  lines.push("", `<!-- ${STATE_MARK} ${JSON.stringify(state)} -->`);
+  return lines.join("\n");
+}
+
+function unfinishedLegs(night: Night): string[] {
+  const legs = night.results
+    .filter((result) => result.reason)
+    .map(
+      (result) => `${result.label} at +${result.days} days: ${result.reason}`,
+    );
+  const missing = night.expected - night.results.length;
+  if (missing > 0) legs.push(`${missing} leg(s) left no result`);
+  return legs;
+}
+
+/** What to do with the one issue after a night. Pure: it reads and changes nothing. */
+export function planIssue(issue: Issue | undefined, night: Night): Action {
+  const previous = readState(issue?.body ?? null);
+  if (previous?.runs.includes(night.id)) {
+    return { kind: "none", why: `run ${night.id} is already counted` };
+  }
+  const failing = [
+    ...new Set(
+      night.results.flatMap((result) =>
+        result.failures.map((failure) => `${result.days}|${failure.name}`),
+      ),
+    ),
+  ].sort();
+  const red = failing.length > 0 || unfinishedLegs(night).length > 0;
+  const runs = [...(previous?.runs ?? []), night.id].slice(-60);
+
+  if (red) {
+    const state: State = { v: 1, green: 0, failing, runs };
+    const body = renderBody(night, state, true);
+    if (!issue) return { kind: "open", title: TITLE, body };
+    const reopen = issue.state === "closed";
+    const changed =
+      JSON.stringify(previous?.failing ?? []) !== JSON.stringify(failing);
+    const comment = reopen
+      ? `Red again in [run ${night.id}](${night.url}): ${failing.length} test result(s) at a moved clock. Reopened.`
+      : changed || previous?.green
+        ? `Red in [run ${night.id}](${night.url}); what fails changed. The table above is tonight's.`
+        : undefined;
+    return {
+      kind: "update",
+      number: issue.number,
+      body,
+      ...(reopen ? { state: "open" as const } : {}),
+      ...(comment ? { comment } : {}),
+    };
+  }
+
+  if (!issue || issue.state === "closed") {
+    return { kind: "none", why: "green, and no open issue" };
+  }
+  const green = (previous?.green ?? 0) + 1;
+  const state: State = { v: 1, green, failing: [], runs };
+  const close = green >= GREEN_TO_CLOSE;
+  return {
+    kind: "update",
+    number: issue.number,
+    body: renderBody(night, state, false),
+    ...(close ? { state: "closed" as const } : {}),
+    comment: close
+      ? `Green ${green} nights in a row, the last in [run ${night.id}](${night.url}): every test passed with the clock moved forward. Closed; it reopens on the next red night.`
+      : `Green in [run ${night.id}](${night.url}): every test passed with the clock moved forward (${green} of ${GREEN_TO_CLOSE} green nights in a row close this).`,
+  };
+}
+
+export function readResults(folder: string): LegResult[] {
+  if (!existsSync(folder)) return [];
+  const results: LegResult[] = [];
+  for (const entry of readdirSync(folder, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (entry.isFile() && entry.name.endsWith(".json")) {
+      results.push(
+        JSON.parse(
+          readFileSync(join(entry.parentPath, entry.name), "utf8"),
+        ) as LegResult,
+      );
+    }
+  }
+  return results;
+}
+
+export async function fileNight(
+  github: GitHub,
+  repository: string,
+  night: Night,
+  dryRun: boolean,
+): Promise<string> {
+  const issues = (
+    await github.call<(Issue & { pull_request?: unknown })[]>(
+      "GET",
+      `repos/${repository}/issues?labels=${LABEL}&state=all&sort=created&direction=asc&per_page=10`,
+    )
+  ).filter((issue) => !issue.pull_request && issue.title === TITLE);
+  const action = planIssue(issues[0], night);
+  if (action.kind === "none") return `Nothing to change: ${action.why}.`;
+  if (dryRun) {
+    return action.kind === "open"
+      ? "Would open the date-bomb issue."
+      : `Would change #${action.number}${action.state ? ` (${action.state})` : ""}.`;
+  }
+  if (action.kind === "open") {
+    const created = await github.call<{ number: number }>(
+      "POST",
+      `repos/${repository}/issues`,
+      { title: action.title, body: action.body, labels: [LABEL] },
+    );
+    return `Opened #${created.number}.`;
+  }
+  await github.call("PATCH", `repos/${repository}/issues/${action.number}`, {
+    body: action.body,
+    ...(action.state ? { state: action.state } : {}),
+    ...(action.state === "closed" ? { state_reason: "completed" } : {}),
+  });
+  if (action.comment) {
+    await github.call(
+      "POST",
+      `repos/${repository}/issues/${action.number}/comments`,
+      { body: action.comment },
+    );
+  }
+  return `${action.state === "closed" ? "Closed" : action.state === "open" ? "Reopened" : "Updated"} #${action.number}.`;
+}
+
+// ---------------------------------------------------------------------------------------------
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const split = args.indexOf("--");
+  const own = split >= 0 ? args.slice(0, split) : args;
+  const rest = split >= 0 ? args.slice(split + 1) : [];
+  const option = (name: string) => {
+    const at = own.indexOf(name);
+    return at >= 0 ? own[at + 1] : undefined;
+  };
+  switch (own[0]) {
+    case "build":
+      console.log(await buildLibrary());
+      break;
+    case "run":
+      if (!rest.length) {
+        console.error(
+          "Usage: bun scripts/date-bomb.ts run --days <n> [--label <leg>] [--out <file>] [--root <dir>] [--probe] -- <command...>",
+        );
+        process.exit(2);
+      }
+      process.exit(await runLeg(own, rest));
+      break;
+    case "probe": {
+      const clocks = await probe({
+        browser: own.includes("--browser"),
+        clock: own.includes("--clock") ? rest : undefined,
+      });
+      console.log(JSON.stringify({ [PROBE_MARK]: clocks }));
+      break;
+    }
+    case "files": {
+      const [, workflow, job] = own;
+      if (!workflow || !job) {
+        console.error("Usage: bun scripts/date-bomb.ts files <workflow> <job>");
+        process.exit(2);
+      }
+      console.log(jobFiles(readFileSync(workflow, "utf8"), job).join("\n"));
+      break;
+    }
+    case "file": {
+      // Never fails its step: a rate limit or an API error is a warning, as in the flaky-test watch.
+      const said: string[] = [];
+      let github: GitHub | undefined;
+      try {
+        const repository = process.env.GITHUB_REPOSITORY ?? "";
+        const id = Number(process.env.GITHUB_RUN_ID);
+        const night: Night = {
+          id,
+          url: `${process.env.GITHUB_SERVER_URL || "https://github.com"}/${repository}/actions/runs/${id}`,
+          results: readResults(option("--results") ?? ""),
+          expected: Number(option("--expect") ?? 0),
+        };
+        github = new GitHub(
+          (process.env.GITHUB_API_URL || "https://api.github.com").replace(
+            /\/+$/,
+            "",
+          ),
+          process.env.GH_TOKEN ?? "",
+        );
+        said.push(
+          `${night.results.length} of ${night.expected} leg(s) left a result; ${night.results.reduce((n, r) => n + r.failures.length, 0)} failure(s).`,
+          await fileNight(github, repository, night, own.includes("--dry-run")),
+        );
+      } catch (error) {
+        const message = (error as Error).message;
+        said.push(`Stopped: ${message}.`);
+        console.log(`::warning title=Date bomb issue::Stopped: ${message}.`);
+      }
+      said.push(`${github?.requests ?? 0} request(s) to GitHub.`);
+      const text = `### Date bomb\n\n${said.map((line) => `- ${line}`).join("\n")}\n`;
+      console.log(text);
+      if (process.env.GITHUB_STEP_SUMMARY) {
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
+      }
+      break;
+    }
+    default:
+      console.error(
+        "Usage: bun scripts/date-bomb.ts build | run | probe | files | file (see the top of the file)",
+      );
+      process.exit(2);
+  }
+}
