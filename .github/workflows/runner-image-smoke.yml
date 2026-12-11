@@ -38,8 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Depot's runners, which this repository's own runs use; the reserved runners a release
-        # takes while OPENBOT_PRIORITY_RUNNER(_WINDOWS) name them; and GitHub's standard runners,
+        # Depot's runners, which this repository's own runs use, and GitHub's standard runners,
         # which pull requests from forks use.
         runner:
           - depot-windows-2025-16
@@ -48,8 +47,6 @@ jobs:
           - depot-ubuntu-24.04-4
           - depot-macos-26
           - depot-macos-15
-          - openbot-windows-16core-priority
-          - openbot-ubuntu-16core-priority
           - windows-2025
           - ubuntu-latest
           - macos-latest

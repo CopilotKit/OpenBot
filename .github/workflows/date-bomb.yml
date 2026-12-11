@@ -42,9 +42,8 @@ jobs:
   tests:
     name: tests (+${{ matrix.when.days }} days${{ matrix.when.at && format(' at {0} UTC', matrix.when.at) || '' }}, shard ${{ matrix.shard }} of 5)
     if: github.repository == 'CopilotKit/OpenBot'
-    # The runner class, as ci.yml's (scripts/runner-class.test.ts): the shared 16-core pool, or the
-    # reserved runner for a run started by hand on main.
-    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/')) || contains(github.event.pull_request.labels.*.name, 'release') || contains(github.event.pull_request.labels.*.name, 'release-blocker') || startsWith(github.base_ref, 'release/')) && vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04-16' }}"
+    # Depot's 16 cores, as ci.yml's (scripts/runner-class.test.ts).
+    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
     timeout-minutes: 25 # a CI shard is usually about 4 minutes
     permissions:
       contents: read
