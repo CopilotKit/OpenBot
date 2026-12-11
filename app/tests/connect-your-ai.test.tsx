@@ -1382,7 +1382,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           // A tile big enough to read as a logo, square with soft corners rather than a pill (below).
           // The card on the left, flush with the heading and the fields, and narrower than them.
           expect(Math.abs(card.x - column.x)).toBeLessThanOrEqual(1);
-          expect(card.width).toBeLessThan(column.width - 40);
+          expect(Math.abs(card.width - 400)).toBeLessThanOrEqual(1);
           expect(await page.locator("[data-card-backdrop]").count()).toBe(0);
           const tile = page.locator("[data-card-logo]");
           const size = await tile.boundingBox();

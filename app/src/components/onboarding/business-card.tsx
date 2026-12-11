@@ -58,7 +58,7 @@ export function BusinessCard({
   return (
     // On the left, under the heading, and narrower than the step.
     <div
-      className="w-full max-w-md [perspective:900px]"
+      className="w-full max-w-100 [perspective:900px]"
       onPointerLeave={rest}
       onPointerMove={lean}
     >
