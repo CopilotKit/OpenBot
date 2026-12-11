@@ -365,6 +365,7 @@ test("the table escapes what would break a Markdown row", () => {
       harness: "agent-agno",
       tag: "latest",
       provider: "openai",
+      providerId: "openai",
       model: "gpt-6.1-terra",
       status: "fail",
       detail: "a | b\nc",

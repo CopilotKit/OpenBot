@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { sayClock, sayMoment, sayNext } from "@openbot/shared/scheduled-time";
@@ -24,6 +24,11 @@ import { dayAndTime, shortWhen, timeOfDay } from "../../mobile/src/when";
 
 /** Any space a line may break at: every whitespace but the no-break ones. */
 const BREAKABLE = /[^\S   ]/u;
+
+/** A clock time, and the space before its AM or PM. */
+const TIME = /\d{1,2}:\d{2}(?:(\s)[AP]M)?/u;
+/** The one break allowed: between a day or a date and the time after it. */
+const BEFORE_TIME = new RegExp(`${BREAKABLE.source}(?=\\d{1,2}:\\d{2})`, "gu");
 
 const LOCALES = ["en-US", "en-GB", "de", "ja", "fr", "ko"] as const;
 const AT = new Date(Date.UTC(2026, 11, 10, 22, 23, 45));
@@ -111,35 +116,52 @@ describe("a time or a date is written whole", () => {
     expect(formatDateTime("not a date")).toBe("");
   });
 
-  test("a relative time, a scheduled time and the phone's times hold no breakable space inside the time", () => {
-    // Noon on this machine's clock, so two hours back and three ahead fall on the same day. Read off
-    // the wall clock, the run between midnight and 2 AM put "earlier" on yesterday, whose day
-    // name ("Thu 10:01 PM") rightly breaks before its time, and the queue went red (Dec 2026).
-    const now = new Date();
-    now.setHours(12, 0, 0, 0);
-    const later = new Date(now.getTime() + 3 * 3_600_000).toISOString();
-    const earlier = new Date(now.getTime() - 2 * 3_600_000).toISOString();
-    for (const one of [
-      relativeTime(earlier, now),
-      relativeTime(new Date(now.getTime() - 9 * 86_400_000).toISOString(), now),
-      sayClock(earlier, { now }),
-      timeOfDay(earlier),
-      shortWhen(earlier, now),
-      shortWhen(new Date(now.getTime() - 40 * 86_400_000).toISOString(), now),
-    ])
-      expect(one).not.toMatch(BREAKABLE);
-    // A sentence may break between its words, never inside the time it says.
-    const time = /\d{1,2}:\d{2}(?:(\s)[AP]M)?/u;
-    for (const sentence of [
-      sayNext(later, { now, locale: "en-US" }),
-      sayMoment(earlier, { now, locale: "en-US" }),
-      dayAndTime(earlier, now),
-    ]) {
-      const match = time.exec(sentence);
-      expect(match).not.toBeNull();
-      expect(match?.[1] ?? "").not.toMatch(BREAKABLE);
-    }
-  });
+  /*
+   * At fixed moments, in the machine's own time zone, never the real clock: at midday "two hours
+   * ago" is today, and just after midnight it is yesterday, which the phone writes with its day in
+   * front ("Thu 10:00 PM"). The break between that day and its time is allowed; one inside either
+   * is not.
+   */
+  for (const [when, now] of [
+    ["at midday", new Date(2026, 11, 10, 12, 30)],
+    ["just after midnight", new Date(2026, 11, 11, 0, 30)],
+  ] as const) {
+    test(`${when}, a relative time, a scheduled time and the phone's times hold no breakable space inside the time`, () => {
+      setSystemTime(now);
+      try {
+        const later = new Date(now.getTime() + 3 * 3_600_000).toISOString();
+        const earlier = new Date(now.getTime() - 2 * 3_600_000).toISOString();
+        for (const one of [
+          relativeTime(earlier, now),
+          relativeTime(
+            new Date(now.getTime() - 9 * 86_400_000).toISOString(),
+            now,
+          ),
+          sayClock(earlier, { now }),
+          timeOfDay(earlier),
+          shortWhen(earlier, now),
+          shortWhen(
+            new Date(now.getTime() - 40 * 86_400_000).toISOString(),
+            now,
+          ),
+        ])
+          expect(one.replace(BEFORE_TIME, "")).not.toMatch(BREAKABLE);
+        // A sentence may break between its words, never inside the time it says.
+        for (const sentence of [
+          sayClock(earlier, { now }),
+          sayNext(later, { now, locale: "en-US" }),
+          sayMoment(earlier, { now, locale: "en-US" }),
+          dayAndTime(earlier, now),
+        ]) {
+          const match = TIME.exec(sentence);
+          expect(match).not.toBeNull();
+          expect(match?.[1] ?? "").not.toMatch(BREAKABLE);
+        }
+      } finally {
+        setSystemTime();
+      }
+    });
+  }
 });
 
 /**

@@ -3492,7 +3492,7 @@ describe("the rules name the jobs the workflows run", () => {
     ]);
     for (const step of runs) {
       expect(suite.map((name) => `matrix.suite == '${name}'`)).toContain(
-        step.if,
+        String(step.if),
       );
     }
     for (const name of suite) {

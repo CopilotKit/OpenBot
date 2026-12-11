@@ -61,6 +61,10 @@ request merges, by editing its description before the release is prepared.
   nothing about your change.
 - **A new push starts a new run.** If you push again while a run is waiting, the newer commit is
   the one that gets checked.
+- **It runs the tests your change can reach.** The suite, the real-browser tests and the startup
+  check run only the test files that import what you changed (or name it), when that is quicker
+  than running them all; a change to installs, configuration, stylesheets or CI itself runs
+  everything. The merge queue runs everything that your change touches.
 - **It merges through a merge queue.** Once it is approved and CI passes, a maintainer adds it to
   `main`'s merge queue, which checks it once more on top of `main` and the pull requests queued
   ahead of it, and merges it when that passes. A check that already passed on the tree it would
@@ -94,6 +98,12 @@ rather than keep a copy that drifts. To share a piece, list it there; `scripts/s
 then holds it to working from another repository (a workflow callable with its dispatch's inputs and
 checking nothing out, an action that runs only the scripts it brings) and to naming no other
 repository, secret or variable.
+
+A CI-only change (workflows, CI scripts and their tests) never merges without CI's own tests: right
+before merging, rebase it on the current `main` and run `bun scripts/ci-of-ci.ts run` (tests, format,
+lint, typecheck): every test that reads CI, then biome and the types of the files the change touched,
+which an admin merge would otherwise skip. The test set is derived, in every folder (`app/` and `desktop/` too), from what each test
+reads itself or through a helper; `bun scripts/ci-of-ci.ts` lists it. Merge only if it passes.
 
 Locally, `bun install` and then `bun test` runs the suite, `bun run lint` and `bun run format:check`
 run the linters, and `bun run typecheck` checks the types.

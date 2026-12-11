@@ -254,8 +254,8 @@ for (const runner of RUNNERS) {
         }).toEqual({
           exitCode: 0,
           notes: [
-            { outcome: "quarantined-failed", name: runner.broken },
-            { outcome: "flaky", name: runner.flaky },
+            { outcome: "quarantined-failed" as const, name: runner.broken },
+            { outcome: "flaky" as const, name: runner.flaky },
           ].sort(byName),
         });
       }, 300_000);

@@ -57,6 +57,7 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buildTestGraph, entryModules, type TestGraph } from "./ci-affected";
 import { changedFiles } from "./release-candidate-check";
 import {
   type CiRun,
@@ -165,6 +166,7 @@ const ciInputs = matcher(
   ".github/workflows/ci.yml",
   ".github/actions/**",
   "scripts/ci-changes.ts",
+  "scripts/ci-affected.ts",
   "scripts/ci-run-tests.ts",
 );
 const desktopInputs = matcher(
@@ -172,6 +174,7 @@ const desktopInputs = matcher(
   ".github/workflows/desktop-build.yml",
   "desktop/scripts/install-linux-build-deps.sh",
   "scripts/ci-changes.ts",
+  "scripts/ci-affected.ts",
 );
 
 /**
@@ -421,6 +424,11 @@ export type Deps = {
   read: (path: string) => string | undefined;
   /** Why the PR's diff is more than the release files; empty when it is only them. */
   releaseViolations: (base: string, head: string) => string[];
+  /**
+   * The checkout's module graph of every suite test (scripts/ci-affected.ts), for a pull request's
+   * fast path. Absent, or undefined, and nothing is narrowed.
+   */
+  graph?: () => TestGraph | undefined;
 };
 
 /** The tests that read the release files, as publish-release.yml's `checks needed` finds them. */
@@ -442,6 +450,16 @@ export type Decision = {
   desktopBrowserTests: string[];
   /** Why, a line per job, for the step summary. */
   reasons: string[];
+  /**
+   * The outputs that run because no passing commit could be compared with, rather than because
+   * something they read changed. The fast path never narrows these.
+   */
+  unproven?: Set<string>;
+  /**
+   * The commit a narrowed suite is selected against: `tests (changed files)` runs `bun test
+   * --changed=<it>` for Bun's import graph before the files only the additions reach.
+   */
+  changedBase?: string;
 };
 
 const RELEASE_BRANCH =
@@ -532,9 +550,261 @@ export function decide(
   const histories = [deps.ancestors(checkout)];
   if (workflow === "ci" && checkout !== pr.head)
     histories.push(deps.ancestors(pr.head));
-  return decideFrom(workflow, checkout, histories, deps, () =>
+  const decision = decideFrom(workflow, checkout, histories, deps, () =>
     deps.diff(pr.base, checkout),
   );
+  if (workflow === "ci") {
+    narrowPullRequest(
+      decision,
+      pr.base,
+      () => deps.diff(pr.base, checkout),
+      deps,
+    );
+  }
+  return decision;
+}
+
+/**
+ * Changes the module graph cannot answer for: what every test or build reads however it is
+ * imported (installs, compiler and runner configuration, the stylesheets every page is drawn with,
+ * the test runner's preloads and support), and how CI itself runs. A pull request that changes one
+ * runs every job that reads it whole.
+ */
+export const isSharedInfra = (path: string) =>
+  ciInputs(path) || sharedInfra(path);
+const sharedInfra = matcher(
+  "**/package.json",
+  "**/bun.lock",
+  "**/package-lock.json",
+  "**/bunfig.toml",
+  "**/tsconfig*.json",
+  "biome.json",
+  "**/vite.config.ts",
+  "**/*.d.ts",
+  "**/*.css",
+  "tokens/**",
+  "app/index.html",
+  "app/tests/preload.ts",
+  "tests/support/**",
+  ".env*",
+  "scripts/ci-*",
+  "scripts/test-ci*",
+  "scripts/test-floor.ts",
+  "scripts/test-timings.json",
+  "scripts/browser-timings/**",
+  "scripts/flaky-tests*",
+  "scripts/generate-app-config.ts",
+);
+
+/** A file a test imports, the module graph's kind; anything else a test can only name. */
+const isModule = (path: string) => /\.(?:[cm]?[jt]sx?)$/.test(path);
+
+/**
+ * What a narrowed pull request may run on the standard runner of `tests (changed files)`, by the
+ * files' recorded durations (scripts/test-timings.json, scripts/browser-timings/). More than this
+ * and the job's sharded run on the larger runners is the faster way, so it runs instead.
+ */
+export const NARROW_BUDGET_MS = { suite: 180_000, browser: 300_000 };
+
+/** A test's recorded duration when it has none: a new file. */
+const UNKNOWN_MS = { suite: 2_000, browser: 30_000 };
+
+/** The test `startup (...)` runs on macOS and Windows. */
+const STARTUP_TEST = "app/tests/build-cache.test.ts";
+
+/**
+ * The fast path of a pull request: the suite, the real-browser jobs and `startup` run only the test
+ * files the pull request's changes can reach, in `tests (changed files)`, as `bun test --changed`
+ * and Playwright's `--only-changed` select them, by the module graph (scripts/ci-affected.ts). The
+ * merge queue, main and the release's call never narrow: they run each job whole.
+ *
+ * Each of the three narrows on its own, and only when every file it reads that the pull request
+ * changed is answered: a module some test reaches by an import or a fixture it bundles, or another
+ * file a test names by its path or its name. A job runs whole when the pull request changes shared
+ * infrastructure (isSharedInfra), removes a file, changes a module no test reaches (the app's own
+ * entry reaches it, and only whole-app builds test that), or reaches more tests than the standard
+ * runner finishes sooner than the sharded job (NARROW_BUDGET_MS).
+ */
+export function narrowPullRequest(
+  decision: Decision,
+  base: string,
+  changes: () => Change[],
+  deps: Pick<Deps, "graph" | "mentions" | "read">,
+) {
+  const { run, reasons } = decision;
+  // Only a job that runs because something it reads changed: one with no passing commit to compare
+  // with runs whole, as it always has.
+  const changedFor = (output: string) =>
+    run[output] === true && !decision.unproven?.has(output);
+  const suite = changedFor("suite");
+  const browser =
+    (run.app_browser === true || run.app_browser_webkit === true) &&
+    ["app_browser", "app_browser_webkit"].every(
+      (output) => !decision.unproven?.has(output),
+    );
+  const startup = changedFor("startup");
+  if ((!suite && !browser && !startup) || !deps.graph) return;
+  const whole = (why: string) => reasons.push(`Fast path: none, ${why}`);
+  let changed: Change[];
+  let graph: ReturnType<NonNullable<Deps["graph"]>>;
+  try {
+    changed = changes().filter(
+      (change) => !isIgnored(change.path) && !manualOnly(change.path),
+    );
+    graph = deps.graph?.();
+  } catch (error) {
+    whole(`the module graph could not be read: ${String(error)}.`);
+    return;
+  }
+  if (!graph) return whole("no module graph.");
+  // A removed test file leaves the suite's count to be checked against its floor, which only the
+  // whole suite can do.
+  const removedTest = changed.find(
+    (change) => change.deleted && isBunTest(change.path),
+  );
+  if (removedTest) {
+    return whole(`${removedTest.path} is removed: each job runs whole.`);
+  }
+  const code = changed.filter((change) => isCode(change.path));
+  const blocker = code.find(
+    (change) => unusualPath(change.path) || isSharedInfra(change.path),
+  );
+  if (blocker) {
+    return whole(
+      `${blocker.path} is shared infrastructure: each job runs whole.`,
+    );
+  }
+  const selected = new Set<string>();
+  /** Of those, what `bun test --changed` selects itself: the changed tests and their importers. */
+  const byImports = new Set<string>(
+    changed
+      .filter((change) => !change.deleted && isBunTest(change.path))
+      .map((change) => change.path),
+  );
+  // A removed module selects nothing itself: what imported it changed with it (and is selected), or
+  // still imports it and fails `format, lint, types`, which runs on every code change.
+  for (const { path } of code.filter((change) => !change.deleted)) {
+    // Named by its path. A file a test cannot import, also by its directory, as a test that reads
+    // every file in one names it (every workflow), and by its name alone (every harness's
+    // requirements.txt). Not a top-level directory: "shared" or "app" is a word half the tests say.
+    const parts = path.split("/");
+    const named = deps.mentions(
+      isModule(path)
+        ? [path]
+        : [
+            path,
+            ...(parts.length > 2 ? [parts.slice(0, -1).join("/")] : []),
+            parts.at(-1) ?? path,
+          ],
+    );
+    const reached = [...graph.testsReaching(path), ...named].filter(isBunTest);
+    // A module no test reaches but a page loads is tested only by the builds of the whole app,
+    // which the suite and the browser jobs run. One neither reaches (the phone app's screens, which
+    // `native types` checks) no test here reads.
+    if (reached.length === 0 && isModule(path) && graph.reachesEntry(path)) {
+      return whole(
+        `${path} is a module no test reaches but the app loads: each job runs whole.`,
+      );
+    }
+    for (const test of reached) selected.add(test);
+    for (const test of graph.testsReachingByImports(path)) byImports.add(test);
+  }
+  const timings = (path: string) => {
+    try {
+      return (
+        JSON.parse(deps.read(path) ?? "") as { files: Record<string, number> }
+      ).files;
+    } catch {
+      return {};
+    }
+  };
+  const isBrowser = (file: string) => isBrowserTest(file, deps);
+  const files = [...selected];
+  const lists = {
+    tests: [...decision.tests],
+    browser: [...decision.browserTests, ...decision.desktopBrowserTests],
+    webkit: new Set(decision.webkitTests),
+  };
+
+  if (suite) {
+    const unit = files.filter((file) => !isBrowser(file));
+    const recorded = timings("scripts/test-timings.json");
+    const ms = unit.reduce(
+      (sum, file) => sum + (recorded[file] ?? UNKNOWN_MS.suite),
+      0,
+    );
+    if (ms > NARROW_BUDGET_MS.suite) {
+      reasons.push(
+        `Fast path: the suite runs whole, its ${unit.length} reached files take ${Math.round(ms / 1000)} s.`,
+      );
+    } else {
+      run.suite = false;
+      lists.tests.push(...unit);
+      // `tests (changed files)` runs Bun's own `bun test --changed=<base>` for the import graph, then
+      // the files only the additions reach (scripts/ci-run-tests.ts).
+      decision.changedBase = base;
+      const added = unit.filter((file) => !byImports.has(file)).sort();
+      reasons.push(
+        `Fast path: the suite runs only the ${unit.length} files the changes reach, in tests (changed files): ${unit.length - added.length} by Bun's import graph (bun test --changed), ${added.length} only by what it cannot see${added.length ? `: ${added.join(", ")}` : ""}.`,
+      );
+    }
+  }
+
+  if (browser) {
+    const webkitList = fullBrowserFiles(deps, ["app-browser-webkit"]);
+    const picked = files.filter(isBrowser);
+    const chromium = timings("scripts/browser-timings/chromium.json");
+    const webkit = timings("scripts/browser-timings/webkit.json");
+    const ms = picked.reduce(
+      (sum, file) =>
+        sum +
+        (chromium[file] ?? UNKNOWN_MS.browser) +
+        (webkitList.has(file) ? (webkit[file] ?? UNKNOWN_MS.browser) : 0),
+      0,
+    );
+    if (webkitList.size === 0) {
+      reasons.push(
+        "Fast path: the real-browser jobs run whole, their WebKit list could not be read.",
+      );
+    } else if (ms > NARROW_BUDGET_MS.browser) {
+      reasons.push(
+        `Fast path: the real-browser jobs run whole, their ${picked.length} reached files take ${Math.round(ms / 1000)} s.`,
+      );
+    } else {
+      run.app_browser = false;
+      run.app_browser_webkit = false;
+      lists.browser.push(...picked);
+      for (const file of picked)
+        if (webkitList.has(file)) lists.webkit.add(file);
+      reasons.push(
+        `Fast path: the real-browser jobs run only the ${picked.length} files the changes reach, in tests (changed files).`,
+      );
+    }
+  }
+
+  if (startup && !selected.has(STARTUP_TEST)) {
+    run.startup = false;
+    reasons.push(
+      `Fast path: startup skipped, no change reaches ${STARTUP_TEST}.`,
+    );
+  }
+
+  Object.assign(
+    decision,
+    byEngine([...lists.tests, ...lists.browser], deps.read, lists.webkit),
+  );
+  const partial = [
+    ...decision.tests,
+    ...decision.browserTests,
+    ...decision.desktopBrowserTests,
+  ];
+  // A narrowed suite always runs Bun's own `--changed`, even where the graph here found nothing.
+  run.partial = partial.length > 0 || decision.changedBase !== undefined;
+  if (partial.length > 0) {
+    reasons.push(
+      `tests (changed files), with the fast path: ${partial.join(", ")}.`,
+    );
+  }
 }
 
 /**
@@ -602,6 +872,7 @@ function decideFrom(
 
   const run: Record<string, boolean> = { partial: false };
   const reasons: string[] = [];
+  const unproven = new Set<string>();
   const decision: Decision = {
     run,
     tests: [],
@@ -609,6 +880,7 @@ function decideFrom(
     webkitTests: [],
     desktopBrowserTests: [],
     reasons,
+    unproven,
   };
   /**
    * What changed since the rule's job last passed, or undefined to run it regardless. With more than
@@ -620,6 +892,7 @@ function decideFrom(
       reasons.push(
         `${rule.output}: runs, no commit within ${searched} where it passed.`,
       );
+      unproven.add(rule.output);
       return undefined;
     }
     const usable = baselines
@@ -629,6 +902,7 @@ function decideFrom(
       reasons.push(
         `${rule.output}: runs, a changed path has control characters.`,
       );
+      unproven.add(rule.output);
       return undefined;
     }
     const readBy = (changes: Change[]) =>
@@ -1625,6 +1899,30 @@ function liveDeps(
       const mergeBase = exec(["git", "merge-base", base, head]).trim();
       return releaseFileViolations(changedFiles(mergeBase, head));
     },
+    graph: () => {
+      const listed = (...patterns: string[]) =>
+        exec(["git", "ls-files", "-z", "--", ...patterns])
+          .split("\0")
+          .filter(Boolean);
+      const root = process.cwd();
+      const read = (path: string) => {
+        try {
+          return readFileSync(join(root, path), "utf8");
+        } catch {
+          return undefined;
+        }
+      };
+      return buildTestGraph(
+        root,
+        listed("*.test.ts", "*.test.tsx").filter(isBunTest),
+        read,
+        entryModules(
+          root,
+          listed("*.html").filter((page) => !manualOnly(page)),
+          read,
+        ),
+      );
+    },
   };
 }
 
@@ -1900,6 +2198,7 @@ if (import.meta.main) {
     writeOutput(output, String(value));
   }
   writeOutput("queue_run", decision.queueRun?.html_url ?? "");
+  writeOutput("changed_base", decision.changedBase ?? "");
   writeOutput("ignored_only", String(decision.ignoredOnly ?? false));
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));
