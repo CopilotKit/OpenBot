@@ -9,6 +9,7 @@ import type {
   WebSocketRoute,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -165,7 +166,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The Bot's page as a JPEG `width` pixels wide, drawn by the browser at the scale that makes it so. */
 const pictures = new Map<string, string>();
@@ -274,7 +275,7 @@ async function open(
   });
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   let styled = () => {};
   const ready = new Promise<void>((resolve) => {
     styled = resolve;
@@ -292,7 +293,7 @@ async function open(
       });
     if (path === "/view.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     const computerPath = `/api/v2/organizations/default/computers/${BOT}`;

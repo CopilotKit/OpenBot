@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { DECK_FILE, DECK_MISSING } from "./failed-send-folds.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -136,7 +137,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page, as the app's build styles it. */
 async function style(page: Page) {
@@ -165,12 +166,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/transcript.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The deck is there, as the server answers a stored attachment.

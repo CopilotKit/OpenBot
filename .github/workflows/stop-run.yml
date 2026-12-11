@@ -9,6 +9,15 @@ name: Stop a run
 #
 # It holds no runner while nothing failed: it starts only at a failure, and waits a few seconds for
 # the failing job to end (its steps that keep the logs included), at most a few minutes.
+#
+# Callable too (`workflow_call`, the same inputs), so another repository that stops its pull
+# requests' checks the same way runs this file rather than a copy of it: its own stop-run.yml takes
+# the dispatch and calls this one, pinned to a full commit sha, and grants it `actions: write`. A
+# called workflow runs with its caller's `github` context and token
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations),
+# so it cancels the caller's run, in the caller's repository. The caller sets no concurrency group of
+# its own: this file's group is the one that keeps one stop per run (the same group in both would
+# cancel the caller). It checks nothing out, so it reads no file of either repository.
 
 on:
   workflow_dispatch:
@@ -21,6 +30,30 @@ on:
         description: The job that failed, for the log.
         required: false
         type: string
+      runner:
+        description: >-
+          The runner to stop on. Each repository passes a small one off its busy pool, so a stop
+          never queues behind the work it is meant to cancel; this file names none of its own.
+        required: false
+        type: string
+        default: ubuntu-latest
+  workflow_call:
+    inputs:
+      run_id:
+        description: The pull request's run to cancel.
+        required: true
+        type: string
+      job:
+        description: The job that failed, for the log.
+        required: false
+        type: string
+      runner:
+        description: >-
+          The runner to stop on. Each repository passes a small one off its busy pool, so a stop
+          never queues behind the work it is meant to cancel; this file names none of its own.
+        required: false
+        type: string
+        default: ubuntu-latest
 
 permissions:
   contents: read
@@ -33,7 +66,9 @@ concurrency:
 jobs:
   stop:
     name: stop the run at its failure
-    runs-on: ubuntu-latest
+    # The caller's choice (`runner`): a small runner, so the stop does not wait 4 min 49 s behind
+    # the very jobs it is to cancel, as it did on the shared pool (10 Dec 2026).
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       # To read the run's jobs and cancel the run.
@@ -50,13 +85,37 @@ jobs:
           LOOKS: "100"
         run: |
           set -uo pipefail
+          # gh, tried again as scripts/gh.sh tries it (a called workflow checks nothing out, so the script is not
+          # here; scripts/ci-downloads.test.ts holds this copy to its words): a 5xx, a rate limit or a
+          # dropped connection is tried again, GH_ATTEMPTS times in all (4), GH_FIRST_DELAY seconds later (5),
+          # doubling, a rate limit at least GH_RATE_LIMIT_DELAY (60); anything else fails at once, as gh's own.
+          retry() {
+            local out err status attempt wait attempts="${GH_ATTEMPTS:-4}" delay="${GH_FIRST_DELAY:-5}" limited="${GH_RATE_LIMIT_DELAY:-60}"
+            out=$(mktemp)
+            err=$(mktemp)
+            for ((attempt = 1; attempt <= attempts; attempt++)); do
+              "$@" >"$out" 2>"$err" && status=0 || status=$?
+              if [ "$status" = 0 ] || [ "$attempt" -ge "$attempts" ] || ! grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error' "$err"; then
+                break
+              fi
+              wait="$delay"
+              if grep -qi 'rate limit' "$err" && [ "$wait" -lt "$limited" ]; then wait="$limited"; fi
+              echo "$1 $2 failed for a moment (try $attempt of $attempts): $(head -c 300 "$err" | tr '\n' ' '). Trying again in ${wait}s." >&2
+              sleep "$wait"
+              delay=$((delay * 2))
+            done
+            cat "$out"
+            cat "$err" >&2
+            rm -f "$out" "$err"
+            return "$status"
+          }
           if ! [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then
             echo "::error::Not a run id: $RUN_ID"
             exit 1
           fi
           # Only a pull request's run of this repository: a push to main, a merge group, the nightly
           # run and the release run everything, as they always have.
-          info=$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID" \
+          info=$(retry gh api "repos/$REPOSITORY/actions/runs/$RUN_ID" \
             --jq '"\(.event) \(.status) \(.head_repository.full_name)"') || { echo "::error::Could not read run $RUN_ID."; exit 1; }
           read -r event status repository <<< "$info"
           if [ "$event" != pull_request ] || [ "$repository" != "$REPOSITORY" ]; then
@@ -70,12 +129,12 @@ jobs:
           # The jobs with a failed step that have not ended yet. Cancelled while still running, one
           # would be recorded as cancelled.
           for ((look = 1; look <= LOOKS; look++)); do
-            running=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
+            running=$(retry gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
               --jq '.jobs[] | select(.status != "completed" and any(.steps[]?; .conclusion == "failure")) | .name') || running="?"
             [ -z "$running" ] && break
             sleep "$EVERY"
           done
-          if gh run cancel "$RUN_ID" --repo "$REPOSITORY"; then
+          if retry gh run cancel "$RUN_ID" --repo "$REPOSITORY"; then
             echo "Cancelled run $RUN_ID: ${JOB:-a job} failed in it."
           else
             echo "::warning::Could not cancel run $RUN_ID; it may be over already."

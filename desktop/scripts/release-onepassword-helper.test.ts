@@ -13,7 +13,7 @@
  * signed ad hoc, and for the developer-id checks a stand-in `codesign` reports a Developer ID
  * signature.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   copyFileSync,
@@ -27,6 +27,9 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { plan as helperPlan } from "./onepassword-helper";
 import { HELPER_OVERLAY } from "./signed-build";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (344 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const repository = resolve(import.meta.dir, "..", "..");
 const scripts = import.meta.dir;

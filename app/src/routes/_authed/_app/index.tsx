@@ -272,11 +272,20 @@ function RouteComponent() {
   const fallback = fallbackBot(agents);
   /*
    * The model and thinking effort to run on, picked before OpenBot has picked the Bot. It starts on
-   * the catalogue's default and is saved with the conversation the Bot answers in, before the first
+   * the catalogue's default, or on the Bot's own when the box already names one, and is saved with the conversation the Bot answers in, before the first
    * message runs, as `/channel/new` saves it.
    */
   const models = useQuery(modelCatalogueQueryOptions());
-  const draftModel = usePickedBotModel(models.data, agents);
+  /** The Bot named with `@` in the box, before sending: null while OpenBot is still to pick. */
+  const [mentioned, setMentioned] = useState<string | null>(null);
+  /*
+   * The Bot the first message goes to when the box already says: locked to it, or named with `@`.
+   * The picker shows that Bot's default, which is what the first message runs on.
+   */
+  const addressed =
+    lockedBot ??
+    (mentioned ? agents?.find((agent) => agent.id === mentioned) : undefined);
+  const draftModel = usePickedBotModel(models.data, agents, addressed);
   const { pickFor } = draftModel;
 
   /**
@@ -301,7 +310,7 @@ function RouteComponent() {
   ) => {
     const { startChosen, startPicked } = starter ? suggested : typedStart;
     // A `/` skill stays at the start of the words, where the server finds it and gives the Bot its
-    // instructions, only if the Bot holds it (server/src/plugins/picked-skill.ts).
+    // instructions, only if the Bot holds it (the server).
     try {
       if (draft.agentId) {
         // Recorded and started as one sequence, shared with `/channel/new`: the person already
@@ -449,6 +458,8 @@ function RouteComponent() {
            * with it, so on a first visit it can never show before the box does.
            */}
           <div className="mt-2 flex w-full max-w-3xl flex-col" data-intro="box">
+            {/* Short enough for one line on a phone in Inter (308px of the 328px a 390px window leaves
+                it), so the face arriving can't wrap it and move the heading. */}
             {/*
              * In the page from the first paint and invisible until there is a Bot to send to, so its
              * arrival moves nothing. Said out loud: a message that silently reaches somebody you did
@@ -461,7 +472,7 @@ function RouteComponent() {
                 (!fallback || lockedBot) && "invisible",
               )}
             >
-              OpenBot picks the right Bot. Type @ to choose one.
+              OpenBot picks the right Bot. Type @ to choose.
             </p>
             {/* The starter tasks start at the box's left edge, over its first word. */}
             <div
@@ -516,9 +527,17 @@ function RouteComponent() {
                 // box keeps its own.
                 draftKey={draftKey}
                 attachmentLimits={attachmentLimits}
+                onAddressedChange={setMentioned}
                 modelPicker={
                   <ModelPicker
-                    catalogue={models.data}
+                    // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
+                    catalogue={
+                      addressed?.runsOnOpenBotModel === false
+                        ? undefined
+                        : models.data
+                    }
+                    defaultModel={draftModel.defaultModel}
+                    defaultPick={draftModel.defaultPick}
                     disabled={!fallback}
                     onChange={draftModel.choose}
                     value={draftModel.value}

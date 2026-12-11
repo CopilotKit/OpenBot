@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -43,12 +44,6 @@ const ORIGIN = "http://openbot.test";
 const LATENCY_MS = 300;
 /** The fixture's directory: 1,800 apps, 18 pages of 100 as the screen used to read them. */
 const APPS = 1_800;
-/**
- * The first rows are on screen inside this. Reading every page first takes at least eighteen times
- * the latency (5.4 seconds) before a row can be drawn.
- */
-const FIRST_PAGE_MS = 3_000;
-
 /** A phone, and a wide desktop window. */
 const WIDTHS = [390, 1440] as const;
 
@@ -143,7 +138,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -158,12 +153,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/browse.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -247,7 +242,6 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
         const name = `${engine}-${theme}-${width}`;
 
         test(`the first page shows at once and the next loads on scrolling, in ${name}`, async () => {
-          const started = Date.now();
           const page = await open(engine, theme, width);
           try {
             // The placeholders, while the first page is on its way (unstyled here, so of no size).
@@ -257,15 +251,16 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
 
             const first = page.getByTestId("directory-app0000");
             await first.waitFor({ timeout: 15_000 });
-            const shownAfter = Date.now() - started;
-            // One request, one page, and the count of the whole directory.
+            // One request, one page, and the count of the whole directory. Read the moment the
+            // first row is on screen, this is what "at once" means, with no clock to lose to a
+            // loaded machine (tests/real-clock-bounds.test.ts): a screen that read every page
+            // before drawing has sent all eighteen reads by now.
             expect((await reads(page)).sort()).toEqual(
               [
                 ...popularReads,
                 "?source=directory&limit=50&unavailable=true",
               ].sort(),
             );
-            expect(shownAfter).toBeLessThan(FIRST_PAGE_MS);
             expect((await rows(page)).length).toBe(50);
             await page
               .getByText(`${APPS.toLocaleString("en-US")} apps`)

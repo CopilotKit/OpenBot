@@ -105,6 +105,35 @@ export function onComputerViewRequest(
   };
 }
 
+/** Computers the person asked to drive, kept until the panel's screen opens full size for it. */
+const driveAsked = new Set<string>();
+const driveListeners = new Set<(computerId: string) => void>();
+
+/**
+ * The person took the wheel to work in the Bot's browser (a sign-in they took over): open the panel on its screen, and
+ * that screen full size and live, where they can click and type. The panel alone left them on a small picture with
+ * the dialog that sent them there still over it (Sam, 10 December).
+ */
+export function driveComputer(computerId: string): void {
+  driveAsked.add(computerId);
+  showComputerView(computerId, "screen");
+  for (const listener of driveListeners) listener(computerId);
+}
+
+/** Whether the person asked to drive this computer and no screen has opened for it yet, taken once. */
+export function takeDriveRequest(computerId: string): boolean {
+  return driveAsked.delete(computerId);
+}
+
+export function onDriveRequest(
+  listener: (computerId: string) => void,
+): () => void {
+  driveListeners.add(listener);
+  return () => {
+    driveListeners.delete(listener);
+  };
+}
+
 /** How many mounted routes own each computer's panel, so a control can open it in place. */
 const owners = new Map<string, number>();
 

@@ -8,6 +8,7 @@ import {
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
@@ -61,11 +62,12 @@ const absent = async (page: Page, role: "combobox" | "button", name: string) =>
   expect(await page.getByRole(role, { name, exact: true }).count()).toBe(0);
 
 /**
- * Every row of a section whose words don't start where the section's title does, by its title.
+ * Every row of a section that is out of place, by its title.
  *
- * A list (`PageRows`) pulls itself 8px past the column and pads each row 8px back in, finding its rows
- * by `data-slot="item"`. A row that names itself with its own `data-slot` drops out of that and sits
- * 8px in from every other row (the Morning brief, Usage and Held back rows did). Measured here, on
+ * A list (`PageRows`) is a card whose edge is where the section's title starts, and it pads each row
+ * 16px in from its border, finding its rows by `data-slot="item"`. A row that names itself with its
+ * own `data-slot` drops out of that and sits apart from every other row (the Morning brief, Usage and
+ * Held back rows did). A row outside a list starts where the title does. Measured here, on
  * every screen, so any row that falls out of its list goes red, whatever made it. So does a row whose
  * words run under its own actions on a phone (the Bots rows' did, before their actions wrapped).
  */
@@ -86,7 +88,15 @@ const rowsOffTheColumn = (page: Page) =>
         const at = first.getBoundingClientRect().left;
         const name =
           content.querySelector('[data-slot="item-title"]')?.textContent ?? "?";
-        if (Math.abs(at - left) > 1)
+        const list = content.closest('[data-slot="page-rows"]');
+        if (list) {
+          const edge = list.getBoundingClientRect().left;
+          if (Math.abs(edge - left) > 1)
+            off.push(`${name}: its list ${Math.round(edge - left)}px`);
+          // 16px of padding inside the card's border, which is 1px, or half a pixel on a 2x screen.
+          if (at - edge < 16 || at - edge > 18)
+            off.push(`${name}: ${Math.round(at - edge)}px inside its list`);
+        } else if (Math.abs(at - left) > 1)
           off.push(`${name}: ${Math.round(at - left)}px`);
         // Its words never run under its actions: on a line of their own, or beside them.
         const actions = content
@@ -218,6 +228,18 @@ const SCREENS: Record<string, Screen> = {
         "/chief-of-staff/settings/apps",
       );
       expect(await apps.textContent()).toContain("Gmail, Google Drive, Slack");
+      // Each Bot's row says whether it looks, as its own Proactivity tab does, beside its covered
+      // switch: Support is covered with its own switch off, Recruiting paused (the fixture's server).
+      const looking = async (bot: string) => {
+        const badge = page.locator(
+          `[data-row="coverage-row"][data-bot-id="${bot}"] [data-looking]`,
+        );
+        await badge.waitFor();
+        return badge.getAttribute("data-looking");
+      };
+      expect(await looking("sales")).toBe("on");
+      expect(await looking("support")).toBe("off");
+      expect(await looking("recruiting")).toBe("paused");
     },
   },
   apps: {
@@ -267,21 +289,24 @@ const SCREENS: Record<string, Screen> = {
     check: async (page) => {
       const row = page.locator("[data-chief-of-staff-row]");
       expect(await row.getAttribute("href")).toBe("/chief-of-staff/settings");
-      // A row of the list: its words start where the section's title does, as every row's do.
+      // A row of the list: its card starts where the section's title does, and its words sit 16px
+      // inside the card's edge, as every row's do.
       const lefts = await page.evaluate(() =>
         [
           document.querySelector('[data-slot="page-section-title"]'),
+          document.querySelector('[data-slot="page-rows"]'),
           document.querySelector(
             '[data-chief-of-staff-row] [data-slot="item-title"]',
           ),
         ].map((element) =>
-          element ? Math.round(element.getBoundingClientRect().left) : null,
+          element ? element.getBoundingClientRect().left : null,
         ),
       );
       expect(lefts.every((left) => left !== null)).toBe(true);
-      expect(Math.abs((lefts[1] ?? 0) - (lefts[0] ?? 0))).toBeLessThanOrEqual(
-        1,
-      );
+      const [title = 0, card = 0, words = 0] = lefts as number[];
+      expect(Math.abs(card - title)).toBeLessThanOrEqual(1);
+      expect(words - card).toBeGreaterThanOrEqual(16);
+      expect(words - card).toBeLessThanOrEqual(18);
     },
   },
   "check-in-follows": {
@@ -409,7 +434,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** `view` drawn and styled, in a window `windowWidth` wide; `ready` is text that says it has loaded. */
 async function open(
@@ -427,7 +452,7 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -437,7 +462,7 @@ async function open(
       });
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });

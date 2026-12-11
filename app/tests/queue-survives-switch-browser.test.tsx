@@ -9,6 +9,7 @@ import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -402,7 +403,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -413,7 +414,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -440,7 +441,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function shoot(page: Page, name: string) {
   const classes = await page.evaluate(() =>

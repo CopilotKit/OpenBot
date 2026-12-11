@@ -22,6 +22,7 @@ import {
   usePublicAppAddress,
 } from "@/lib/public-address";
 import { cn } from "@/lib/utils";
+import { VIEW_ONLY } from "@/lib/view-only";
 
 /**
  * A table in a Bot's markdown, drawn as Streamdown draws one, whose Copy and Download keep its links.
@@ -573,13 +574,19 @@ function Fullscreen({
               }}
               ref={view}
               role="dialog"
+              {...VIEW_ONLY}
             >
-              {/* biome-ignore lint/a11y/noStaticElementInteractions: only keeps a press inside the view from closing it, as Streamdown's does. */}
+              {/*
+               * Only keeps a press inside the view from closing it, as Streamdown's does. Never a
+               * key: Escape stopped here never reached the view, so with focus inside it (on Close,
+               * where it opens) Escape did nothing at all.
+               */}
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: see above. */}
               <div
                 className="flex h-full flex-col"
                 data-streamdown="table-wrapper"
                 onClick={(event) => event.stopPropagation()}
-                onKeyDown={(event) => event.stopPropagation()}
+                onKeyDown={() => {}}
                 role="presentation"
               >
                 <div className="flex items-center justify-end gap-1 p-4">
@@ -605,7 +612,9 @@ function Fullscreen({
                 <div className="relative flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:bg-background [&_th]:bg-clip-padding">
                   <table
                     className={cn(
-                      "w-full divide-y divide-border tabular-nums",
+                      // The heading's line a whole pixel, as Streamdown's collapsed border is drawn in
+                      // WebKit; the rows' lines are hairlines, as there.
+                      "w-full divide-y divide-border tabular-nums [&>thead]:border-b-1",
                       FLUSH_EDGES,
                       HEADINGS_WRAP,
                       CELLS_AT_TOP,
@@ -711,6 +720,7 @@ export function MarkdownTable({
             ACTIONS_ON_HOVER,
           )}
           data-slot="markdown-table-actions"
+          {...VIEW_ONLY}
         >
           {showCopy ? <CopyMenu /> : null}
           {showDownload ? <DownloadMenu /> : null}

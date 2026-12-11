@@ -5,6 +5,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -204,7 +205,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The app opened on `path`, in a window as wide as OpenBot Desktop's by default. */
 async function open(
@@ -217,7 +218,7 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/")
@@ -227,7 +228,7 @@ async function open(
       });
     if (at === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (at.startsWith("/api/")) {

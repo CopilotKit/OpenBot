@@ -134,6 +134,13 @@ let refuseGroupSend = false;
 let refuseCreate = false;
 /** Joins whose replay the server has streamed to its end. */
 let joinsReplayed = 0;
+/**
+ * While set, a join's replay waits for it after its pace: the case sent while the conversation is
+ * still joining holds the join until Send, so it is that case whatever the runner's load. Paced
+ * alone, a loaded WebKit runner typed the question slower than the 1.5 s replay, and the join had
+ * finished before Send (CI run 48629191098, twice).
+ */
+let joinHeld: Promise<void> | undefined;
 const conversations = new Map<
   string,
   { threadId: string; history: boolean; ran: boolean }
@@ -145,6 +152,7 @@ function reset() {
   refuseGroupSend = false;
   refuseCreate = false;
   joinsReplayed = 0;
+  joinHeld = undefined;
   conversations.clear();
   groups.clear();
   conversations.set("existing", {
@@ -249,6 +257,7 @@ async function answer(request: Request, path: string): Promise<Response> {
     const body = (await request.json()) as { threadId: string };
     return sse(async function* () {
       await pause(pace.join);
+      await joinHeld;
       yield { type: "RUN_STARTED", threadId: body.threadId, runId: "replay" };
       yield {
         type: "MESSAGES_SNAPSHOT",
@@ -544,7 +553,7 @@ async function reply(request: Request): Promise<Response> {
     });
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -758,6 +767,11 @@ describe.skipIf(!asked)("Send paints at once", () => {
     for (const one of CASES)
       test(`${one.name}: the message and "Thinking" within ${SHOWN_WITHIN_MS} ms, in ${engine}`, async () => {
         reset();
+        let releaseJoin = () => {};
+        if (one.duringJoin)
+          joinHeld = new Promise((done) => {
+            releaseJoin = done;
+          });
         const page = await open(engine, one.path);
         try {
           await still(page);
@@ -774,6 +788,8 @@ describe.skipIf(!asked)("Send paints at once", () => {
           await page.keyboard.press("Enter");
           // Sent while the conversation was still joining: the case this is about.
           if (one.duringJoin) expect(joinedBefore).toBe(0);
+          // Sent: the join may finish now, as it would on its own a moment later.
+          releaseJoin();
           const slug = one.name.toLowerCase().replaceAll(/[^a-z]+/g, "-");
           // What shows 300 ms after Send, while every answer is still held: a moment is the point.
           if (shots) await page.waitForTimeout(300);
@@ -800,6 +816,7 @@ describe.skipIf(!asked)("Send paints at once", () => {
             SHOWN_WITHIN_MS,
           );
         } finally {
+          releaseJoin();
           await page.close();
         }
       }, 60_000);

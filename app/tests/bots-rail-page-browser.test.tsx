@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
@@ -280,7 +281,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Every class the page draws with, styled by one stylesheet built from them. */
 async function style(page: Page) {
@@ -304,13 +305,13 @@ async function open(path: string, engine: string, width: number) {
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = route.request().url();
     const path = new URL(url).pathname;
     if (path === "/fixture.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {

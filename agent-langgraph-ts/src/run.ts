@@ -564,7 +564,7 @@ async function streamStep(
      * by Claude (`tool_use.name: String should have at least 1 character`) and by Gemini
      * (`function_response.name: Name cannot be empty`). No provider takes a call without a name and no
      * tool answers to one, so it is left out: never started, never run, never sent back to the model.
-     * The server drops one too (openbot-backend `toolkit/src/nameless-calls.ts`), for every Bot.
+     * The server drops one too, for every Bot.
      */
     const nameless = new Set<string>();
     const calls = ordered.flatMap((slot, position) => {

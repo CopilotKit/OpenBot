@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 
@@ -108,7 +109,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -123,12 +124,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/cards.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -348,7 +349,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Proactivity daily limit": "Up to 48 looks a day for each person",
               "Stop inactive computers": "After 7 days without use",
               "Only allowed models":
-                "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3-pro",
+                "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3.1-pro-preview",
               "Only approved connectors": "Off",
               "Use Bots": "On",
               "Browse the web": "On, 1 override",

@@ -120,6 +120,37 @@ export function writeNewestMessage(
 }
 
 /**
+ * Write whether a conversation is pinned into the pages read a page at a time under `prefix` (a search's matches),
+ * so a pin made from a search shows at once. Pages that don't have it are left as they are.
+ */
+export function writePinned(
+  prefix: QueryKey,
+  channelId: string,
+  pinned: boolean,
+): void {
+  type Item = { id: string; pinned?: boolean };
+  type Pages = { pages: { items: Item[] }[]; pageParams: unknown[] };
+  queryClient.setQueriesData<Pages>({ queryKey: prefix }, (held) => {
+    if (!held || !Array.isArray(held.pages)) return held;
+    if (
+      !held.pages.some((page) =>
+        page.items?.some((item) => item.id === channelId),
+      )
+    )
+      return held;
+    return {
+      ...held,
+      pages: held.pages.map((page) => ({
+        ...page,
+        items: page.items.map((item) =>
+          item.id === channelId ? { ...item, pinned } : item,
+        ),
+      })),
+    };
+  });
+}
+
+/**
  * Read again everything read before `since` (ms since the epoch): what the screens show may have changed while nobody
  * was saying so, as while the socket was closed. What was read after it is as fresh as the socket, and so is a read
  * already on its way, unless `evenUnderway`: then that one starts over too.

@@ -9,6 +9,13 @@
  * - `run`: the most any workflow's whole-run budget may be.
  * - `matrix legs`: for a matrix known only once the run starts (`fromJSON(...)`), the most legs it
  *   may start on a pull request, by `<workflow file>/<job id>`.
+ * - `release legs` (optional): the matrices with one leg per release in a support window, which grow
+ *   with every release. A real run is held to its own window (the releases its window job printed),
+ *   up to `ceiling`; their numbers under `matrix legs` are only what the file check counts.
+ * - `job count over budget` (optional, `fail` by default): what CI watch does when a run on a pull
+ *   request started more jobs than this allows. `fail` fails its run; `report` warns, and says so on
+ *   the pull request, for a repository whose CI watch result shows on main's newest commit and must
+ *   not mark main red for a pull request's run.
  * - `pull request cost`: what one push to a pull request may cost, priced from the files with
  *   each leg at its job's budget (`project`): its runner minutes and its minutes from first job to
  *   last, for a push that starts every job it can (`most`) and for the jobs every push starts.
@@ -19,12 +26,15 @@
  * Each workflow's entry holds its whole-run budget and each job's (scripts/ci-watch.ts). A workflow
  * that cannot meet the repository's limits yet names its own in `limits`, with `why`.
  *
+ * Kept once, here, for every repository that runs this CI process (.github/shared-ci.json): it reads
+ * the repository it runs in (CI_ROOT, else the working directory), never its own.
+ *
  * Two checks hold CI to it:
  * - On every pull request, from the workflow files alone (scripts/ci-budget.test.ts): the jobs a
  *   push can start, counted as GitHub would start them on a pull request from this repository, and
  *   each one's time limit.
- * - After each run on main or in the merge queue (scripts/ci-watch.ts): each job's median time over
- *   its recent runs on main and in the merge queue, where timings are steady, against its budget.
+ * - After each run on main (scripts/ci-watch.ts): each job's median time over its recent runs on
+ *   main, where timings are steady, against its budget.
  *   One slow run moves a median of five by nothing. And after each run on a pull request, the jobs
  *   it started against the count above, which a matrix known only at run time could outgrow.
  */
@@ -38,6 +48,8 @@ export type Limits = {
   "slowest job": number;
   run: number;
   "matrix legs": Record<string, number>;
+  "release legs"?: ReleaseLegs;
+  "job count over budget"?: "fail" | "report";
   /**
    * What one push to a pull request may cost, priced from the files (`project`): the runner minutes
    * of every job it can start, each leg at its job's budget, and its minutes from the first job to
@@ -70,6 +82,70 @@ export type Ratchet = {
     >;
   };
 };
+
+/**
+ * The matrices with one leg per release in the support window, by `<workflow file>/<job id>`, each
+ * with the window job's output it takes its legs from.
+ */
+export type ReleaseLegs = {
+  why: string;
+  /** The job that prints the window (`specs: [...]`, `upgrades: [...]`). */
+  "window job": string;
+  /** The most legs any of them may start, whatever the window: well under GitHub's 256. */
+  ceiling: number;
+  matrices: Record<string, string>;
+};
+
+/** GitHub's own limit on the jobs one matrix can start. */
+export const GITHUB_MATRIX_LIMIT = 256;
+
+/** The releases in a run's window, by output (`specs`, `upgrades`), as its window job printed them. */
+export type ReleaseWindow = Record<string, number>;
+
+const TIMESTAMPED = /^\d{4}-\d\d-\d\dT[\d:.]+Z\s/;
+
+/**
+ * How many releases each of the window job's outputs lists, from its log: the lines it prints,
+ * `<output>: [...]`. An output it did not print (a window job that failed, or a branch whose job
+ * prints otherwise) is left out.
+ */
+export function readWindow(log: string, outputs: string[]): ReleaseWindow {
+  const found: ReleaseWindow = {};
+  for (const raw of log.split("\n")) {
+    const line = raw.replace(TIMESTAMPED, "").trimEnd();
+    for (const output of outputs) {
+      if (output in found || !line.startsWith(`${output}: [`)) continue;
+      try {
+        const list = JSON.parse(line.slice(output.length + 2));
+        if (Array.isArray(list)) found[output] = list.length;
+      } catch {
+        // Not the printed list: an output is read from its own line only.
+      }
+    }
+  }
+  return found;
+}
+
+/** The repository CI runs in: CI_ROOT, else the working directory (never this script's own). */
+export function ciRoot(): string {
+  return process.env.CI_ROOT || process.cwd();
+}
+
+/** The repository's `owner/name`: GITHUB_REPOSITORY, else its `origin` remote. */
+export function repositoryOf(root: string): string {
+  if (process.env.GITHUB_REPOSITORY) return process.env.GITHUB_REPOSITORY;
+  const url = Bun.spawnSync(["git", "remote", "get-url", "origin"], {
+    cwd: root,
+  })
+    .stdout.toString()
+    .trim();
+  const match = /[:/]([^/:]+\/[^/]+?)(?:\.git)?$/.exec(url);
+  if (!match?.[1])
+    throw new Error(
+      "Set GITHUB_REPOSITORY: the repository has no origin remote to name it.",
+    );
+  return match[1];
+}
 
 /** A workflow's own limits, where it cannot meet the repository's yet, and why. */
 export type Override = {
@@ -245,7 +321,8 @@ function literal(value: data.ExpressionData): Value {
 /**
  * Evaluates an expression as far as the context allows: a property the context does not hold is
  * unknown, and so is anything that depends on it, unless the rest decides it (`false && x` is false
- * whatever `x` is). Status functions read as on a run where everything so far passed.
+ * whatever `x` is). Status functions read as on a run where everything so far passed, except
+ * `failure()`, which is unknown: any push's jobs can fail.
  */
 export function evaluate(
   expression: string,
@@ -314,7 +391,10 @@ export function evaluate(
     }) => {
       const name = node.functionName.lexeme.toLowerCase();
       if (name === "always" || name === "success") return true;
-      if (name === "failure" || name === "cancelled") return false;
+      // Any job of a push can fail, so a job that runs on a failure may start: unknown, and so
+      // counted (a job that stops the run at a failure counted as a job a push can start).
+      if (name === "failure") return UNKNOWN;
+      if (name === "cancelled") return false;
       const args = node.args.map(visit);
       if (args.some((a) => a === UNKNOWN || a === TRUTHY)) return UNKNOWN;
       const text = (v: Value) => String(v ?? "").toLowerCase();
@@ -540,18 +620,25 @@ export function price(
 }
 
 const STATUS = /\b(always|cancelled|failure)\s*\(/i;
+const ON_FAILURE = /\bfailure\s*\(/i;
 
 /**
  * The jobs one push to a pull request from this repository can start, from the workflow files: a
  * job whose condition is false on every pull request is left out, a job whose condition reads
  * something only the run knows (a changes job's outputs, a label) is counted, and each counts its
  * matrix's legs. A call of another workflow in this repository counts that workflow's jobs.
+ *
+ * With a run's `window`, a release matrix counts the releases its window lists (up to the ceiling),
+ * not its number under `matrix legs`: one leg per release is what the plan may start, and more is a
+ * plan that went wrong.
  */
 export function pullRequestJobs(
   directory: string,
   repository: string,
   file: BudgetFile,
+  window?: ReleaseWindow,
 ): Count {
+  const releaseLegs = file.limits["release legs"];
   const workflows = new Map(
     readdirSync(directory)
       .filter((name) => /\.ya?ml$/.test(name))
@@ -587,11 +674,17 @@ export function pullRequestJobs(
       if (needed.some(([, r]) => r === "skipped") && !STATUS.test(condition))
         value = "skipped";
       else {
+        // A job that runs when something failed (`failure()`) can start on any push whose jobs
+        // can fail, which is every push: its needs' results are unknown to it, not success.
+        const onFailure = ON_FAILURE.test(condition);
         const context: Record<string, Value> = {
           ...pullRequestContext(repository),
           needs: whole(
             Object.fromEntries(
-              needed.map(([need, r]) => [need, { result: r }]),
+              needed.map(([need, r]) => [
+                need,
+                { result: onFailure ? UNKNOWN : r },
+              ]),
             ),
           ),
           ...(called ? {} : { inputs: whole({}) }),
@@ -625,10 +718,14 @@ export function pullRequestJobs(
       const matrix = job.strategy?.matrix;
       if (runTimeMatrix(matrix)) {
         const cap = file.limits["matrix legs"][where];
+        const output = releaseLegs?.matrices[where];
+        const releases = output === undefined ? undefined : window?.[output];
         if (cap === undefined) {
           count.problems.push(
             `${where}: its matrix is known only once the run starts, and .github/ci-budgets.json gives it no cap under "matrix legs".`,
           );
+        } else if (releaseLegs && releases !== undefined) {
+          legCount = Math.min(releases, releaseLegs.ceiling);
         } else legCount = cap;
         legList = Array.from({ length: legCount }, () => undefined);
       } else if (matrix !== undefined) {
@@ -852,6 +949,31 @@ export function check(
     problems.push(
       `A push to a pull request can start ${jobs} jobs, over the budget of ${file.limits["pull request jobs"]}.`,
     );
+  const releaseLegs = file.limits["release legs"];
+  if (releaseLegs) {
+    if (!releaseLegs.why?.trim())
+      problems.push(`"release legs" does not say why.`);
+    if (!(releaseLegs.ceiling < GITHUB_MATRIX_LIMIT))
+      problems.push(
+        `"release legs": a ceiling of ${releaseLegs.ceiling}, not under GitHub's ${GITHUB_MATRIX_LIMIT} jobs a matrix.`,
+      );
+    for (const where of Object.keys(releaseLegs.matrices)) {
+      const cap = file.limits["matrix legs"][where];
+      if (cap === undefined)
+        problems.push(
+          `${where}: a release matrix with no number under "matrix legs" for the file check to count.`,
+        );
+      else if (cap > releaseLegs.ceiling)
+        problems.push(
+          `${where}: ${cap} legs under "matrix legs", over the release legs' ceiling of ${releaseLegs.ceiling}.`,
+        );
+    }
+  }
+  const mode = file.limits["job count over budget"];
+  if (mode !== undefined && mode !== "fail" && mode !== "report")
+    problems.push(
+      `"job count over budget" is "${mode}": it is "fail" or "report".`,
+    );
   for (const [workflow, entry] of Object.entries(file.workflows)) {
     if (entry.limits && !entry.limits.why?.trim())
       problems.push(`${workflow}: its own limits do not say why.`);
@@ -896,6 +1018,8 @@ export type Run = {
   html_url: string;
   created_at: string;
   head_repository?: { full_name: string } | null;
+  /** The pull requests of this repository the run is for, as the workflow_run event lists them. */
+  pull_requests?: { number: number }[] | null;
 };
 
 export type Recorded = { run: Run; jobs: Job[] };
@@ -905,11 +1029,11 @@ export const WINDOW = 5;
 export const FEWEST = 3;
 
 /**
- * A run whose times are steady: main's own runs and the merge queue's, on the runners and caches
- * main uses. A pull request's runs are not: a cold cache, a fork's runner, a partial plan.
+ * A run whose times are steady: main's own runs, on the runners and caches main uses, each the full
+ * suite now that there is no merge queue. A pull request's runs are not: a cold cache, a fork's
+ * runner, a partial plan.
  */
 export function steady(run: Run): boolean {
-  if (run.event === "merge_group") return true;
   return (
     (run.event === "push" || run.event === "schedule") &&
     run.head_branch === "main"
@@ -963,7 +1087,13 @@ export function readLedger(body: string | null | undefined): Ledger {
   if (!found) return { jobs: {} };
   try {
     const parsed = JSON.parse(found) as Ledger;
-    return parsed && typeof parsed.jobs === "object" ? parsed : { jobs: {} };
+    if (!parsed || typeof parsed.jobs !== "object") return { jobs: {} };
+    // The merge queue is gone: its whole-run times would never move again, and would hold the run
+    // over (or under) its budget for good. Each job's samples from it stay: the same jobs, the
+    // same full suite main runs now.
+    for (const key of Object.keys(parsed.jobs))
+      if (key.endsWith(` ${IN["merge queue"]})`)) delete parsed.jobs[key];
+    return parsed;
   } catch {
     return { jobs: {} };
   }
@@ -987,11 +1117,7 @@ const IN: Record<Sample["where"], string> = {
  */
 export function samplesOf(run: Run, jobs: Job[]): Map<string, Sample> {
   const where: Sample["where"] =
-    run.event === "merge_group"
-      ? "merge queue"
-      : run.event === "pull_request"
-        ? "pull requests"
-        : "main";
+    run.event === "pull_request" ? "pull requests" : "main";
   const sample = (took: number): Sample => ({
     run: run.id,
     minutes: Math.round(took * 100) / 100,
@@ -1185,8 +1311,10 @@ export function started(jobs: Job[]): number {
  * Exits 1 when anything is over.
  */
 if (import.meta.main) {
-  const root = join(import.meta.dir, "..");
-  const repository = process.env.GITHUB_REPOSITORY || "CopilotKit/OpenBot";
+  // The repository it runs in, never this script's own: another repository runs it from a copy of
+  // this one (.github/actions/ci-budget).
+  const root = ciRoot();
+  const repository = repositoryOf(root);
   const file = readBudgets(root);
   const directory = join(root, ".github/workflows");
   const count = pullRequestJobs(directory, repository, file);

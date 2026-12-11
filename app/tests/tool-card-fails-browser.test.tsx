@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { BunPlugin } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { CORRECTION, FIND_CHANNELS, STILL_GOING } from "./tool-card-fails.data";
@@ -192,7 +193,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page, as the app's build styles it. */
 async function style(page: Page) {
@@ -225,13 +226,13 @@ async function open(engine: string, query: string): Promise<Opened> {
     Promise.withResolvers<unknown>();
   const thrown: string[] = [];
   page.on("pageerror", (error) => thrown.push(String(error)));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/transcript.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The error report the page sends to OpenBot, taken as the server takes it.

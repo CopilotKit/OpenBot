@@ -681,9 +681,12 @@ the refusal ends that. The card is drawn in the transcript, never folded into th
 `GET /api/v2/organizations/{organizationId}/bots/{botId}/apps` lists every app the Bot holds,
 including a grant whose app is gone; `.../bots/{botId}/apps/{appId}` answers for one app by key or
 by name, held or not.
-Both answer only for a Bot the person may use. Connections lists only enabled apps on its own tab;
-the directory (**Browse apps**) is readable by anybody signed in, and while the organization's apps
-are open anybody may add what they find there.
+Both answer only for a Bot the person may use. Connections lists only enabled apps on its own tab
+(**Your apps**), and every one of them, connected or not: an app an admin added for everybody is on
+each member's **Your apps** at once, saying **Not connected** with **Connect** until they sign in, and
+one press starts the sign-in. A Bot names the ones still to connect too (`manage_my_connections`
+`list`, `toConnect`). The directory (**Browse apps**) is readable by anybody signed in, and while the
+organization's apps are open anybody may add what they find there.
 
 ### Requesting access
 

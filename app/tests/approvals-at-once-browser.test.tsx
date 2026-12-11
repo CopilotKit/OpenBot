@@ -23,6 +23,7 @@ import {
 } from "./bot-grants-api";
 import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -280,7 +281,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Each stylesheet built so far, by the classes it was built for. */
 const css = new Map<string, string>();
@@ -324,13 +325,13 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   await page.addInitScript(installReader);
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, url.pathname.split("/").pop() ?? "");
+    const font = join(inter, url.pathname.split("/").pop() ?? "");
     if (url.pathname.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (url.pathname.startsWith("/api/")) {

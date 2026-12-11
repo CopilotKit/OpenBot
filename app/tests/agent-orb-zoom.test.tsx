@@ -1,8 +1,12 @@
-import { afterAll, describe, expect } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout } from "bun:test";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import AgentOrb from "../src/components/agents/orb/agent-orb";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * OpenBot's orb at the top of the strip looks the same at any zoom.
@@ -61,7 +65,7 @@ if (asked) {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The orb drawn at this device pixel ratio, as a PNG of its own box. */
 async function shot(

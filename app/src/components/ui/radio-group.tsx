@@ -17,8 +17,8 @@ function RadioGroup({ className, ...props }: RadioGroupPrimitive.Props) {
  * shadcn's radio group (Base UI), drawn as the checkbox beside it is drawn.
  *
  * THE EDGE IS `muted-foreground`, not shadcn's `input`. A radio nobody has chosen is nothing but
- * its edge, and `input` is the faint line of a field, about 1.25:1 against a card in light and
- * 1.38:1 in dark; WCAG 2.2's 1.4.11 asks for 3:1. The checkbox's edge is `muted-foreground` for
+ * its edge, and `input` is the faint line of a field, about 1.23:1 in light and 1.30:1 to 1.42:1
+ * in dark; WCAG 2.2's 1.4.11 asks for 3:1. The checkbox's edge is `muted-foreground` for
  * the same reason (app/tests/checkbox-contrast.test.tsx).
  *
  * A CHOSEN RADIO IS A RING WITH A DOT: the edge turns `primary` and a `primary` dot sits on what
@@ -38,7 +38,7 @@ function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props) {
     <RadioPrimitive.Root
       data-slot="radio-group-item"
       className={cn(
-        "group/radio peer flex aspect-square size-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out data-unchecked:hover:not-data-disabled:not-aria-invalid:border-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:bg-destructive/10 dark:aria-invalid:bg-destructive/20 data-checked:border-primary aria-invalid:data-checked:border-destructive data-checked:hover:not-data-disabled:not-aria-invalid:border-primary/80 data-checked:not-aria-invalid:focus-visible:border-ring data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        "group/radio peer flex aspect-square size-4 shrink-0 items-center justify-center rounded-full border-1 border-muted-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out data-unchecked:hover:not-data-disabled:not-aria-invalid:border-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:bg-destructive/10 dark:aria-invalid:bg-destructive/20 data-checked:border-primary aria-invalid:data-checked:border-destructive data-checked:hover:not-data-disabled:not-aria-invalid:border-primary/80 data-checked:not-aria-invalid:focus-visible:border-ring data-disabled:cursor-not-allowed data-disabled:opacity-50",
         className,
       )}
       {...props}

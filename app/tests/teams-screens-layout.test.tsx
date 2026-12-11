@@ -12,6 +12,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { personBody } from "./accounts-api";
 import { teamBotOf } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { personLearningBody, reviewBody } from "./learning-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
@@ -376,7 +377,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** One screen: where it is, who looks at it, and what makes it ready to be looked at. */
 type Screen = {
@@ -674,13 +675,13 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   const persona = screen.persona ?? "admin";
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {

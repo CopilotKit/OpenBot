@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconBrain, IconPlugConnected } from "@/components/icons";
 import {
@@ -126,7 +127,7 @@ export function syncWords(source: {
   const when = source.lastSyncAt ? new Date(source.lastSyncAt) : null;
   const last =
     when && !Number.isNaN(when.getTime())
-      ? `Last read ${when.toLocaleString()}`
+      ? `Last read ${formatDateTime(when)}`
       : null;
   return [status, last].filter(Boolean).join(" · ");
 }

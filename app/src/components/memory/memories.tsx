@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -365,6 +366,12 @@ function NearScreenRows({
      */
     initialOffset: () => scroller.scrollTop,
     estimateSize: () => rowHeight,
+    /*
+     * A row's height as drawn, fraction and all. The virtualizer's own measure rounds it to a whole
+     * pixel, and a row of text is rarely a whole pixel tall: the rounding added up row by row, and
+     * the rows on screen slid as the list turned into this one.
+     */
+    measureElement: (element) => element.getBoundingClientRect().height,
     overscan: 8,
     scrollMargin,
     getItemKey: (index) => memories[index]?.id ?? index,
@@ -516,7 +523,7 @@ function MoreMemories({
 function dayOf(iso: string, now: Date = new Date()): string | null {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return null;
-  return when.toLocaleDateString(undefined, {
+  return formatDate(when, {
     month: "short",
     day: "numeric",
     ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),

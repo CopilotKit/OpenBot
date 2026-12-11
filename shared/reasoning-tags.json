@@ -1,0 +1,42 @@
+{
+  "$comment": "Model families that write their reasoning into the answer text as a tagged block, on an OpenAI-compatible Chat Completions endpoint. Read by shared/reasoning-tags.ts (the model gateway, the built-in Bots, the TypeScript engines) and shared/reasoning_tags.py (the Python engines). `match` is a case-insensitive regular expression on the model's own name (after any `provider/` namespace). `tags` are the tag names, without angle brackets. `reasoningEffort`, where set, is sent when the caller sent none. `source` is why the family is here.",
+  "families": [
+    {
+      "family": "gemma-4",
+      "match": "^gemma-4",
+      "tags": ["thought"],
+      "reasoningEffort": "minimal",
+      "source": "Google's OpenAI-compatible endpoint, recorded 10 Dec 2026 (shared/fixtures/reasoning-tags): delta.content starts '<thought>…</thought>', with include_thoughts false too. reasoning_effort 'minimal' answers without it, tool calls included; 'low' and 'medium' are refused ('Thinking level is not supported for this model'). Gemma's own notes: the 26B and 31B models 'may occasionally generate a thought channel' even with thinking off (gemma.ai/get-started/prompt-formatting)."
+    },
+    {
+      "family": "deepseek-r1",
+      "match": "deepseek-r1|^r1-",
+      "tags": ["think"],
+      "source": "vLLM's deepseek_r1 reasoning parser (docs.vllm.ai/en/latest/features/reasoning_outputs.html); the AI SDK's DeepSeek R1 guide, extractReasoningMiddleware({ tagName: 'think' }) for hosts that leave it in the text (ai-sdk.dev/v5/resources/recipes/guides/r1)."
+    },
+    {
+      "family": "qwq",
+      "match": "^qwq",
+      "tags": ["think"],
+      "source": "vLLM parses QwQ-32B with its deepseek_r1 parser (docs.vllm.ai/en/latest/features/reasoning_outputs.html)."
+    },
+    {
+      "family": "qwen3",
+      "match": "^qwen3",
+      "tags": ["think"],
+      "source": "vLLM's qwen3 reasoning parser (docs.vllm.ai/en/latest/features/reasoning_outputs.html); with thinking off Qwen3 still writes an empty '<think></think>'."
+    },
+    {
+      "family": "glm-4.5",
+      "match": "^glm-4\\.[5-9]",
+      "tags": ["think"],
+      "source": "vLLM's glm45 reasoning parser (docs.vllm.ai/en/latest/features/reasoning_outputs.html)."
+    },
+    {
+      "family": "minimax-m2",
+      "match": "^minimax-m2",
+      "tags": ["think"],
+      "source": "vLLM's minimax_m2_append_think reasoning parser (docs.vllm.ai/en/latest/features/reasoning_outputs.html)."
+    }
+  ]
+}

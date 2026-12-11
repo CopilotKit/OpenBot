@@ -31,6 +31,7 @@ import {
 } from "@/lib/api/generated/models/models.zod";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { personBody } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -880,7 +881,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * OpenBot Desktop's window, as the page sees it. `true`: a Desktop from before it could take a
@@ -977,7 +978,7 @@ async function open(
         desktop === true ? "null" : String(desktop.listens)
       }, ${DESKTOP_PORT})`,
     );
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // A provider's sign-in page, opened in a new tab: recorded, and never fetched from the provider.
   await page.context().route(
     (url) => url.origin !== ORIGIN,
@@ -990,7 +991,7 @@ async function open(
     const where = new URL(route.request().url()).pathname;
     if (where === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) {
@@ -2690,6 +2691,90 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
     }, 90_000);
 
   for (const engine of engines)
+    test(`regression: a ChatGPT code OpenAI refuses on its side carries on in place with a new code, in ${engine}`, async () => {
+      const server = new FakeServer("none", true);
+      /*
+       * First: OpenAI's page refuses the code (device code sign-in was off), which its poll never
+       * says, so it reads as waiting. Then OpenAI ends one on its side, which the server reads and
+       * says. Then the setting is on, and a new code is approved.
+       */
+      server.outcomes = ["never", "failed", "approved"];
+      const page = await open(
+        "/onboarding?step=ai",
+        server,
+        engine,
+        "light",
+        WIDE,
+      );
+      try {
+        await heading(page, YOUR_AI);
+        const chooser = page.locator("[data-ai-chooser]");
+        await chooser.getByRole("button", { name: /^OpenAI/ }).click();
+        await chooser
+          .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
+          .click();
+        await chooser.getByText("VU3W-87566").waitFor();
+        const newCode = chooser.getByRole("button", { name: "Get a new code" });
+        // Waiting: what to do if OpenAI's page refuses, with the setting's link, said in a group of
+        // its own, never as an alert while nothing has gone wrong.
+        const help = chooser.getByRole("group").filter({
+          has: page.getByRole("button", { name: "Get a new code" }),
+        });
+        await help.waitFor();
+        expect(
+          await help
+            .getByRole("link", { name: "ChatGPT's security settings" })
+            .getAttribute("href"),
+        ).toBe(CHATGPT_SECURITY_SETTINGS);
+        expect(await chooser.getByRole("alert").count()).toBe(0);
+
+        // Back from OpenAI's tab, where the setting was just turned on: one key from a new code.
+        await page.evaluate(() => {
+          (document.activeElement as HTMLElement | null)?.blur();
+          window.dispatchEvent(new Event("blur"));
+          window.dispatchEvent(new Event("focus"));
+        });
+        expect(
+          await newCode.evaluate((button) => button === document.activeElement),
+        ).toBe(true);
+        await page.keyboard.press("Enter");
+
+        // A new code, in place: the provider still chosen, never the list. OpenAI ends this one, and
+        // the server says so: why, the setting, and the same press.
+        const alert = chooser.getByRole("alert");
+        await alert.waitFor();
+        expect(server.signIns).toEqual([
+          { provider: "openai", method: "device" },
+          { provider: "openai", method: "device" },
+        ]);
+        expect(
+          await chooser.getByRole("button", { name: /^Grok/ }).count(),
+        ).toBe(0);
+        expect(
+          await chooser
+            .getByRole("link", { name: "Open ChatGPT's security settings" })
+            .last()
+            .getAttribute("href"),
+        ).toBe(CHATGPT_SECURITY_SETTINGS);
+        expect(
+          await chooser
+            .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
+            .count(),
+        ).toBe(0);
+        await newCode.click();
+
+        // The third code is approved, and connected at once.
+        await chooser.getByRole("status").waitFor();
+        expect(server.signIns).toHaveLength(3);
+        expect(server.replaces).toEqual([
+          { provider: "openai", login: "plan" },
+        ]);
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
+
+  for (const engine of engines)
     test(`the code to enter on the provider's page copies with one press, for ChatGPT and xAI, in ${engine}`, async () => {
       const server = new FakeServer("none", true);
       // Both wait to be approved, so the code stays on screen.
@@ -3263,7 +3348,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       // organization has an AI, so the app doesn't hold them at Your AI.
       const server = new FakeServer("organization", true);
       server.list = [
-        connectedEntry("google", "endpoint", "gemini-2.5-pro", true),
+        connectedEntry("google", "endpoint", "gemini-3.1-pro-preview", true),
       ];
       const page = await open(
         "/settings/providers/new?owner=personal",
@@ -3304,7 +3389,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             login: "endpoint",
             baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
             // Replaced: the model it already named stays its default.
-            model: "gemini-2.5-pro",
+            model: "gemini-3.1-pro-preview",
             apiKey: "sk-typed-key",
           },
           {

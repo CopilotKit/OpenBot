@@ -23,6 +23,7 @@ import {
   type Theme,
 } from "./artifacts-screens.harness";
 import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -148,7 +149,8 @@ const BRIEF: MorningBrief = {
   localDate: "2026-12-09",
   summary:
     "A busy morning: one decision on Acme can't wait, the offsite needs a venue, and Support is working through the duplicate refunds.",
-  counts: { needsYou: 3, beingHandled: 1, done: 0, now: 1 },
+  // It names 3 of the 12 that needed them: the card says how many more.
+  counts: { needsYou: 12, beingHandled: 1, done: 0, now: 1 },
   needsYou: [
     {
       entryId: "approval:1",
@@ -279,7 +281,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   path: string,
@@ -295,13 +297,13 @@ async function open(
     timezoneId: DEVICE,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = route.request().url();
     const at = new URL(url).pathname;
     if (at === "/tasks-list.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (at.startsWith("/api/")) {
@@ -539,6 +541,15 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
               .getByRole("button", { name: "Open Tasks" })
               .getAttribute("href"),
           ).toBe("/chief-of-staff/tasks");
+          // How many more need them than it names, read whole on the line with Open Tasks.
+          const more = card.locator("[data-slot=morning-brief-more]");
+          expect(await more.textContent()).toBe("9 more need you");
+          expect(
+            await cut(
+              page,
+              "[data-slot=morning-brief-card] [data-slot=morning-brief-more]",
+            ),
+          ).toEqual([]);
           // Done since the brief: under Done, out of the Needs you count, saying so, offering nothing.
           expect(
             await card

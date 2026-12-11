@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   cpSync,
   mkdtempSync,
@@ -28,12 +28,17 @@ import {
   WINDOW,
   watchedBudgets,
 } from "./ci-budget";
+import { WEBKIT_SHARDS } from "./ci-changes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (23 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * CI's written budget (.github/ci-budgets.json) holds. On every pull request, from the workflow
  * files: the jobs a push can start and each one's time limit. On real runs (scripts/ci-watch.ts):
- * each job's median over its recent runs in the merge queue, held to its budget, so CI that creeps
+ * each job's median over its recent runs on main, held to its budget, so CI that creeps
  * fails while one slow run does not. The runs here are real: eight of the merge queue's runs of CI
+ * (held as main's: with the queue gone, main runs the same full suite)
  * on 5 December 2026, and three of pull requests' runs, as the Actions API gave them.
  */
 
@@ -42,7 +47,10 @@ const REPOSITORY = "CopilotKit/OpenBot";
 const FIXTURES = join(import.meta.dir, "ci-budget.fixtures");
 const runs = (file: string) =>
   JSON.parse(readFileSync(join(FIXTURES, file), "utf8")) as Recorded[];
-const mergeQueue = runs("merge-queue-runs.json");
+const mergeQueue = runs("merge-queue-runs.json").map(({ run, jobs }) => ({
+  run: { ...run, event: "push", head_branch: "main" },
+  jobs,
+}));
 const pullRequests = runs("pull-request-runs.json");
 
 describe("the budget, before a pull request merges", () => {
@@ -128,8 +136,9 @@ describe("what a push to a pull request costs, priced from its files", () => {
   });
 
   test("a pull request that adds a browser engine to CI's matrix fails on its cost", () => {
-    // This repository's own workflows, with a third engine in the browser shards: three more legs
-    // at the shards' 8 minutes each, past the runner-minute budget.
+    // This repository's own workflows, with a third engine in the browser shards: one more leg per
+    // shard (WEBKIT_SHARDS), each at the slowest job's 8 minutes since a Firefox leg has no budget of
+    // its own, past the runner-minute budget.
     const tree = mkdtempSync(join(tmpdir(), "ci-budget-leg-"));
     try {
       cpSync(join(ROOT, ".github/workflows"), tree, { recursive: true });
@@ -149,7 +158,7 @@ describe("what a push to a pull request costs, priced from its files", () => {
       );
       const after = project(pullRequestJobs(tree, REPOSITORY, file));
       expect(after["runner minutes"].most).toBe(
-        before["runner minutes"].most + 24,
+        before["runner minutes"].most + WEBKIT_SHARDS * 8,
       );
       expect(
         check(tree, REPOSITORY, file).filter((p) =>
@@ -162,6 +171,64 @@ describe("what a push to a pull request costs, priced from its files", () => {
     } finally {
       rmSync(tree, { recursive: true, force: true });
     }
+  });
+
+  test("a job that runs when another failed counts as one a push can start", () => {
+    // Desktop with the job that stops the run when the shared build failed, as a pull request added
+    // it on 10 December 2026: its run 48610997755 started eight jobs, the eighth this one, while the
+    // files were counted as allowing seven (a `failure()` read as false), and CI watch opened
+    // #3380 for every run of it.
+    const stop = `
+  app-failed:
+    name: app failed, stop
+    needs: app
+    if: failure() && needs.app.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: "true"
+`;
+    const started = [
+      "changes",
+      "live (engines)",
+      "core",
+      "app / app (macos)",
+      "app / app (windows)",
+      "app / app (linux)",
+      "live (images)",
+      "app failed, stop",
+    ];
+    const tree = mkdtempSync(join(tmpdir(), "ci-budget-stop-"));
+    try {
+      cpSync(join(ROOT, ".github/workflows"), tree, { recursive: true });
+      const desktop = join(tree, "desktop.yml");
+      writeFileSync(desktop, `${readFileSync(desktop, "utf8")}${stop}`);
+      const count = pullRequestJobs(tree, REPOSITORY, readBudgets(ROOT));
+      expect(total(count, "Desktop")).toBe(started.length);
+      const job = count.jobs.find((j) => j.where === "desktop.yml/app-failed");
+      // Counted, but never as a job every push starts.
+      expect(job?.always).toBe(false);
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
+
+  test("the cost check runs on every push, and verify, the required check, needs it", () => {
+    const ci = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        { if?: string; needs?: string[]; steps?: { run?: string }[] }
+      >;
+    };
+    const budget = ci.jobs.budget;
+    expect(budget?.if).toBeUndefined();
+    expect(budget?.needs).toBeUndefined();
+    expect(
+      budget?.steps?.some((s) => s.run === "bun scripts/ci-budget.ts"),
+    ).toBe(true);
+    expect(ci.jobs.verify?.needs).toContain("budget");
   });
 
   test("the ratchet only comes down", () => {
@@ -236,7 +303,7 @@ describe("the budget, on real runs", () => {
     ]);
     expect(webkit?.median).toBeCloseTo(12.5, 1);
     expect(over.map((m) => m.job).sort()).toEqual([
-      "(whole run in the merge queue)",
+      "(whole run on main)",
       "app (real browser, WebKit) (shard N of N)",
       "app (real browser, desktop setup window)",
     ]);

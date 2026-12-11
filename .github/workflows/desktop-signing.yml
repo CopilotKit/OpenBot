@@ -53,15 +53,70 @@ env:
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
 
 jobs:
+  # A test is not run again on code that already passed it (the rule publishing keeps,
+  # scripts/release-ci-gate.ts). A release's signing run is on a tree its release PR already ran the
+  # regressions below on, so off a pull request this looks for a run of this workflow whose own
+  # `checks` passed on exactly this tree, and `checks` runs only when there is none
+  # (scripts/job-passed-on-tree.ts). Anything it cannot read means they run.
+  reuse:
+    name: Signing regressions already passed on this tree
+    if: github.event_name != 'pull_request'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5 # two API reads
+    permissions:
+      contents: read
+      # To read this workflow's runs and their jobs.
+      actions: read
+    outputs:
+      passed: ${{ steps.tree.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/job-passed-on-tree.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      - id: tree
+        name: Did the regressions pass on this tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/job-passed-on-tree.ts desktop-signing.yml "Signing regressions (no Azure access)"
+
   checks:
     name: Signing regressions (no Azure access)
-    runs-on: windows-2025
+    needs: reuse
+    # On a pull request `reuse` is skipped, and this always runs.
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
+    # Depot's Windows Server 2025, with the 4 cores GitHub's standard runner had; a fork's run
+    # keeps GitHub's own.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'depot-windows-2025-4' }}
+    permissions:
+      contents: read
+      # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
+      actions: write
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      # Every tool this job runs that the runner image lacks, named before anything runs
+      # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
+      - name: Check the runner image's tools
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash
+      # A run that starts after the pull request's head already failed elsewhere stops here
+      # (.github/actions/stop-on-failure).
+      - uses: $/.github/actions/stop-on-failure
+        with:
+          at: start
       - name: PowerShell signing regressions
         shell: pwsh
         run: ./desktop/scripts/test-windows-signing.ps1
@@ -75,26 +130,37 @@ jobs:
       - name: Latest waits for the signed Windows installer
         run: bun test scripts/signing-workflows.test.ts
         working-directory: desktop
+      # On a failure of its own, stops the pull request's checks at once
+      # (.github/actions/stop-on-failure). It runs after `reuse` did not succeed too (off a pull
+      # request), and failure() counts that: no failure of this head's.
+      - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   sign:
     name: Sign and verify app and NSIS installer
-    needs: checks
+    needs: [reuse, checks]
     outputs:
       # The artifact of the attempt that signed, so a re-run of `publish` alone attaches the
       # installer that attempt verified, not one from an earlier attempt.
       artifact: openbot-windows-signed-${{ github.run_id }}-${{ github.run_attempt }}
       # Whether the build carries the updater: every build but a pinned candidate or beta.
       updater: ${{ steps.build.outputs.updater }}
+    # After the regressions passed, here or on this exact tree before (`reuse`).
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.signing-mode == 'keyvault') ||
-      (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
-       github.event.label.name == 'windows-signing' &&
-       github.event.pull_request.head.repo.full_name == github.repository)
+      !cancelled() &&
+      (needs.checks.result == 'success' ||
+       (needs.checks.result == 'skipped' && needs.reuse.outputs.passed == 'true')) &&
+      ((github.event_name == 'workflow_dispatch' && inputs.signing-mode == 'keyvault') ||
+       (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
+        github.event.label.name == 'windows-signing' &&
+        github.event.pull_request.head.repo.full_name == github.repository))
     environment: windows-signing
     permissions:
       contents: read
       id-token: write
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'openbot-windows-16core' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'depot-windows-2025-16' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -114,6 +180,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # Every tool this job runs that the runner image lacks, named before anything runs
+      # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
+      - name: Check the runner image's tools
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash git az rustup rustc cargo gh 7z cygpath curl sha256sum cut mktemp uname
       - name: Check signing configuration
         run: |
           foreach ($name in @('AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_KEY_VAULT_URL', 'CODE_SIGNING_CERT_NAME')) {
@@ -161,7 +232,18 @@ jobs:
           $toolDirectory = Join-Path $env:RUNNER_TEMP 'azuresigntool-7.0.1'
           New-Item -ItemType Directory -Path $toolDirectory -Force | Out-Null
           $tool = Join-Path $toolDirectory 'AzureSignTool.exe'
-          Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool
+          # -MaximumRetryCount retries a 4xx/5xx answer only, not a failed connection, so the loop
+          # tries that again too: five tries, then this step fails.
+          for ($attempt = 1; ; $attempt++) {
+            try {
+              Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool -MaximumRetryCount 5 -RetryIntervalSec 5
+              break
+            } catch {
+              if ($attempt -ge 5) { throw }
+              Write-Host "Downloading AzureSignTool failed (try $attempt of 5): $_"
+              Start-Sleep -Seconds (2 * $attempt)
+            }
+          }
           if ((Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash -ne 'DC85A3F24BCD5978C63FCFD167A9B41313AF9116722B99B831400F05F387FCBA') {
             throw 'AzureSignTool download hash mismatch.'
           }
@@ -245,6 +327,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Retain verification evidence
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -267,7 +352,7 @@ jobs:
       github.event_name == 'workflow_dispatch' && inputs.release-tag != '' &&
       needs.sign.outputs.updater == 'true'
     environment: macos-signing
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
       contents: read
@@ -325,7 +410,7 @@ jobs:
       !cancelled() && needs.sign.result == 'success' &&
       (needs.sign-update.result == 'success' || needs.sign-update.result == 'skipped') &&
       github.event_name == 'workflow_dispatch' && inputs.release-tag != ''
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     # `actions: write` to start Downloads sync when this run makes the release Latest
     # (scripts/release-make-latest.sh).
@@ -339,6 +424,8 @@ jobs:
       # Tags kept from Latest for a staged rollout (scripts/release-make-latest.sh).
       HOLD_LATEST: ${{ vars.RELEASE_HOLD_LATEST }}
     steps:
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      - uses: $/.github/actions/main-green
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -150,7 +151,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(engine: string, role: Role, theme: Theme): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
@@ -164,14 +165,14 @@ async function open(engine: string, role: Role, theme: Theme): Promise<Page> {
   await page.addInitScript((who) => {
     (window as unknown as { openbotTestRole: string }).openbotTestRole = who;
   }, role);
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
     if (where === "/app.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     if (where === "/app.css")
       return route.fulfill({ contentType: "text/css", body: css });
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.includes(".")) return route.fulfill({ status: 404, body: "" });

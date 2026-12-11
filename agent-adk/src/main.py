@@ -91,14 +91,14 @@ class CompleteToolCallsLiteLlm(LiteLlm):
 
 
 # The ids of the system messages the server writes for a remote Bot: `standingRoleMessage` and
-# `holdingsMessageFor` in server/src/copilot.ts. The server drops every incoming message whose id
+# `holdingsMessageFor` in the server. The server drops every incoming message whose id
 # starts with one of these before it adds its own, so in a run only its own carry one. These two
 # are the Bot's instructions; no other system message is.
 SERVER_INSTRUCTION_ID_PREFIXES = ("standing-role:", "granted-tools:")
 
 # The other system rows the server writes, afresh on every run, ahead of the thread: the person's
-# quoted personal-memory records (`PersonalMemoryMiddleware`, server/src/memory/tools.ts) and the
-# learned-skills catalog (server/src/learning/remote.ts). They describe this run, not a point in
+# quoted personal-memory records (`PersonalMemoryMiddleware`, the server) and the
+# learned-skills catalog (the server). They describe this run, not a point in
 # the conversation, so they go with the turn being answered.
 SERVER_RUN_CONTEXT_ID_PREFIX = "openbot:"
 

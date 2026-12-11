@@ -9,7 +9,7 @@ the bundled CLI made, so it needs a model of its own. It gets the person's, in t
    `DEFAULT_ANTHROPIC_MODEL`, Intelligence `libs/learning-agent/src/model-selection.ts`).
 2. **Their plan, through OpenBot.** Signed in with a Claude or ChatGPT plan, there is no key to give.
    Learning is pointed at the OpenBot server's Learning endpoint
-   (`server/src/learning/model-endpoint.ts`), which answers each call on the plan's own harness, the
+   (the server), which answers each call on the plan's own harness, the
    way the Bots are answered. The key Learning sends there is a secret minted once per installation
    ([`TOKEN`]) and given to the server and the Learning agent alone.
 
@@ -397,7 +397,7 @@ mod tests {
                 provider: "google".into(),
                 path: "/x/.openbot/model-oauth.json".into(),
                 proxy_token: "proxy".into(),
-                model: "gemini-3-pro".into(),
+                model: "gemini-3.1-pro-preview".into(),
             },
             ModelCredential::Compatible {
                 base_url: "http://127.0.0.1:11434/v1".into(),

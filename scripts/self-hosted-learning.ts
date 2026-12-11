@@ -132,7 +132,9 @@ async function openBrowser(signal: AbortSignal): Promise<SetupBrowser> {
       error.message,
     );
   const launch = (channel: "chrome" | "msedge") =>
-    chromium.launch({ channel, headless: false, timeout: 30_000 });
+    // Playwright's own 180 s for a browser to start: a cold machine starts one slowly
+    // (scripts/test-timeouts.ts).
+    chromium.launch({ channel, headless: false });
   const browser = await launch("chrome").catch(async (error: unknown) => {
     if (missingBrowser(error)) {
       return launch("msedge").catch((edgeError: unknown) => {

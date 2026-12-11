@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 
@@ -127,7 +128,7 @@ if (asked) files = await bundle();
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** What the page sent the runtime: a filter picked is an event the Bot is sent. */
 type Sent = { body: string }[];
@@ -148,7 +149,7 @@ async function open(
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   const sent: Sent = [];
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // Nothing leaves the machine.
   await context.route(
     (url) => !url.href.startsWith(ORIGIN),
@@ -185,8 +186,8 @@ async function open(
         .then((body) =>
           route.fulfill({ contentType: file.type, body: Buffer.from(body) }),
         );
-    // Figtree, which the app's stylesheet asks for at ./files/.
-    const font = join(figtree, path.split("/").pop() ?? "");
+    // Inter, which the app's stylesheet asks for at ./files/.
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404, body: "" });
@@ -324,7 +325,7 @@ for (const engine of engines) {
         for (const height of heights) expect(height).toBeLessThanOrEqual(20.5);
 
         // "North America" whole, on one line, beside its bars, once the app's type has loaded: the
-        // column is measured in Figtree, not in the face drawn before it loaded (cut to "North
+        // column is measured in Inter, not in the face drawn before it loaded (cut to "North
         // Ameri…" in WebKit on Linux when the column kept the fallback's width).
         const ticks =
           '[data-generative-ui-chat-surface="quarters"] .recharts-yAxis-tick-labels text';

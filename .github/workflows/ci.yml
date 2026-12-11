@@ -3,15 +3,14 @@ name: CI
 on:
   pull_request:
     # Adding full-ci must start the full replacement run on the same commit.
-    types: [opened, synchronize, reopened, labeled]
+    # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
+  # No merge queue: a pull request merges once its own run's `verify` passes, and every push to main
+  # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet.
+  # A red main is fixed forward at once; nothing is released from a commit whose CI is not green
+  # (scripts/release-ci-gate.ts, .github/actions/main-green).
   push:
     branches: [main]
-  # The merge queue: main's merge queue builds each pull request on top of main and the pull
-  # requests ahead of it (a gh-readonly-queue/main/* ref), and merges it only once `verify` passes
-  # there. Like any event but a pull request, a merge group runs everything (scripts/ci-changes.ts),
-  # since its tree is one no run has checked yet. The commit main then moves to is the one it tested,
-  # so main's run of that push does not run the checks a second time (see `changes`).
-  merge_group:
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
@@ -33,8 +32,8 @@ permissions:
 #
 # Pull requests from forks share one group, so contributors' CI runs one at a time and cannot fill
 # the shared standard runners, and one contributor's push never cancels another's run. A fork run
-# GitHub drops from the group's one pending slot is re-run later by Contributor CI
-# (scripts/contributor-ci.ts), which also pauses fork runs while CopilotKit's are waiting.
+# GitHub drops from the group's one pending slot is re-run later by the CI sweep's Contributor CI
+# step (scripts/contributor-ci.ts), which also pauses fork runs while CopilotKit's are waiting.
 #
 # A pull request's newer push, or the `full-ci` label, starts a replacement run. Any other label waits
 # for the run in progress instead of cancelling it: once that run is done, the waiting run finds every
@@ -44,35 +43,30 @@ permissions:
 # branch, and is never cancelled by the next one (scripts/workflow-concurrency.test.ts).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker') }}
 
-# Runners. The checks run on the 16-core larger runners (org runner group openbot-larger, billed per
-# minute) for main, releases and pull requests from this repository: the standard runners are shared
-# across the organization, and a job used to wait longer for one than it took to run. Pull requests
-# from forks stay on the free standard runners. The few-second jobs every run waits on, `changes`
-# before the checks and `tests` and `verify` after them, run on a standard runner for everyone, so
-# a run never queues behind the larger runners' backlog just to start or to report
-# (scripts/ci-runners.test.ts).
+# Runners. This repository's runs take Depot's runners (https://depot.dev/docs/github-actions/runner-types),
+# which have no concurrency cap: GitHub's 60 standard runners are shared across the organization, and
+# its larger runners were saturated, so jobs waited longer for a machine than they took to run
+# (measured 3-10 December 2026). The heavy checks take 16 cores (`depot-ubuntu-24.04-16`, as the
+# 16-core larger runners had), the light ones 4 (`-4`, as GitHub's standard runner has), and the
+# few-second jobs every run waits on, `changes` before the checks and `tests` and `verify` after
+# them, 2 (`depot-ubuntu-24.04-4`). Pull requests from forks stay on GitHub's free standard runners.
+# Every run, a release's included, takes these labels: no repository variable picks another runner
+# (scripts/ci-runners.test.ts, scripts/runner-class.test.ts).
 jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
   # files alone run just those tests (removing one reruns the suite's count floor), docs alone run
   # only the tests that name them, and a release PR
-  # of only the release files runs the checks publishing re-runs on it. main's run of a commit the
-  # merge queue merged skips the checks the queue's run already passed on that same commit, and runs
-  # only `component dockerfile`, any job whose cache key the push changed, and startup when the queue
-  # ran Windows but omitted macOS. The first two write caches pull requests read. A merge group is
-  # decided like a pull request, from main's history and the
-  # queued pull request's: a job runs unless nothing it reads changed since it passed on one of them.
-  # A push to main the queue did not pass, the release's own call of these checks and a pull request
-  # labelled `full-ci` (in its own runs and in the queue) run everything. CHANGELOG.md is never a
-  # reason to run anything: the release writes it, so a pull request leaves its change out of every
-  # decision, and a merge group that changes nothing else runs nothing.
+  # of only the release files runs the checks publishing re-runs on it. A push to main, the release's
+  # own call of these checks and a pull request labelled `full-ci` run everything. CHANGELOG.md is
+  # never a reason to run anything: the release writes it, so a pull request leaves its change out of
+  # every decision.
   changes:
     name: changes
-    # A standard runner: it reads the API for a few seconds, and every other job waits on it,
-    # so it must not queue behind the 16-core pool's backlog.
-    runs-on: ubuntu-latest
+    # Depot's 4 cores, as GitHub's standard runner had: it reads the API for a few seconds, and every other job waits on it.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 5 # usually under half a minute
     permissions:
       contents: read
@@ -94,25 +88,31 @@ jobs:
       python_harness: ${{ steps.decide.outputs.python_harness }}
       build: ${{ steps.decide.outputs.build }}
       components: ${{ steps.decide.outputs.components }}
+      release_policy: ${{ steps.decide.outputs.release_policy }}
       suite: ${{ steps.decide.outputs.suite }}
       partial: ${{ steps.decide.outputs.partial }}
       tests: ${{ steps.decide.outputs.tests }}
       browser_tests: ${{ steps.decide.outputs.browser_tests }}
       webkit_tests: ${{ steps.decide.outputs.webkit_tests }}
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
-      queue_run: ${{ steps.decide.outputs.queue_run }}
-      ignored_only: ${{ steps.decide.outputs.ignored_only }}
+      # A pull request's narrowed suite: `tests (changed files)` runs `bun test --changed=<it>`.
+      changed_base: ${{ steps.decide.outputs.changed_base }}
     steps:
-      # A pull request's or a merge group's history, without file contents (a diff of names needs only
-      # the trees); any other event needs none.
+      # A pull request's history, without file contents (a diff of names needs only the trees); any
+      # other event needs none.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
-          fetch-depth: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '0' || '1' }}
-          filter: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'blob:none' || '' }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
+      # A run that starts after the pull request's head already failed elsewhere stops here
+      # (.github/actions/stop-on-failure).
+      - uses: $/.github/actions/stop-on-failure
+        with:
+          at: start
       # The run API names the PR head, while these jobs test its merge with main. Keep the actual
-      # checkout commit so a later merge group compares against the tree the jobs really tested.
+      # checkout commit so a later run compares against the tree the jobs really tested.
       - name: Record the tested checkout
         if: github.event_name == 'pull_request'
         run: git rev-parse HEAD > "$RUNNER_TEMP/ci-tested-tree.txt"
@@ -127,6 +127,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
+      # A change to the database merges only once it is up to date with main: its line in
+      # .github/database-guard conflicts with any other that merged first (scripts/database-guard.ts).
+      - name: A database change carries its guard line
+        run: bun scripts/database-guard.ts check
       - id: decide
         name: Decide what runs
         env:
@@ -139,25 +143,21 @@ jobs:
       # job, whose steps hold no token (scripts/flaky-tests.ts). A read that fails, a rate limit
       # included, sets nothing aside with a warning and never fails this job.
       - id: flaky
-        name: The tests set aside
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          list="$RUNNER_TEMP/flaky-tests-quarantine.json"
-          bun scripts/flaky-tests.ts quarantine "$list" || echo '{"tests":{},"error":"the read did not finish"}' > "$list"
-          echo "list=$(cat "$list")" >> "$GITHUB_OUTPUT"
+        uses: $/.github/actions/flaky-tests-list
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # Formatting, linting, typing and tests are independent checks, so each reports its own result.
   static:
     name: format, lint, types
     needs: changes
     if: needs.changes.outputs.static == 'true'
-    # A standard runner: about a minute on 16 cores and the same on a fork's standard runner
+    # 4 Depot cores, as GitHub's standard runner has: about a minute on 16 cores and the same on 4
     # (scripts/ci-runners.test.ts), so 16 cores buy nothing here.
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 10 # usually about a minute
     permissions:
       contents: read
@@ -179,6 +179,10 @@ jobs:
       # port can be answered by another process on a busy machine.
       - name: Servers in tests listen on 127.0.0.1, port 0
         run: bun scripts/test-servers-on-loopback.ts
+      # No dependency on a pre-release without a reason and a date in prerelease-pins.json, and none
+      # past its date. See scripts/check-stable-pins.ts.
+      - name: Every pin is a stable release
+        run: bun scripts/check-stable-pins.ts
       - run: bun run typecheck
       # Desktop is not a root workspace; its test files still belong to its TypeScript project.
       - run: bun install --frozen-lockfile
@@ -192,9 +196,10 @@ jobs:
       # everything the app of the published launcherApi gives it. See scripts/check-launcher-inputs.ts.
       - name: Every recorded Desktop launch still starts this release's server
         run: bun scripts/check-launcher-inputs.ts
-      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # The API contract. api/openapi.yaml is the single source of truth every client is generated from,
   # so four things are checked about it, each its own step so a red run names which:
@@ -226,9 +231,9 @@ jobs:
   api:
     name: API spec
     needs: changes
-    if: needs.changes.outputs.api == 'true'
-    # A standard runner: about 1.7 minutes on either, so 16 cores buy nothing (scripts/ci-runners.test.ts).
-    runs-on: ubuntu-latest
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.release_policy == 'true'
+    # 4 Depot cores: about 1.7 minutes on 4 or 16, so 16 cores buy nothing (scripts/ci-runners.test.ts).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 10 # usually about a minute
     permissions:
       contents: read
@@ -283,18 +288,18 @@ jobs:
           archive="$RUNNER_TEMP/oasdiff.tar.gz"
           # Retried on any error: github.com's release downloads answered some runs HTTP 618, which
           # curl's plain --retry does not count as transient, and failed the job on 30 November.
-          curl -fsSL --retry 5 --retry-all-errors -o "$archive" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -o "$archive" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
           echo "${OASDIFF_SHA256}  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" oasdiff
-      # A merge group is held to the main it is built on, so pull requests merged together are
-      # checked against main as one change.
+      # Held to the base branch as it is when this runs (fetched now, not the pull request's base
+      # commit), so a spec change that merged meanwhile counts.
       - name: No breaking change against the base branch
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: github.event_name == 'pull_request'
         env:
-          BASE_REF: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_ref || github.base_ref }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "$BASE_REF"
           if ! git cat-file -e FETCH_HEAD:api/openapi.yaml 2>/dev/null; then
             echo "::notice::$BASE_REF has no api/openapi.yaml yet, so this pull request cannot break it."
             exit 0
@@ -314,7 +319,7 @@ jobs:
       - name: The published releases
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+        run: bash scripts/retry.sh gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
       # The spec of every release whose apps this tree's server still serves (scripts/support-window.ts
       # held-releases): each release of the last 12 months at or below this tree's version, and the
       # last release even once it has aged out, so a fix on a release branch is held to its own line.
@@ -346,7 +351,7 @@ jobs:
           # holds is never in the way.
           refspecs=()
           for release in "${releases[@]}"; do refspecs+=("+refs/tags/$release:refs/held-releases/$release"); done
-          git fetch --no-tags --depth=1 origin "${refspecs[@]}"
+          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "${refspecs[@]}"
           for release in "${releases[@]}"; do
             if ! git cat-file -e "refs/held-releases/$release:api/openapi.yaml" 2>/dev/null; then
               echo "$release has no api/openapi.yaml, so no client of it uses this API."
@@ -371,31 +376,98 @@ jobs:
       # is decided in api/asyncapi-diff.ts, whose tests run here against real edits to the file.
       - name: Install the AsyncAPI CLI
         run: bun install --cwd api/asyncapi-tools --frozen-lockfile
+      # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
       - name: The live channels' breaking-change check works
-        run: bun test api/asyncapi-diff.test.ts
+        run: bun scripts/flaky-tests.ts run -- bun test --retry=1 api/asyncapi-diff.test.ts
       - name: No breaking change to the live channels against the base branch
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: github.event_name == 'pull_request'
         env:
-          BASE_REF: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_ref || github.base_ref }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "$BASE_REF"
           if ! git cat-file -e FETCH_HEAD:api/asyncapi.yaml 2>/dev/null; then
             echo "::notice::$BASE_REF has no api/asyncapi.yaml yet, so this pull request cannot break it."
             exit 0
           fi
           git show FETCH_HEAD:api/asyncapi.yaml > "$RUNNER_TEMP/base-asyncapi.yaml"
           bun run api:live:diff "$RUNNER_TEMP/base-asyncapi.yaml" api/asyncapi.yaml
+      # release-policy.json, held to the databases the releases it upgrades from really left, on the
+      # pull request that writes it rather than only at publish: 1.2.16's publish refused a starting
+      # database (0242) its policy PR (#3463) had named and nothing had checked. The plan runs these
+      # steps (`release_policy`, scripts/ci-changes.ts) when the policy, the script that checks it or
+      # the backend tag changes, on a release PR, and on every push to main. When the backend tag is
+      # this release's own and its OpenBot images have published their release files, the database
+      # it migrates to and its downtime are checked too; until then publishing checks those
+      # (scripts/release-manifest.ts --before-publish). Steps of this job rather than a job of their
+      # own, since a pull request's job count is at its budget (.github/ci-budgets.json), and not of
+      # `format, lint, types`, whose steps scripts/integrate-upstream.ts runs as they are, unconditioned.
+      #
+      # Each starting release's tag, without file contents: its tree says whether it carries
+      # migrations, and the release manifest it attached says which database it left.
+      - name: Fetch the release tags
+        if: needs.changes.outputs.release_policy == 'true'
+        run: bash scripts/retry.sh git fetch --no-tags --depth=1 --filter=blob:none origin '+refs/tags/v*:refs/tags/v*'
+      # As publishing does: every download the cosign installer makes is retried on any error.
+      - name: Retry the cosign installer's downloads on any error
+        if: needs.changes.outputs.release_policy == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/cosign-curl"
+          printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
+      - if: needs.changes.outputs.release_policy == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        env:
+          CURL_HOME: ${{ runner.temp }}/cosign-curl
+        with:
+          cosign-release: v2.6.5
+      # Only once backend-images.env pins the release the policy describes (the release PR) are its
+      # images' release files this release's. Not there yet is said, and publishing checks them.
+      - name: Fetch this release's published release files, once its images are out
+        if: needs.changes.outputs.release_policy == 'true'
+        run: |
+          set -euo pipefail
+          tag="$(sed -n 's/^OPENBOT_BACKEND_TAG=//p' backend-images.env | tail -1)"
+          version="$(jq -r .version release-policy.json)"
+          if [ "$tag" != "$version" ]; then
+            echo "backend-images.env runs '$tag', not $version: its database is checked when $version is published."
+          elif ! scripts/release-files.sh "$tag" "$RUNNER_TEMP/release-files"; then
+            rm -rf "$RUNNER_TEMP/release-files"
+            echo "::warning title=Release policy::The OpenBot images of $version have published no release files yet, so its database and downtime are checked when it is published."
+          fi
+      - name: Fetch the release manifests of the releases this one upgrades from
+        if: needs.changes.outputs.release_policy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-manifests"
+          while IFS= read -r version; do
+            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
+              --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
+              || echo "$version attached no release manifest."
+          done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
+      - name: The release policy matches the databases its releases left
+        if: needs.changes.outputs.release_policy == 'true'
+        env:
+          OPENBOT_RELEASE_FILES: ${{ runner.temp }}/release-files
+          OPENBOT_RELEASE_MANIFESTS: ${{ runner.temp }}/release-manifests
+        run: VERSION="$(jq -r .version release-policy.json)" bun scripts/release-manifest.ts --validate-policy --before-publish
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   mobile:
     name: native types
     needs: changes
     if: needs.changes.outputs.mobile == 'true'
-    # A standard runner: under a minute on either (scripts/ci-runners.test.ts).
-    runs-on: ubuntu-latest
+    # 4 Depot cores: under a minute on 4 or 16 (scripts/ci-runners.test.ts).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
@@ -435,6 +507,8 @@ jobs:
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # The app's and the desktop window's tests that need a real Chromium, asked for by name because a
   # machine running `bun test` is not required to have a browser. The browser is the one the root's
@@ -459,8 +533,10 @@ jobs:
   app-browser:
     name: app (real browser)
     needs: changes
-    if: needs.changes.outputs.app_browser == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    if: needs.changes.outputs.app_browser == 'true' && !github.event.pull_request.draft
+    # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
+    # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
+    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
     timeout-minutes: 20 # usually about 4 minutes
     permissions:
       contents: read
@@ -468,6 +544,8 @@ jobs:
       actions: write
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      # A browser test's default time (scripts/browser-test-timeout.ts).
+      TEST_TIMEOUT_MS: '15000'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -576,16 +654,19 @@ jobs:
             extension/tests/own-browser.browser.test.ts
             extension/tests/recording-mark.browser.test.ts
           )
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel --retry=1 "${files[@]}"
+            bun test --parallel --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # Dictation in the Desktop window on a Mac whose recognizer has no English (United Kingdom) on
   # the device, in Chromium and in WebKit, the engine the Mac window draws with: it listens in the
@@ -708,20 +789,25 @@ jobs:
   # A pull request from a fork runs this on a standard runner, 4 cores, not 16. Eight workers there
   # are 16 browsers on 4 cores: tests ran out of their 5 seconds, WebKit's renderer died mid-page,
   # and "Thinking" was measured at twice its 200 ms, on every outside pull request that touched the
-  # app. So on that runner the list runs two files at a time, each test gets 15 seconds by default
-  # instead of 5, and the job has an hour. A test's own timeout and every bound a test asserts stay
-  # as they are. On the larger runners nothing changes: eight workers, 5 seconds, 30 minutes.
+  # app. So on that runner the list runs two files at a time, and the job has an hour. Every runner
+  # gives a test 15 seconds by default, the browser tests' measured p95 with room for a loaded
+  # runner (scripts/browser-test-timeout.ts): at 5 a loaded larger runner failed tests too. A test's
+  # own timeout and every bound a test asserts stay as they are. On the larger runners: eight
+  # workers, 30 minutes.
   #
   # In shards, one runner each, as the suite is: one job took 16 to 17 minutes before the browser tests
   # no job had ever named were added, and every file is still named here once. `bun test --shard`
   # cuts the list by each file's recorded duration in that engine (scripts/browser-timings/), so the
   # shards take about as long as each other, and each worker starts its slowest file first. Each
   # shard writes what its files took over the record, kept as an artifact for refreshing it
-  # (scripts/browser-timings.ts). A shard is still as long as its slowest file, so no file should
+  # (scripts/browser-timings.ts). scripts/browser-timings.test.ts fails when the record misses more
+  # than a tenth of this list, or when a shard's share of it would run past the 8-minute job budget:
+  # on 10 December the record named 143 of 242 files and Chromium's three shards took 9 to 10
+  # minutes. A shard is still as long as its slowest file, so no file should
   # take more than a few minutes in one engine: artifacts-screens took 11 and set every run's length
   # until its layout cases were dealt over four files of their own.
   app-browser-webkit:
-    name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 3)
+    name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 6)
     needs: changes
     strategy:
       # Each engine and shard has its own runner and result, so a failed leg can be re-run on its
@@ -729,12 +815,16 @@ jobs:
       fail-fast: false
       matrix:
         engine: [Chromium, WebKit]
-        shard: [1, 2, 3]
+        # WEBKIT_SHARDS (scripts/ci-changes.ts). Six, because with three Chromium's shards took 9 to
+        # 10 minutes of tests each and the job is held to 8; a shard's own setup is half a minute,
+        # so the three more per engine add about 3 runner-minutes a push. scripts/browser-timings.test.ts
+        # fails when a shard's share of the recorded durations would run past 8 minutes.
+        shard: [1, 2, 3, 4, 5, 6]
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit). A merge group and main run it every time.
-    if: needs.changes.outputs.app_browser_webkit == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
-    # Usually about 8 minutes on the larger runners, and 35 on a fork's runner.
+    if: needs.changes.outputs.app_browser_webkit == 'true' && !github.event.pull_request.draft
+    runs-on: *pool-linux
+    # Usually about 5 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
     permissions:
       contents: read
@@ -743,9 +833,10 @@ jobs:
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
-      TEST_TIMEOUT_MS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '15000' || '5000' }}
-      # Three shards per engine; strategy.job-total counts all six engine/shard jobs.
-      TEST_SHARD: ${{ matrix.shard }}/3
+      # A browser test's default time, on every runner (scripts/browser-test-timeout.ts).
+      TEST_TIMEOUT_MS: '15000'
+      # Six shards per engine; strategy.job-total counts all twelve engine/shard jobs.
+      TEST_SHARD: ${{ matrix.shard }}/6
       BROWSER_ENGINE: ${{ matrix.engine == 'WebKit' && 'webkit' || 'chromium' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -793,6 +884,8 @@ jobs:
             app/tests/artifact-error-notice-layout.test.tsx
             app/tests/artifact-events-socket.test.ts
             app/tests/artifact-kinds-browser.test.tsx
+            app/tests/artifact-page-fullscreen-browser.test.ts
+            app/tests/artifact-page-present-browser.test.ts
             app/tests/artifact-page-stays-in-frame-browser.test.ts
             app/tests/artifact-page-storage-browser.test.ts
             app/tests/artifact-panel-resize-browser.test.tsx
@@ -894,6 +987,7 @@ jobs:
             app/tests/moved-elsewhere.test.tsx
             app/tests/name-the-admins-layout.test.tsx
             app/tests/new-bot-name-required-layout.test.tsx
+            app/tests/new-conversation-bot-default-browser.test.tsx
             app/tests/new-conversation-from-anywhere.test.tsx
             app/tests/new-conversation-picked-model.test.tsx
             app/tests/offer-model-choice-card-layout.test.tsx
@@ -983,11 +1077,13 @@ jobs:
             app/tests/stopped-command-layout.test.tsx
             app/tests/stopped-turn-dismiss-browser.test.tsx
             app/tests/stopped-turn-return-browser.test.tsx
+            app/tests/strip-labels-browser.test.tsx
             app/tests/strip-version-layout.test.tsx
             app/tests/subtask-endings-layout.test.tsx
             app/tests/tab-back.test.tsx
             app/tests/table-export-browser.test.tsx
             app/tests/tasks-list-layout.test.tsx
+            app/tests/teach-a-bot-back-layout.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
             app/tests/teams-presses-at-once-browser.test.tsx
             app/tests/token-usage-screens-layout.test.tsx
@@ -1000,13 +1096,15 @@ jobs:
             app/tests/vault-delete-at-once-browser.test.tsx
             app/tests/voice-long-call-browser.test.ts
             app/tests/web-push-browser.test.tsx
+            app/tests/wedged-run-socket-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
             app/tests/work-folded-layout.test.tsx
             app/tests/workspace-snapshots-layout.test.tsx
             app/tests/writes-answer-at-once-browser.test.tsx
           )
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
@@ -1015,6 +1113,9 @@ jobs:
       # This shard's own durations, which the run wrote over the engine's record: download every
       # shard's and merge them to refresh it (scripts/browser-timings.ts).
       - if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-timings-${{ env.BROWSER_ENGINE }}-${{ matrix.shard }}
@@ -1025,16 +1126,19 @@ jobs:
       # Only that test: the rest of the file runs in Chromium in the job above. Once, on the first shard.
       - if: matrix.engine == 'WebKit' && matrix.shard == 1
         run: |
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --retry=1 app/tests/connect-your-ai.test.tsx -t "copies with one press"
+            bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 app/tests/connect-your-ai.test.tsx -t "copies with one press"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # The desktop setup window's, for the same reason as the list above: the AI step's form holding
   # still while the install behind it comes and goes. It bundles the window from the desktop's own
@@ -1044,8 +1148,8 @@ jobs:
   app-browser-desktop:
     name: app (real browser, desktop setup window)
     needs: changes
-    if: needs.changes.outputs.app_browser == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    if: needs.changes.outputs.app_browser == 'true' && !github.event.pull_request.draft
+    runs-on: *pool-linux
     timeout-minutes: 25 # usually about 6 minutes
     permissions:
       contents: read
@@ -1053,6 +1157,8 @@ jobs:
       actions: write
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      # A browser test's default time (scripts/browser-test-timeout.ts).
+      TEST_TIMEOUT_MS: '15000'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1075,26 +1181,30 @@ jobs:
             src/setupLayout.browser.test.ts
             src/setupLayout.moveToCloud.browser.test.ts
           )
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel --retry=1 "${files[@]}"
+            bun test --parallel --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
       - run: |
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
-          docker run --rm --ipc=host \
+          docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINE=webkit \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --retry=1 src/setupLayout.browser.test.ts -t "the key field and the tab row"
+            bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 src/setupLayout.browser.test.ts -t "the key field and the tab row"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # The suite in shards, one runner each, so the run takes as long as its slowest shard rather than
   # as long as every file one after another. `bun test --shard` does the split, cut by the per-file
@@ -1109,7 +1219,7 @@ jobs:
     name: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.suite == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    runs-on: *pool-linux
     timeout-minutes: 15 # usually about 4 minutes
     permissions:
       contents: read
@@ -1162,6 +1272,8 @@ jobs:
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # One result for the suite, under the name the unsharded job had. A passing job must include the
   # expected test floor: import-time failures can otherwise skip files before their tests are
@@ -1170,8 +1282,8 @@ jobs:
   # add up to less than the floor (scripts/test-floor.ts).
   test-total:
     name: tests
-    # A standard runner: it adds up the shards' counts in seconds.
-    runs-on: ubuntu-latest
+    # Depot's 4 cores, as GitHub's standard runner had: it adds up the shards' counts in seconds.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 5 # usually seconds
     permissions:
       contents: read
@@ -1205,9 +1317,14 @@ jobs:
           path: ${{ runner.temp }}/test-timings.json
           if-no-files-found: ignore
           retention-days: 14
-      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      # On a failure of its own, stops the pull request's checks at once
+      # (.github/actions/stop-on-failure). Not when a shard failed (it stopped them itself) or was
+      # cancelled (a newer push, or another job's stop): this job then fails because of it, and must
+      # not cancel the pull request's other checks as if a test had failed.
+      - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # The test files `changes` picked when the suite itself was not needed: the ones changed since the
   # suite last passed and every test that names a changed file, or for a release PR the tests that
@@ -1218,9 +1335,9 @@ jobs:
     name: tests (changed files)
     needs: changes
     if: needs.changes.outputs.partial == 'true'
-    # A standard runner: a few files, already run there for forks (scripts/ci-runners.test.ts).
-    runs-on: ubuntu-latest
-    timeout-minutes: 25 # installs the browsers it needs, then runs a few files
+    # 4 Depot cores: a few files, as a fork's standard runner runs them (scripts/ci-runners.test.ts).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 25 # pulls Playwright's image when a browser test changed, then runs a few files
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1241,32 +1358,33 @@ jobs:
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
-      - name: Install Chromium
-        if: needs.changes.outputs.browser_tests != '[]' || needs.changes.outputs.desktop_browser_tests != '[]'
-        run: bunx playwright-core install --with-deps --no-shell chromium
-      - name: Install WebKit
-        if: needs.changes.outputs.webkit_tests != '[]' || contains(fromJSON(needs.changes.outputs.desktop_browser_tests), 'desktop/src/setupLayout.browser.test.ts')
-        run: bunx playwright-core install --with-deps webkit
       # The print-page test serves the shipped HTML, styles and assets from app/dist.
       - name: Build the print page and app assets
         if: contains(fromJSON(needs.changes.outputs.browser_tests), 'app/tests/artifact-print-browser.test.ts')
         run: bun run --cwd app build
+      # Browser tests run in Playwright's own image (scripts/ci-run-tests.ts), which has the browsers
+      # and their system packages: nothing comes from the Ubuntu mirror, whose stalls failed jobs
+      # before a test ran (scripts/playwright-apt.test.ts).
       - name: Run the changed tests
         env:
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
           TESTS: ${{ needs.changes.outputs.tests }}
           BROWSER_TESTS: ${{ needs.changes.outputs.browser_tests }}
           WEBKIT_TESTS: ${{ needs.changes.outputs.webkit_tests }}
           DESKTOP_BROWSER_TESTS: ${{ needs.changes.outputs.desktop_browser_tests }}
+          CHANGED_BASE: ${{ needs.changes.outputs.changed_base }}
         run: bun scripts/ci-run-tests.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   startup:
     name: startup (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.startup == 'true'
-    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'openbot-windows-16core') || matrix.os }}
+    if: needs.changes.outputs.startup == 'true' && !github.event.pull_request.draft
+    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read
@@ -1275,17 +1393,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Not macOS in a merge group: the organization has about two macOS runners, and with every
-        # merge group asking for one the merge queue waited on them. A pull request that touches
-        # what this reads runs it on macOS, and main's run of the merged commit runs it there too,
-        # since the queue's run never passed it (scripts/ci-changes.ts).
+        # The legs keep GitHub's names, which the budgets and the flaky-test watch read. This
+        # repository's runs take Depot's macOS 26 and Windows Server 2025 (the images GitHub's
+        # macos-latest and windows-latest name today), clear of GitHub's five-macOS-job cap; a
+        # fork's run keeps GitHub's own.
         os: [macos-latest, windows-latest]
-        exclude:
-          - os: ${{ github.event_name == 'merge_group' && 'macos-latest' || 'none' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Every tool this job runs that the runner image lacks, named before anything runs
+      # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
+      - name: Check the runner image's tools
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash git
       # No cached Bun on Windows. The cache keeps bun.exe at a path relative to the workspace, so
       # one saved by a job whose workspace was on C: restores to D:\Users\... on a runner whose
       # workspace is on D:, and setup-bun then fails on C:\Users\runneradmin\.bun\bin\bun.exe
@@ -1295,10 +1417,16 @@ jobs:
           bun-version: 1.4.3
           no-cache: ${{ runner.os == 'Windows' }}
       - run: bun install --frozen-lockfile
-      - run: bun test app/tests/build-cache.test.ts
+      # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
+      - run: bun scripts/flaky-tests.ts run -- bun test --retry=1 app/tests/build-cache.test.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # The TypeScript LangGraph engine, the default Bot engine: its type check and its own tests, on the
   # Node it ships on, from its own lockfile, as each Python harness below runs its own.
@@ -1306,8 +1434,8 @@ jobs:
     name: typescript langgraph engine
     needs: changes
     if: needs.changes.outputs.langgraph_ts == 'true'
-    # A standard runner: under a minute on either (scripts/ci-runners.test.ts).
-    runs-on: ubuntu-latest
+    # 4 Depot cores: under a minute on 4 or 16 (scripts/ci-runners.test.ts).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
@@ -1329,6 +1457,8 @@ jobs:
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # One job per harness, side by side: each is a fresh venv, its own requirements and its own tests,
   # so nothing is shared between them and run in a row they took ten minutes. The list is
@@ -1341,9 +1471,9 @@ jobs:
     name: python harness (${{ matrix.harness }})
     needs: changes
     if: needs.changes.outputs.python_harness == 'true'
-    # A standard runner: about a minute a harness on either, and fifteen of them a run, so on
-    # the 16-core pool they took fifteen of its slots for seconds each (scripts/ci-runners.test.ts).
-    runs-on: ubuntu-latest
+    # 4 Depot cores: about a minute a harness on 4 or 16, and fourteen of them a run, so 16 cores
+    # each buy nothing (scripts/ci-runners.test.ts).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 15 # usually under 3 minutes for the slowest harness
     permissions:
       contents: read
@@ -1376,6 +1506,15 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: ${{ matrix.harness }}/requirements*.txt
+      # Bun runs scripts/flaky-tests.ts, which wraps the harness's tests as every test step is.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      # The tests set aside, as `changes` read them for the run.
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
       - name: Regressions
         env:
           HARNESS: ${{ matrix.harness }}
@@ -1386,18 +1525,24 @@ jobs:
           # The Bot's lock and its tests' lock, and nothing else: the tests run on exactly what the
           # image ships (scripts/python-locks.sh).
           python -m pip install --require-hashes --no-deps --requirement "$HARNESS/requirements.txt" --requirement "$HARNESS/requirements-test.txt"
-          python -m pytest "$HARNESS/tests" -q
+          # And pytest-rerunfailures, CI's alone (scripts/pytest-reruns.txt): a failed test runs once
+          # more, and scripts/flaky-tests.ts judges the JUnit as it judges bun's.
+          python -m pip install --require-hashes --no-deps --requirement scripts/pytest-reruns.txt
+          bun scripts/flaky-tests.ts run --junit "$RUNNER_TEMP/pytest.xml" -- \
+            python -m pytest "$HARNESS/tests" -q --reruns 1 -o junit_family=xunit1 --junitxml "$RUNNER_TEMP/pytest.xml"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # The Compose file the harnesses are picked through, checked once rather than per harness.
   python-harness-compose:
     name: compose config
     needs: changes
     if: needs.changes.outputs.python_harness == 'true'
-    # A standard runner: under a minute on either (scripts/ci-runners.test.ts).
-    runs-on: ubuntu-latest
+    # 4 Depot cores: under a minute on 4 or 16 (scripts/ci-runners.test.ts).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
@@ -1411,7 +1556,11 @@ jobs:
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
-      - run: bun test tests/compose.test.ts
+      # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
+      - run: bun scripts/flaky-tests.ts run -- bun test --retry=1 tests/compose.test.ts
       - run: docker compose --env-file /dev/null --profile harness config --format json >/dev/null
         env:
           PICKED_HARNESS_IMAGE: openbot-agent-langgraph-agui:test
@@ -1427,7 +1576,7 @@ jobs:
             *) echo "no pinned Compose v2.24.5 for $(uname -m)" >&2; exit 1 ;;
           esac
           compose="$RUNNER_TEMP/docker-compose-2.24.5"
-          curl -fsSL --retry 5 --retry-all-errors -o "$compose" "https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-linux-$arch"
+          curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -o "$compose" "https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-linux-$arch"
           echo "$sum  $compose" | sha256sum -c -
           chmod +x "$compose"
           "$compose" version
@@ -1437,12 +1586,14 @@ jobs:
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   build:
     name: build
     needs: changes
     if: needs.changes.outputs.build == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
+    runs-on: *pool-linux
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
@@ -1460,6 +1611,8 @@ jobs:
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # The images the release publishes from this tree: the Bots and the harnesses. Nothing else here
   # builds them: they are built by `docker compose up --build` or pulled by a harness pick, so a
@@ -1482,17 +1635,19 @@ jobs:
   # the one the builds below fan out over.
   component-list:
     name: component list
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 5 # usually seconds
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
-    # Not in a merge group that changes nothing they read: its images are the ones main built.
+    # Not on a pull request that changes nothing they read: its images are the ones main built. One
+    # that does change them builds them before it merges (the merge queue used to), and `full-ci`
+    # builds them anyway.
     needs: changes
     if: >-
-      (github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
-      (github.event_name == 'merge_group' && needs.changes.outputs.components == 'true') ||
+      github.event_name != 'pull_request' ||
+      needs.changes.outputs.components == 'true' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
     outputs:
       components: ${{ steps.list.outputs.components }}
@@ -1517,6 +1672,8 @@ jobs:
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # One runner per image, so the check takes as long as the slowest image rather than all of them
   # one after another. Each reads the build cache images.yml writes for the same image and
@@ -1529,7 +1686,7 @@ jobs:
   component-dockerfiles:
     name: component dockerfile (${{ matrix.image }})
     needs: component-list
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 30 # seconds from main's cache; a cold build of the largest image takes longer
     permissions:
       contents: read
@@ -1557,31 +1714,35 @@ jobs:
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=${{ matrix.image }}-amd64
-          cache-to: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' && format('type=gha,mode=max,ignore-error=true,scope={0}-amd64', matrix.image) || '' }}
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,ignore-error=true,scope={0}-amd64', matrix.image) || '' }}
           provenance: false
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # The OpenBot server serves this commit: the API spec it would merge, and the screens' routes and
-  # words the server's guide to them points at. The server's own checks run against the exact commit
-  # the merge queue would merge (or a pull request's), with any server change named as landing with
-  # it, and this waits for their answer. A commit that changes neither the spec nor the app's source
-  # passes in seconds. A pull request that does needs its server change paired with it first, or this
-  # fails and the queue holds it (CONTRIBUTING.md, "Changes the server must serve"). So main never gets
-  # ahead of what the server serves.
+  # words the server's guide to them points at. The server's own checks run against the pull
+  # request's merge with main, with any server change named as landing with it, and this waits for
+  # their answer. A commit that changes neither the spec nor the app's source passes in seconds. A
+  # pull request that does needs its server change paired with it first, or this fails and `verify`
+  # holds it (CONTRIBUTING.md, "Changes the server must serve"). So main never gets ahead of what the
+  # server serves.
   #
-  # Only in the merge queue and on pull requests from this repository: a fork's run gets no secrets,
-  # and the queue checks it there. It runs once SERVER_CHECK_APP_CLIENT_ID is set; until then it says
-  # so and passes. A few API requests a run: one to start the server's check, and one each 20 seconds
-  # while it runs.
+  # Only on pull requests from this repository: a fork's run gets no secrets, so a maintainer
+  # re-opens a fork's change from a branch here before it merges. A few API requests a run: one to
+  # start the server's check, and one each 20 seconds while it runs.
+  #
+  # Off by decision: no GitHub App is set up for it, so SERVER_CHECK_APP_CLIENT_ID stays unset and this
+  # job says so and passes. The same ground is covered from the server's side instead: the server's
+  # checks run against OpenBot main every four hours, and on each of the server's own pull requests.
+  # A break shows up there. Setting the variable and its key switches this back on.
   server:
     name: server serves this commit
-    if: >-
-      github.event_name == 'merge_group' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
-    # A standard runner: it starts the check elsewhere and waits.
-    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Depot's 4 cores, as GitHub's standard runner had: it starts the check elsewhere and waits.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 30 # seconds when the spec and the app's source are unchanged; minutes when not
     permissions:
       contents: read
@@ -1594,13 +1755,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/actions/stop-on-failure
+          sparse-checkout: |
+            .github/actions/stop-on-failure
+            scripts/gh.sh
           sparse-checkout-cone-mode: false
       - name: Switched on
         id: on
         run: |
           if [ -z "$CLIENT_ID" ]; then
-            echo "::warning title=Server check off::SERVER_CHECK_APP_CLIENT_ID is not set, so nothing checks that the server serves this commit."
+            echo "::notice title=Server check off by decision::No GitHub App is set up for this check. The server's checks run against OpenBot main every four hours and on each of the server's pull requests instead, so a break shows up there."
             echo "on=false" >> "$GITHUB_OUTPUT"
           else
             echo "on=true" >> "$GITHUB_OUTPUT"
@@ -1620,13 +1783,13 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
-          CANDIDATE: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.sha }}
-          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          CANDIDATE: ${{ github.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
           REQUEST: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          run_id="$(gh api -X POST "repos/$SERVER_REPOSITORY/actions/workflows/openbot-candidate.yml/dispatches" \
+          run_id="$(bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/workflows/openbot-candidate.yml/dispatches" \
             -f ref=main -f "inputs[candidate]=$CANDIDATE" -f "inputs[base]=$BASE" \
             -f "inputs[openbot_prs]=$PULL_REQUEST" -f "inputs[request]=$REQUEST" \
             -F return_run_details=true --jq .workflow_run_id)"
@@ -1638,6 +1801,7 @@ jobs:
           echo "The server's check for $CANDIDATE is run $run_id."
           while :; do
             sleep 20
+            # retried: this loop reads the run again 20 s later
             state="$(gh api "repos/$SERVER_REPOSITORY/actions/runs/$run_id" --jq '"\(.status) \(.conclusion // "")"')" \
               || { echo "Could not read the run; trying again."; continue; }
             [ "${state%% *}" = completed ] && break
@@ -1650,70 +1814,65 @@ jobs:
               echo
               echo "This commit changes the API spec, or routes and words of the app's screens that the"
               echo "server's guide to them points at, and the server's checks fail against it."
-              echo "Pair this pull request with the server change that serves it, then queue it again:"
+              echo "Pair this pull request with the server change that serves it, then re-run this check:"
               echo "CONTRIBUTING.md, \"Changes the server must serve\". Maintainers: the server's check is run $run_id."
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::error title=The server does not serve this commit yet::Pair this pull request with the server change that serves it (CONTRIBUTING.md, \"Changes the server must serve\"). The server's check is run $run_id ($conclusion)."
             exit 1
           fi
-      # A newer push or the queue cancelling this run stops the server's check too.
+      # A newer push cancelling this run stops the server's check too.
       - name: Stop the server's check
         if: cancelled() && steps.check.outputs.run != ''
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
           RUN: ${{ steps.check.outputs.run }}
-        run: gh api -X POST "repos/$SERVER_REPOSITORY/actions/runs/$RUN/cancel" > /dev/null || true
+        run: bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/runs/$RUN/cancel" > /dev/null || true
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
-  # CHANGELOG.md is the release's, and a pull request's note is in its description, under
-  # `## Changelog` (scripts/release-note-check.ts): this fails a pull request that changes
-  # CHANGELOG.md, other than the release's own, one with no note, and one that deprecates part of
-  # the API without naming it in its note. It runs last, after every other job, and reads the
-  # description then, so a description edited while the tests run is the one checked; one edited
-  # after the run re-runs it (release-note-edited.yml). Running last, its stop step
-  # (.github/actions/stop-on-failure) has no other job to cancel, but it cancels this one, so a
-  # failed check most often reports cancelled. A pull request only: a merge group's pull requests
-  # each passed it, and nothing else has a description.
-  release-note:
-    name: release note
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5 # usually seconds
+  # What a push to a pull request costs, priced from the workflow files with each leg at its job's
+  # budget (scripts/ci-budget.ts): over `pull request cost` in .github/ci-budgets.json, or over any
+  # other limit there, fails, so a change that adds a job, a leg or a slower budget cannot merge.
+  # Every event, on its own runner beside the others (it needs nothing), and no API request but the
+  # required-checks step's on main.
+  budget:
+    name: budget (cost of a push)
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 5 # usually under a minute
     permissions:
       contents: read
-      # To read the pull request's description and files.
-      pull-requests: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The check and what it imports, and the action its last step uses.
-          sparse-checkout: |
-            scripts/release-note-check.ts
-            scripts/release-notes.ts
-            shared/api-deprecations.ts
-            shared/client-version.ts
-            package.json
-            release-policy.json
-            .github/actions/stop-on-failure
-          sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
-          no-cache: true
-      - name: CHANGELOG.md is the release's, and the description has the note
+      # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions.
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun scripts/ci-budget.ts
+      # On main only: .github/required-checks.json (the checks main requires, and the workflows
+      # whose failure stops a pull request's checks) still matches the ruleset that requires them
+      # (scripts/required-checks.ts). The ruleset changes in the repository's settings, not in a
+      # pull request, so a pull request never runs it. One API request.
+      - name: The required checks match main's ruleset
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun scripts/release-note-check.ts
+          # "main: required checks".
+          RULESET_ID: "28439267"
+        run: bun scripts/required-checks.ts check
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
 
   # One check for branch protection to require. A new job above is covered by this without anybody
   # remembering to add it to a list, and a job that was skipped for the wrong reason is not a pass.
@@ -1721,37 +1880,42 @@ jobs:
   # a decision that failed skips nothing.
   verify:
     name: verify
-    # A standard runner: it reads the other jobs' results in seconds. On the 16-core pool a
+    # Depot's 4 cores, as GitHub's standard runner had: it reads the other jobs' results in seconds. On a busy pool a
     # cancelled run's verify, which runs always(), queued for a runner and held the run's
     # concurrency group, so the pull request's newer run sat pending behind a run nobody wanted.
-    runs-on: ubuntu-latest
-    timeout-minutes: 5 # usually seconds
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    # Usually seconds. A pull request that changes a workflow, right behind a release, waits up to 10
+    # minutes for the release's tag (below).
+    timeout-minutes: 15
     if: always()
-    needs: [changes, release-note, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server]
+    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
       # as cancelled (.github/actions/stop-on-failure), so the results above do not say which.
       actions: read
+      # To read the release PR a pull request sits behind (the wait for its tag, below).
+      pull-requests: read
     steps:
       - name: Require every check
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHANGES: ${{ needs.changes.result }}
-          QUEUE_RUN: ${{ needs.changes.outputs.queue_run }}
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           # What failed, one line per job, from this attempt's jobs (every page, slurped). A job that
-          # stopped its run at its first failure is recorded as cancelled, and so is every job it
-          # stopped, `changes` included, so the results above cannot say which job it was: it is
-          # the cancelled job with a failed step, and the first such is named as the one that
-          # stopped the run. Left out, as consequences of an earlier failure: a job that started
-          # after the stop (only always() jobs start on a cancelled run), and `tests` when a shard
-          # did not pass, since its check is that every shard passed. A job's full name is one line,
-          # never split at its commas ("format, lint, types"). A run cancelled with no failed job
-          # says so, so it is not mistaken for a stop (scripts/verify-failures.test.ts).
+          # stops its run at its first failure ends as failed and every job it stopped as cancelled,
+          # `changes` included, so the results above cannot say which job it was: it is the first
+          # job with a failed step in a run with cancelled jobs, named as the one that stopped the
+          # run. (Before Stop a run, the stopping job was recorded as cancelled too, so a cancelled
+          # job with a failed step is one, for a re-run of an older attempt.) Left out, as
+          # consequences of an earlier failure: a job that started after the stop (only always()
+          # jobs start on a cancelled run), and `tests` when a shard did not pass, since its check
+          # is that every shard passed. A job's full name is one line, never split at its commas
+          # ("format, lint, types"). A run cancelled with no failed job says so, so it is not
+          # mistaken for a stop (scripts/verify-failures.test.ts).
           NAME_FAILURES: |
             def line: "\(.name) failed at \"\(.failed_at.name)\"";
             [.[].jobs[]] as $jobs
@@ -1760,7 +1924,8 @@ jobs:
                | sort_by(.failed_at.completed_at)) as $failed
             | any($jobs[]; (.name | startswith("tests (shard ")) and .conclusion != "success" and .conclusion != "skipped") as $shard_down
             | [$failed[] | select(.name != "tests" or ($shard_down | not))] as $failed
-            | [$failed[] | select(.conclusion == "cancelled")] as $stoppers
+            | any($jobs[]; .conclusion == "cancelled" and (any(.steps[]?; .conclusion == "failure") | not)) as $stopped
+            | [$failed[] | select(.conclusion == "cancelled" or ($stopped and .conclusion == "failure"))] as $stoppers
             | if ($stoppers | length) > 0 then
                 $stoppers[0] as $stop
                 | "Stopped the run: \($stop | line). Its log shows why; the jobs it stopped are marked cancelled.",
@@ -1768,20 +1933,40 @@ jobs:
               elif ($failed | length) > 0 then
                 $failed[] | "Failed: \(line)."
               elif any($jobs[]; .conclusion == "cancelled") then
-                "No job failed: the run was cancelled from outside it, by a newer push, the merge queue or a person."
+                "No job failed: the run was cancelled from outside it, by a failure in another of the pull request's checks, a newer push or a person."
               else empty end
         run: |
           set -euo pipefail
           echo "$RESULTS"
-          if [ -n "$QUEUE_RUN" ]; then
-            echo "::notice::Tested in the merge queue: $QUEUE_RUN"
-            echo "Tested in the merge queue: $QUEUE_RUN" >> "$GITHUB_STEP_SUMMARY"
-          fi
           # What failed, named before every red exit (NAME_FAILURES above says how), on the job and
           # at the top of the run's summary.
+          # gh, tried again as scripts/gh.sh tries it (this step runs before the job's checkout, so the script is not
+          # here; scripts/ci-downloads.test.ts holds this copy to its words): a 5xx, a rate limit or a
+          # dropped connection is tried again, GH_ATTEMPTS times in all (4), GH_FIRST_DELAY seconds later (5),
+          # doubling, a rate limit at least GH_RATE_LIMIT_DELAY (60); anything else fails at once, as gh's own.
+          retry() {
+            local out err status attempt wait attempts="${GH_ATTEMPTS:-4}" delay="${GH_FIRST_DELAY:-5}" limited="${GH_RATE_LIMIT_DELAY:-60}"
+            out=$(mktemp)
+            err=$(mktemp)
+            for ((attempt = 1; attempt <= attempts; attempt++)); do
+              "$@" >"$out" 2>"$err" && status=0 || status=$?
+              if [ "$status" = 0 ] || [ "$attempt" -ge "$attempts" ] || ! grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error' "$err"; then
+                break
+              fi
+              wait="$delay"
+              if grep -qi 'rate limit' "$err" && [ "$wait" -lt "$limited" ]; then wait="$limited"; fi
+              echo "$1 $2 failed for a moment (try $attempt of $attempts): $(head -c 300 "$err" | tr '\n' ' '). Trying again in ${wait}s." >&2
+              sleep "$wait"
+              delay=$((delay * 2))
+            done
+            cat "$out"
+            cat "$err" >&2
+            rm -f "$out" "$err"
+            return "$status"
+          }
           name_failures() {
             local named line
-            if ! named=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            if ! named=$(retry gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
               | jq -rs "$NAME_FAILURES"); then
               echo "::warning::Could not read this run's jobs to name the ones that failed."
               return 0
@@ -1805,3 +1990,40 @@ jobs:
                 echo "::error::A required check reported $result"; exit 1 ;;
             esac
           done
+      # The wait for a release's tag. Not the release freeze, which holds main from a release's cut
+      # until it is Latest (.github/workflows/release-freeze.yml); this covers what may still merge
+      # then, a release's own pull requests, and a run without the freeze set up. A release's refs
+      # are created when its PR merges, by Publish release's `release refs`, and GitHub refuses
+      # them to the workflow's token once main's .github/workflows differ from the release
+      # commit's. So a pull request that changes a workflow, while main's tip is a release not yet
+      # tagged, waits here until it is; any other passes at once (scripts/release-refs.ts freeze). Read against main's tip now, not the pull
+      # request's base commit, so a release that merged after the push still counts.
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release-refs.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - if: github.event_name == 'pull_request'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      - name: The base branch's tip now
+        id: main-tip
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+        run: echo "sha=$(bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/commits/$BASE_REF" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Wait for the release ahead to be tagged
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ steps.main-tip.outputs.sha }}
+          # The pull request's merge with main, which is what merges.
+          HEAD_SHA: ${{ github.sha }}
+        run: bun scripts/release-refs.ts freeze "$BASE_SHA" "$HEAD_SHA"

@@ -5,6 +5,7 @@ import {
   beforeEach,
   describe,
   expect,
+  jest,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -45,6 +46,7 @@ import { organizationHasOthersQueryOptions } from "@/lib/organizations/queries";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
+import { FIRST_SCREEN_WAIT_MS } from "@/lib/route-data";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { skillListQueryOptions } from "@/lib/skills/queries";
@@ -405,15 +407,42 @@ describe("a capabilities read that never answers", () => {
     }) as typeof fetch;
   });
 
+  /**
+   * On Bun's fake clock, so "hands over at the first-screen wait, not before and not after" is
+   * exact, rather than a bound on how long a loaded machine took (tests/real-clock-bounds.test.ts).
+   */
+  async function handsOverAtTheWait(route: { options: { loader?: unknown } }) {
+    jest.useFakeTimers();
+    try {
+      const settle = async () => {
+        for (let i = 0; i < 50; i += 1) await Promise.resolve();
+      };
+      // A millisecond at a time, settling between, as promises a timer starts run in real life.
+      const advance = async (ms: number) => {
+        for (let moved = 0; moved < ms; moved += 1) {
+          jest.advanceTimersByTime(1);
+          await settle();
+        }
+      };
+      let done = false;
+      void keysAfterLoading(route).then(() => {
+        done = true;
+      });
+      await settle();
+      await advance(FIRST_SCREEN_WAIT_MS - 1);
+      expect(done).toBe(false);
+      await advance(1);
+      expect(done).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  }
+
   test("Settings hands over within the first-screen wait", async () => {
-    const started = Date.now();
-    await keysAfterLoading(SettingsRoute);
-    expect(Date.now() - started).toBeLessThan(450);
+    await handsOverAtTheWait(SettingsRoute);
   });
 
   test("Admin hands over within the first-screen wait, though neither deciding read answers", async () => {
-    const started = Date.now();
-    await keysAfterLoading(AdminRoute);
-    expect(Date.now() - started).toBeLessThan(450);
+    await handsOverAtTheWait(AdminRoute);
   });
 });

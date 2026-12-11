@@ -41,7 +41,7 @@ const SOURCES: Readonly<Record<string, string>> = {
 
 /**
  * OpenBot's own senders' events, by the identifier each source's webhook produces
- * (`server/src/responsibilities`): GitHub's `X-GitHub-Event` and the payload's `action`
+ * (the server): GitHub's `X-GitHub-Event` and the payload's `action`
  * (`issues.opened`), Linear's entity and action (`Issue.create`), Sentry's resource and action
  * (`issue.created`), PagerDuty's `event_type` (`incident.triggered`), Slack's event type, and an
  * email's `received`. Only what the identifier says: a finished check is not a passing one.

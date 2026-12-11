@@ -1,0 +1,174 @@
+name: Runner image smoke
+
+# GitHub replaces its runner images every week or so, and a tool can go with one: on
+# win25-vs2026/20261207.335 bash had no unzip, and the Desktop build found out at "Fetch Tauri's
+# bundling tools" (#3393). This runs each runner label we build on through the same check every
+# Windows job starts with (scripts/check-runner-tools.sh) and the same prefetch, every day, so an
+# image change shows up here before a release finds it. A failure files, or comments on, one
+# `runner-image` issue for the agents (scripts/runner-image-issue.ts); a green run closes it.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/check-runner-tools.sh
+      - scripts/runner-image-issue.ts
+      - desktop/scripts/prefetch-tauri-tools.sh
+      - desktop/scripts/download.sh
+      - .github/workflows/runner-image-smoke.yml
+# Not on pull requests: a change to these scripts already runs in the Desktop builds' own Windows
+# and Linux jobs, behind the same check, and eight more legs a push would break CI's budget
+# (.github/ci-budgets.json). Once merged, a change runs here on main.
+
+permissions:
+  contents: read
+
+# Each run whole: a scheduled run is never cancelled by a push, nor a push by the next one.
+concurrency:
+  group: runner-image-smoke-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15 # usually under 2 minutes; room for a runner to arrive
+    strategy:
+      fail-fast: false
+      matrix:
+        # Depot's runners, which this repository's own runs use, and GitHub's standard runners,
+        # which pull requests from forks use.
+        runner:
+          - depot-windows-2025-16
+          - depot-windows-2025-4
+          - depot-ubuntu-24.04-16
+          - depot-ubuntu-24.04-4
+          - depot-macos-26
+          - depot-macos-15
+          - windows-2025
+          - ubuntu-latest
+          - macos-latest
+          - macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The union of every Windows job's own check (scripts/runner-tools.test.ts holds it to that).
+      - name: Check the runner image's tools
+        id: windows-tools
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          RUNNER_TOOLS_MISSING: ${{ runner.temp }}/missing
+        run: bash scripts/check-runner-tools.sh bash git rustup rustc cargo npm tar 7z cygpath curl sha256sum cut grep mktemp uname jq az gh
+      - name: Check the runner image's tools (Linux)
+        id: linux-tools
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          RUNNER_TOOLS_MISSING: ${{ runner.temp }}/missing
+        run: bash scripts/check-runner-tools.sh bash git rustup cargo curl sha256sum cut grep mktemp uname jq unzip zip tar python3 gh docker
+      - name: Check the runner image's tools (macOS)
+        id: macos-tools
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          RUNNER_TOOLS_MISSING: ${{ runner.temp }}/missing
+        run: bash scripts/check-runner-tools.sh bash git rustup cargo curl shasum cut grep mktemp uname jq unzip tar python3 gh codesign hdiutil xcrun
+      # The same pinned NSIS (Windows) or AppImage tools (Linux) the Desktop builds fetch, into a
+      # folder of its own. The Mac bundler downloads nothing.
+      - name: Fetch Tauri's bundling tools
+        id: prefetch
+        if: always() && runner.os != 'macOS'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OS: ${{ runner.os }}
+        run: |
+          case "$OS" in
+            Windows) platform=windows ;;
+            *) platform=linux ;;
+          esac
+          desktop/scripts/prefetch-tauri-tools.sh "$platform" "$RUNNER_TEMP/tauri-tools"
+      - name: Record what this runner found
+        if: always()
+        shell: bash
+        env:
+          RUNNER_LABEL: ${{ matrix.runner }}
+          TOOLS: ${{ steps.windows-tools.outcome }}${{ steps.linux-tools.outcome }}${{ steps.macos-tools.outcome }}
+          PREFETCH: ${{ steps.prefetch.outcome }}
+        run: |
+          missing=""
+          if [ -f "$RUNNER_TEMP/missing" ]; then missing="$(cat "$RUNNER_TEMP/missing")"; fi
+          failed=()
+          case "$TOOLS" in *failure*) failed+=("\"Check the runner image's tools\"") ;; esac
+          if [ "$PREFETCH" = failure ]; then failed+=("\"Fetch Tauri's bundling tools\""); fi
+          tools=""
+          for tool in $missing; do tools="${tools:+$tools,}\"$tool\""; done
+          steps=""
+          for step in "${failed[@]}"; do steps="${steps:+$steps,}$step"; done
+          mkdir -p "$RUNNER_TEMP/record"
+          printf '{"runner":"%s","image":"%s","version":"%s","missing":[%s],"failed":[%s]}\n' \
+            "$RUNNER_LABEL" "${ImageOS:-unknown}" "${ImageVersion:-unknown}" "$tools" "$steps" \
+            > "$RUNNER_TEMP/record/$RUNNER_LABEL.json"
+          cat "$RUNNER_TEMP/record/$RUNNER_LABEL.json"
+      # Diagnostic (scripts/ci-diagnostic-steps.test.ts): the leg's record for the report. A failed
+      # upload warns; the leg's result is its checks above, never the upload.
+      - if: always()
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-image-${{ matrix.runner }}
+          path: ${{ runner.temp }}/record/
+          if-no-files-found: error
+          retention-days: 7
+
+  # One `runner-image` issue for the agents: opened or commented on when a leg failed, closed when
+  # every leg passed.
+  report:
+    name: report
+    needs: smoke
+    if: always()
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5 # usually seconds
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Diagnostic (scripts/ci-diagnostic-steps.test.ts): the artifact service can miss an artifact
+      # for a while after it was uploaded, so the read is tried once more, then left to a warning. A
+      # leg with no record is still reported: the report goes on with what it has.
+      - id: records
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runner-image-*
+          path: ${{ runner.temp }}/records
+          merge-multiple: true
+      - name: Read the records again
+        if: steps.records.outcome == 'failure'
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runner-image-*
+          path: ${{ runner.temp }}/records
+          merge-multiple: true
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - name: File or update the runner-image issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bun scripts/runner-image-issue.ts "$RUNNER_TEMP/records"

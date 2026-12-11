@@ -18,6 +18,7 @@ import {
   SETTINGS_PATH,
   settingsBody,
 } from "./admin-settings-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 // A WebKit renderer crash under CI's load runs the test again, as every WebKit test does (#2907).
@@ -478,7 +479,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** A page at `path`, served by `world`, once `ready` says it is there to look at. */
 async function open(
@@ -497,12 +498,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const pathname = new URL(route.request().url()).pathname;
     if (pathname === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, pathname.split("/").pop() ?? "");
+    const font = join(inter, pathname.split("/").pop() ?? "");
     if (pathname.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (pathname.startsWith("/api/")) {

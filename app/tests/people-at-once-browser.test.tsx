@@ -15,6 +15,7 @@ import {
   UpdatePersonResponse,
 } from "@/lib/api/generated/people/people.zod";
 import { ME_PATH, meBody, PEOPLE_PATH, personBody } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -138,7 +139,7 @@ const browsers = new Map<string, Browser>();
 
 afterAll(async () => {
   await Promise.all([...browsers.values()].map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function browserFor(name: "chromium" | "webkit"): Promise<Browser> {
   const known = browsers.get(name);

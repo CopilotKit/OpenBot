@@ -268,7 +268,7 @@ export function connectorName(server: string): string {
  * on {place}", and "{Bot} wants to {action}" over the place on a list.
  *
  * An app's tool is asked about as `<app>/<tool>` on the app itself (`toolRef` and `scope` in
- * server/src/plugins/plugin-store/calls.ts), so it read "requests/get request on requests": the app's
+ * the server), so it read "requests/get request on requests": the app's
  * key twice and the tool's raw name. It is named the way the conversation names the same call, the
  * action in words and the app by its name, so the card reads "get request on Requests". Every other
  * action keeps the words it had: a computer's on the site or folder it acts on, a command on the
@@ -1616,7 +1616,7 @@ function goalTools(names: {
  *
  * EVERY ONE OF THEM, including those the app draws a card for. A card is the usual picture, but the
  * same call is also a step inside a subtask, a line in a conversation opened where its card is not
- * registered, and a line in a run with no browser at all. `server/tests/built-in-tool-labels.test.ts`
+ * registered, and a line in a run with no browser at all. The server's own test
  * reads every tool OpenBot registers and fails on one missing here.
  */
 const OWN_TOOLS: Record<string, OwnTool> = {

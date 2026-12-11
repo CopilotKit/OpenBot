@@ -57,7 +57,7 @@ jobs:
   # after twenty images have been pushed without it.
   components:
     name: components
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # a list, in seconds
     outputs:
       components: ${{ steps.components.outputs.components }}
@@ -161,7 +161,7 @@ jobs:
   backend-images:
     name: OpenBot images
     needs: components
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15 # reads digests, in about a minute
     permissions:
       contents: read
@@ -229,11 +229,12 @@ jobs:
       matrix:
         image: ${{ fromJSON(needs.components.outputs.components) }}
         platform:
-          # The 16-core larger runner: these builds are CPU-bound, and a release waits on them.
+          # 16 Depot cores: these builds are CPU-bound, and a release waits on them.
           - arch: amd64
-            runner: openbot-ubuntu-16core
+            runner: depot-ubuntu-24.04-16
+          # Depot's Arm runner, with the 4 cores GitHub's standard Arm runner had.
           - arch: arm64
-            runner: ubuntu-24.04-arm
+            runner: depot-ubuntu-24.04-arm-4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -300,7 +301,7 @@ jobs:
   component-manifests:
     name: ${{ matrix.image }} manifest
     needs: [components, component-images]
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20 # joins the architectures, in minutes
     permissions:
       contents: read
@@ -381,7 +382,8 @@ jobs:
           digest="$(docker buildx imagetools inspect "$REPOSITORY:sha-$COMMIT" --format '{{.Manifest.Digest}}')"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      # Tried again when Sigstore fails for a moment (.github/actions/attest).
+      - uses: $/.github/actions/attest
         with:
           subject-name: ${{ needs.components.outputs.repository }}-${{ matrix.image }}
           subject-digest: ${{ steps.merge.outputs.digest }}
@@ -411,7 +413,7 @@ jobs:
   manifest:
     name: manifest
     needs: [components, backend-images, component-manifests]
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20 # writes the release manifest, in minutes
     outputs:
       artifact: container-images

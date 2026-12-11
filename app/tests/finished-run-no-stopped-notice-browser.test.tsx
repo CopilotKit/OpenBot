@@ -7,6 +7,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD, RUN_UNREACHABLE } from "@/lib/copilot/quiet-run";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -14,7 +15,7 @@ import { test } from "./renderer-crash";
  * A run the server says finished is never said to have stopped, however late its stored copy is;
  * a run that stopped part way still is. In a real browser, at a phone's width.
  *
- * FOUND BY THE NIGHTLY SOAK against Intelligence staging (openbot-backend run 46821827150, the
+ * FOUND BY THE NIGHTLY SOAK against Intelligence staging (the
  * rejoin leg, `hidden, slow network`, in WebKit). The page was hidden mid-reply, its sockets dropped,
  * and shown again with no socket able to connect for six seconds. The page joined the thread again,
  * the reply streamed in to its end, and the run finished. The page then read the reply back from the
@@ -641,7 +642,7 @@ function watchSockets() {
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   /*
    * The server and the thread's gateway in one, on this computer: the page, the API's and the
    * runtime's answers, and Phoenix's JSON protocol on the gateway's socket.
@@ -671,7 +672,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -726,7 +727,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {

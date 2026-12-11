@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
 import { type Mode, scheme } from "../../tokens/src/scheme";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -200,7 +201,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function deliver(route: Route, how: Delivery, body: () => Promise<void>) {
   if (how === "fails") return route.abort("internetdisconnected");
@@ -235,10 +236,10 @@ async function open(
     await tab.clock.install({ time: start });
     await tab.clock.pauseAt(start);
   }
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await tab.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (/\.woff2?$/.test(where) && existsSync(font))
       return route.fulfill({ path: font });
     if (where === "/assets/main.js") {

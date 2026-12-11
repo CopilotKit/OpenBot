@@ -35,6 +35,7 @@ import { packFiles } from "@/lib/imports/pack";
 import { PROJECT_PROMPT } from "@/lib/imports/project-prompt";
 import { personBody } from "./accounts-api";
 import { answerAppsApi } from "./apps-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -809,7 +810,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The page at `path`, its server answering from `server`. */
 async function open(
@@ -828,7 +829,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // Nothing leaves for another site: a vendor's page is an empty one.
   await page.context().route(
     (url) => url.origin !== ORIGIN && url.protocol.startsWith("http"),
@@ -838,7 +839,7 @@ async function open(
     const where = new URL(route.request().url()).pathname;
     if (where === "/app.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) {
@@ -1416,7 +1417,7 @@ describe.skipIf(!asked)("importing a ChatGPT export", () => {
         await heading(page, "From Claude Code");
         await page
           .getByText(
-            /^OpenBot Desktop kept Claude Code in step on Dec 8 at \d{1,2}:\d{2}\s?[AP]M\.$/,
+            /^OpenBot Desktop kept Claude Code in step on Dec\s8 at \d{1,2}:\d{2}\s?[AP]M\.$/,
           )
           .waitFor();
         const html = await page.content();

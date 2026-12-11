@@ -210,7 +210,8 @@ describe.skipIf(!asked)("the version on the strip", () => {
               cut: false,
               inside: true,
               underAvatar: true,
-              fontSize: "12px",
+              // text-xs on the 15/16 type scale.
+              fontSize: "11.25px",
             });
             if (!("lines" in sits)) throw new Error("no version on the strip");
             expect(sits.centred).toBeLessThanOrEqual(1);

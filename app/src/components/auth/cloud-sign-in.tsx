@@ -43,10 +43,10 @@ export const SELF_HOSTED_TITLE = "Self-hosted";
  * line says both ways it runs, run by us or by the company itself, and leaves booking to the
  * button, where OpenBot Desktop's tile says "Your own cloud or on-prem. Book a demo.". "Our cloud",
  * not OpenBot Cloud, since the screen names no OpenBot Cloud; short enough to stay one line beside
- * the button on a phone.
+ * the button on a phone, in Inter too (166px of the 182px the row leaves it).
  */
 export const BUSINESS_TITLE = "OpenBot for Business";
-export const BUSINESS_LINE = "On our cloud or self-hosted.";
+export const BUSINESS_LINE = "Our cloud or self-hosted.";
 export const BOOK_A_DEMO = "Book a demo";
 
 /** The field for a company's own OpenBot, in words anybody can follow. */
@@ -110,7 +110,7 @@ export function CloudSignIn({
        * A link that looks like the primary button: the server takes the browser on to the hosted
        * sign-in and back to where sign-in would have brought them: an app's `?flow_id=` carried
        * through, else the page they were sent to sign in from (`?next=`), else home. The server
-       * sends a person back only to its own origin (openbot-backend hosted-sign-in.ts `returnAddress`).
+       * sends a person back only to its own origin (the server's `returnAddress`).
        */}
       <a
         aria-disabled={opening || undefined}

@@ -10,6 +10,7 @@ import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 
@@ -110,6 +111,11 @@ async function stylesheet(): Promise<string> {
 
 let files: Map<string, { type: string; body: Blob }>;
 let browser: Browser;
+/**
+ * Safari's engine, opened by the one test that needs it (a deck's Present taking the whole screen),
+ * so the file runs once, in CI's Chromium leg (browser-engines.ts), and still checks Safari there.
+ */
+let webkit: Browser | undefined;
 let css = "";
 
 beforeAll(async () => {
@@ -122,7 +128,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+  await webkit?.close();
+}, BROWSER_TEARDOWN_MS);
 
 type Opened = { page: Page; errors: string[] };
 
@@ -131,11 +138,18 @@ async function open(
   theme: Theme,
   width: number,
   ready: string,
+  engine: "chromium" | "webkit" = "chromium",
 ): Promise<Opened> {
-  const page = await browser.newPage({
-    viewport: { width, height: 900 },
-    deviceScaleFactor: 2,
-  });
+  if (engine === "webkit" && !webkit) {
+    const playwright = await import("playwright-core");
+    webkit = await playwright.webkit.launch();
+  }
+  const page = await (engine === "webkit" && webkit ? webkit : browser).newPage(
+    {
+      viewport: { width, height: 900 },
+      deviceScaleFactor: 2,
+    },
+  );
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   page.on("console", (message) => {
@@ -163,10 +177,10 @@ async function open(
         contentType: "text/html",
         body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script type="module" src="/fixture.js"></script></body></html>`,
       });
-    // Figtree, as the app's stylesheet asks for it.
+    // Inter, as the app's stylesheet asks for it.
     if (path.startsWith("/files/")) {
       const font = join(
-        dirname(packageStylesheet("@fontsource-variable/figtree")),
+        dirname(packageStylesheet("@fontsource-variable/inter")),
         path,
       );
       if (existsSync(font))
@@ -196,6 +210,21 @@ async function open(
   await page.locator(ready).first().waitFor({ timeout: 30_000 });
   await settle(page);
   return { page, errors };
+}
+
+/** Waits for `read` to say `want`, and fails saying what it said last. */
+async function until(
+  read: () => Promise<unknown>,
+  want: unknown,
+  timeout: number,
+) {
+  const end = Date.now() + timeout;
+  let seen = await read();
+  while (seen !== want && Date.now() < end) {
+    await new Promise((done) => setTimeout(done, 50));
+    seen = await read();
+  }
+  expect(seen).toBe(want);
 }
 
 function settle(page: Page) {
@@ -522,6 +551,65 @@ describe.skipIf(!asked)("slides", () => {
       await page.close();
     }
   }, 60_000);
+
+  /*
+   * Reported on OpenBot Cloud on 2026-12-10: Present "doesn't go truly full screen". The test above
+   * measured the overlay against the window, which it fills whether or not the browser went full
+   * screen, and the deck swallowed a refusal. This asks the browser what fills the screen.
+   */
+  for (const engine of ["chromium", "webkit"] as const)
+    test(`${engine}: Present takes the whole screen, fits the slide, steps aside when idle, and gives the screen back`, async () => {
+      const { page, errors } = await open(
+        "slides",
+        "light",
+        1200,
+        READY.slides as string,
+        engine,
+      );
+      const filling = () =>
+        page.evaluate(
+          () =>
+            (document.fullscreenElement as HTMLElement | null)?.dataset.slot ??
+            null,
+        );
+      try {
+        const deck = page.locator('[data-kind="slides"][data-mode="view"]');
+        await deck.getByRole("button", { name: "Present" }).click();
+        const presenting = page.getByRole("dialog", { name: "Presenting" });
+        await presenting.waitFor();
+        await until(filling, "slides-presenting", 5_000);
+        // The slide keeps 16:9 inside the screen, bars where the shapes differ.
+        const slide = await presenting
+          .locator('[data-slot="slides-presenting-slide"] [data-slot="slide"]')
+          .boundingBox();
+        expect(
+          slide && Math.abs(slide.width / slide.height - 16 / 9),
+        ).toBeLessThan(0.02);
+        await settle(page);
+        await shoot(page, `kinds-slides-present-fullscreen-${engine}`);
+        // A click on the slide goes on to the next one.
+        await presenting
+          .locator('[data-slot="slides-presenting-slide"]')
+          .click();
+        await presenting.getByText("2 / 12").waitFor();
+        // The pointer rests: the cursor and the presenter's bar step aside; a move brings them back.
+        const idle = () => presenting.getAttribute("data-idle");
+        await until(idle, "", 6_000);
+        await page.mouse.move(400, 300);
+        await page.mouse.move(420, 320);
+        await until(idle, null, 2_000);
+        // Leaving full screen the browser's way (Escape, the browser's own control) ends presenting.
+        await page.evaluate(() =>
+          Document.prototype.exitFullscreen.call(document),
+        );
+        await presenting.waitFor({ state: "detached" });
+        expect(await filling()).toBe(null);
+        await deck.getByText("2 / 12").waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   test("narrow: the rail runs under the slide and the slide fits the panel", async () => {
     const { page } = await open("slides", "dark", 390, READY.slides as string);

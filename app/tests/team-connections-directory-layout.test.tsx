@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { APPS_PATH } from "./apps-api";
 import { APP_ACCESS_REQUESTS_PATH } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -132,7 +133,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -171,12 +172,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/connections.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -360,6 +361,37 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           expect(
             await page.getByTestId("organization-app-switch").count(),
           ).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
+      /*
+       * Sam's report (Deerfield, on 1.2.9): an app an admin added for everybody was on a member's
+       * Your apps only once they connected it. Rootly, from the directory, isn't connected here.
+       */
+      test(`an app an admin added is on a member's Your apps before they connect it, in ${engine}, ${theme}`, async () => {
+        const page = await open(engine, theme, "member", "/connections");
+        try {
+          // Notion is connected, so it is on Your apps either way: the page has drawn.
+          await page
+            .getByTestId("account-composio-notion")
+            .waitFor({ timeout: 15_000 });
+          await style(page);
+          await shoot(page, "member-your-apps", name);
+          const rootly = page.getByTestId("account-composio-rootly");
+          expect(await rootly.count()).toBe(1);
+          expect(await rootly.getByTestId("tile-not-connected").count()).toBe(
+            1,
+          );
+          expect(await rootly.innerText()).toContain("Connect");
+          expect(
+            await page
+              .getByTestId("account-composio-notion")
+              .getByTestId("tile-not-connected")
+              .count(),
+          ).toBe(0);
+          expect(await fits(page)).toEqual({ sideways: false, inside: true });
         } finally {
           await page.close();
         }

@@ -105,7 +105,8 @@ export const FontFamily = z
 
 /**
  * A person's restyling of a typed artifact, laid over OpenBot's design tokens. Everything left out
- * stays OpenBot's, so an artifact with no theme looks exactly like the app, in light and in dark.
+ * stays OpenBot's. An artifact with no theme is drawn in the default design, Ink and blue
+ * (./default-design.ts), in light and in dark.
  */
 export const ThemeOverride = z
   .strictObject({
@@ -116,7 +117,7 @@ export const ThemeOverride = z
       "Colours used only in dark mode, over `colors`",
     ),
     fontFamily: FontFamily.optional().describe(
-      'Body font stack, e.g. "Georgia, serif". Fonts must be installed on the viewer\'s device; Figtree is used otherwise',
+      'Body font stack, e.g. "Georgia, serif". Fonts must be installed on the viewer\'s device; Inter is used otherwise',
     ),
     headingFontFamily: FontFamily.optional().describe(
       "Font stack for titles and headings. Defaults to fontFamily",
@@ -131,7 +132,7 @@ export const ThemeOverride = z
       ),
   })
   .describe(
-    "Restyle this artifact over OpenBot's design system. Leave it out to look exactly like OpenBot",
+    "Restyle this artifact over OpenBot's design system. Leave it out for OpenBot's default look, Ink and blue; set it for a brand or other colours.",
   );
 export type ThemeOverride = z.infer<typeof ThemeOverride>;
 

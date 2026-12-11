@@ -46,7 +46,7 @@ jobs:
   sync:
     name: Mirror the Latest release to downloads.copilotkit.ai
     if: github.repository == 'CopilotKit/OpenBot'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     permissions:
       contents: read # read the release and download its assets
@@ -74,7 +74,7 @@ jobs:
           CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
         run: |
           set -euo pipefail
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/crane.tar.gz" \
+          curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -o "$RUNNER_TEMP/crane.tar.gz" \
             "https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
           echo "$CRANE_SHA256  $RUNNER_TEMP/crane.tar.gz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/crane"

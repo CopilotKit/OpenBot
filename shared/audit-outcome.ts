@@ -40,7 +40,7 @@ export const REFUSED_EVENT_TYPES = [
   "mcp.callback_refused",
   "routines.dispatch_refused",
   /*
-   * A hop one Bot was not allowed to make. `server/src/audit.ts` calls this "the more important of
+   * A hop one Bot was not allowed to make. The server calls this "the more important of
    * the pair": a hop that happened is visible in the transcript anyway, and a hop that was refused
    * is invisible everywhere else.
    */
@@ -121,7 +121,7 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
   /*
    * A component's read that was granted and then broke.
    *
-   * `server/src/audit.ts` says this one is "deliberately not a refusal", and that is right: nothing
+   * the server says this one is "deliberately not a refusal", and that is right: nothing
    * was forbidden. But it is not an allowance either. The row exists precisely because the read did
    * not happen, and the page already labels it "Could not be read" while colouring it as though it
    * had been.

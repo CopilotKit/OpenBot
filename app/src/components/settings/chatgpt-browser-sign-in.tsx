@@ -1,10 +1,12 @@
 import {
   IconClipboard,
   IconExternalLink,
+  IconInfoCircle,
   IconMoodSad,
 } from "@/components/icons";
 import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 import { IllustrationFrame } from "@/components/onboarding/illustration-frame";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -86,6 +88,10 @@ export function ChatGptCodeSteps() {
             On a Team or Enterprise workspace, your ChatGPT workspace admin
             turns it on.
           </span>
+          <span className="text-muted-foreground">
+            If OpenAI's page asks for this later and mentions a command, you
+            only need the switch. Then get a new code here.
+          </span>
         </span>
       </Step>
       <Step number={2}>Sign in with ChatGPT below to get a code.</Step>
@@ -93,6 +99,62 @@ export function ChatGptCodeSteps() {
         Enter the code on OpenAI's page and approve. It finishes on its own.
       </Step>
     </ol>
+  );
+}
+
+/**
+ * While a ChatGPT code waits: what to do when OpenAI's page refuses it. OpenAI says so only on its
+ * own page, in Codex's words ("then run 'codex login --device-auth' again"), and its poll keeps
+ * answering "still waiting" (read live, 10 December 2026), so OpenBot can't see it happen. This says it first, in OpenBot's words, with the one press that
+ * carries on here: a new code, on OpenAI's page again. Nothing starts over.
+ *
+ * Coming back to this tab puts focus on that press, as the paste box does for the browser way: the
+ * person who just turned the setting on is one key from going on.
+ */
+export function ChatGptCodeRefused({ onNewCode }: { onNewCode: () => void }) {
+  const press = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    let left = document.visibilityState !== "visible";
+    const back = () => {
+      if (document.visibilityState !== "visible") {
+        left = true;
+        return;
+      }
+      if (!left) return;
+      left = false;
+      press.current?.focus();
+      press.current?.scrollIntoView({ block: "nearest" });
+    };
+    const blurred = () => {
+      left = true;
+    };
+    window.addEventListener("blur", blurred);
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener("blur", blurred);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, []);
+  return (
+    <Alert aria-labelledby="chatgpt-code-refused" role="group">
+      <IconInfoCircle aria-hidden="true" />
+      <AlertTitle id="chatgpt-code-refused">
+        Did ChatGPT ask you to turn on device code sign-in?
+      </AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <p className="mb-0!">
+          Turn it on in{" "}
+          <ChatGptSettingsLink>ChatGPT's security settings</ChatGptSettingsLink>
+          , then get a new code here. You don't need the command its page
+          mentions.
+        </p>
+        <Button onClick={onNewCode} ref={press} size="sm" type="button">
+          Get a new code
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 

@@ -94,7 +94,11 @@ const CAN_MAKE_PICTURES: ModelCatalogue = {
   default: "gpt-5.5",
   models: [
     { id: "gpt-5.5", label: "GPT-5.5", vendor: "openai" },
-    { id: "gemini-3.1-pro", label: "Gemini 3.1 Pro", vendor: "google" },
+    {
+      id: "gemini-3.1-pro-preview",
+      label: "Gemini 3.1 Pro Preview",
+      vendor: "google",
+    },
     {
       id: "claude-sonnet-5-5",
       label: "Claude Sonnet 5.5",

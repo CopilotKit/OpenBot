@@ -20,7 +20,7 @@ import type { DirectoryApp } from "@/lib/apps/queries";
  * a measurement's clothes), and never from `classify()`'s verdict here, which is TOTAL: it answers
  * every action, so counting "did classify return something" counts nothing. An action it could not
  * classify is an unclassified write: not destructive, so it doesn't always ask, and kept away from
- * every background read (`mightDestroy` in server/src/plugins/catalogue.ts).
+ * every background read (`mightDestroy` in the server).
  *
  * Phrased as what it will feel like, not as a percentage.
  */

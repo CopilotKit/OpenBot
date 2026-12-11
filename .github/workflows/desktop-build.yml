@@ -49,7 +49,7 @@ jobs:
   # the thing that breaks when a dependency is not portable.
   app:
     name: app (${{ matrix.platform }})
-    runs-on: ${{ matrix.platform == 'macos' && 'macos-latest' || matrix.platform == 'windows' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'openbot-windows-16core') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core') }}
+    runs-on: ${{ matrix.platform == 'macos' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') ||matrix.platform == 'windows' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16') }}
     timeout-minutes: 60 # usually 6 to 12 minutes; one step alone may take 30
     strategy:
       fail-fast: false
@@ -73,6 +73,14 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+      # GitHub replaces its runner images every week or so, and a tool can go with one: the build
+      # learned that win25-vs2026/20261207.335 had no unzip half an hour in. This names every tool
+      # this job runs that the image lacks, before anything is built (scripts/runner-tools.test.ts
+      # keeps the list whole).
+      - name: Check the runner image's tools
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash git rustup rustc cargo npm tar 7z cygpath curl sha256sum cut grep mktemp uname jq
       # No cache, Rust or Bun, for a release: its installers are attached to the release, and they
       # must come from the tree and the lockfiles, not from anything an earlier run left behind. A
       # run on a release branch can restore caches written on main. The same rule as the signing
@@ -134,7 +142,9 @@ jobs:
       - name: Name the runner image
         id: image
         if: matrix.platform == 'linux' && inputs.channel != 'release'
-        run: echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+        # Depot's image names its version "dev" on every build, so the installed packages name it
+        # too: the key moves when the image does, on either provider.
+        run: echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}-$(dpkg-query -W | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
       - name: Cache the Linux system libraries
         if: matrix.platform == 'linux' && inputs.channel != 'release'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -148,8 +158,18 @@ jobs:
         working-directory: desktop
       - run: bun run typecheck
         working-directory: desktop
+      # The tests set aside (open `flaky-test` issues), read once for this leg with the run's token:
+      # one request. Every test step below reads them through scripts/flaky-tests.ts. A read that
+      # fails (no access, a rate limit) sets nothing aside, and every failure counts.
+      - name: The tests set aside
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          list="$RUNNER_TEMP/flaky-tests-quarantine.json"
+          bun scripts/flaky-tests.ts quarantine "$list" || echo '{"tests":{},"error":"the read did not finish"}' > "$list"
       - name: Desktop version regressions
-        run: bun test scripts/desktop-version.test.ts
+        run: bun ../scripts/flaky-tests.ts run --root desktop -- bun test --retry=1 scripts/desktop-version.test.ts
         working-directory: desktop
       # The helper's own Go tests, on the Mac: its check of 1Password's library is darwin and cgo
       # only, and signs its test libraries with codesign. CGO_ENABLED is set so those tests cannot be
@@ -161,9 +181,22 @@ jobs:
         env:
           CGO_ENABLED: "1"
           OPENBOT_REQUIRE_SHIPPED_VAULT_TEST: "1"
+        # Under scripts/flaky-tests.ts (`--rerun go`): go test has no retry of its own, so the
+        # tests that failed, and only they, run once more (`-run`), and go test's own JSON events
+        # (test2json) are judged as bun's output is.
         run: |
           go vet ./...
-          go test ./...
+          bun ../../scripts/flaky-tests.ts run --root desktop/onepassword-helper --rerun go -- go test ./...
+      # The rerun of go test and cargo test, proved for real on this runner, which has both: tiny
+      # fixtures with a test that fails once, one that always fails and one set aside
+      # (scripts/flaky-tests-runners.test.ts). From scripts/, so the root's preloads, which need
+      # the root's packages, are not loaded.
+      - name: Flaky tests under go test and cargo test
+        if: matrix.platform == 'macos'
+        working-directory: scripts
+        env:
+          FLAKY_TESTS_REQUIRE: go,cargo
+        run: bun flaky-tests.ts run --root scripts -- bun test --retry=1 ./flaky-tests-runners.test.ts
       - name: Prepare build version
         shell: bash
         env:
@@ -364,8 +397,15 @@ jobs:
       # Frontend assets and platform dependencies are ready after the packaged build.
       # Include main.rs regressions as well as lib.rs; ignored live tests remain opt-in. The ones
       # that need the runner's Docker run beside this build, in desktop.yml's live jobs.
+      # Every Rust test step runs under scripts/flaky-tests.ts (`--rerun cargo`): libtest has no
+      # retry of its own, so the tests that failed, and only they, run once more by name
+      # (`-- --exact <names>`), in the same test binary with the same in-process locks as the first
+      # go. A test that fails and then passes passes the step and is noted as flaky; one set aside
+      # (an open `flaky-test` issue) does not fail it. `--no-fail-fast`: every binary runs, so every
+      # failure is known. (cargo-nextest, which retries by itself, runs each test in a process of
+      # its own, where the suite's in-process locks, such as port 1455's, hold nothing.)
       - name: Rust regression tests
-        run: cargo test --locked --lib --bins
+        run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --no-fail-fast --lib --bins
         working-directory: desktop/src-tauri
       # The real app, in its real window, signed in at an OpenBot's own origin with that OpenBot's
       # session cookie, quit and launched again, still signed in: WKWebView's and WebView2's own
@@ -384,7 +424,8 @@ jobs:
           app=target/debug/openbot-desktop
           if [ "$PLATFORM" = windows ]; then app="$app.exe"; fi
           # Relative: the test runs in this folder, and a Windows path is not bash's.
-          OPENBOT_E2E_APP="$app" cargo test --locked --lib window_e2e -- --ignored --nocapture
+          OPENBOT_E2E_APP="$app" bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- \
+            cargo test --locked --lib window_e2e -- --ignored --nocapture
       - name: Keep the window sign-in run's logs
         if: failure() && (matrix.platform == 'macos' || matrix.platform == 'windows')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -396,13 +437,13 @@ jobs:
       # the install that writes its manifests. The host name and extension id come from
       # shared/recorder-extension.json, which the Rust reads at compile time.
       - name: Recorder native host tests
-        run: cargo test --locked --test recorder_host
+        run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --test recorder_host
         working-directory: desktop/src-tauri
       # Only a release build is a GUI-subsystem executable on Windows, and only a release build proves
       # the debug-only test seam is absent.
       - name: Recorder native host tests (release)
         if: matrix.platform == 'windows'
-        run: cargo test --locked --release --test recorder_host
+        run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --release --test recorder_host
         working-directory: desktop/src-tauri
       # Hosted Windows runners are administrators. Exercise setup again with an actual Users-only
       # account: DISM's feature reads worked as CI's administrator but refused ordinary app users.

@@ -265,7 +265,7 @@ describe("the reason a turn ended", () => {
   });
 
   test("a 403 and a 409 the server refused for the person say the server's own sentence", () => {
-    // The run gate's refusals (server/src/admin/gate.ts `refusal`): an OpenBot problem with its
+    // The run gate's refusals (the server `refusal`): an OpenBot problem with its
     // detail, and `error` beside it, as CopilotKit's Intelligence agent throws them.
     const forbidden =
       "This Bot uses openai/gpt-6.1-terra, which isn't an allowed model. Ask an admin to allow it.";
