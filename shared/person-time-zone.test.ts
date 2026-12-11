@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import cldrTimeZones from "cldr-bcp47/bcp47/timezone.json";
 import {
   deviceZoneDiffers,
   PERSON_TIME_ZONE_PROP,
@@ -36,6 +37,65 @@ describe("the person's time zone a run carries", () => {
   ])("%s is not", (_, value) => {
     expect(personTimeZone(value)).toBeUndefined();
     expect(runTimeZone({ [PERSON_TIME_ZONE_PROP]: value })).toBeUndefined();
+  });
+
+  test.each([
+    ["Asia/Calcutta", "Asia/Kolkata"],
+    ["asia/calcutta", "Asia/Kolkata"],
+    ["Asia/Saigon", "Asia/Ho_Chi_Minh"],
+    ["Europe/Kiev", "Europe/Kyiv"],
+    ["US/Pacific", "America/Los_Angeles"],
+    ["Asia/Rangoon", "Asia/Yangon"],
+    ["America/Buenos_Aires", "America/Argentina/Buenos_Aires"],
+    ["Etc/UTC", "UTC"],
+    ["Zulu", "UTC"],
+    ["Africa/Asmera", "Africa/Asmara"],
+    ["Pacific/Truk", "Pacific/Chuuk"],
+    // IANA folded these into another country's zone; each keeps its own, as ECMA-402 and CLDR do.
+    ["Europe/Oslo", "Europe/Oslo"],
+    ["Europe/Amsterdam", "Europe/Amsterdam"],
+  ])("%s is %s", (old, current) => {
+    expect(personTimeZone(old)).toBe(current);
+    expect(runTimeZone({ [PERSON_TIME_ZONE_PROP]: old })).toBe(current);
+  });
+
+  /**
+   * FOUND ON OPENBOT DESKTOP: a browser said "Asia/Calcutta", the server kept it, and PostgreSQL on
+   * Debian 13, which no longer ships the IANA `backward` links, refused it. Every name a browser can
+   * report (Intl's own list, the CLDR names such as Asia/Calcutta) and every other name CLDR lists
+   * for a zone, the IANA `backward` links among them, comes out as one this runtime knows and as the
+   * zone's current name, never an old one. The server's test holds each against that PostgreSQL.
+   */
+  test("every name a zone goes by comes out as its current one", () => {
+    const zones = Object.values(
+      cldrTimeZones.keyword.u.tz as Record<
+        string,
+        { _alias?: string; _iana?: string }
+      >,
+    );
+    const current = new Set(
+      zones.flatMap((zone) =>
+        zone._alias ? [zone._iana ?? zone._alias.split(" ")[0]] : [],
+      ),
+    );
+    current.delete("Etc/UTC");
+    current.add("UTC");
+    const names = [
+      ...Intl.supportedValuesOf("timeZone"),
+      ...zones.flatMap((zone) => zone._alias?.split(" ") ?? []),
+    ].filter((name) => {
+      // CLDR also lists names no browser takes as a zone (the POSIX-style `EST5EDT` on some engines).
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: name });
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    expect(names.length).toBeGreaterThan(500);
+    expect(
+      names.filter((name) => !current.has(personTimeZone(name) ?? "")),
+    ).toEqual([]);
   });
 
   test.each([null, undefined, "America/Los_Angeles", ["America/Los_Angeles"]])(

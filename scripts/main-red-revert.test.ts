@@ -176,8 +176,8 @@ describe("main-red-revert.yml", () => {
     });
     expect(revert?.permissions).toEqual({
       contents: "write",
-      // To dispatch the revert's required checks (scripts/bot-pr-checks.ts).
-      actions: "write",
+      // Only reads: the revert's checks start from the CI App's push (scripts/bot-prs.test.ts).
+      actions: "read",
       "pull-requests": "write",
       issues: "write",
     });

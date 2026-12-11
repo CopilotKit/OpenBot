@@ -8,9 +8,12 @@
  * on a pull request's opened, synchronize and reopened events, and nothing anywhere still waits on
  * a merge group.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const WORKFLOWS = join(ROOT, ".github/workflows");

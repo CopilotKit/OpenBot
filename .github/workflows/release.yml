@@ -49,14 +49,24 @@ jobs:
         !startsWith(github.ref, 'refs/heads/release/publish/'))
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key, which opens the release PR so its required checks
+    # start at once. Only the jobs that open a bot's pull request name this environment
+    # (scripts/bot-prs.test.ts).
+    environment: ci-app
     permissions:
       contents: write
       pull-requests: write
       # To read CI's runs at this commit (.github/actions/main-green), and to start the release
-      # freeze (Release freeze, below), and the release PR's required checks
-      # (scripts/bot-pr-checks.ts).
+      # freeze (Release freeze, below).
       actions: write
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: CI_APP_PRIVATE_KEY
+        env:
+          CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY != '' }}
       # Nothing ships from here: the release PR's own required checks run CI on its tree, and
       # Publish release ships it only on green CI there, reusing main's run when one passed
       # (scripts/release-ci-gate.ts). So the cut does not wait for main's CI, which took 6 and 12
@@ -313,16 +323,26 @@ jobs:
           set -euo pipefail
           bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$SHA"
 
-      # A pull request opened by a workflow does not trigger the pull_request workflows, so the
-      # release PR arrives without its own checks, and main's rules require them to merge. The next
-      # step dispatches them on its branch. The publish path still runs the full suite against the
-      # release commit before it builds anything.
+      # Pushed and opened with the CI App's token: a push or pull request GITHUB_TOKEN makes starts
+      # no workflow, and a dispatched run never counts for main's rules, so the release PR sat with
+      # no checks until a person closed and reopened it (1.2.18's). An App token's push and
+      # pull request start the pull_request checks as a person's do
+      # (https://docs.github.com/en/actions/concepts/security/github_token). The publish path still
+      # runs the full suite against the release commit before it builds anything.
+      - id: ci-app
+        if: '!inputs.dry_run'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Open the release PR
         id: release-pr
         if: '!inputs.dry_run'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ steps.ci-app.outputs.token }}
           branch: release/publish/v${{ steps.prepare.outputs.version }}
           delete-branch: true
           labels: release
@@ -347,15 +367,6 @@ jobs:
           bash scripts/gh.sh workflow run release-signing.yml -R "$GITHUB_REPOSITORY" \
             --ref "release/publish/$VERSION" -f version="$VERSION"
           echo "Started Release signing for $VERSION on release/publish/$VERSION."
-
-      # Right after signing, the longest wait, has started: the PR's required checks, which its
-      # GITHUB_TOKEN-opened PR would otherwise never get (scripts/bot-pr-checks.ts).
-      - name: Start the release PR's required checks
-        if: '!inputs.dry_run && steps.release-pr.outputs.pull-request-url != '''''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ steps.release-pr.outputs.pull-request-url }}
-        run: bun scripts/bot-pr-checks.ts "$PR_URL"
 
       # A stable release, or the final that finishes a candidate, is cut: from now until it is
       # Latest, main takes only this release's own pull requests, in this repository and in those

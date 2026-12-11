@@ -36,8 +36,11 @@ export function browserTimingsFile(engine: Engine): string {
   return `scripts/browser-timings/${engine}.json`;
 }
 
-/** The longest a pull request's job may take, start to end, queue excluded. */
-export const JOB_BUDGET_MINUTES = 8;
+/**
+ * The longest a cross-browser shard may take, start to end, queue excluded: its budget in
+ * .github/ci-budgets.json.
+ */
+export const JOB_BUDGET_MINUTES = 4;
 
 /**
  * What a shard spends outside its test step on the 16-core runners: set-up, checkout, installs,
@@ -54,6 +57,47 @@ export const SHARD_OVERHEAD_MINUTES = 0.6;
  * up to its record's total divided by 6.1 to 7.6. The lower end, so a prediction errs long.
  */
 export const RECORDED_MINUTES_PER_MINUTE = 6;
+
+/**
+ * The longest one file may take, start to end, in either engine's record. A shard can end no sooner
+ * than its longest file, however its others are dealt: on 11 December (main run 48844789141) every
+ * shard's tests were done in under three minutes but for one or two files of three to four that ran
+ * on alone over idle cores, and those set the run's length. A long file whose tests each have their
+ * own page and server now runs them side by side (`describe.concurrent`, as Vitest's, and
+ * Playwright's `describe.configure({ mode: 'parallel' })`), which brought those under this.
+ * Playwright's guidance for files run whole is the same: keep them small and even
+ * (https://playwright.dev/docs/test-sharding#balancing-shards). A file over it gives each test its
+ * own state and marks its groups `describe.concurrent`, or is split. On 11 December (run
+ * 48866454335) the longest of many tests took 2.3 minutes, inside the shards' 2.5-minute bulk.
+ */
+export const MAX_FILE_MINUTES = 2.5;
+
+/**
+ * Browser files that run one test at a time, each with why. With their tests side by side,
+ * Playwright's own client threw outside any test, failing the run with every test passed: an event
+ * for an object it held no record of ("Cannot find object to \"previewUpdated\"", "Object with guid
+ * response@... was not bound in the connection"). It came four times on 11 December (runs
+ * 48866454335, 48871449200, 48875327173 and main's 48889475918), only ever in these two files, of
+ * the thirty-odd that run side by side, and never with their tests one at a time. A diagnostic run
+ * showed the client had never been told of the object. Until that is found and fixed in
+ * Playwright, these stay off `describe.concurrent`.
+ */
+export const ONE_TEST_AT_A_TIME: Record<string, string> = {
+  "app/tests/plan-notices-layout.test.tsx":
+    "Playwright's client lost objects with its tests side by side (two runs on 11 December)",
+  "app/tests/free-runs-heads-up-layout.test.tsx":
+    "Playwright's client lost objects with its tests side by side (two runs on 11 December)",
+};
+
+/**
+ * Files longer than MAX_FILE_MINUTES by design, each with why: one test that can't be cut, and how
+ * long it took. Each runs in a job of its own (ci.yml's `app-browser-soak`), beside the shards,
+ * never in one: in a shard it set that shard's length on its own.
+ */
+export const LONG_BY_DESIGN: Record<string, string> = {
+  "app/tests/live-turn-memory.test.tsx":
+    "one soak test: a 31-run turn followed live, 3.9 minutes (run 48866454335); smaller with OPENBOT_LIVE_TURN_MEETINGS",
+};
 
 /** An engine's record as minutes per file. */
 export function recordMinutes(engine: Engine, root = "."): Map<string, number> {
