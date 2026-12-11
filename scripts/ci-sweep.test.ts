@@ -15,9 +15,11 @@ import {
   type Annotation,
   due,
   FIRST_WINDOW_MINUTES,
+  holdsOf,
   noteFor,
   type SweptRun,
   sweptTo,
+  watchFor,
   windowOf,
 } from "./ci-sweep";
 
@@ -195,7 +197,13 @@ function serve(world: World) {
       if (path === "rate_limit")
         return ok({
           resources: {
-            core: { remaining: world.remaining, limit: 1000, reset },
+            core: {
+              limit: 1000,
+              used: 1000 - world.remaining,
+              remaining: world.remaining,
+              reset,
+            },
+            graphql: { limit: 1000, used: 0, remaining: 1000, reset },
           },
         });
       if (path.endsWith("/actions/workflows/ci-sweep.yml/runs"))
@@ -302,9 +310,196 @@ const world = (more: Partial<World> = {}): World => ({
   ...more,
 });
 
+/**
+ * What CI watch can find in a run, restated over the listing: a flake (green, and a re-run or after a
+ * failed run of its workflow on its commit), or a budget (a run on main; a pull request's run, since
+ * CI holds pull requests to a budget and Desktop's job count is known only once it starts).
+ */
+const canShow = (run: SweptRun, listed: SweptRun[]) =>
+  (run.head_repository?.full_name ?? REPOSITORY) === REPOSITORY &&
+  ((run.conclusion === "success" &&
+    (run.run_attempt > 1 ||
+      listed.some(
+        (r) =>
+          r.id !== run.id &&
+          r.workflow_id === run.workflow_id &&
+          r.head_sha === run.head_sha &&
+          r.conclusion === "failure" &&
+          r.created_at < run.created_at,
+      ))) ||
+    ((run.event === "push" || run.event === "schedule") &&
+      run.head_branch === "main") ||
+    run.event === "pull_request");
+
+describe("which runs CI watch reads", () => {
+  test("this repository's budgets: CI holds pull requests to one, and Desktop's job count is known only once it starts", () => {
+    const holds = holdsOf(ROOT);
+    expect(holds.pullRequests.has("CI")).toBe(true);
+    expect(holds.pullRequests.has("Desktop")).toBe(false);
+    // Desktop calls desktop-build.yml, whose matrix of platforms is an input.
+    expect(holds.varying.has("desktop-build.yml")).toBe(true);
+    expect(holds.varying.has("desktop.yml")).toBe(true);
+  });
+
+  test("decided from the listing alone: a flake, a run on main, or a pull request's run that is held", () => {
+    const holds = holdsOf(ROOT);
+    const base = ciRuns.find(
+      (r) => r.event === "merge_group" && r.conclusion === "success",
+    ) as SweptRun;
+    const failed = {
+      ...base,
+      id: 1,
+      conclusion: "failure",
+      created_at: "2026-12-10T20:00:00Z",
+    };
+    const cases: [string, SweptRun, SweptRun[], string | undefined][] = [
+      ["a merge group's green run, first try", base, [], undefined],
+      ["the same, re-run", { ...base, run_attempt: 2 }, [], "flake"],
+      ["the same, after a failed run on its commit", base, [failed], "flake"],
+      [
+        "a failed run on a merge group",
+        { ...base, conclusion: "failure" },
+        [],
+        undefined,
+      ],
+      [
+        "a dispatch on main",
+        { ...base, event: "workflow_dispatch", head_branch: "main" },
+        [],
+        undefined,
+      ],
+      [
+        "a push to main",
+        { ...base, event: "push", head_branch: "main", conclusion: "failure" },
+        [],
+        "budget",
+      ],
+      [
+        "the nightly run",
+        { ...base, event: "schedule", head_branch: "main" },
+        [],
+        "budget",
+      ],
+      [
+        "a pull request's run of CI, cancelled",
+        { ...base, event: "pull_request", conclusion: "cancelled" },
+        [],
+        "budget",
+      ],
+      [
+        "a pull request's run of a workflow with no budget and no run-time matrix",
+        {
+          ...base,
+          event: "pull_request",
+          name: "Release note",
+          path: ".github/workflows/release-note.yml",
+        },
+        [],
+        undefined,
+      ],
+      [
+        "a pull request's run of Desktop",
+        {
+          ...base,
+          event: "pull_request",
+          name: "Desktop",
+          path: ".github/workflows/desktop.yml",
+        },
+        [],
+        "budget",
+      ],
+      [
+        "a fork's pull request, re-run green",
+        {
+          ...base,
+          event: "pull_request",
+          run_attempt: 2,
+          head_repository: { full_name: "someone/fork" },
+        },
+        [],
+        undefined,
+      ],
+    ];
+    for (const [what, run, listed, why] of cases)
+      expect(watchFor(run, listed, holds, REPOSITORY), what).toBe(why);
+  });
+});
+
 describe("each tick", () => {
   setDefaultTimeout(60_000);
-  test("hands CI watch every run completed since the last tick, once each, and Flaky tests each push's", async () => {
+
+  // 11 Dec 2026: every completed run went to CI watch, a few requests each against the token's
+  // 1,000 an hour, though most could show it neither a flake nor a budget breach.
+  test("a tick over a real listing hands CI watch only the runs that can show it something, and says so", async () => {
+    const window = { from: started(t3), to: started(t4) };
+    const inWindow = "2026-12-10T23:50:00Z";
+    const base = ciRuns.find(
+      (r) => r.event === "merge_group" && r.conclusion === "success",
+    ) as SweptRun;
+    const more: SweptRun[] = [
+      // A merge group's green run after a failed one on its commit: a flake.
+      { ...base, id: 9001, head_sha: "f".repeat(40), updated_at: inWindow },
+      {
+        ...base,
+        id: 9000,
+        head_sha: "f".repeat(40),
+        conclusion: "failure",
+        created_at: "2026-12-10T20:00:00Z",
+        updated_at: "2026-12-10T21:00:00Z",
+      },
+      // A dispatch on main, green on its first try: nothing to find.
+      {
+        ...base,
+        id: 9002,
+        event: "workflow_dispatch",
+        head_branch: "main",
+        updated_at: inWindow,
+      },
+      // A fork's pull request: left alone.
+      {
+        ...base,
+        id: 9003,
+        event: "pull_request",
+        head_repository: { full_name: "someone/fork" },
+        updated_at: inWindow,
+      },
+    ];
+    const listing = [...more, ...ciRuns];
+    const ghLogs: string[][] = [];
+    const result = await tick(
+      t4,
+      world({ ci: listing, notices: { [t3.id]: started(t3) } }),
+      { runs: [], issues: [] },
+      ghLogs,
+    );
+    expect(result.exit).toBe(0);
+    const due_ = due([...listing, ...desktopRuns], window);
+    const handed = due_.filter((r) => canShow(r, [...listing, ...desktopRuns]));
+    const left = due_.filter((r) => !handed.includes(r));
+    expect(left.length).toBeGreaterThan(0);
+    expect(handed.map((r) => r.id)).toContain(9001);
+    expect(result.watched.sort()).toEqual(handed.map((r) => r.id).sort());
+    // CI watch asked about no run it was not handed.
+    const asked = new Set(
+      ghLogs.flat().flatMap((a) => {
+        const id = /\/runs\/(\d+)\//.exec(a)?.[1];
+        return id ? [Number(id)] : [];
+      }),
+    );
+    for (const run of left)
+      expect(asked.has(run.id), String(run.id)).toBe(false);
+    expect(result.out).toContain(
+      `CI watch read ${handed.length} run(s); ${left.length} could show neither a flake nor a budget breach, so were left.`,
+    );
+    // The token's counts, as the tick starts and as it ends.
+    for (const when of ["starts", "ends"])
+      expect(result.out).toMatch(
+        new RegExp(
+          `GitHub API as this tick ${when}: REST \\d+ used of 1000, \\d+ left, resets \\S+; GraphQL 0 used of 1000, 1000 left, resets \\S+\\.`,
+        ),
+      );
+  });
+  test("hands CI watch every run since the last tick that can show it something, once each, and Flaky tests each push's", async () => {
     // Tick t3 reads from t2's notice; tick t4 from the notice t3 left.
     const first = await tick(t3, world());
     expect(first.exit).toBe(0);
@@ -320,8 +515,13 @@ describe("each tick", () => {
 
     const expected = due(all, { from: started(t2), to: started(t4) });
     const watched = [...first.watched, ...second.watched];
-    // Every run once: as many reads as runs, and none read by both ticks.
-    expect(watched.sort()).toEqual(expected.map((r) => r.id).sort());
+    // Every run that can show CI watch something once, and none read by both ticks.
+    expect(watched.sort()).toEqual(
+      expected
+        .filter((r) => canShow(r, all))
+        .map((r) => r.id)
+        .sort(),
+    );
     expect(first.watched.some((id) => second.watched.includes(id))).toBe(false);
     // Flaky tests: the push runs among them (main's), and no pull request's.
     const pushes = expected
@@ -468,9 +668,12 @@ describe("each tick", () => {
     expect(result.out).toContain(
       "::error title=CI over budget::CI over budget: whole run on main median 14.9 over 5 runs, budget 12",
     );
-    // Every run in the window was read first, and the tick still says where it stopped.
+    // Every run in the window that can show CI watch something was read first, and the tick still
+    // says where it stopped.
     expect(result.watched).toHaveLength(
-      due([listed, ...all], { from: started(t3), to: started(t4) }).length,
+      due([listed, ...all], { from: started(t3), to: started(t4) }).filter(
+        (r) => canShow(r, [listed, ...all]),
+      ).length,
     );
     expect(result.out).toContain(
       `::notice title=CI sweep window::Swept to ${started(t4)}.`,

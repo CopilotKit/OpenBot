@@ -865,9 +865,9 @@ test("a held release is signed but stays not Latest, and fills its rollout folde
     expect(held.latest()).toBe("v0.3.0");
     expect(held.calls().some((call) => call.includes("--latest"))).toBe(false);
     expect(held.calls()).toContain(rollout);
-    expect(
-      held.calls().filter((call) => call.includes("/dispatches")),
-    ).toEqual([rollout]);
+    expect(held.calls().filter((call) => call.includes("/dispatches"))).toEqual(
+      [rollout],
+    );
   }
 
   // Holding another release, or nothing, leaves this one to become Latest as before.
@@ -885,9 +885,9 @@ test("a held release is signed but stays not Latest, and fills its rollout folde
   cleanups.push(waiting.cleanup);
   waiting.attach("latest.json", "OpenBot-mac-arm64.dmg");
   expect(promote(waiting, "v0.4.0").code).toBe(0);
-  expect(
-    waiting.calls().some((call) => call.includes("/dispatches")),
-  ).toBe(false);
+  expect(waiting.calls().some((call) => call.includes("/dispatches"))).toBe(
+    false,
+  );
 }, 30_000);
 
 type Job = {

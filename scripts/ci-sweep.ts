@@ -8,7 +8,9 @@
  *
  * - CI WATCH (scripts/ci-watch.ts), exactly as the `workflow_run` event ran it: the run is handed
  *   to it as the event's `workflow_run`, and a pull request's run from this repository has its own
- *   .github read as data (`--tree`), never run. Runs from forks are left alone.
+ *   .github read as data (`--tree`), never run. Only a run that can show it a flake or a budget
+ *   breach is handed over (`watchFor`, decided from the tick's own listing with no request); the
+ *   rest are counted in the tick's summary and left. Runs from forks are left alone.
  * - FLAKY TESTS (scripts/flaky-tests-watch.ts) on a run of a push (main): the notes its test steps
  *   left.
  *
@@ -33,6 +35,9 @@
  * for a rate limit: the next tick is ten minutes away, and a check people wait on needs the hour
  * more.
  *
+ * As each tick starts and ends it says the token's REST and GraphQL counts (`rate_limit`, free), so
+ * what the hour really spent can be read from its runs.
+ *
  * CI watch is handed each run as its event, with the failed runs of the same workflow and commit
  * this tick already listed (`earlier_failed_runs`), so it reads neither the run nor that list again.
  *
@@ -45,12 +50,19 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ciRoot, type Run } from "./ci-budget";
+import {
+  ciRoot,
+  type Run,
+  readBudgets,
+  steady,
+  watchedBudgets,
+} from "./ci-budget";
 import {
   belowReserve,
   fetchWithRetry,
@@ -94,7 +106,96 @@ export type SweptRun = Run &
     status: string;
     updated_at: string;
     run_started_at?: string;
+    /** The workflow's file, `.github/workflows/ci.yml`. */
+    path?: string;
   };
+
+/** What CI watch can find in a repository's runs, from its budgets and workflow files. */
+export type Holds = {
+  /** The workflows, by name, that hold a pull request's run to a budget (`pull requests`). */
+  pullRequests: Set<string>;
+  /**
+   * The workflow files whose job count is known only once the run starts: those with a matrix
+   * under `matrix legs` or `release legs`, and every workflow that calls one.
+   */
+  varying: Set<string>;
+};
+
+export function holdsOf(root: string): Holds {
+  const file = readBudgets(root);
+  const pullRequests = new Set(
+    Object.entries(watchedBudgets(file))
+      .filter(([, budget]) => budget["pull requests"] !== undefined)
+      .map(([name]) => name),
+  );
+  const varying = new Set(
+    [
+      ...Object.keys(file.limits?.["matrix legs"] ?? {}),
+      ...Object.keys(file.limits?.["release legs"]?.matrices ?? {}),
+    ].map((where) => where.split("/")[0] as string),
+  );
+  const directory = join(root, ".github/workflows");
+  const calls = new Map(
+    (existsSync(directory) ? readdirSync(directory) : [])
+      .filter((name) => /\.ya?ml$/.test(name))
+      .map((name) => {
+        const workflow = Bun.YAML.parse(
+          readFileSync(join(directory, name), "utf8"),
+        ) as { jobs?: Record<string, { uses?: string }> } | null;
+        const called = Object.values(workflow?.jobs ?? {}).flatMap((job) => {
+          const local = /^[.$]\/\.github\/workflows\/(.+)$/.exec(
+            job?.uses ?? "",
+          );
+          return local ? [local[1] as string] : [];
+        });
+        return [name, called] as const;
+      }),
+  );
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [name, called] of calls)
+      if (!varying.has(name) && called.some((one) => varying.has(one))) {
+        varying.add(name);
+        grew = true;
+      }
+  }
+  return { pullRequests, varying };
+}
+
+/**
+ * Why CI watch reads a run, decided from the tick's own listing with no request of its own, or
+ * undefined when the run can show neither a flake nor a budget breach:
+ * - a flake: it ended green, and it is a re-run, or the listing has an earlier failed run of its
+ *   workflow on its commit;
+ * - a budget: a timed run on main (each job's median, the whole run's); a pull request's run of a
+ *   workflow that holds pull requests to a budget; or a pull request's run whose job count is known
+ *   only once it starts.
+ * A run from a fork is left alone, as CI watch leaves it.
+ */
+export function watchFor(
+  run: SweptRun,
+  listed: SweptRun[],
+  holds: Holds,
+  repository: string,
+): "flake" | "budget" | undefined {
+  if (run.head_repository && run.head_repository.full_name !== repository)
+    return undefined;
+  if (
+    run.conclusion === "success" &&
+    (run.run_attempt > 1 || earlierFailed(run, listed).length > 0)
+  )
+    return "flake";
+  if (steady(run)) return "budget";
+  if (run.event !== "pull_request") return undefined;
+  const file = run.path?.split("/").pop();
+  if (
+    holds.pullRequests.has(run.name) ||
+    file === undefined ||
+    holds.varying.has(file)
+  )
+    return "budget";
+  return undefined;
+}
 
 export type Annotation = { title: string | null; message: string };
 
@@ -194,7 +295,27 @@ function api() {
   /** The hour's count; reading it costs none (https://docs.github.com/en/rest/rate-limit). */
   const left = async (): Promise<Quota> =>
     (await get<{ resources: { core: Quota } }>("rate_limit")).resources.core;
-  return { token, base, get, left };
+  /** The REST and GraphQL counts, from the same free read. */
+  const counts = async () =>
+    (await get<{ resources: Record<string, Partial<Count>> }>("rate_limit"))
+      .resources;
+  return { token, base, get, left, counts };
+}
+
+type Count = { limit: number; used: number; remaining: number; reset: number };
+
+/** One line of the token's counts, so a tick's runs show what the hour really spent. */
+export function countsText(resources: Record<string, Partial<Count>>): string {
+  const one = (name: string, label: string) => {
+    const count = resources[name];
+    if (!count) return `${label} not given`;
+    const reset =
+      count.reset === undefined
+        ? "?"
+        : new Date(count.reset * 1000).toISOString().replace(".000Z", "Z");
+    return `${label} ${count.used ?? "?"} used of ${count.limit ?? "?"}, ${count.remaining ?? "?"} left, resets ${reset}`;
+  };
+  return `${one("core", "REST")}; ${one("graphql", "GraphQL")}`;
 }
 
 /** Under the reserve once a group of runs takes what it may: stop before them. */
@@ -315,13 +436,25 @@ async function main() {
     process.exit(2);
   }
   const root = ciRoot();
-  const { token, base, get, left } = api();
+  const { token, base, get, left, counts } = api();
   const work = mkdtempSync(join(tmpdir(), "ci-sweep-"));
   const said: string[] = [];
   const say = (line: string) => {
     console.log(line);
     said.push(`- ${line}`);
   };
+  // The token's counts, read free (https://docs.github.com/en/rest/rate-limit), as the tick starts
+  // and as it ends: what the hour really spent, read from the runs.
+  const sayCounts = async (when: string) => {
+    try {
+      say(`GitHub API ${when}: ${countsText(await counts())}.`);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      say(`GitHub API ${when}: not read (${error.message}).`);
+    }
+  };
+  await sayCounts("as this tick starts");
+  const holds = holdsOf(root);
 
   const runArgument = process.argv.indexOf("--run");
   let runs: SweptRun[];
@@ -360,6 +493,9 @@ async function main() {
   /** Why the tick stops at the next completion time: a watch met the reserve or a rate limit. */
   let limited: string | undefined;
   let quota: Quota | undefined;
+  /** Runs handed to CI watch, and runs it could find nothing in, so were left. */
+  let handed = 0;
+  let skipped = 0;
   for (let i = 0; i < runs.length; i++) {
     const run = runs[i] as SweptRun;
     // Stop only between completion times, so the next tick's window takes up exactly the rest.
@@ -386,57 +522,65 @@ async function main() {
       }
     }
 
-    // CI watch, as the workflow_run event ran it.
-    const name = `${run.id}-${run.run_attempt}`;
-    const event = join(work, `${name}.event.json`);
-    const output = join(work, `${name}.output`);
-    const limitedFile = join(work, `${name}.limited`);
-    // The event as `workflow_run` gave it, and the failed runs of its commit this tick already
-    // listed, so CI watch reads neither again (scripts/ci-watch.ts, `earlier_failed_runs`).
-    writeFileSync(
-      event,
-      JSON.stringify({
-        workflow_run: run,
-        ...(listed ? { earlier_failed_runs: earlierFailed(run, listed) } : {}),
-      }),
-    );
-    writeFileSync(output, "");
-    writeFileSync(limitedFile, "");
-    const args = [join(import.meta.dir, "ci-watch.ts")];
-    if (dryRun) args.push("--dry-run");
-    if (
-      run.event === "pull_request" &&
-      run.head_repository?.full_name === repository
-    ) {
-      const tree = treeOf(root, work, run.head_sha, token);
-      if (tree) args.push("--tree", tree);
-      else
-        say(
-          `Run ${run.id}: its pull request's .github could not be fetched; held to main's.`,
-        );
+    // CI watch, as the workflow_run event ran it, on a run that can show it something; `--run`
+    // asks for its one run whatever it is.
+    const reason = listed ? watchFor(run, listed, holds, repository) : "asked";
+    if (!reason) skipped += 1;
+    else {
+      handed += 1;
+      const name = `${run.id}-${run.run_attempt}`;
+      const event = join(work, `${name}.event.json`);
+      const output = join(work, `${name}.output`);
+      const limitedFile = join(work, `${name}.limited`);
+      // The event as `workflow_run` gave it, and the failed runs of its commit this tick already
+      // listed, so CI watch reads neither again (scripts/ci-watch.ts, `earlier_failed_runs`).
+      writeFileSync(
+        event,
+        JSON.stringify({
+          workflow_run: run,
+          ...(listed
+            ? { earlier_failed_runs: earlierFailed(run, listed) }
+            : {}),
+        }),
+      );
+      writeFileSync(output, "");
+      writeFileSync(limitedFile, "");
+      const args = [join(import.meta.dir, "ci-watch.ts")];
+      if (dryRun) args.push("--dry-run");
+      if (
+        run.event === "pull_request" &&
+        run.head_repository?.full_name === repository
+      ) {
+        const tree = treeOf(root, work, run.head_sha, token);
+        if (tree) args.push("--tree", tree);
+        else
+          say(
+            `Run ${run.id}: its pull request's .github could not be fetched; held to main's.`,
+          );
+      }
+      const watched = Bun.spawnSync(["bun", ...args], {
+        env: {
+          ...process.env,
+          GITHUB_EVENT_PATH: event,
+          GITHUB_OUTPUT: output,
+          CI_ROOT: root,
+          // Its `gh` calls keep the sweep's reserve and never wait (scripts/gh.sh).
+          GH_RESERVE_PERCENT: String(RESERVE_PERCENT),
+          GH_RATE_LIMIT_MAX_WAIT: "0",
+          GH_LIMITED_FILE: limitedFile,
+        },
+        stdout: "inherit",
+        stderr: "inherit",
+      });
+      if (watched.exitCode !== 0) failedRuns.push(run);
+      const quotaSaid = readFileSync(limitedFile, "utf8").trim();
+      if (quotaSaid && !limited)
+        limited = `CI watch on run ${run.id} met GitHub's quota (${quotaSaid.split("\n")[0]})`;
+      const verdict = /^over_budget=(.*)$/m.exec(
+        readFileSync(output, "utf8"),
+      )?.[1];
+      if (verdict) overRun.push({ workflow: run.name, verdict });
     }
-    const watched = Bun.spawnSync(["bun", ...args], {
-      env: {
-        ...process.env,
-        GITHUB_EVENT_PATH: event,
-        GITHUB_OUTPUT: output,
-        CI_ROOT: root,
-        // Its `gh` calls keep the sweep's reserve and never wait (scripts/gh.sh).
-        GH_RESERVE_PERCENT: String(RESERVE_PERCENT),
-        GH_RATE_LIMIT_MAX_WAIT: "0",
-        GH_LIMITED_FILE: limitedFile,
-      },
-      stdout: "inherit",
-      stderr: "inherit",
-    });
-    if (watched.exitCode !== 0) failedRuns.push(run);
-    const quotaSaid = readFileSync(limitedFile, "utf8").trim();
-    if (quotaSaid && !limited)
-      limited = `CI watch on run ${run.id} met GitHub's quota (${quotaSaid.split("\n")[0]})`;
-    const verdict = /^over_budget=(.*)$/m.exec(
-      readFileSync(output, "utf8"),
-    )?.[1];
-    if (verdict) overRun.push({ workflow: run.name, verdict });
 
     // Flaky tests, on a push's run: its own GitHub client, so its own cap of requests.
     if (flakyWatched(run)) {
@@ -461,6 +605,11 @@ async function main() {
       for (const line of lines) say(`Flaky tests, run ${run.id}: ${line}`);
     }
   }
+
+  say(
+    `CI watch read ${handed} run(s); ${skipped} could show neither a flake nor a budget breach, so were left.`,
+  );
+  await sayCounts("as this tick ends");
 
   // Where the next tick starts. Not on a dry run or a single run, which sweep no window.
   if (window && !dryRun) console.log(noteFor(stoppedAt ?? window.to));
