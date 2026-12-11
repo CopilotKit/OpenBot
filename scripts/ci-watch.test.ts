@@ -2,6 +2,7 @@ import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  failedJobUrl,
   failingTests,
   flakyAcrossRuns,
   flakyInRun,
@@ -51,6 +52,23 @@ describe("a flaky job", () => {
       "app (real browser, WebKit)",
     ]);
   });
+});
+
+test("a failure link keeps the original run when the passing job belongs to a later run", () => {
+  const [failed] = flakyInRun(rerun, 2);
+  if (!failed) throw new Error("fixture must include a failed job");
+  const original = `https://github.com/CopilotKit/OpenBot/actions/runs/42/job/${failed.id}`;
+
+  expect(
+    failedJobUrl("CopilotKit/OpenBot", 43, { ...failed, html_url: original }),
+  ).toBe(original);
+  expect(
+    failedJobUrl("CopilotKit/OpenBot", 43, {
+      ...failed,
+      html_url: undefined,
+      run_id: 42,
+    }),
+  ).toBe(original);
 });
 
 describe("the tests a failed job's log names", () => {
