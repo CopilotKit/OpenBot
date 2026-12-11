@@ -332,6 +332,12 @@ const CARRY_ON_FIRST_LOOK_MS = 400;
 const CARRY_ON_LOOK_CAP_MS = 5_000;
 
 /**
+ * How long a join replays a turn the server carried to its end before the stored thread is read
+ * instead: no run is going, so a join that brings nothing stays open (`followHeldTurn`).
+ */
+const CARRIED_REPLAY_MS = 5_000;
+
+/**
  * Backstop for a message typed before the runtime agent exists; it must not be discarded.
  */
 const SEND_WITHOUT_RUNTIME_AFTER_MS = 1500;
@@ -3005,19 +3011,32 @@ export function ChannelChat({
               held.state === "carried" &&
               endedWhole(await askRunEnding(channel.id, held.runId))
             ) {
-              // Joined, as opening the conversation does: the thread as the server keeps it replaces
-              // this turn's copy, without what the cut-off run had drawn of an answer it redid.
-              await followCarriedRun({
+              /*
+               * Joined, as opening the conversation does: the thread as the server keeps it replaces
+               * this turn's copy, without what the cut-off run had drawn of an answer it redid. For a
+               * moment only (`CARRIED_REPLAY_MS`): no run is going, so a join that brings nothing
+               * stays open until a quiet run's watch gives up on it, 45 seconds on.
+               */
+              const replayed = followCarriedRun({
                 agent: target,
                 join: joinThread(target),
                 conversationId: channel.id,
                 quietMs: quietRunPeriod.ms,
               });
+              const replayedInTime = await Promise.race([
+                replayed.then(() => true),
+                afterMs(CARRIED_REPLAY_MS).then(() => false),
+              ]);
+              if (!replayedInTime) {
+                await target.detachActiveRun().catch(() => undefined);
+                await replayed.catch(() => undefined);
+              }
               /*
                * AND READ BACK WHEN THE JOIN BROUGHT NO ANSWER. Found in the two-server kill test in
-               * WebKit: the join of a thread with no run going brought nothing, and the answer the
-               * server had stored stayed off the screen. The stored thread is read, and read again
-               * once the turn is over, as a turn whose stream broke here is.
+               * WebKit: the join of a thread with no run going brought nothing and stayed open, and
+               * the answer the server had stored stayed off the screen past the test's bound. The
+               * stored thread is read, and read again once the turn is over, as a turn whose stream
+               * broke here is.
                */
               if (!turnAnswered(target.messages)) {
                 const whole = await readBackFromThread(
