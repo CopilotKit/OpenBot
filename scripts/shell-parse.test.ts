@@ -12,11 +12,14 @@
  * Its `${{ }}` expressions are filled in by Actions before bash sees the text, so each is read as a
  * plain word here.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
+
+// Each test starts processes (scripts/test-timeouts.test.ts): a loaded runner's spawns take longer than bun's 5 s.
+setDefaultTimeout(30_000);
 
 const ROOT = join(import.meta.dir, "..");
 
