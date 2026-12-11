@@ -107,9 +107,11 @@ runs:
         # The workflows whose result is an outside system's live state (a model provider's), not
         # this change's: their failure stops nothing and does not turn the head red, so a
         # provider's outage never blocks a merge. They carry no stop, and the start check ignores
-        # their failures. Every other workflow a pull request starts stops everything
-        # (the cascade test holds every one to one or the other).
-        OPT_OUT: .github/workflows/model-lock.yml .github/workflows/*-live.yml
+        # their failures. And the release note, which reads the description, not the code: a note
+        # that is missing is fixed by an edit, which runs it alone, so it never stops CI. Every
+        # other workflow a pull request starts stops everything (the cascade test holds every one
+        # to one or the other).
+        OPT_OUT: .github/workflows/model-lock.yml .github/workflows/*-live.yml .github/workflows/release-note.yml
       run: |
         set -uo pipefail
         set -f # OPT_OUT's globs are matched against paths, never expanded against files

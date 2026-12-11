@@ -41,12 +41,12 @@ const SMALL: Record<string, string[]> = {
     "changes",
     "test-total",
     "verify",
-    "release-note",
     "budget",
     "component-list",
     "server",
   ],
   "desktop.yml": ["changes", "app-failed"],
+  "release-note.yml": ["release-note"],
 };
 
 const LIGHT: Record<string, string[]> = {

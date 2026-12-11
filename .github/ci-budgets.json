@@ -71,10 +71,15 @@
       "build": 3,
       "component list": 1,
       "component dockerfile (*)": 8,
-      "release note": 1,
       "server serves this commit": 8,
       "budget (cost of a push)": 2,
       "verify": 1
+    }
+  },
+  "Release note": {
+    "limits": {
+      "slowest job": 1,
+      "why": "The release note, a workflow of its own since the merge queue went (.github/workflows/release-note.yml): one job that reads the description in seconds, as it did at 1 minute inside CI. Not swept: it runs on every edit of a description, and its time is its runner's start."
     }
   },
   "Desktop": {

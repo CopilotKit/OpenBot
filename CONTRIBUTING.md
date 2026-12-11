@@ -42,11 +42,10 @@ of `CHANGELOG.md`.
 - **Added: reading an app with its actions in a body.** What changes for a deployment.
 ```
 
-CI's `release note` check fails a pull request that changes `CHANGELOG.md`, has no note, or
-deprecates part of the API without naming it in the note with its sunset. It reads the description
-at the end of the run, so an edit made while CI runs counts; after the run, a maintainer re-runs it
-for a pull request from a fork, and a branch of this repository's re-runs on its own when the
-description is edited. Nothing needs to be pushed. A note can still be corrected after the pull
+The required `release note` check fails a pull request that changes `CHANGELOG.md`, has no note,
+or deprecates part of the API without naming it in the note with its sunset. A change to CI alone
+still needs the section, with `none`. The check is a workflow of its own: editing the description
+runs it again in seconds, and never re-runs or cancels CI. Nothing needs to be pushed. A note can still be corrected after the pull
 request merges, by editing its description before the release is prepared.
 
 ## How CI runs on your pull request

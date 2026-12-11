@@ -87,11 +87,14 @@ const ALL_PUSHED = readdirSync(join(ROOT, WORKFLOWS))
   .sort();
 const PUSHED = ALL_PUSHED.filter((file) => !optedOut(file));
 
-describe("the opt-out list holds only workflows of an outside system's live state", () => {
-  test("it is the model lock and any *-live workflow, and they carry no stop", () => {
+describe("the opt-out list holds only workflows of an outside system's live state, and the release note", () => {
+  test("it is the model lock, any *-live workflow and the release note, and they carry no stop", () => {
+    // The release note reads the description, not the code: a missing note never stops CI, and an
+    // edit runs it alone (scripts/required-checks.test.ts).
     expect(OPT_OUT).toEqual([
       `${WORKFLOWS}/model-lock.yml`,
       `${WORKFLOWS}/*-live.yml`,
+      `${WORKFLOWS}/release-note.yml`,
     ]);
     const opted = ALL_PUSHED.filter(optedOut);
     expect(opted).toContain("model-lock.yml");

@@ -1758,67 +1758,6 @@ jobs:
         with:
           runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
 
-  # CHANGELOG.md is the release's, and a pull request's note is in its description, under
-  # `## Changelog` (scripts/release-note-check.ts): this fails a pull request that changes
-  # CHANGELOG.md, other than the release's own, one with no note, and one that deprecates part of
-  # the API without naming it in its note. It runs last, after every other job, and reads the
-  # description then, so a description edited while the tests run is the one checked; one edited
-  # after the run re-runs it (release-note-edited.yml). Running last, its stop step
-  # (.github/actions/stop-on-failure) has no other job to cancel, but it cancels this one, so a
-  # failed check most often reports cancelled. A pull request only: a merge group's pull requests
-  # each passed it, and nothing else has a description.
-  #
-  # And the pull request's own text names nothing that is not public (scripts/public-text.ts text):
-  # a squash merge makes its title and description the commit message on main, which a check of the
-  # files never sees. Read fresh, like the note, so an edit counts.
-  release-note:
-    name: release note
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles]
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 5 # usually seconds
-    permissions:
-      contents: read
-      # To read the pull request's description and files.
-      pull-requests: read
-      # To cancel this run at its first failure (.github/actions/stop-on-failure).
-      actions: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # The check and what it imports, and the action its last step uses.
-          sparse-checkout: |
-            scripts/release-note-check.ts
-            scripts/release-notes.ts
-            scripts/public-text.ts
-            shared/api-deprecations.ts
-            shared/client-version.ts
-            package.json
-            release-policy.json
-            .github/actions/stop-on-failure
-          sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.3
-          no-cache: true
-      - name: CHANGELOG.md is the release's, and the description has the note
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bun scripts/release-note-check.ts
-      - name: The title and description name nothing that is not public
-        if: success() || failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bun scripts/public-text.ts text
-      # On a failure of its own, stops the pull request's checks at once
-      # (.github/actions/stop-on-failure). It runs after jobs that failed too, and failure() counts
-      # theirs: those stopped the checks themselves, and one cancelled is no failure of this head's.
-      - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
-        uses: $/.github/actions/stop-on-failure
-        with:
-          runner: ${{ vars.OPENBOT_PRIORITY_RUNNER || 'depot-ubuntu-24.04' }}
-
   # What a push to a pull request costs, priced from the workflow files with each leg at its job's
   # budget (scripts/ci-budget.ts): over `pull request cost` in .github/ci-budgets.json, or over any
   # other limit there, fails, so a change that adds a job, a leg or a slower budget cannot merge.
@@ -1861,7 +1800,7 @@ jobs:
     # minutes for the release's tag (below).
     timeout-minutes: 15
     if: always()
-    needs: [changes, release-note, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
+    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
