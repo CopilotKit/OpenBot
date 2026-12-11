@@ -2964,6 +2964,7 @@ describe("the rules name the jobs the workflows run", () => {
       runs.map((step) => step.run?.match(/--lib (\S+) --/)?.[1]).sort(),
     ).toEqual([
       "ai_connection::tests::real_engine",
+      "app_update::tests::live",
       "host_access::live",
       "local_eval::stack_lost_live::engine",
       "local_images::live",
