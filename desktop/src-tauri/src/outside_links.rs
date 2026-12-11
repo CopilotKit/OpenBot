@@ -391,6 +391,28 @@ mod tests {
         }
     }
 
+    /**
+    The opener plugin puts no script of its own in OpenBot's page: its script sent a Mac's
+    Control-click on a conversation's row (the secondary click, for the row's menu) to the system
+    browser at the relay's address (Craig, OpenBot Desktop 1.2.16), past the window's guard. The
+    shim reads link clicks instead, by the platform's keys (desktop/src/windowLinkClicks.test.ts runs
+    it, with the opener's script too for as long as this file lets it in).
+    */
+    #[test]
+    fn the_opener_plugin_puts_no_link_script_in_openbots_page() {
+        let main = include_str!("main.rs");
+        let tests = main.find("#[cfg(test)]\nmod tests").unwrap_or(main.len());
+        let code = &main[..tests];
+        assert!(code.contains(".plugin(opener_without_link_script())"));
+        assert!(!code.contains("tauri_plugin_opener::init()"));
+        let builder = &code[code.find("fn opener_without_link_script<").unwrap()..];
+        let builder = &builder[..builder.find("\n}\n").unwrap()];
+        assert!(builder.contains(".open_js_links_on_click(false)"));
+        // The shim reads the Mac's Control-click as the secondary click, and the platform's keys.
+        assert!(PAGE.contains("const mac = /Mac|iPhone|iPad/.test(navigator.platform);"));
+        assert!(PAGE.contains("if (mac && event.ctrlKey && !event.metaKey && linkOf(event))"));
+    }
+
     /// The log names the connected OpenBot's page it opened, address and path, and of any other
     /// site only where it is: an app's consent keeps its session in the path and the query.
     #[test]
