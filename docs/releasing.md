@@ -177,6 +177,11 @@ When it runs:
   finishes. The tag alone would not start it, because GitHub starts no workflow from a push made
   with `GITHUB_TOKEN`; a `workflow_dispatch` is the exception. The run still waits for a required
   reviewer of the `macos-signing` environment to approve it.
+- off a pull request, the regressions do not run again on a tree they already passed on by
+  themselves, in a run of this workflow (the release PR's, for a release):
+  [`scripts/job-passed-on-tree.ts`](../scripts/job-passed-on-tree.ts) looks first, and signing
+  goes straight on. On a tree nobody tested, or anything it cannot read, they run as before.
+  `desktop-signing.yml` does the same for **Signing regressions (no Azure access)**.
 - **Actions → Desktop macOS signing → Run workflow** with `signing-mode: developer-id` signs any
   ref and keeps the results as Actions artifacts for 14 days. Set `release-tag` to an existing
   release, e.g. `v0.2.1`, to also attach the `.dmg` files, the updater archives and their `.sig`
@@ -884,7 +889,12 @@ It has three parts:
   signing run that would make it Latest leaves it not Latest
   ([`scripts/release-make-latest.sh`](../scripts/release-make-latest.sh)). So `releases/latest`,
   `downloads.copilotkit.ai/latest/` and both update feeds keep serving the release before it. Its
-  images are still tagged `latest`. Set the variable before the release PR merges.
+  images are still tagged `latest`. Set the variable before the release PR merges: a signing run
+  sees it as it was when the run was dispatched, so a tag added later is not seen. To hold a release
+  whose signing has already started, push the branch `release-hold-latest/<tag>`
+  (`gh api repos/CopilotKit/OpenBot/git/refs -f ref=refs/heads/release-hold-latest/v1.1.0 -f sha=<any commit>`):
+  the run that would make it Latest reads it at that moment and holds the release the same way.
+  Delete the branch when the hold ends.
 - **Rollout files.** Instead of making it Latest, that signing run starts Downloads sync with
   `rollout` set. The sync copies the release's images and `releases/<tag>/` files as for any tag,
   and puts under `rollout/<tag>/` what `latest/` would hold if it were Latest: each signed installer

@@ -1,0 +1,137 @@
+name: Attest, through a Sigstore blip
+description: >-
+  actions/attest-build-provenance, tried again when Sigstore fails for a moment. Every build
+  provenance attestation in this repository goes through here (scripts/attest.test.ts holds every
+  workflow to it). The job needs `id-token: write` and `attestations: write`, and
+  `packages: write` to push the attestation to the registry.
+
+# Signing writes to Sigstore's transparency log (Rekor) and certificate authority (Fulcio), and to
+# GitHub's attestations API. On 11 Dec 2026, 1.2.17's publish went red 13 times on
+# "InternalError: error creating tlog entry - (500) unexpected result from transparency log", each
+# run again by hand (about 22 minutes); actions/attest#547, opened that day, reports the same 500 on
+# about half the calls, and calls spaced a minute apart getting through. The action already tries
+# each request 4 times, about 1, 2 and 4 seconds apart (@sigstore/sign fetchWithRetry, a 5xx, 408,
+# 429 or network error), has no input to try for longer, and v4.2.2 is its latest release. Sigstore's
+# own advice is to try again ("Signing fails with HTTP errors: ... Retrying on failure may be a useful
+# workaround", cosign's README), and projects that hit the same outage repeat the step with
+# continue-on-error and a back-off, the last try failing the job (projectbluefin/actions#842,
+# Distant-Signal/ci#10). So the attestation is tried up to 5 times, 15, 30, 60 and 120 seconds
+# apart, and a fifth failure fails the job as one failure did before.
+#
+# What trying again cannot fix fails at once, before anything is signed: no `id-token: write`, no
+# subject, a malformed digest, a path that names no file (scripts/attest-check.sh, the same checks
+# the action makes first). The job's permissions are held by scripts/attest.test.ts. Why a later try
+# cannot read why the one before failed: a job's annotations are not readable until the job ends
+# (tried on 11 Dec 2026, run 48817513929: the check run's annotations list was empty for 20 seconds
+# after two steps had failed with errors).
+#
+# A try that runs again after Rekor took the entry but answered 500 finds it there (409), and the
+# action fetches that entry instead (fetchOnConflict), so a second try never signs twice.
+
+inputs:
+  subject-name:
+    description: As actions/attest-build-provenance's. Required with subject-digest.
+    required: false
+    default: ""
+  subject-digest:
+    description: As actions/attest-build-provenance's, sha256:<64 hex digits>.
+    required: false
+    default: ""
+  subject-path:
+    description: As actions/attest-build-provenance's, one path or glob a line.
+    required: false
+    default: ""
+  push-to-registry:
+    description: As actions/attest-build-provenance's.
+    required: false
+    default: "false"
+
+# The outputs of the try that signed, and only that one: the action sets bundle-path before it signs
+# (src/main.ts at v4.2.2), so a try that failed has one too, naming a file that was never written.
+outputs:
+  bundle-path:
+    description: The attestation bundle of the try that signed.
+    value: ${{ steps.attempt-1.outcome == 'success' && steps.attempt-1.outputs.bundle-path || steps.attempt-2.outcome == 'success' && steps.attempt-2.outputs.bundle-path || steps.attempt-3.outcome == 'success' && steps.attempt-3.outputs.bundle-path || steps.attempt-4.outcome == 'success' && steps.attempt-4.outputs.bundle-path || steps.attempt-5.outcome == 'success' && steps.attempt-5.outputs.bundle-path || '' }}
+  attestation-id:
+    description: The attestation of the try that signed.
+    value: ${{ steps.attempt-1.outcome == 'success' && steps.attempt-1.outputs.attestation-id || steps.attempt-2.outcome == 'success' && steps.attempt-2.outputs.attestation-id || steps.attempt-3.outcome == 'success' && steps.attempt-3.outputs.attestation-id || steps.attempt-4.outcome == 'success' && steps.attempt-4.outputs.attestation-id || steps.attempt-5.outcome == 'success' && steps.attempt-5.outputs.attestation-id || '' }}
+  attestation-url:
+    description: Its summary page.
+    value: ${{ steps.attempt-1.outcome == 'success' && steps.attempt-1.outputs.attestation-url || steps.attempt-2.outcome == 'success' && steps.attempt-2.outputs.attestation-url || steps.attempt-3.outcome == 'success' && steps.attempt-3.outputs.attestation-url || steps.attempt-4.outcome == 'success' && steps.attempt-4.outputs.attestation-url || steps.attempt-5.outcome == 'success' && steps.attempt-5.outputs.attestation-url || '' }}
+
+runs:
+  using: composite
+  steps:
+    - name: What trying again cannot fix
+      shell: bash
+      env:
+        SUBJECT_NAME: ${{ inputs.subject-name }}
+        SUBJECT_DIGEST: ${{ inputs.subject-digest }}
+        SUBJECT_PATH: ${{ inputs.subject-path }}
+        # This action's own copy of the repository, whose root is three folders above it.
+        SCRIPT: ${{ github.action_path }}/../../../scripts/attest-check.sh
+      run: bash "$SCRIPT"
+    - id: attempt-1
+      continue-on-error: true
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-name: ${{ inputs.subject-name }}
+        subject-digest: ${{ inputs.subject-digest }}
+        subject-path: ${{ inputs.subject-path }}
+        push-to-registry: ${{ inputs.push-to-registry }}
+    - if: steps.attempt-1.outcome == 'failure'
+      shell: bash
+      run: |
+        echo "::warning::The attestation failed (try 1 of 5); Sigstore may be failing for a moment. Trying again in 15 seconds."
+        sleep 15
+    - id: attempt-2
+      if: steps.attempt-1.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-name: ${{ inputs.subject-name }}
+        subject-digest: ${{ inputs.subject-digest }}
+        subject-path: ${{ inputs.subject-path }}
+        push-to-registry: ${{ inputs.push-to-registry }}
+    - if: steps.attempt-2.outcome == 'failure'
+      shell: bash
+      run: |
+        echo "::warning::The attestation failed (try 2 of 5). Trying again in 30 seconds."
+        sleep 30
+    - id: attempt-3
+      if: steps.attempt-2.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-name: ${{ inputs.subject-name }}
+        subject-digest: ${{ inputs.subject-digest }}
+        subject-path: ${{ inputs.subject-path }}
+        push-to-registry: ${{ inputs.push-to-registry }}
+    - if: steps.attempt-3.outcome == 'failure'
+      shell: bash
+      run: |
+        echo "::warning::The attestation failed (try 3 of 5). Trying again in 60 seconds."
+        sleep 60
+    - id: attempt-4
+      if: steps.attempt-3.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-name: ${{ inputs.subject-name }}
+        subject-digest: ${{ inputs.subject-digest }}
+        subject-path: ${{ inputs.subject-path }}
+        push-to-registry: ${{ inputs.push-to-registry }}
+    - if: steps.attempt-4.outcome == 'failure'
+      shell: bash
+      run: |
+        echo "::warning::The attestation failed (try 4 of 5). Trying again in 120 seconds, for the last time."
+        sleep 120
+    # The last try fails the job, as a single failure did before.
+    - id: attempt-5
+      if: steps.attempt-4.outcome == 'failure'
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-name: ${{ inputs.subject-name }}
+        subject-digest: ${{ inputs.subject-digest }}
+        subject-path: ${{ inputs.subject-path }}
+        push-to-registry: ${{ inputs.push-to-registry }}
