@@ -39,6 +39,22 @@ export function isOpenBotStep(name: string): boolean {
 const HANDLE =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[a-z]+[_:][\w:-]{8,})$/i;
 
+/** A key that names an id (`id`, `botId`, `run_id`, `entryIds`): the server's, never words. */
+const ID_KEY = /^(?:id|ids)$|(?:Id|Ids|_id|_ids)$/;
+
+/** The value with every id taken out: keys that name one, and strings that are one. */
+function withoutIds(value: unknown): unknown {
+  if (typeof value === "string") return HANDLE.test(value.trim()) ? "" : value;
+  if (Array.isArray(value)) return value.map(withoutIds);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([key]) => !ID_KEY.test(key))
+        .map(([key, entry]) => [key, withoutIds(entry)]),
+    );
+  return value;
+}
+
 /** One value as a line's words: its parts joined on one line, since a line is one item. */
 function oneLine(value: unknown): string {
   return readableValue(value)
@@ -78,7 +94,7 @@ export function ownStepBody(
   } catch {
     return body;
   }
-  const lines = linesOf(parsed);
+  const lines = linesOf(withoutIds(parsed));
   return lines.length > 0
     ? lines.map((line) => `- ${line}`).join("\n")
     : undefined;
