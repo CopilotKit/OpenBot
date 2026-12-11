@@ -32,7 +32,9 @@ permissions:
 concurrency:
   group: guards-${{ github.head_ref || github.ref_name }}
   # A newer run on a pull request's branch ends the older one; a run on main is never cancelled.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
+  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event.action != 'ready_for_review' }}
 
 jobs:
   guards:
