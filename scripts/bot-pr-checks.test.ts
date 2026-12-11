@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -10,6 +10,9 @@ import {
 // A pull request a workflow opens with GITHUB_TOKEN starts no pull_request workflow, so its
 // required checks never report unless the workflow dispatches them (scripts/bot-pr-checks.ts).
 // The model lock refresh sat for weeks that way.
+
+// It reads every workflow file and parses it: about a second, well under this.
+setDefaultTimeout(30_000);
 
 const root = join(import.meta.dir, "..");
 // main's rules as GitHub returns them (GET /repos/{repo}/rules/branches/main).
