@@ -12,6 +12,7 @@
  * tests/approval-words.test.ts holds each copy to the original. Apart from the screen so it is
  * testable without React Native.
  */
+import { APPROVAL_CHOICES } from "./shared-copy/approval-choices";
 import { appName as sharedAppName } from "./shared-copy/tool-name";
 
 /** What an approval is about, as the API sends it. Only what is read here. */
@@ -418,38 +419,14 @@ export type PhoneDecision =
   | "deny"
   | "handled";
 
-/** What each answer is called, what it does, and what the answered line says: the web app's `CHOICE_WORDS`. */
+/**
+ * What each answer is called, what it does, and what the answered line says: the web app's words, from the phone's
+ * copy of shared/approval-choices.ts, each naming how far it reaches as the server saves it.
+ */
 export const DECISION_WORDS: Record<
   PhoneDecision,
   { label: string; description: string; done: string }
-> = {
-  allow_once: {
-    label: "Allow once",
-    description: "The Bot does it this time. You're asked again next time.",
-    done: "Allowed once",
-  },
-  allow_conversation: {
-    label: "Allow for this conversation",
-    description:
-      "The Bot does it now, and again in this conversation without asking.",
-    done: "Allowed for this conversation",
-  },
-  allow_always: {
-    label: "Always allow here",
-    description: "The Bot does it now, and here without asking from now on.",
-    done: "Always allowed",
-  },
-  deny: {
-    label: "Deny",
-    description: "The Bot doesn't do it, and is told you said no.",
-    done: "Denied",
-  },
-  handled: {
-    label: "I did it myself",
-    description: "You've done it, so the Bot carries on from there.",
-    done: "Done by you",
-  },
-};
+> = APPROVAL_CHOICES;
 
 export const DECISION_LABELS: Record<PhoneDecision, string> = {
   allow_once: DECISION_WORDS.allow_once.label,
