@@ -19,6 +19,7 @@ import {
   MAX_FILE_MINUTES,
   recordMinutes,
 } from "./browser-timings";
+import { browserFilesAt, discoveryLine } from "./browser-files";
 import { WEBKIT_SHARDS } from "./ci-changes";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (2 ms on a laptop), at least 15 s, not bun's default 5 s.
@@ -114,7 +115,9 @@ describe("ci.yml's cross-browser shards", () => {
   test("are cut by their engine's record, and each writes and keeps its own", () => {
     // Without the record, `--shard` deals the sorted list out in turn, and the slow files pile up
     // on one runner: on 4 December one WebKit shard took 15.6 minutes and another 9.4.
-    const list = job?.steps?.find((step) => step.run?.includes("files=("));
+    const list = job?.steps?.find((step) =>
+      step.run?.includes(discoveryLine("app-browser-webkit")),
+    );
     expect(list?.run).toContain(
       '--shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings',
     );
@@ -132,16 +135,8 @@ describe("ci.yml's cross-browser shards", () => {
     );
   });
 
-  // The list as the job runs it, one file per line between `files=(` and `)`.
-  const list = (() => {
-    const run =
-      job?.steps?.find((step) => step.run?.includes("files=("))?.run ?? "";
-    const body = /files=\(\n([\s\S]*?)\n\s*\)/.exec(run)?.[1] ?? "";
-    return body
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith("#"));
-  })();
+  // The list as the job finds it in the tree (scripts/browser-files.ts).
+  const list = browserFilesAt("app-browser-webkit", ROOT);
 
   test("the matrix runs shard 1 to WEBKIT_SHARDS of WEBKIT_SHARDS in each engine, so every file runs exactly once", () => {
     // `bun test --shard=i/n` with one record splits the list into n runs that hold every file once,
