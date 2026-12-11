@@ -99,8 +99,8 @@ jobs:
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
+      # Every leg: finding the previous release, and reading the images it upgrades to.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: matrix.release == 'previous'
         with:
           bun-version: 1.4.3
       # On a pull request, the newest published release at or below this tree's version; none when
@@ -141,17 +141,22 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       # This tree's release as an internal build pins it: the server, computer and supervisor images
-      # at the tag backend-images.env names, each by its digest, under the commit's own version.
+      # at the tag backend-images.env names, each by its digest, under the commit's own version, read
+      # the way Publish release pins them (scripts/release-images.ts). A release's own pull request
+      # is open while its images are being published, so there it waits for them (20 minutes, under
+      # the job's 30), and Release freeze runs it again once if they came later
+      # (scripts/release-freeze.ts): it never goes red on images that are on their way.
       - name: This tree's image list
         if: steps.from.outputs.release != ''
+        env:
+          WAIT: ${{ startsWith(github.head_ref, 'release/publish/') && 1200 || 0 }}
         run: |
           set -euo pipefail
           tag="$(sed -n 's/^OPENBOT_BACKEND_TAG=//p' backend-images.env | tail -1)"
-          openbot="$(docker buildx imagetools inspect "ghcr.io/copilotkit/openbot:$tag" --format '{{.Manifest.Digest}}')"
-          supervisor="$(docker buildx imagetools inspect "ghcr.io/copilotkit/openbot-supervisor:$tag" --format '{{.Manifest.Digest}}')"
+          pinned="$(bun scripts/release-images.ts pin "$tag" --wait "$WAIT")"
           jq -n --arg version "internal-${COMMIT::12}" \
-            --arg openbot "ghcr.io/copilotkit/openbot@$openbot" \
-            --arg supervisor "ghcr.io/copilotkit/openbot-supervisor@$supervisor" \
+            --arg openbot "$(jq -r .openbot <<<"$pinned")" \
+            --arg supervisor "$(jq -r .supervisor <<<"$pinned")" \
             '{version: $version, images: {openbot: {reference: $openbot}, server: {reference: $openbot}, "agent-computer": {reference: $openbot}, supervisor: {reference: $supervisor}}}' \
             > "$RUNNER_TEMP/container-images.json"
           cat "$RUNNER_TEMP/container-images.json"
