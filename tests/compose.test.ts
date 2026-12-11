@@ -1425,6 +1425,15 @@ test("tells the server the release it runs as: the accepted release, else the im
   expect(release({}) ?? "").toBe("");
 });
 
+test("tells the server the public commit it is from, which its image does not carry", () => {
+  const commit = (env: Record<string, string>) =>
+    runComposeConfig(env).services.server?.environment.OPENBOT_BUILD_COMMIT;
+  const said = "0123456789abcdef0123456789abcdef01234567";
+  // OpenBot Desktop writes it from the release's image list; an update from the accepted release.
+  expect(commit({ OPENBOT_BUILD_COMMIT: said })).toBe(said);
+  expect(commit({}) ?? "").toBe("");
+});
+
 test("puts the server beside the database and the Bots, and nothing a Bot can reach beside the database", () => {
   const services = composeServices();
 
