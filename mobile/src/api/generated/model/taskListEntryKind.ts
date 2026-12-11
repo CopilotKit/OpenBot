@@ -3,6 +3,6 @@
  */
 
 /**
- * What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, or a hand-off between Bots that stalled.
+ * What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` says whether it asks for an approval or an answer. A client that doesn't know a kind reads it as other and opens its conversation.
  */
 export type TaskListEntryKind = string;

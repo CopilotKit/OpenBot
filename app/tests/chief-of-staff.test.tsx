@@ -830,6 +830,25 @@ const FILLED: TaskListEntry[] = [
     rank: 3,
     conversationId: "c-q1",
   }),
+  // A task's run stopped on an approval card in its conversation: the card stands in the task's place.
+  entry({
+    id: "card:approve1",
+    kind: "card",
+    title: "Post the launch note to #general",
+    ask: "approval",
+    rank: 4,
+    taskId: "launch",
+    conversationId: "c-launch",
+  }),
+  // A routine nobody is watching paused at its limit, outside any task, asking whether to keep going.
+  entry({
+    id: "card:paused1",
+    kind: "card",
+    title: "Keep going with the competitor scan?",
+    ask: "question",
+    rank: 5,
+    conversationId: "c-scan",
+  }),
   entry({
     id: "task:ready",
     kind: "task",
@@ -877,12 +896,32 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
     "item",
     "approval",
     "question",
+    "card",
+    "card",
     "task",
     "task",
   ]);
   expect(
     rows.map((row) => row.querySelector("[data-slot=badge]")?.textContent),
-  ).toEqual(["Now", "Now", undefined, undefined, undefined]);
+  ).toEqual([
+    "Now",
+    "Now",
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  // What a Bot is stopped on (an approval, a question, a card) is marked as waiting on the person.
+  expect(rows.map((row) => row.hasAttribute("data-stopped"))).toEqual([
+    false,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+  ]);
   // Where the Chief of Staff's item came from: its Bots, by name.
   expect(rows[0]?.textContent).toContain("From Sales");
   // The item's own actions: Work on it, Useful / Not useful, dismiss.
@@ -907,12 +946,28 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
       })
       .getAttribute("href"),
   ).toBe("/channel/c-q1");
+  // So do cards a run is stopped on, in a task or outside one: Review for an approval card, Answer
+  // for any other.
+  expect(
+    view
+      .getByRole("button", {
+        name: "Review: Post the launch note to #general",
+      })
+      .getAttribute("href"),
+  ).toBe("/channel/c-launch");
+  expect(
+    view
+      .getByRole("button", {
+        name: "Answer: Keep going with the competitor scan?",
+      })
+      .getAttribute("href"),
+  ).toBe("/channel/c-scan");
   const headings = [...view.container.querySelectorAll("section h2")].map(
     (heading) => heading.firstChild?.textContent,
   );
   expect(headings).toEqual(["Needs you", "Being handled", "Done"]);
   // Being handled says what the task is on; Done is folded until asked.
-  expect(rows[4]?.textContent).toContain("Waiting on an app");
+  expect(rows[6]?.textContent).toContain("Waiting on an app");
   const show = view.getByRole("button", { name: "Show done tasks" });
   expect(show.getAttribute("aria-expanded")).toBe("false");
   expect(view.queryByText("Book the offsite")).toBeNull();
@@ -920,7 +975,7 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   expect(await view.findByText("Book the offsite")).toBeTruthy();
   // The Tasks tab carries the list's own count, the one the sidebar shows.
   expect(
-    tabs(view).getByRole("img", { name: "4 things need you" }),
+    tabs(view).getByRole("img", { name: "6 things need you" }),
   ).toBeTruthy();
 });
 

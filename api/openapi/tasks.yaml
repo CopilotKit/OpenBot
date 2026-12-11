@@ -287,8 +287,11 @@ paths:
         One morning brief as it was posted, with each entry it named as that
         entry stands now, so the brief's card in the Chief of Staff's
         conversation shows what became of each one when it is opened again,
-        on any device. An entry no longer on the list (answered, hidden or
-        cleared long ago) keeps its words and has `current` null.
+        on any device. Each entry's `current` is the entry on the list that
+        stands for the same work now: the entry itself, or, while a task's run
+        asks the person something, the approval, question or card it asks
+        with. An entry nothing on the list stands for any more (answered,
+        hidden or cleared long ago) keeps its words and has `current` null.
       security:
         - webSession: []
         - appOAuth: [check-ins:read]
@@ -333,8 +336,8 @@ components:
       x-extensible-enum: [needs_you, being_handled, done]
       description: >-
         Where an entry stands. needs_you waits on the person: a decision, an
-        approval, a question, a task to review, answer or try again, a stalled
-        hand-off. being_handled is under way: a task or hand-off a Bot is
+        approval, a question, a card a run is stopped on, a task to review,
+        answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is
         working on. done was finished today, in the person's time zone.
     TaskListSpeed:
       type: string
@@ -343,15 +346,20 @@ components:
         How soon it matters. now is a decision or risk that can't wait for the
         next brief: it is pushed within a minute. today is everything else: it
         is never pushed and waits for the morning brief. A Bot says it with
-        `suggest_next_step`'s optional `speed`; left out, today. Approvals and
-        questions a run is stopped on are now; the rest are today.
+        `suggest_next_step`'s optional `speed`; left out, today. Approvals,
+        questions and cards a run is stopped on are now; the rest are today.
     TaskListEntryKind:
       type: string
-      x-extensible-enum: [item, approval, question, task, handoff]
+      x-extensible-enum: [item, approval, question, task, handoff, card]
       description: >-
         What the entry is: an item a Bot raised (a check-in item), an action
-        waiting for the person's approval, a question a Bot asked, a task, or
-        a hand-off between Bots that stalled.
+        waiting for the person's approval, a question a Bot asked, a task, a
+        hand-off between Bots that stalled, or a card a run is stopped on in a
+        conversation (an approval card, a choice, a form, or a run paused at
+        its limit asking whether to keep going). A card is answered in its
+        conversation; its `ask` says whether it asks for an approval or an
+        answer. A client that doesn't know a kind reads it as other and opens
+        its conversation.
     TaskListAsk:
       type: string
       x-extensible-enum: [decision, action, information, approval, question, review, input, retry, working, waiting]
@@ -421,7 +429,7 @@ components:
           description: >-
             The entry's id on the list, stable while it is listed: its kind and
             its source's id (`item:<id>`, `approval:<id>`, `question:<id>`,
-            `task:<id>`, `handoff:<id>`).
+            `task:<id>`, `handoff:<id>`, `card:<id>`).
         kind:
           $ref: '#/components/schemas/TaskListEntryKind'
         sourceId:
@@ -430,7 +438,9 @@ components:
             The id of what it is, for the operations that act on it: a check-in
             item's id (startCheckInItem, dismissCheckInItem), an approval's
             (decideApproval), a question's (respondToQuestion), a task's
-            (resolveTask, keepTaskOpen, retryTask).
+            (resolveTask, keepTaskOpen, retryTask). For a card, the card's own
+            id in its conversation: no operation here acts on it, and it is
+            answered in `conversationId`.
         state:
           $ref: '#/components/schemas/TaskListState'
         speed:
@@ -466,7 +476,7 @@ components:
             - 'null'
           description: >-
             The task it belongs to: the task itself, or the task whose run
-            asked an approval or question. Null when it belongs to none.
+            asked an approval, question or card. Null when it belongs to none.
         conversationId:
           type:
             - string
@@ -645,7 +655,12 @@ components:
           oneOf:
             - $ref: '#/components/schemas/TaskListEntry'
             - type: 'null'
-          description: The entry as it stands now, or null when it is no longer on the list.
+          description: >-
+            The entry on the list that stands for the same work now: the entry
+            itself, or, while a task's run asks the person something, the
+            approval, question or card it asks with (its `id` is then not
+            `entryId`, and its `taskId` is the task's). Null when nothing on
+            the list stands for it any more.
     MorningBrief:
       type: object
       description: One morning brief, as the Chief of Staff posted it.

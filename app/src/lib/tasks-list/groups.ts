@@ -67,6 +67,12 @@ export function groupTasksList(
 /**
  * A morning brief's entries, grouped by where each stands on the Tasks list now: one the person
  * finished since the brief is Done, not still counted under Needs you.
+ *
+ * `current` is the entry on the list that stands for the same work now, which is not always the entry
+ * the brief named: while a task's run asks the person something, the list shows the approval, question
+ * or card it asks with in the task's place, and `current` is that one. So a task waiting on the
+ * person's answer is Needs you here as it is on the Tasks list, and only work nothing on the list
+ * stands for any more (`current` null) is Done.
  */
 export function groupBrief(
   brief: Pick<MorningBrief, "needsYou" | "beingHandled">,
@@ -76,6 +82,25 @@ export function groupBrief(
     (entry) => entry.current?.state ?? null,
     (entry) => entry.current?.speed ?? entry.speed,
   );
+}
+
+/**
+ * The entry on the Tasks list that stands now for the work a card named by its list id, or null when
+ * nothing does: the entry itself while it is listed; for a task the list no longer shows as itself,
+ * what its run asks the person with (an approval, a question or a card whose `taskId` is the task's),
+ * Needs you first, in the list's order. The same rule the server reads a morning brief's `current`
+ * by (api/openapi/tasks.yaml), for the cards that read the list themselves (a look's card).
+ */
+export function standingFor(
+  entryId: string,
+  list: readonly TaskListEntry[],
+): TaskListEntry | null {
+  const itself = list.find((entry) => entry.id === entryId);
+  if (itself) return itself;
+  if (!entryId.startsWith("task:")) return null;
+  const taskId = entryId.slice("task:".length);
+  const asks = list.filter((entry) => entry.taskId === taskId);
+  return asks.find((entry) => entry.state === "needs_you") ?? asks[0] ?? null;
 }
 
 /** How a count of what needs the person is said, everywhere. */

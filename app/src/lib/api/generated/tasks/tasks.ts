@@ -2185,7 +2185,7 @@ export const getGetMorningBriefUrl = (
 };
 
 /**
- * One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. An entry no longer on the list (answered, hidden or cleared long ago) keeps its words and has `current` null.
+ * One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. Each entry's `current` is the entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval, question or card it asks with. An entry nothing on the list stands for any more (answered, hidden or cleared long ago) keeps its words and has `current` null.
  * @summary Read one morning brief
  */
 export const getMorningBrief = async (

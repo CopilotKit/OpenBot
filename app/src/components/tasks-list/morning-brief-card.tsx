@@ -217,6 +217,7 @@ export function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
   return (
     <div
       className="flex flex-col gap-1.5 px-4 py-3"
+      data-current={entry.current?.id}
       data-entry={entry.entryId}
       data-state="needs_you"
     >
@@ -267,6 +268,7 @@ export function HandledEntry({ entry }: { entry: MorningBriefEntry }) {
   return (
     <div
       className="flex flex-col gap-1 px-4 py-2.5"
+      data-current={entry.current?.id}
       data-entry={entry.entryId}
       data-state="being_handled"
     >
@@ -284,6 +286,7 @@ export function DoneEntry({ entry }: { entry: MorningBriefEntry }) {
   return (
     <div
       className="flex flex-col gap-1 px-4 py-2.5"
+      data-current={entry.current?.id}
       data-entry={entry.entryId}
       data-state={now ? "done" : "cleared"}
     >
