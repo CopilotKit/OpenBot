@@ -6,11 +6,14 @@
  * does (open issues by label; every workflow's runs, newest first, filtered by branch, event and
  * status; a run's jobs) and keeps the issue as GitHub would.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { type Gh, type Run, watch } from "./main-red";
+
+// Imports a script that starts `gh` (scripts/test-timeouts.ts): the 15-second floor, for a busy runner.
+setDefaultTimeout(15_000);
 
 type Issue = {
   number: number;
