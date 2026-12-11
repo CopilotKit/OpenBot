@@ -595,7 +595,6 @@ describe("each tick", () => {
   });
 
   test("refused for GitHub's rate limit, a tick stops green at once and the next starts where this one would have", async () => {
-    const started_ = Date.now();
     const refused = await tick(
       t4,
       world({
@@ -610,10 +609,11 @@ describe("each tick", () => {
     // No notice: the next tick reads this one's start from the tick before.
     expect(refused.out).not.toContain("::notice title=CI sweep window::");
     // Asked once, never waited on: the sweep gives the hour back to the checks people wait on.
+    // A wait would be for the reset, half an hour away (or the 900 s cap), so it meets this test's
+    // own 15 s timeout rather than a bound on the real clock (scripts/real-clock-bounds.ts).
     expect(
       refused.seen.filter((p) => p.includes("/actions/workflows/ci.yml/runs")),
     ).toHaveLength(1);
-    expect(Date.now() - started_).toBeLessThan(15_000);
   });
 
   test("when the token's hour runs low, reads nothing more and the next tick starts where it stopped", async () => {
