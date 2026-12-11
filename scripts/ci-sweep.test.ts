@@ -10,7 +10,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fold, type Ledger, type Recorded, writeLedger } from "./ci-budget";
+import {
+  fold,
+  type Ledger,
+  type Recorded,
+  readTree,
+  writeLedger,
+} from "./ci-budget";
 import {
   type Annotation,
   due,
@@ -133,11 +139,32 @@ writeFileSync(
   `#!/bin/sh\nexec bun "${join(import.meta.dir, "ci-watch.fixtures", "fake-gh.ts")}" "$@"\n`,
 );
 chmodSync(join(bin, "gh"), 0o755);
-// The repository CI watch holds runs to: this one's budgets and workflows, outside any git
-// repository, so no pull request's .github is fetched.
+// The repository CI watch holds runs to: this one's budgets and workflows, as main's one commit in
+// a repository of its own with no remote, so no other commit's .github is fetched from anywhere.
 const ciRoot = join(work, "root");
 mkdirSync(ciRoot);
 cpSync(join(ROOT, ".github"), join(ciRoot, ".github"), { recursive: true });
+const git = (...args: string[]) =>
+  Bun.spawnSync(
+    [
+      "git",
+      "-C",
+      ciRoot,
+      "-c",
+      "user.name=CI",
+      "-c",
+      "user.email=ci@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+git("init", "-q");
+git("add", ".github");
+git("commit", "-q", "--no-verify", "-m", "main");
+/** Main's commit there, which a run on main is of. */
+const mainSha = git("rev-parse", "HEAD").stdout.toString().trim();
 
 type World = {
   /** Runs listed for ci.yml and desktop.yml. */
@@ -639,14 +666,24 @@ describe("each tick", () => {
         "utf8",
       ),
     ) as Recorded[];
+    // Each run of main's commit, whose .github the sweep reads to say what it was held to.
     const main = recorded.map(({ run, jobs }) => ({
-      run: { ...run, event: "push", head_branch: "main" },
+      run: {
+        ...run,
+        event: "push",
+        head_branch: "main",
+        head_sha: mainSha,
+        head_repository: { full_name: REPOSITORY },
+      },
       jobs,
     }));
     const [newest, ...older] = main as [Recorded, ...Recorded[]];
+    const tree = readTree(ciRoot);
     const ledger = [...older]
       .reverse()
-      .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs), { jobs: {} });
+      .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs, tree, tree), {
+        jobs: {},
+      });
     // Listed as it completed, inside the window.
     const listed = {
       ...newest.run,

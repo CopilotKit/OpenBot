@@ -453,6 +453,9 @@ jobs:
       # CI's `changes` asks for it, to read the tests set aside (open flaky-test issues,
       # scripts/flaky-tests.ts).
       issues: read
+      # CI's `tests` and `verify` ask for it, to name what cancelled a cancelled run
+      # (scripts/cancelled-by.ts). Nothing is cancelled on this push, so it reads nothing.
+      checks: read
 
   # The images, built once from the commit that passed the checks above, and tagged with this
   # release's version and `latest`, with the server, computer and supervisor pinned at the tag this

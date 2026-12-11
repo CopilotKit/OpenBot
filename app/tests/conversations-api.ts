@@ -68,13 +68,9 @@ export function conversationOf<
 }
 
 /** One page of the conversation list, ending the list unless a cursor is given. */
-export function conversationPage(
-  channels: readonly {
-    agentIds: readonly string[];
-    lastMessageAgentId?: string | null;
-  }[],
-  nextCursor: string | null = null,
-) {
+export function conversationPage<
+  T extends { agentIds: readonly string[]; lastMessageAgentId?: string | null },
+>(channels: readonly T[], nextCursor: string | null = null) {
   return { conversations: channels.map(conversationOf), nextCursor };
 }
 

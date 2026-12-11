@@ -1318,6 +1318,8 @@ jobs:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
+      # Cancelled shards: to name the check that cancelled them (scripts/cancelled-by.ts).
+      checks: read
     # Also when a shard failed, so this reports the failure rather than being skipped, which a
     # required check would read as a pass. Not when the suite was not needed: then no shard ran.
     if: always() && needs.changes.outputs.suite == 'true'
@@ -1337,6 +1339,8 @@ jobs:
       - name: The shards passed and add up to the floor
         env:
           SHARDS_RESULT: ${{ needs.test.result }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bun scripts/test-ci-aggregate.ts "$RUNNER_TEMP/test-counts" "$RUNNER_TEMP/test-timings.json"
       # This run's per-file durations, to download over scripts/test-timings.json when the shards
       # drift out of balance.
@@ -1447,12 +1451,14 @@ jobs:
         with:
           bun-version: 1.4.5
           no-cache: ${{ runner.os == 'Windows' }}
-      - run: bun install --frozen-lockfile
+      # No `bun install`: the test imports only Bun and Node, so it runs without the root bunfig's
+      # preloads (a DOM and Base UI, which need the packages). The install was 1.8 to 2.0 of the
+      # Windows leg's 4 minutes, over its budget (tests/support/no-preload.toml).
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
-      - run: bun scripts/flaky-tests.ts run -- bun test --retry=1 app/tests/build-cache.test.ts
+      - run: bun scripts/flaky-tests.ts run -- bun --config=tests/support/no-preload.toml test --retry=1 app/tests/build-cache.test.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -1925,6 +1931,8 @@ jobs:
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
       # as cancelled (.github/actions/stop-on-failure), so the results above do not say which.
       actions: read
+      # To read the commit's other checks and their annotations: what cancelled a cancelled run.
+      checks: read
       # To read the release PR a pull request sits behind (the wait for its tag, below).
       pull-requests: read
     steps:
@@ -1979,7 +1987,7 @@ jobs:
               elif ($failed | length) > 0 then
                 $failed[] | "Failed: \(line)."
               elif any($jobs[]; .conclusion == "cancelled") then
-                "No job failed: the run was cancelled from outside it, by a failure in another of the pull request's checks, a newer push or a person."
+                "No job of this run failed: something outside it cancelled it, named by the step \"What cancelled this run\"."
               else empty end
         run: |
           set -euo pipefail
@@ -2013,6 +2021,32 @@ jobs:
                 echo "::error::A required check reported $result"; exit 1 ;;
             esac
           done
+      # A run with cancelled jobs names what cancelled it, from the commit's other checks: the one
+      # whose stop-on-failure stopped it, or the newer run that replaced it (scripts/cancelled-by.ts).
+      # Without it a run another workflow stopped read as a failure of its own shards.
+      - if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/cancelled-by.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - name: What cancelled this run
+        if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # A red run waits on this only briefly: GitHub's answer, tried again twice.
+          GH_ATTEMPTS: 3
+          GH_RATE_LIMIT_DELAY: 10
+        run: bun scripts/cancelled-by.ts
       # The wait for a release's tag. Not the release freeze, which holds main from a release's cut
       # until it is Latest (.github/workflows/release-freeze.yml); this covers what may still merge
       # then, a release's own pull requests, and a run without the freeze set up. A release's refs

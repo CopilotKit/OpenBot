@@ -1,0 +1,86 @@
+[
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 1803,
+    "start_column": null,
+    "end_line": 1803,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Process completed with exit code 1.",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 1802,
+    "start_column": null,
+    "end_line": 1802,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "Guard failed on main's tip",
+    "message": ".: (fail) public text in the tree > no file names more than the baseline allows it, and no other file names any [1682.75ms]",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 1801,
+    "start_column": null,
+    "end_line": 1801,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "Guard failed on main's tip",
+    "message": ".: (fail) public text in the tree > no file names more than the baseline allows it, and no other file names any [1682.75ms]",
+    "raw_details": ""
+  },
+  {
+    "path": "scripts/public-text.test.ts",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/scripts/public-text.test.ts",
+    "start_line": 44,
+    "start_column": 37,
+    "end_line": 44,
+    "end_column": 37,
+    "annotation_level": "failure",
+    "title": "error: expect(received).toEqual(expected)",
+    "message": "- []\n+ [\n+   \"api/openapi-windows-computer-wake.test.ts: 1 (allowed 0)\",\n+ ]\n\n- Expected  - 1\n+ Received  + 3\n\n      at <anonymous> (/home/runner/work/OpenBot/OpenBot/scripts/public-text.test.ts:44:37)",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 668,
+    "start_column": null,
+    "end_line": 668,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "Guard failed on main's tip",
+    "message": ".: (fail) a test file's teardown has a minute to close its browsers > every afterAll that closes something in app/ and extension/ tests gives BROWSER_TEARDOWN_MS [2361.18ms]",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 667,
+    "start_column": null,
+    "end_line": 667,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "Guard failed on main's tip",
+    "message": ".: (fail) a test file's teardown has a minute to close its browsers > every afterAll that closes something in app/ and extension/ tests gives BROWSER_TEARDOWN_MS [2361.18ms]",
+    "raw_details": ""
+  },
+  {
+    "path": "scripts/browser-teardown.test.ts",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/scripts/browser-teardown.test.ts",
+    "start_line": 22,
+    "start_column": 18,
+    "end_line": 22,
+    "end_column": 18,
+    "annotation_level": "failure",
+    "title": "error: expect(received).toEqual(expected)",
+    "message": "- []\n+ [\n+   \"app/tests/windows-computer-wake.test.tsx\",\n+ ]\n\n- Expected  - 1\n+ Received  + 3\n\n      at <anonymous> (/home/runner/work/OpenBot/OpenBot/scripts/browser-teardown.test.ts:22:18)",
+    "raw_details": ""
+  }
+]
