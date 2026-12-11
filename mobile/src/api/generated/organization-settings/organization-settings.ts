@@ -9,7 +9,9 @@ import type {
   GetModelUsageParams,
   InactiveComputersStopped,
   ListComputerActionsParams,
+  McpAllowlist,
   McpAllowlistChange,
+  ModelAllowlist,
   ModelAllowlistChange,
   ModelUsage,
   OrganizationSettings,
@@ -234,7 +236,7 @@ export const updateModelAllowlist = async (
   organizationId: string,
   modelAllowlistChange: ModelAllowlistChange,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<OrganizationSettings> => {
+): Promise<ModelAllowlist> => {
   const getHeaders = (
     h?: NonNullable<RequestInit["headers"]>,
   ): Record<string, string | readonly string[]> => {
@@ -256,7 +258,7 @@ export const updateModelAllowlist = async (
     }
     return headers;
   };
-  return apiRequest<OrganizationSettings>(
+  return apiRequest<ModelAllowlist>(
     getUpdateModelAllowlistUrl(organizationId),
     {
       ...options,
@@ -282,7 +284,7 @@ export const updateMcpAllowlist = async (
   organizationId: string,
   mcpAllowlistChange: McpAllowlistChange,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<OrganizationSettings> => {
+): Promise<McpAllowlist> => {
   const getHeaders = (
     h?: NonNullable<RequestInit["headers"]>,
   ): Record<string, string | readonly string[]> => {
@@ -304,18 +306,15 @@ export const updateMcpAllowlist = async (
     }
     return headers;
   };
-  return apiRequest<OrganizationSettings>(
-    getUpdateMcpAllowlistUrl(organizationId),
-    {
-      ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(mcpAllowlistChange),
+  return apiRequest<McpAllowlist>(getUpdateMcpAllowlistUrl(organizationId), {
+    ...options,
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(options?.headers),
     },
-  );
+    body: JSON.stringify(mcpAllowlistChange),
+  });
 };
 
 export const getGetWindowsAllowlistUrl = (organizationId: string) => {

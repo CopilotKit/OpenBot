@@ -1051,151 +1051,18 @@ export const UpdateModelAllowlistBody = zod
     "What changes about the model allowlist: only the parts sent. Every model not named keeps its place.",
   );
 
-export const updateModelAllowlistResponseOneInactiveComputerDaysMin = 0;
-export const updateModelAllowlistResponseOneInactiveComputerDaysMax = 3650;
-
-export const updateModelAllowlistResponseOneModelAllowlistModelsItemMax = 200;
-
-export const updateModelAllowlistResponseOneModelAllowlistModelsItemRegExp =
-  new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
-export const updateModelAllowlistResponseOneModelAllowlistModelsMax = 500;
-
-export const updateModelAllowlistResponseOneMcpAllowlistServersItemMax = 200;
-
-export const updateModelAllowlistResponseOneMcpAllowlistServersItemRegExp =
-  new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
-export const updateModelAllowlistResponseOneMcpAllowlistServersMax = 500;
-
-export const updateModelAllowlistResponseOneProactiveDailyRunsMax = 1440;
-
 export const UpdateModelAllowlistResponse = zod
   .object({
-    context: zod
-      .object({
-        builtInModel: zod
-          .string()
-          .nullable()
-          .describe("The model OpenBot's own Bots run on, when one is set."),
-        directoryGroups: zod
-          .array(zod.string())
-          .describe(
-            "The directory groups the organization's members belong to, by name.",
-          ),
-        apps: zod
-          .array(
-            zod.object({
-              id: zod.string(),
-              title: zod.string(),
-              url: zod.string(),
-            }),
-          )
-          .describe("The apps an allowlist can name."),
-        defaultDestinations: zod
-          .array(zod.string())
-          .describe(
-            "The package registries and source hosts every computer may reach unless the list is the only thing allowed.",
-          ),
-        scim: zod.object({
-          configured: zod.boolean(),
-          connectionId: zod.string(),
-          baseUrl: zod.string().nullable(),
-          rotating: zod
-            .boolean()
-            .describe(
-              "Whether a second token is set while the first is being replaced.",
-            ),
-        }),
-        otel: zod.object({
-          configured: zod.boolean(),
-        }),
-        actionRecordRetentionDays: zod
-          .int()
-          .describe("How many days recorded computer actions are kept."),
-        computerMode: zod
-          .enum(["per-person", "shared", "none"])
-          .optional()
-          .describe(
-            "How Bots get computers here. per-person: each person has a computer of their own, and so does each isolated Bot; an OpenBot only one person uses answers this too. shared: every person's Bots run on one computer, so a command one Bot runs can read another person's files there. That suits a proof of concept, not people's real work. none: Bots have no computers. Absent from a server that predates it.",
-          ),
-      })
-      .describe("What an administrator needs to set the settings. Read only."),
-    ssoRequired: zod
+    enabled: zod
       .boolean()
       .describe(
-        "Whether people must sign in through the company's identity provider. Where this OpenBot may keep more than one organization, it holds this organization's members. Where it keeps only one, it holds everybody, and is set only in that organization. The administrators the deployment's configuration names keep social sign-in as their way in.",
+        "Whether the list limits anything. Off, every model is allowed.",
       ),
-    actionRecording: zod
-      .boolean()
-      .describe(
-        "Whether what Bots do on their computers is recorded, to read in computer actions.",
-      ),
-    inactiveComputerDays: zod
-      .int()
-      .min(updateModelAllowlistResponseOneInactiveComputerDaysMin)
-      .max(updateModelAllowlistResponseOneInactiveComputerDaysMax)
-      .describe(
-        "Days a Bot computer may sit idle before it is stopped. 0 never stops one.",
-      ),
-    modelAllowlist: zod.object({
-      enabled: zod
-        .boolean()
-        .describe(
-          "Whether the list limits anything. Off, every model is allowed.",
-        ),
-      models: zod
-        .array(
-          zod
-            .string()
-            .min(1)
-            .max(updateModelAllowlistResponseOneModelAllowlistModelsItemMax)
-            .regex(
-              updateModelAllowlistResponseOneModelAllowlistModelsItemRegExp,
-            ),
-        )
-        .max(updateModelAllowlistResponseOneModelAllowlistModelsMax)
-        .describe("The models Bots may run on, as provider/model."),
-    }),
-    mcpAllowlist: zod.object({
-      enabled: zod
-        .boolean()
-        .describe(
-          "Whether the list limits anything. Off, every app is allowed.",
-        ),
-      servers: zod
-        .array(
-          zod
-            .string()
-            .min(1)
-            .max(updateModelAllowlistResponseOneMcpAllowlistServersItemMax)
-            .regex(
-              updateModelAllowlistResponseOneMcpAllowlistServersItemRegExp,
-            ),
-        )
-        .max(updateModelAllowlistResponseOneMcpAllowlistServersMax)
-        .describe("The apps Bots may use, by id."),
-    }),
-    skillSharing: zod
-      .boolean()
-      .describe(
-        "Whether people may open the skills learned from their recordings to every Bot.",
-      ),
-    proactiveDailyRuns: zod
-      .int()
-      .min(1)
-      .max(updateModelAllowlistResponseOneProactiveDailyRunsMax)
-      .describe(
-        "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
-      ),
-    modelSelection: zod
-      .boolean()
-      .describe(
-        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
-      ),
+    models: zod
+      .array(zod.string())
+      .describe("The models Bots may run on, as provider/model."),
   })
-  .describe(
-    "The organization's settings. Context is read only: it comes back with the settings and is never sent.",
-  )
-  .and(zod.unknown());
+  .describe("The model allowlist (modelAllowlist in OrganizationSettings).");
 
 /**
  * Turn the organization's list of approved apps (mcpAllowlist in OrganizationSettings) on or off, and approve apps or take them off, worked out from the list as it is stored now: every entry not named keeps its place, so turning the list on never writes back a list read before another admin's save, and approving one app never takes off one approved elsewhere. Turning it on approves every app already added, as updateOrganizationSettings does. An entry taken off that is an address also takes off every entry at the same address. Recorded on the audit trail with what it was before. Only an administrator of the organization may change it. getDeployment says listEntryChanges where this is served.
@@ -1274,147 +1141,18 @@ export const UpdateMcpAllowlistBody = zod
     "What changes about the list of approved apps: only the parts sent. Every entry not named keeps its place.",
   );
 
-export const updateMcpAllowlistResponseOneInactiveComputerDaysMin = 0;
-export const updateMcpAllowlistResponseOneInactiveComputerDaysMax = 3650;
-
-export const updateMcpAllowlistResponseOneModelAllowlistModelsItemMax = 200;
-
-export const updateMcpAllowlistResponseOneModelAllowlistModelsItemRegExp =
-  new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
-export const updateMcpAllowlistResponseOneModelAllowlistModelsMax = 500;
-
-export const updateMcpAllowlistResponseOneMcpAllowlistServersItemMax = 200;
-
-export const updateMcpAllowlistResponseOneMcpAllowlistServersItemRegExp =
-  new RegExp("^[^\\x00]*[^\\s\\x00][^\\x00]*$");
-export const updateMcpAllowlistResponseOneMcpAllowlistServersMax = 500;
-
-export const updateMcpAllowlistResponseOneProactiveDailyRunsMax = 1440;
-
 export const UpdateMcpAllowlistResponse = zod
   .object({
-    context: zod
-      .object({
-        builtInModel: zod
-          .string()
-          .nullable()
-          .describe("The model OpenBot's own Bots run on, when one is set."),
-        directoryGroups: zod
-          .array(zod.string())
-          .describe(
-            "The directory groups the organization's members belong to, by name.",
-          ),
-        apps: zod
-          .array(
-            zod.object({
-              id: zod.string(),
-              title: zod.string(),
-              url: zod.string(),
-            }),
-          )
-          .describe("The apps an allowlist can name."),
-        defaultDestinations: zod
-          .array(zod.string())
-          .describe(
-            "The package registries and source hosts every computer may reach unless the list is the only thing allowed.",
-          ),
-        scim: zod.object({
-          configured: zod.boolean(),
-          connectionId: zod.string(),
-          baseUrl: zod.string().nullable(),
-          rotating: zod
-            .boolean()
-            .describe(
-              "Whether a second token is set while the first is being replaced.",
-            ),
-        }),
-        otel: zod.object({
-          configured: zod.boolean(),
-        }),
-        actionRecordRetentionDays: zod
-          .int()
-          .describe("How many days recorded computer actions are kept."),
-        computerMode: zod
-          .enum(["per-person", "shared", "none"])
-          .optional()
-          .describe(
-            "How Bots get computers here. per-person: each person has a computer of their own, and so does each isolated Bot; an OpenBot only one person uses answers this too. shared: every person's Bots run on one computer, so a command one Bot runs can read another person's files there. That suits a proof of concept, not people's real work. none: Bots have no computers. Absent from a server that predates it.",
-          ),
-      })
-      .describe("What an administrator needs to set the settings. Read only."),
-    ssoRequired: zod
+    enabled: zod
       .boolean()
-      .describe(
-        "Whether people must sign in through the company's identity provider. Where this OpenBot may keep more than one organization, it holds this organization's members. Where it keeps only one, it holds everybody, and is set only in that organization. The administrators the deployment's configuration names keep social sign-in as their way in.",
-      ),
-    actionRecording: zod
-      .boolean()
-      .describe(
-        "Whether what Bots do on their computers is recorded, to read in computer actions.",
-      ),
-    inactiveComputerDays: zod
-      .int()
-      .min(updateMcpAllowlistResponseOneInactiveComputerDaysMin)
-      .max(updateMcpAllowlistResponseOneInactiveComputerDaysMax)
-      .describe(
-        "Days a Bot computer may sit idle before it is stopped. 0 never stops one.",
-      ),
-    modelAllowlist: zod.object({
-      enabled: zod
-        .boolean()
-        .describe(
-          "Whether the list limits anything. Off, every model is allowed.",
-        ),
-      models: zod
-        .array(
-          zod
-            .string()
-            .min(1)
-            .max(updateMcpAllowlistResponseOneModelAllowlistModelsItemMax)
-            .regex(updateMcpAllowlistResponseOneModelAllowlistModelsItemRegExp),
-        )
-        .max(updateMcpAllowlistResponseOneModelAllowlistModelsMax)
-        .describe("The models Bots may run on, as provider/model."),
-    }),
-    mcpAllowlist: zod.object({
-      enabled: zod
-        .boolean()
-        .describe(
-          "Whether the list limits anything. Off, every app is allowed.",
-        ),
-      servers: zod
-        .array(
-          zod
-            .string()
-            .min(1)
-            .max(updateMcpAllowlistResponseOneMcpAllowlistServersItemMax)
-            .regex(updateMcpAllowlistResponseOneMcpAllowlistServersItemRegExp),
-        )
-        .max(updateMcpAllowlistResponseOneMcpAllowlistServersMax)
-        .describe("The apps Bots may use, by id."),
-    }),
-    skillSharing: zod
-      .boolean()
-      .describe(
-        "Whether people may open the skills learned from their recordings to every Bot.",
-      ),
-    proactiveDailyRuns: zod
-      .int()
-      .min(1)
-      .max(updateMcpAllowlistResponseOneProactiveDailyRunsMax)
-      .describe(
-        "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
-      ),
-    modelSelection: zod
-      .boolean()
-      .describe(
-        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
-      ),
+      .describe("Whether the list limits anything. Off, every app is allowed."),
+    servers: zod
+      .array(zod.string())
+      .describe("The apps Bots may use, by id or by address."),
   })
   .describe(
-    "The organization's settings. Context is read only: it comes back with the settings and is never sent.",
-  )
-  .and(zod.unknown());
+    "The list of approved apps (mcpAllowlist in OrganizationSettings).",
+  );
 
 /**
  * Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.

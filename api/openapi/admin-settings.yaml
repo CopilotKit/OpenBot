@@ -362,7 +362,7 @@ paths:
                   addModels: [anthropic/claude-sonnet-5]
       responses:
         '200':
-          description: Every setting, as saved.
+          description: The model allowlist, as saved.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -371,10 +371,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OrganizationSettings'
+                $ref: '#/components/schemas/ModelAllowlist'
               examples:
-                settings:
-                  $ref: '#/components/examples/OrganizationSettingsExample'
+                allowed:
+                  value:
+                    enabled: true
+                    models: [openai/gpt-5.6-terra, anthropic/claude-sonnet-5]
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -429,7 +431,7 @@ paths:
                   addServers: [linear]
       responses:
         '200':
-          description: Every setting, as saved.
+          description: The list of approved apps, as saved.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -438,10 +440,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OrganizationSettings'
+                $ref: '#/components/schemas/McpAllowlist'
               examples:
-                settings:
-                  $ref: '#/components/examples/OrganizationSettingsExample'
+                approved:
+                  value:
+                    enabled: true
+                    servers: [linear, 'https://mcp.example.com/mcp']
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -2170,6 +2174,32 @@ components:
           type: string
           enum: [per-person, shared, none]
           description: 'How Bots get computers here. per-person: each person has a computer of their own, and so does each isolated Bot; an OpenBot only one person uses answers this too. shared: every person''s Bots run on one computer, so a command one Bot runs can read another person''s files there. That suits a proof of concept, not people''s real work. none: Bots have no computers. Absent from a server that predates it.'
+    ModelAllowlist:
+      type: object
+      description: The model allowlist (modelAllowlist in OrganizationSettings).
+      required: [enabled, models]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every model is allowed.
+        models:
+          type: array
+          description: The models Bots may run on, as provider/model.
+          items:
+            type: string
+    McpAllowlist:
+      type: object
+      description: The list of approved apps (mcpAllowlist in OrganizationSettings).
+      required: [enabled, servers]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every app is allowed.
+        servers:
+          type: array
+          description: The apps Bots may use, by id or by address.
+          items:
+            type: string
     ModelAllowlistChange:
       type: object
       additionalProperties: false

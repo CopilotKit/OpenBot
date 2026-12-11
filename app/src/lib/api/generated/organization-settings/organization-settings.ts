@@ -30,7 +30,9 @@ import type {
   InactiveComputersStopped,
   InvalidRequestResponse,
   ListComputerActionsParams,
+  McpAllowlist,
   McpAllowlistChange,
+  ModelAllowlist,
   ModelAllowlistChange,
   ModelUsage,
   OrganizationNotFoundResponse,
@@ -1143,7 +1145,7 @@ export const updateModelAllowlist = async (
   modelAllowlistChange: ModelAllowlistChange,
   headers: UpdateModelAllowlistHeaders,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<OrganizationSettings> => {
+): Promise<ModelAllowlist> => {
   const getHeaders = (
     h?: NonNullable<RequestInit["headers"]>,
   ): Record<string, string | readonly string[]> => {
@@ -1165,7 +1167,7 @@ export const updateModelAllowlist = async (
     }
     return headers;
   };
-  return apiRequest<OrganizationSettings>(
+  return apiRequest<ModelAllowlist>(
     getUpdateModelAllowlistUrl(organizationId),
     {
       ...options,
@@ -1297,7 +1299,7 @@ export const updateMcpAllowlist = async (
   mcpAllowlistChange: McpAllowlistChange,
   headers: UpdateMcpAllowlistHeaders,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<OrganizationSettings> => {
+): Promise<McpAllowlist> => {
   const getHeaders = (
     h?: NonNullable<RequestInit["headers"]>,
   ): Record<string, string | readonly string[]> => {
@@ -1319,19 +1321,16 @@ export const updateMcpAllowlist = async (
     }
     return headers;
   };
-  return apiRequest<OrganizationSettings>(
-    getUpdateMcpAllowlistUrl(organizationId),
-    {
-      ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(mcpAllowlistChange),
+  return apiRequest<McpAllowlist>(getUpdateMcpAllowlistUrl(organizationId), {
+    ...options,
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
     },
-  );
+    body: JSON.stringify(mcpAllowlistChange),
+  });
 };
 
 export const getUpdateMcpAllowlistMutationKey = () =>

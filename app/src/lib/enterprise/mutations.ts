@@ -225,29 +225,36 @@ function entries(
  */
 export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (variables: EnterpriseSettingChange) => {
+    mutationFn: async (
+      variables: EnterpriseSettingChange,
+    ): Promise<{ value: unknown }> => {
       const { key, value, change } = variables;
       const byEntry = change && (await takesListEntryChanges(queryClient));
       if (byEntry && key === "modelAllowlist")
-        return updateModelAllowlist(
-          organizationId(),
-          entries(change, "addModels", "removeModels"),
-          { "Idempotency-Key": idempotencyKey() },
-          { fallback: FALLBACK },
-        );
+        return {
+          value: await updateModelAllowlist(
+            organizationId(),
+            entries(change, "addModels", "removeModels"),
+            { "Idempotency-Key": idempotencyKey() },
+            { fallback: FALLBACK },
+          ),
+        };
       if (byEntry && key === "mcpAllowlist")
-        return updateMcpAllowlist(
-          organizationId(),
-          entries(change, "addServers", "removeServers"),
-          { "Idempotency-Key": idempotencyKey() },
-          { fallback: FALLBACK },
-        );
-      return updateOrganizationSettings(
+        return {
+          value: await updateMcpAllowlist(
+            organizationId(),
+            entries(change, "addServers", "removeServers"),
+            { "Idempotency-Key": idempotencyKey() },
+            { fallback: FALLBACK },
+          ),
+        };
+      const saved = await updateOrganizationSettings(
         organizationId(),
         { [key]: value },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       );
+      return { value: saved[key as keyof typeof saved] };
     },
     ...optimistically<EnterpriseSettingChange, EnterpriseOverview>(
       queryClient,
@@ -262,13 +269,14 @@ export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
         refresh: AFTER_A_WRITE,
       },
     ),
+    // The setting as saved: the whole answer of an allowlist's own address, or its key of every setting.
     onSuccess: (saved, { key }) =>
       queryClient.setQueryData<EnterpriseOverview>(
         enterpriseKeys.overview(),
         (overview) =>
           overview && {
             ...overview,
-            settings: { ...overview.settings, [key]: saved[key] },
+            settings: { ...overview.settings, [key]: saved.value },
           },
       ),
   });

@@ -2541,7 +2541,7 @@ paths:
                     - anthropic/claude-sonnet-5
       responses:
         '200':
-          description: Every setting, as saved.
+          description: The model allowlist, as saved.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -2550,10 +2550,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OrganizationSettings'
+                $ref: '#/components/schemas/ModelAllowlist'
               examples:
-                settings:
-                  $ref: '#/components/examples/OrganizationSettingsExample'
+                allowed:
+                  value:
+                    enabled: true
+                    models:
+                      - openai/gpt-5.6-terra
+                      - anthropic/claude-sonnet-5
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -2600,7 +2604,7 @@ paths:
                     - linear
       responses:
         '200':
-          description: Every setting, as saved.
+          description: The list of approved apps, as saved.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -2609,10 +2613,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OrganizationSettings'
+                $ref: '#/components/schemas/McpAllowlist'
               examples:
-                settings:
-                  $ref: '#/components/examples/OrganizationSettingsExample'
+                approved:
+                  value:
+                    enabled: true
+                    servers:
+                      - linear
+                      - https://mcp.example.com/mcp
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -39458,6 +39466,21 @@ components:
           description: Models to take off the list, as provider/model.
           items:
             $ref: '#/components/schemas/AllowlistEntry'
+    ModelAllowlist:
+      type: object
+      description: The model allowlist (modelAllowlist in OrganizationSettings).
+      required:
+        - enabled
+        - models
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every model is allowed.
+        models:
+          type: array
+          description: The models Bots may run on, as provider/model.
+          items:
+            type: string
     McpAllowlistChange:
       type: object
       additionalProperties: false
@@ -39481,6 +39504,21 @@ components:
           description: Apps to take off the list, by id or by address. An address takes off every entry at the same address.
           items:
             $ref: '#/components/schemas/AllowlistEntry'
+    McpAllowlist:
+      type: object
+      description: The list of approved apps (mcpAllowlist in OrganizationSettings).
+      required:
+        - enabled
+        - servers
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every app is allowed.
+        servers:
+          type: array
+          description: The apps Bots may use, by id or by address.
+          items:
+            type: string
     WindowsAllowlistApps:
       type: array
       maxItems: 200

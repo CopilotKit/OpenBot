@@ -10,7 +10,9 @@ import type {
   ComputerActionPage,
   Deployment,
   InactiveComputersStopped,
+  McpAllowlist,
   McpAllowlistChange,
+  ModelAllowlist,
   ModelAllowlistChange,
   ModelUsage,
   OrganizationSettings,
@@ -142,73 +144,14 @@ export const getUpdateAppsSettingResponseMock = (): AppsSetting => ({
   lockedDown: true,
 });
 
-export const getUpdateModelAllowlistResponseMock =
-  (): OrganizationSettings => ({
-    ssoRequired: false,
-    actionRecording: true,
-    inactiveComputerDays: 14,
-    modelAllowlist: {
-      enabled: true,
-      models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
-    },
-    mcpAllowlist: { enabled: false, servers: [] },
-    skillSharing: false,
-    proactiveDailyRuns: 24,
-    modelSelection: true,
-    context: {
-      builtInModel: "openai/gpt-5.6-terra",
-      directoryGroups: ["Finance", "Sales"],
-      apps: [
-        {
-          id: "composio-gmail",
-          title: "Gmail",
-          url: "https://mcp.composio.dev/gmail",
-        },
-      ],
-      defaultDestinations: ["github.com", "registry.npmjs.org"],
-      scim: {
-        configured: true,
-        connectionId: "directory",
-        baseUrl: "https://openbot.acme.com/api/auth/scim/v2",
-        rotating: false,
-      },
-      otel: { configured: false },
-      actionRecordRetentionDays: 30,
-    },
-  });
+export const getUpdateModelAllowlistResponseMock = (): ModelAllowlist => ({
+  enabled: true,
+  models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
+});
 
-export const getUpdateMcpAllowlistResponseMock = (): OrganizationSettings => ({
-  ssoRequired: false,
-  actionRecording: true,
-  inactiveComputerDays: 14,
-  modelAllowlist: {
-    enabled: true,
-    models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
-  },
-  mcpAllowlist: { enabled: false, servers: [] },
-  skillSharing: false,
-  proactiveDailyRuns: 24,
-  modelSelection: true,
-  context: {
-    builtInModel: "openai/gpt-5.6-terra",
-    directoryGroups: ["Finance", "Sales"],
-    apps: [
-      {
-        id: "composio-gmail",
-        title: "Gmail",
-        url: "https://mcp.composio.dev/gmail",
-      },
-    ],
-    defaultDestinations: ["github.com", "registry.npmjs.org"],
-    scim: {
-      configured: true,
-      connectionId: "directory",
-      baseUrl: "https://openbot.acme.com/api/auth/scim/v2",
-      rotating: false,
-    },
-    otel: { configured: false },
-    actionRecordRetentionDays: 30,
-  },
+export const getUpdateMcpAllowlistResponseMock = (): McpAllowlist => ({
+  enabled: true,
+  servers: ["linear", "https://mcp.example.com/mcp"],
 });
 
 export const getGetWindowsAllowlistResponseMock = (): WindowsAllowlist => ({
@@ -502,12 +445,12 @@ export const getUpdateAppsSettingMockHandler = (
 
 export const getUpdateModelAllowlistMockHandler = (
   overrideResponse?:
-    | OrganizationSettings
+    | ModelAllowlist
     | ((
         info: Parameters<
           HttpResponseResolver<{ organizationId: string }, ModelAllowlistChange>
         >[0],
-      ) => Promise<OrganizationSettings> | OrganizationSettings),
+      ) => Promise<ModelAllowlist> | ModelAllowlist),
   options?: RequestHandlerOptions,
 ) => {
   return http.patch<{ organizationId: string }, ModelAllowlistChange>(
@@ -532,12 +475,12 @@ export const getUpdateModelAllowlistMockHandler = (
 
 export const getUpdateMcpAllowlistMockHandler = (
   overrideResponse?:
-    | OrganizationSettings
+    | McpAllowlist
     | ((
         info: Parameters<
           HttpResponseResolver<{ organizationId: string }, McpAllowlistChange>
         >[0],
-      ) => Promise<OrganizationSettings> | OrganizationSettings),
+      ) => Promise<McpAllowlist> | McpAllowlist),
   options?: RequestHandlerOptions,
 ) => {
   return http.patch<{ organizationId: string }, McpAllowlistChange>(
