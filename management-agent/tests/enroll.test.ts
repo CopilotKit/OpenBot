@@ -5,7 +5,14 @@
  * the certificate then carries a heartbeat over mutual TLS to the fake management service. The
  * Secret is an in-memory store here; enroll-kind.test.ts runs the same flow on a real cluster.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +28,9 @@ import {
   makePki,
   type TestPki,
 } from "./fake-management-service";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (83 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const installId = "3d8e2a51-6b0f-4c7e-9a12-5f4b3c2d1e0a";
 const ISSUER = "https://kubernetes.default.svc.cluster.local";

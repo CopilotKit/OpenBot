@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { bundle, stylesheet } from "./artifacts-screens.harness";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -88,7 +89,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.all([...browsers.values()].map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * On a Mac, Chromium's fake capture device still waits on the system's microphone permission, so the

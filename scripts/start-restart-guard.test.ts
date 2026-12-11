@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+// ci-reads: none (the fake docker's log the test writes itself)
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmod,
   mkdir,
@@ -9,6 +10,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /** One setting from the file the server's container was handed, as Compose reads it. */
 function serverSetting(file: string, name: string): string | undefined {
@@ -379,7 +383,7 @@ describe("start.sh and a server an earlier start ran on the host", () => {
    * container can have the port, and then the container is started.
    *
    * Only this checkout's. The same command lines run from other checkouts on the same machine (a
-   * worktree's, openbot-backend's `bun run stack`), and `pkill -f` by those command lines stopped
+   * worktree's, another repository's stack), and `pkill -f` by those command lines stopped
    * every one of them: one builder's start killed another's server mid-test. Real processes here,
    * which the faked `pgrep` names for every pattern and the faked `lsof` places in this checkout or
    * in another.
@@ -587,7 +591,15 @@ describe("start.sh and the browser's way to an Intelligence gateway on this mach
     // The first `docker compose config` on a CI runner takes six to seven seconds, past bun's five.
   }, 30_000);
 
-  test.each([
+  test.each<
+    [
+      string,
+      {
+        settings?: Record<string, string>;
+        processEnvironment?: Record<string, string>;
+      },
+    ]
+  >([
     ["in .env", { settings: { OPENBOT_PUBLIC_URL: "http://127.0.0.1:3010" } }],
     [
       "in the environment",
@@ -614,7 +626,7 @@ describe("start.sh and the browser's way to an Intelligence gateway on this mach
 
   test("an Intelligence somewhere else is reached at its own address, public URL or not", async () => {
     for (const settings of [
-      {},
+      {} as Record<string, string>,
       { OPENBOT_PUBLIC_URL: "https://openbot.example.com" },
     ]) {
       const result = await runStart({

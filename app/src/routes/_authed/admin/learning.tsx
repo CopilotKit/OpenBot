@@ -2,6 +2,7 @@ import type {
   LearningAutoAssignState,
   LearningTarget,
 } from "@openbot/shared/learning";
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
@@ -681,7 +682,7 @@ export function LearningPage() {
                     {delivery.data.lastCheckedAt && (
                       <p>
                         Last checked:{" "}
-                        {new Date(delivery.data.lastCheckedAt).toLocaleString()}
+                        {formatDateTime(delivery.data.lastCheckedAt)}
                       </p>
                     )}
                     {delivery.data.error && (
@@ -911,12 +912,8 @@ function runCounts(run: LearningRunSummary): string | null {
 /** The times a run started and finished, as the reader's local time. */
 function runTimes(run: LearningRunSummary): string | null {
   const times = [
-    run.startedAt
-      ? `Started ${new Date(run.startedAt).toLocaleString()}`
-      : null,
-    run.completedAt
-      ? `Finished ${new Date(run.completedAt).toLocaleString()}`
-      : null,
+    run.startedAt ? `Started ${formatDateTime(run.startedAt)}` : null,
+    run.completedAt ? `Finished ${formatDateTime(run.completedAt)}` : null,
   ].filter((time) => time !== null);
   return times.length > 0 ? times.join(". ") : null;
 }

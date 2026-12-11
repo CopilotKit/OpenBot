@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
+import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import {
   IconArrowsExchange,
   type IconBell,
@@ -54,6 +55,7 @@ import {
   type BotActivity,
   botCompletedActivityPagesQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
+import { stoppedLabel } from "@/lib/bot-proactivity/looking";
 import { conversationTitle } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -563,7 +565,10 @@ export function BotActivitySections({
     .filter((group) => FINISHED_GROUPS.has(group.id))
     .at(-1)?.id;
   const bots = useQuery(agentListQueryOptions());
-  const blocked = useCheckInsBlocked();
+  // Its check rows say it doesn't look while it doesn't: off for all, or paused (`useBotLooking`).
+  const offForAll = useCheckInsBlocked();
+  const looking = useBotLooking(agentId);
+  const blocked = looking ? stoppedLabel(looking) : offForAll;
   if (pending || activity.isPending) return null;
   if (activity.error)
     return (

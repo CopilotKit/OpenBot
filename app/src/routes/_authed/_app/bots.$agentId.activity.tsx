@@ -17,6 +17,8 @@ function ActivityPage() {
     <BotSubpage
       agentId={agentId}
       description="Review the tasks, routines and goals this Bot is running, has scheduled and has finished."
+      // Opened from the Bot's Overview, where its activity is counted.
+      tab="overview"
       title="Activity"
     >
       {(agent) => <BotActivitySections agentId={agent.id} />}

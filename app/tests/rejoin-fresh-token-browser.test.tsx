@@ -7,6 +7,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD, RUN_UNREACHABLE } from "@/lib/copilot/quiet-run";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -80,25 +81,12 @@ const AWAY_MS = 2_000;
 /** How long the network stays gone after the page is shown again. */
 const SLOW_NETWORK_MS = 2_500;
 /**
- * The quiet period the page watches with. Long enough that the quiet watch can't be what catches
- * the run up inside the bounds below: only a rejoin of the page's own can.
+ * The quiet period the page watches with: longer than the test's own timeout, so the quiet watch
+ * can never be what catches the run up, only a rejoin of the page's own can. That, not a bound on
+ * how many seconds a loaded machine took, is what proves the page joined again by itself
+ * (tests/real-clock-bounds.test.ts).
  */
-const QUIET_MS = 30_000;
-/**
- * How soon after the socket could connect again the page must be joined again, with a fresh token.
- *
- * In view, the socket can connect at once and the page knows its token is spent: joined again within
- * two and a half seconds. CopilotKit's agent asks for a fresh token itself only after five refusals
- * in a row (about three seconds here, and on staging not at all). With the network back after the
- * page is shown, the socket was failing to connect as it came back: within eight seconds, where
- * before nothing joined until the quiet watch.
- */
-const REJOIN_WITHIN_MS = {
-  "socket drop in view": 2_500,
-  "network back after the page is shown": 8_000,
-} as const;
-/** How soon after the run ends on the server the whole reply must read on screen. */
-const WHOLE_WITHIN_MS = 5_000;
+const QUIET_MS = 10 * 60_000;
 
 const BOT = {
   ...getGetBotResponseMock().bot,
@@ -124,11 +112,27 @@ type Scene = {
   /** Channels joined to the run, each with the highest event number already sent to it. */
   listeners: Set<Listener>;
   /** Every join token handed out, by when, and whether a socket has opened with it. */
-  tokens: Map<string, { at: number; used: boolean }>;
+  tokens: Map<string, Minted>;
   /** Sockets refused for a token already spent, or never handed out. */
   refused: number;
-  /** The channel joins the gateway took, each with when and the token its socket opened with. */
-  joins: { at: number; token: string; mode: string }[];
+  /**
+   * The channel joins the gateway took, each with when, where it came in the server's order
+   * (`steps`), and the token its socket opened with.
+   */
+  joins: { at: number; step: number; token: string; mode: string }[];
+  /** The tokens minted and the joins taken so far, counted in the order they came. */
+  steps: number;
+};
+/**
+ * A join token handed out: when, where it came in the server's order, which address handed it out
+ * (the runtime's run or connect, or the API's join-token operation the page asks about its run
+ * with), and whether a socket has opened with it.
+ */
+type Minted = {
+  at: number;
+  used: boolean;
+  step: number;
+  via: "run" | "connect" | "join-tokens";
 };
 let scene: Scene;
 const freshScene = (): Scene => ({
@@ -141,6 +145,7 @@ const freshScene = (): Scene => ({
   tokens: new Map(),
   refused: 0,
   joins: [],
+  steps: 0,
 });
 
 const ANSWER = "answer";
@@ -257,10 +262,16 @@ const json = (body: unknown, status = 200) =>
 let origin = "";
 let minted = 0;
 /** A fresh join token, as the runtime hands one out on every run, connect and join-token ask. */
-const credentials = () => {
+const credentials = (via: Minted["via"]) => {
   minted += 1;
   const joinToken = `join-token-${minted}`;
-  scene.tokens.set(joinToken, { at: Date.now(), used: false });
+  scene.steps += 1;
+  scene.tokens.set(joinToken, {
+    at: Date.now(),
+    used: false,
+    step: scene.steps,
+    via,
+  });
   return {
     threadId: THREAD,
     runId: scene.runId,
@@ -286,7 +297,7 @@ async function answer(request: Request): Promise<Response | undefined> {
   // Joining the thread: nothing to join before the first run.
   if (path.endsWith("/connect")) {
     if (!scene.runId) return new Response(null, { status: 204 });
-    return json(credentials());
+    return json(credentials("connect"));
   }
   // The person's message starts the run, and the Bot writes its reply.
   if (path.endsWith("/run")) {
@@ -299,7 +310,7 @@ async function answer(request: Request): Promise<Response | undefined> {
       (message) => (message as { role?: string }).role === "user",
     );
     setTimeout(() => void write(), 300);
-    return json(credentials());
+    return json(credentials("run"));
   }
   if (path === BOT_PATH) return json({ bot: BOT });
   if (path === `${ORGANIZATION}/bots`)
@@ -341,7 +352,7 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
     return json(
       {
-        ...credentials(),
+        ...credentials("join-tokens"),
         expiresAt: new Date(Date.now() + 30_000).toISOString(),
         runId: scene.finished ? null : scene.runId,
       },
@@ -559,8 +570,10 @@ beforeAll(async () => {
         );
         if (name !== "phx_join") return;
         const params = (payload ?? {}) as Record<string, unknown>;
+        scene.steps += 1;
         scene.joins.push({
           at: Date.now(),
+          step: scene.steps,
           token: socket.data.token,
           mode: String(params.stream_mode),
         });
@@ -587,7 +600,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -673,6 +686,8 @@ describe.skipIf(!asked)("a reply whose socket drops part way", () => {
                 ).__sockets.block(to),
               on,
             );
+          // What the server did from here on, it did after the socket went.
+          const stepAtDrop = scene.steps;
           // When a socket could connect again.
           let back: number;
           if (way === "socket drop in view") {
@@ -743,18 +758,39 @@ describe.skipIf(!asked)("a reply whose socket drops part way", () => {
               rejoinMs,
               wholeMs,
               refused: scene.refused,
+              stepAtDrop,
+              tokens: [...scene.tokens].map(([token, one]) => ({
+                token,
+                step: one.step,
+                via: one.via,
+              })),
               joins: scene.joins.map((one) => ({
                 at: one.at - back,
+                step: one.step,
                 token: one.token,
                 mode: one.mode,
               })),
             }),
           );
-          expect(rejoinMs).not.toBeNull();
-          expect(rejoinMs ?? Infinity).toBeLessThanOrEqual(
-            REJOIN_WITHIN_MS[way],
-          );
-          expect(wholeMs ?? Infinity).toBeLessThanOrEqual(WHOLE_WITHIN_MS);
+          // Joined again once a socket could connect, on a token the runtime minted after the
+          // socket went...
+          expect(rejoin).toBeDefined();
+          const fresh = scene.tokens.get(rejoin?.token ?? "");
+          expect(fresh?.via).toBe("connect");
+          expect(fresh?.step ?? 0).toBeGreaterThan(stepAtDrop);
+          // ...of the page's own doing: it asked the API about its run after the socket went, and
+          // joined again on that answer, where CopilotKit's agent asks the runtime for a token
+          // only after refusals of its own and never asks the API.
+          expect(
+            [...scene.tokens.values()].some(
+              (one) =>
+                one.via === "join-tokens" &&
+                one.step > stepAtDrop &&
+                one.step < (fresh?.step ?? 0),
+            ),
+          ).toBe(true);
+          // And the reply read whole, which with the quiet watch out of reach only that rejoin can do.
+          expect(wholeMs).not.toBeNull();
           // The reply, whole and once, with no notice under it.
           expect(text.split(flat(WHOLE)).length - 1).toBe(1);
           expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);

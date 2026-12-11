@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { OPERATION_IDS, PATHS, TEXT } from "./support/intelligence-api-markers";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (970 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * Guard: no copy of CopilotKit Intelligence's own API description, and no client generated from it,

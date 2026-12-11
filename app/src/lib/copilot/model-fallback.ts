@@ -1,5 +1,5 @@
 import { type AbstractAgent, EventType } from "@copilotkit/react-core/v2";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * A turn the model declined, that the Bot answered on another model instead, said where it happened.
@@ -23,8 +23,17 @@ import { useEffect, useState } from "react";
  */
 export const MODEL_FALLBACK_EVENT = "openbot.model-fallback";
 
-/** One switch, as the run said it. `category` is the provider's word for why (`cyber`, `bio`). */
-export type ModelFallback = { from: string; to: string; category?: string };
+/**
+ * One switch, as the run said it. `category` is the provider's word for why (`cyber`, `bio`).
+ * `forConversation`: the conversation stays on `to` until the person picks a model, as Claude Code
+ * stays on its fallback for the session; absent from a server that moved only the one turn.
+ */
+export type ModelFallback = {
+  from: string;
+  to: string;
+  category?: string;
+  forConversation?: boolean;
+};
 
 /** A model id as a run names it: a name a provider gives a model, nothing longer, no spaces. */
 const MODEL_ID = /^[\w.:/@-]{1,120}$/;
@@ -32,7 +41,10 @@ const MODEL_ID = /^[\w.:/@-]{1,120}$/;
 /** What one `openbot.model-fallback` says, or null when it doesn't name both models. */
 export function readModelFallback(value: unknown): ModelFallback | null {
   if (!value || typeof value !== "object") return null;
-  const { from, to, category } = value as Record<string, unknown>;
+  const { from, to, category, forConversation } = value as Record<
+    string,
+    unknown
+  >;
   if (typeof from !== "string" || !MODEL_ID.test(from)) return null;
   if (typeof to !== "string" || !MODEL_ID.test(to) || to === from) return null;
   return {
@@ -41,6 +53,7 @@ export function readModelFallback(value: unknown): ModelFallback | null {
     ...(typeof category === "string" && /^[a-z0-9_]{1,40}$/.test(category)
       ? { category }
       : {}),
+    ...(forConversation === true ? { forConversation: true } : {}),
   };
 }
 
@@ -70,9 +83,17 @@ export function modelNameOf(id: string): string {
   return `Claude ${family} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
 }
 
-/** The notice's words: which model couldn't answer, and which answered instead. */
+/**
+ * The notice's words: which model couldn't answer, and which answered instead; and, where the
+ * conversation stays on it, until when (Claude Code: "the session continues on the fallback model",
+ * and `/model` goes back; here the model picker does).
+ */
 export function modelFallbackLine(fallback: ModelFallback): string {
-  return `${modelNameOf(fallback.from)} couldn't answer this, so ${modelNameOf(fallback.to)} answered instead.`;
+  const to = modelNameOf(fallback.to);
+  const switched = `${modelNameOf(fallback.from)} couldn't answer this, so ${to} answered instead.`;
+  return fallback.forConversation
+    ? `${switched} This conversation stays on ${to} until you pick another model.`
+    : switched;
 }
 
 /** A CUSTOM event's name, when it is one. */
@@ -110,6 +131,11 @@ function saidIds(event: unknown): string[] {
 export function watchModelFallbacks(
   agent: Pick<AbstractAgent, "subscribe">,
   onChange: (fallbacks: ReadonlyMap<string, ModelFallback>) => void,
+  /**
+   * Told when a run says the conversation moved and stays moved (`forConversation`), so what reads
+   * the conversation's model (the picker) reads it again.
+   */
+  onMoved?: (fallback: ModelFallback) => void,
 ): () => void {
   const placed = new Map<string, ModelFallback>();
   // Said, and nothing after it yet.
@@ -121,6 +147,7 @@ export function watchModelFallbacks(
     onEvent: ({ event }) => {
       if (customName(event) === MODEL_FALLBACK_EVENT) {
         pending = readModelFallback((event as { value?: unknown }).value);
+        if (pending?.forConversation) onMoved?.(pending);
         return;
       }
       if (!pending) return;
@@ -146,11 +173,17 @@ const NONE: ReadonlyMap<string, ModelFallback> = new Map();
 /** Every switch this agent's runs have said, by the ids of what came after (`watchModelFallbacks`). */
 export function useModelFallbacks(
   agent: Pick<AbstractAgent, "subscribe">,
+  /** See `watchModelFallbacks`. */
+  onMoved?: (fallback: ModelFallback) => void,
 ): ReadonlyMap<string, ModelFallback> {
   const [fallbacks, setFallbacks] = useState(NONE);
+  const moved = useRef(onMoved);
+  moved.current = onMoved;
   useEffect(() => {
     setFallbacks(NONE);
-    return watchModelFallbacks(agent, setFallbacks);
+    return watchModelFallbacks(agent, setFallbacks, (fallback) =>
+      moved.current?.(fallback),
+    );
   }, [agent]);
   return fallbacks;
 }

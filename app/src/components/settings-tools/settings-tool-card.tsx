@@ -54,6 +54,10 @@ import {
   personalSettingsToolCards,
 } from "./settings-tool-cards-personal";
 import {
+  proactivityActivitySettingsApprovalBodies,
+  proactivityActivitySettingsToolCards,
+} from "./settings-tool-cards-proactivity-activity";
+import {
   routinesApprovalBodies,
   routinesToolCards,
 } from "./settings-tool-cards-routines";
@@ -81,6 +85,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...bugSettingsToolCards,
   ...authoringSettingsToolCards,
   ...githubSettingsToolCards,
+  ...proactivityActivitySettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
@@ -96,6 +101,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...bugSettingsApprovalBodies,
   ...authoringSettingsApprovalBodies,
   ...githubSettingsApprovalBodies,
+  ...proactivityActivitySettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
@@ -123,6 +129,20 @@ export function cardedToolNames(): string[] {
     ...Object.keys(CARDS).map((tool) => `${SETTINGS_TOOL_PREFIX}${tool}`),
     ...Object.keys(routinesToolCards).map(
       (tool) => `${ROUTINES_TOOL_PREFIX}${tool}`,
+    ),
+  ];
+}
+
+/**
+ * Every settings and Routines tool drawn as a card here, by ref (`openbot-settings/add_custom_mcp`),
+ * for the run to declare (`lib/copilot/drawn-cards.ts`). A settings tool with no card is drawn as a
+ * plain line, and its result is never said to have one.
+ */
+export function drawnSettingsToolRefs(): string[] {
+  return [
+    ...Object.keys(CARDS).map((tool) => `${SETTINGS_REF_PREFIX}${tool}`),
+    ...Object.keys(routinesToolCards).map(
+      (tool) => `${ROUTINES_REF_PREFIX}${tool}`,
     ),
   ];
 }

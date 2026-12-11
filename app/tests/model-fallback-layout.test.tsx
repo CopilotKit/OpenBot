@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -121,7 +122,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -180,7 +181,7 @@ describe.skipIf(!asked)("The note above an answer another model gave", () => {
         test(`is the app's notice, above the answer and as wide as its column, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window);
           try {
-            const note = page.locator('[data-slot="model-fallback"]');
+            const note = page.locator('[data-row="model-fallback"]');
             expect(await note.count()).toBe(1);
             expect(await note.textContent()).toBe(NOTE);
             const drawn = await note.evaluate((element) => {

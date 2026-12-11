@@ -624,6 +624,41 @@ button.text-link:hover:not(:disabled) {
 }
 
 /*
+ * A choice from a short fixed list (Amazon Bedrock's AWS Region): the app's `SelectTrigger`, drawn
+ * as `.field input` is, with its chevron at the inline end. A native select, so the keyboard and a
+ * screen reader get the platform's own list.
+ */
+.field select {
+  font: inherit;
+  font-size: var(--text-sm);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 32px 0 10px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--input);
+  background-color: var(--card);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  color: var(--text-primary);
+  appearance: none;
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.field select:focus-visible {
+  border-color: var(--ring);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--lilac-30);
+}
+
+.field select:disabled {
+  opacity: 0.5;
+  background-color: var(--muted);
+}
+
+/*
  * The app's `InputGroup`, for the API key fields (`KeyInput`): the group draws the field's border,
  * ground and focus ring, as `.field input` does, and the input inside it is bare, its end padding
  * InputGroup's `pr-1.5` before the addon. The addon at the inline end holds the app's ghost
@@ -2586,6 +2621,10 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
 
   .blocker {
     background: color-mix(in srgb, var(--destructive) 10%, var(--card));
+  }
+
+  .field select {
+    background-color: color-mix(in srgb, var(--input) 30%, transparent);
   }
 
   /* Marks are drawn for a white ground, so on a dark button they sit on a white tile of their own. */

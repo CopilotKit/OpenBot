@@ -11,55 +11,41 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
-import { loadFailure, unavailableSaid } from "@/lib/load-failure";
-import { looksLine } from "./schedule";
-import { WHAT_IT_IS } from "./setup";
+import { unavailableSaid } from "@/lib/load-failure";
+import { useProactivityOn } from "@/lib/settings/proactivity-on";
 
 /**
- * The Chief of Staff in Settings → Notifications, under the person's Proactivity switch, where they
- * already choose how their Bots reach them: a row saying whether it is set up, how many Bots it
- * covers and how often it looks, opening its page (or setting it up).
+ * Proactivity in Settings → Notifications, where people used to find it: one row saying whether it
+ * is on for all their Bots, opening the Chief of Staff's settings, where its switch and every other
+ * proactivity choice now live. Notifications keeps where updates reach the person; what the Bots
+ * look for is chosen in one place.
  */
 export function ChiefOfStaffSection() {
   const state = useQuery(chiefOfStaffQueryOptions());
-  const set = state.data?.chiefOfStaff;
-  const covered = set?.covered ?? 0;
+  const on = useProactivityOn();
   return (
-    <PageSection title="Chief of Staff">
-      {/* Not known yet, so not drawn as unset; and OpenBot saying why it isn't answering is said
-          once, by the page, for the whole page. */}
-      {state.isPending ||
-      (state.error && unavailableSaid(state.error)) ? null : (
+    <PageSection title="Proactivity">
+      {/* OpenBot saying why it isn't answering is said once, by the page, for the whole page. */}
+      {state.error && unavailableSaid(state.error) ? null : (
         <PageRows>
           <Item
             data-chief-of-staff-row
-            render={<Link to="/settings/chief-of-staff" />}
+            render={<Link to="/chief-of-staff/settings" />}
             size="sm"
           >
             <ItemMedia variant="icon">
               <IconUserShield />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>
-                {set ? set.name || "Chief of Staff" : "Set up a Chief of Staff"}
-              </ItemTitle>
+              <ItemTitle>Proactivity and your Chief of Staff</ItemTitle>
               <ItemDescription>
-                {state.error
-                  ? loadFailure(
-                      state.error,
-                      "Couldn't load your Chief of Staff. Try again in a moment.",
-                    )
-                  : set
-                    ? [
-                        `Covers ${covered === 1 ? "1 Bot" : `${covered} Bots`}.`,
-                        // A server from before schedules doesn't say how often it looks.
-                        set.intervalMinutes === undefined
-                          ? null
-                          : looksLine(set.intervalMinutes),
-                      ]
-                        .filter(Boolean)
-                        .join(" ")
-                    : WHAT_IT_IS}
+                {on === undefined
+                  ? "The switch for all your Bots, and how your Chief of Staff looks."
+                  : on === "admin"
+                    ? "Turned off by your admin."
+                    : on
+                      ? "On for all your Bots."
+                      : "Off. None of your Bots look for what needs you."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>

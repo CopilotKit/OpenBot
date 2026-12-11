@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
@@ -280,7 +281,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Every class the page draws with, styled by one stylesheet built from them. */
 async function style(page: Page) {
@@ -609,6 +610,12 @@ describe.skipIf(!asked)("Bots on the strip", () => {
         await page.getByRole("button", { name: "Show sidebar" }).click();
         const sheet = page.getByRole("dialog");
         await stripSection(sheet, "Bots").waitFor();
+        /*
+         * Styled again for the sheet, as the search above is: the page's stylesheet holds only the
+         * classes drawn when it opened, so the sheet had no `fixed` and sat in the page's flow, its
+         * Bots wherever the page above left it and, under CI's load, past the window's foot.
+         */
+        await style(page);
         await shot(page, "narrow-before", engine, NARROW);
         await stripSection(sheet, "Bots").click();
         await shot(page, "narrow-pressed", engine, NARROW);

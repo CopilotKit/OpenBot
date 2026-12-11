@@ -95,7 +95,8 @@ test("the shipped lock still holds back what a provider really refuses", () => {
 
 test("a harness that takes OpenAI's newest models through the Responses API is offered them", () => {
   const ag2 = offered(MODEL_LOCK, "agent-ag2", "openai", openaiIds);
-  for (const model of ["gpt-6.1-terra", "gpt-5-pro"])
+  // gpt-5-pro was the -pro model here until OpenAI shut it down on 2026-12-11.
+  for (const model of ["gpt-6.1-terra", "gpt-5.5-pro"])
     if (openaiIds.includes(model)) expect(ag2).toContain(model);
 });
 

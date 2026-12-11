@@ -391,6 +391,7 @@ wait_for_openbot() {
 wait_for() {
   local url="$1" name="$2" tries="${3:-40}"
   for _ in $(seq 1 "$tries"); do
+    # not a download: a readiness probe of this machine's server, polled in a loop, which is its retry
     curl -fsS --max-time 3 "$url" >/dev/null 2>&1 && { green "  $name ready"; return 0; }
     sleep 1
   done
@@ -408,7 +409,7 @@ log_of() {
 }
 
 # A server an earlier start of this checkout ran on the host from source, by the command it was
-# started with and the checkout it runs from. openbot-backend's `bun run stack` runs its server by
+# started with and the checkout it runs from. Another repository's stack runs its server by
 # the same command line, from its own checkout, and is left running.
 stop_server_processes_for_restart() {
   stop_matching_here "bun --env-file=../.env src/production-entry.ts" "$ROOT_REAL"

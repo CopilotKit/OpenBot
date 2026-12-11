@@ -13,7 +13,7 @@ import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { BotRoster } from "@/components/bots/bot-roster";
 import { PageShell } from "@/components/layout/page-shell";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
-import { BotNeedsYou } from "@/components/needs-you/board";
+import { BotNeedsYou, NeedsYouBoard } from "@/components/needs-you/board";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -54,6 +54,12 @@ const router = createRouter({
       app("/bots", () => (
         <PageShell description="Your Bots for everyday work." title="Bots">
           <BotRoster />
+        </PageShell>
+      )),
+      // The board for every Bot: the Bots page draws a short strip in its place (decision 11).
+      app("/every-bot", () => (
+        <PageShell title="Needs you">
+          <NeedsYouBoard />
         </PageShell>
       )),
       app("/bots/$agentId", () => (

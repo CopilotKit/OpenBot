@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts and shared/openbot-notes.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts and shared/bot-looking.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -82,6 +82,142 @@ var RESEARCH_APP_NAMES = Object.freeze([
   "Exa Search",
   "Firecrawl"
 ]);
+var OWN_APPS = {
+  "openbot-settings": "OpenBot settings",
+  routines: "Routines",
+  notion: "Notion",
+  "google-drive": "Google Drive",
+  parallel: "Parallel Search",
+  "parallel-authenticated": "Parallel Search (API key)",
+  exa: "Exa Search",
+  "exa-authenticated": "Exa Search (API key)",
+  firecrawl: "Firecrawl",
+  "firecrawl-authenticated": "Firecrawl (API key)"
+};
+var BROKER_PREFIXES = ["composio-", "arcade-"];
+var BROKER_IN_TITLE = /^(composio|arcade)\b[\s:_-]*/i;
+var BRANDS = {
+  _1password: "1Password",
+  "1password": "1Password",
+  agent_mail: "AgentMail",
+  clickup: "ClickUp",
+  docusign: "DocuSign",
+  github: "GitHub",
+  gitlab: "GitLab",
+  gmail: "Gmail",
+  googlecalendar: "Google Calendar",
+  googledocs: "Google Docs",
+  googledrive: "Google Drive",
+  googlemeet: "Google Meet",
+  googlesheets: "Google Sheets",
+  googleslides: "Google Slides",
+  googlesuper: "Google Workspace",
+  googletasks: "Google Tasks",
+  hubspot: "HubSpot",
+  launch_darkly: "LaunchDarkly",
+  launchdarkly: "LaunchDarkly",
+  line: "LINE",
+  linkedin: "LinkedIn",
+  mailchimp: "Mailchimp",
+  mailerlite: "MailerLite",
+  monday: "monday.com",
+  microsoft_teams: "Microsoft Teams",
+  microsoftteams: "Microsoft Teams",
+  one_drive: "OneDrive",
+  onedrive: "OneDrive",
+  pagerduty: "PagerDuty",
+  posthog: "PostHog",
+  sharepoint: "SharePoint",
+  share_point: "SharePoint",
+  timelinesai: "TimelinesAI",
+  whatsapp: "WhatsApp",
+  youtube: "YouTube"
+};
+var VENDORS = new Set([
+  "airtable",
+  "asana",
+  "attio",
+  "bitbucket",
+  "box",
+  "calendly",
+  "confluence",
+  "discord",
+  "dropbox",
+  "figma",
+  "fireflies",
+  "freshdesk",
+  "gong",
+  "granola",
+  "intercom",
+  "jira",
+  "klaviyo",
+  "linear",
+  "miro",
+  "notion",
+  "outlook",
+  "pipedrive",
+  "quickbooks",
+  "salesforce",
+  "sentry",
+  "shopify",
+  "slack",
+  "stripe",
+  "todoist",
+  "trello",
+  "twilio",
+  "typeform",
+  "vercel",
+  "webflow",
+  "xero",
+  "zendesk",
+  "zoom"
+]);
+function brokeredApp(key) {
+  for (const prefix of BROKER_PREFIXES) {
+    if (!key.startsWith(prefix))
+      continue;
+    const app = key.slice(prefix.length);
+    return app.length > 0 ? app : null;
+  }
+  return null;
+}
+function wordsOf(text) {
+  return text.replace(/[_-]+/g, " ").replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").trim().split(/\s+/).filter((word) => word.length > 0);
+}
+function appName(key, title) {
+  const own = OWN_APPS[key];
+  if (own)
+    return own;
+  const brokered = brokeredApp(key);
+  const slug = brokered ?? key;
+  const given = (title ?? (/\s/.test(key) ? key : "")).trim().replace(BROKER_IN_TITLE, "").trim();
+  if (given && (/\s/.test(given) || given !== key && given !== slug))
+    return given;
+  if (brokered)
+    return vendorName(brokered);
+  if (BRANDS[slug.toLowerCase()] || VENDORS.has(slug.toLowerCase()))
+    return vendorName(slug);
+  const words = slug.replace(/[_-]+/g, " ").trim();
+  return words || key;
+}
+function vendorName(slug) {
+  const key = brokeredApp(slug) ?? slug;
+  const own = OWN_APPS[key];
+  if (own)
+    return own;
+  const brand = BRANDS[key.toLowerCase()];
+  if (brand)
+    return brand;
+  if (key.includes(".") || /\s/.test(key))
+    return key;
+  if (key === slug && !/[-_]/.test(key) && key !== key.toLowerCase())
+    return key;
+  const words = wordsOf(key);
+  if (words.length === 0)
+    return slug;
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+}
+
 var ARTIFACT_COMMENTS_READ_TOOL = "artifact_comments_read";
 var ARTIFACT_COMMENT_REPLY_TOOL = "artifact_comment_reply";
 var ARTIFACT_COMMENT_RESOLVE_TOOL = "artifact_comment_resolve";
@@ -4931,10 +5067,10 @@ var artifactShareParameters = object({
   id: artifactId,
   visibility: _enum(ARTIFACT_VISIBILITIES).optional().describe("Who can open it besides the people it is shared with: private (only them), organization (everybody in the organization), or public (anybody with its link). Unchanged when absent."),
   add: array(object({
-    who: string2().min(1).max(320).describe("A person's email address, or the name of a team in the organization. Someone outside the organization is sent an invitation by email."),
+    who: string2().min(1).max(320).describe("A person's email address, or the name of a team or of a person in the organization. Someone outside the organization is sent an invitation by email."),
     role: shareRole.describe("viewer can open it; editor can also change it.")
   })).max(50).optional().describe("People and teams to share it with."),
-  remove: array(string2().min(1).max(320)).max(50).optional().describe("Email addresses or team names to take off it. Their access ends at once.")
+  remove: array(string2().min(1).max(320)).max(50).optional().describe("Email addresses, team names or people's names to take off it. Their access ends at once.")
 });
 var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it when the person asks for a document or a website, mentions sharing, or asks to keep or save something, and for larger or more complex work, such as an answer with several views or an analysis across many figures. Not for a quick answer they take in at a glance: give that in the conversation, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
@@ -5619,7 +5755,7 @@ function readToolName(given, running = false) {
   const parts = name.split("__");
   if (parts.length < 3 || parts[0] !== "mcp")
     return {
-      label: wordsOf(name).length > 0 ? humanise(name) : running ? "Using a tool" : "Used a tool"
+      label: wordsOf2(name).length > 0 ? humanise(name) : running ? "Using a tool" : "Used a tool"
     };
   const [, rawServer, ...rest] = parts;
   if (rawServer === ROUTINES_APP) {
@@ -5661,10 +5797,8 @@ var ROUTINES_SCREEN_TOOLS = {
   delete_check_in: {
     running: "Removing a check-in",
     done: "Removed a check-in"
-  }
-};
-var OWN_APP_NAMES = {
-  "openbot-settings": "OpenBot settings"
+  },
+  run_check_in: { running: "Starting a look", done: "Started a look" }
 };
 function appToolName(server, tool) {
   const broker = brokeredApp(server);
@@ -5672,8 +5806,8 @@ function appToolName(server, tool) {
   if (role)
     return { label: RESEARCH_ROLE_LABELS[role] };
   if (broker) {
-    const appWords = wordsOf(broker);
-    const toolWords = wordsOf(tool);
+    const appWords = wordsOf2(broker);
+    const toolWords = wordsOf2(tool);
     const leads = appWords.every((word, index) => toolWords[index] === word);
     const action = leads ? toolWords.slice(appWords.length) : toolWords;
     return {
@@ -5681,8 +5815,8 @@ function appToolName(server, tool) {
       detail: connectorName(server)
     };
   }
-  const serverLead = wordsOf(server);
-  const toolLead = wordsOf(tool);
+  const serverLead = wordsOf2(server);
+  const toolLead = wordsOf2(tool);
   if (toolLead.length > serverLead.length && serverLead.every((word, index) => toolLead[index] === word))
     return {
       label: nameInWords(humanise(toolLead.slice(serverLead.length).join(" "))),
@@ -5691,16 +5825,13 @@ function appToolName(server, tool) {
   const label = humanise(tool);
   const labelWords = label.toLowerCase().split(" ").map(singular);
   const wordsActedOn = labelWords.slice(1);
-  const serverWords = wordsOf(server).map(singular);
+  const serverWords = wordsOf2(server).map(singular);
   const named = containsPhrase(wordsActedOn, serverWords);
   const said = nameInWords(label);
-  return named ? { label: said } : { label: said, detail: OWN_APP_NAMES[server] ?? server };
+  return named ? { label: said } : { label: said, detail: connectorName(server) };
 }
 function connectorName(server) {
-  const own = OWN_APP_NAMES[server];
-  if (own)
-    return own;
-  return wordsOf(brokeredApp(server) ?? server).map((word) => word[0]?.toUpperCase() + word.slice(1)).join(" ");
+  return appName(server);
 }
 var SETTINGS_APP = "openbot-settings";
 var INTERNAL_ARGS = new Set([
@@ -5827,6 +5958,10 @@ var OWN_TOOLS = {
   [READ_BOT_FINDINGS_TOOL]: {
     running: "Reading what your Bots found",
     done: "Read what your Bots found"
+  },
+  openbot_read_in_flight: {
+    running: "Reading what's under way",
+    done: "Read what's under way"
   },
   [DELEGATE_TOOL]: { running: "Starting a task", done: "Started a task" },
   [FOLLOW_UP_TOOL]: {
@@ -6005,6 +6140,22 @@ var OWN_TOOLS = {
     running: "Clearing a next step",
     done: "Cleared a next step"
   },
+  openbot_hold_back_next_step: {
+    running: "Holding back a next step",
+    done: "Held back a next step"
+  },
+  openbot_post_morning_brief: {
+    running: "Writing the morning brief",
+    done: "Wrote the morning brief"
+  },
+  openbot_morning_brief: {
+    running: "Posting the morning brief",
+    done: "Morning brief"
+  },
+  openbot_look_raised: {
+    running: "Posting what the look found",
+    done: "What the look found"
+  },
   ...goalTools({
     create: "create_goal",
     list: "list_goals",
@@ -6171,26 +6322,16 @@ function ownToolLabel(name, running = false) {
     return null;
   return running ? own.running : own.done;
 }
-function brokeredApp(server) {
-  for (const prefix of BROKER_PREFIXES) {
-    if (!server.startsWith(prefix))
-      continue;
-    const app = server.slice(prefix.length);
-    return app.length > 0 ? app : null;
-  }
-  return null;
-}
-var BROKER_PREFIXES = ["composio-", "arcade-"];
 function singular(word) {
   return word.endsWith("s") ? word.slice(0, -1) : word;
 }
 function humanise(tool) {
-  const words = wordsOf(tool).join(" ");
+  const words = wordsOf2(tool).join(" ");
   if (words.length === 0)
     return tool;
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
-function wordsOf(text) {
+function wordsOf2(text) {
   return text.replace(/[_-]+/g, " ").replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)(?![A-Z]s(?![a-z]))([A-Z][a-z])/g, "$1 $2").trim().toLowerCase().split(" ").filter((word) => word.length > 0);
 }
 function containsPhrase(haystack, needle) {
@@ -6201,6 +6342,194 @@ function containsPhrase(haystack, needle) {
       return true;
   }
   return false;
+}
+var SOURCES = {
+  github: "GitHub",
+  linear: "Linear",
+  sentry: "Sentry",
+  pagerduty: "PagerDuty",
+  slack: "Slack",
+  email: "Email",
+  webhook: "Webhook",
+  manual: "Manual",
+  schedule: "Schedule"
+};
+var OWN_EVENTS = {
+  github: {
+    "check_run.completed": "A GitHub check finishes",
+    "check_suite.completed": "GitHub checks finish",
+    "workflow_run.completed": "A GitHub workflow run finishes",
+    "issues.opened": "A GitHub issue opens",
+    "issues.closed": "A GitHub issue closes",
+    "issues.reopened": "A GitHub issue reopens",
+    "issues.labeled": "A GitHub issue is labeled",
+    "issues.assigned": "A GitHub issue is assigned",
+    "issue_comment.created": "Someone comments on GitHub",
+    "pull_request.opened": "A GitHub pull request opens",
+    "pull_request.closed": "A GitHub pull request closes",
+    "pull_request.reopened": "A GitHub pull request reopens",
+    "pull_request.ready_for_review": "A GitHub pull request is ready for review",
+    "pull_request.review_requested": "Someone asks for a GitHub review",
+    "pull_request_review.submitted": "Someone reviews a GitHub pull request",
+    push: "Someone pushes to GitHub",
+    "release.published": "A GitHub release is published"
+  },
+  slack: {
+    message: "A Slack message arrives",
+    app_mention: "Someone mentions the Bot in Slack",
+    reaction_added: "Someone reacts in Slack"
+  },
+  linear: {
+    "Issue.create": "A Linear issue is created",
+    "Issue.update": "A Linear issue changes",
+    "Comment.create": "Someone comments in Linear"
+  },
+  sentry: {
+    "issue.created": "Sentry finds a new issue",
+    "issue.resolved": "A Sentry issue is resolved",
+    "error.created": "Sentry records an error"
+  },
+  pagerduty: {
+    "incident.triggered": "A PagerDuty incident starts",
+    "incident.acknowledged": "A PagerDuty incident is acknowledged",
+    "incident.resolved": "A PagerDuty incident is resolved"
+  },
+  email: { received: "An email arrives" },
+  manual: { requested: "You ask" }
+};
+var APP_EVENTS = {
+  GMAIL_NEW_GMAIL_MESSAGE: "A new email arrives in Gmail",
+  GMAIL_EMAIL_SENT_TRIGGER: "An email is sent from Gmail",
+  OUTLOOK_MESSAGE_TRIGGER: "A new email arrives in Outlook",
+  OUTLOOK_SENT_MESSAGE_TRIGGER: "An email is sent from Outlook",
+  OUTLOOK_EVENT_TRIGGER: "An event is added to the Outlook calendar",
+  SLACK_RECEIVE_MESSAGE: "A new message arrives in Slack",
+  SLACK_CHANNEL_MESSAGE_RECEIVED: "A message is posted in a Slack channel",
+  SLACK_DIRECT_MESSAGE_RECEIVED: "Someone sends a direct message in Slack",
+  SLACK_REACTION_ADDED: "Someone reacts to a message in Slack",
+  GOOGLECALENDAR_GOOGLE_CALENDAR_EVENT_CREATED_TRIGGER: "An event is added to Google Calendar",
+  GOOGLECALENDAR_GOOGLE_CALENDAR_EVENT_UPDATED_TRIGGER: "An event changes in Google Calendar",
+  GOOGLECALENDAR_EVENT_STARTING_SOON_TRIGGER: "An event is about to start in Google Calendar",
+  GOOGLECALENDAR_EVENT_CANCELED_DELETED_TRIGGER: "An event is canceled in Google Calendar",
+  GOOGLECALENDAR_ATTENDEE_RESPONSE_CHANGED_TRIGGER: "Someone answers an invitation in Google Calendar",
+  GOOGLEDRIVE_FILE_CREATED_TRIGGER: "A new file is added to Google Drive",
+  GOOGLEDRIVE_FILE_UPDATED_TRIGGER: "A file changes in Google Drive",
+  GOOGLEDRIVE_COMMENT_ADDED_TRIGGER: "Someone comments on a file in Google Drive",
+  GOOGLESHEETS_NEW_ROWS_TRIGGER: "New rows are added in Google Sheets",
+  GITHUB_ISSUE_COMMENT_CREATED_TRIGGER: "Someone comments on a GitHub issue",
+  GITHUB_ISSUE_CREATED_TRIGGER: "A GitHub issue opens",
+  GITHUB_ISSUE_ASSIGNED_TO_ME_TRIGGER: "A GitHub issue is assigned to you",
+  GITHUB_PULL_REQUEST_CREATED: "A GitHub pull request opens",
+  GITHUB_PULL_REQUEST_REVIEW_SUBMITTED_TRIGGER: "Someone reviews a GitHub pull request",
+  GITHUB_COMMIT_EVENT: "Someone pushes a commit to GitHub",
+  HUBSPOT_CONTACT_CREATED_TRIGGER: "A new contact is added in HubSpot",
+  HUBSPOT_DEAL_STAGE_UPDATED_TRIGGER: "A deal moves stage in HubSpot",
+  LINEAR_ISSUE_CREATED_TRIGGER: "A Linear issue is created",
+  LINEAR_ISSUE_UPDATED_TRIGGER: "A Linear issue changes",
+  LINEAR_COMMENT_EVENT_TRIGGER: "Someone comments in Linear",
+  JIRA_ISSUE_CREATED: "A Jira issue is created",
+  JIRA_ISSUE_UPDATED: "A Jira issue changes",
+  JIRA_COMMENT_CREATED: "Someone comments in Jira",
+  NOTION_PAGE_CREATED: "A page is created in Notion",
+  NOTION_COMMENT_CREATED: "Someone comments in Notion",
+  ASANA_TASK_CREATED: "A new task is created in Asana",
+  ASANA_TASK_COMMENT_ADDED: "Someone comments on a task in Asana"
+};
+var TRIGGER_SLUG = /^[A-Z0-9]+(_[A-Z0-9]+)+$/;
+var squashed = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+function appOf(from, slug) {
+  const words = slug.split("_");
+  const wanted = from ? squashed(from) : null;
+  let taken = 1;
+  if (wanted) {
+    for (let count = 1;count <= words.length; count += 1)
+      if (squashed(words.slice(0, count).join("")) === wanted) {
+        taken = count;
+        break;
+      }
+  }
+  const key = from && !/[A-Z\s]/.test(from) ? from : (words[0] ?? "").toLowerCase();
+  const name = from && /[A-Z\s]/.test(from) ? from : vendorName(from ?? key);
+  return { name, rest: words.slice(taken) };
+}
+var keepsCase = (word) => /[A-Z].*[A-Z]/.test(word) || /\d/.test(word) || word.includes("/");
+var BRAND_WORDS = new Set([
+  "google",
+  "microsoft",
+  "gmail",
+  "outlook",
+  "slack"
+]);
+var ABBREVIATIONS = new Set([
+  "pr",
+  "readme",
+  "sms",
+  "cql",
+  "url",
+  "hris",
+  "api",
+  "ci",
+  "crm"
+]);
+function sentence(words) {
+  return words.map((word, index) => {
+    const lower = word.toLowerCase();
+    const previous = (words[index - 1] ?? "").toLowerCase();
+    if (ABBREVIATIONS.has(lower))
+      return word.toUpperCase();
+    const plain = keepsCase(word) || BRAND_WORDS.has(lower) || previous === "google" || previous === "microsoft" ? word.charAt(0).toUpperCase() + word.slice(1) : lower;
+    return index === 0 ? plain.charAt(0).toUpperCase() + plain.slice(1) : plain;
+  }).join(" ");
+}
+function withoutApp(words, app) {
+  const named = app.split(/\s+/).map(squashed);
+  const out = [];
+  for (let index = 0;index < words.length; ) {
+    const run = words.slice(index, index + named.length).map(squashed);
+    const singular = run.map((word) => word.replace(/s$/, ""));
+    const same = (list) => list.length === named.length && list.every((word, at) => word === named[at] || word === named[at]?.replace(/s$/, ""));
+    if (same(run) || same(singular))
+      index += named.length;
+    else {
+      out.push(words[index]);
+      index += 1;
+    }
+  }
+  return out;
+}
+function appEvent(from, slug, published) {
+  const { name: app, rest } = appOf(from, slug);
+  const given = published?.trim() ?? "";
+  let words = given && !TRIGGER_SLUG.test(given) ? given.replace(/\s*trigger$/i, "").split(/\s+/) : rest.filter((word) => word !== "TRIGGER").map((word) => word.toLowerCase());
+  words = withoutApp(words.filter((word) => !/^(composio|trigger)$/i.test(word)), app);
+  if (words.length > 1 && /^event$/i.test(words.at(-1)))
+    words.pop();
+  while (words.length > 0 && /^(in|on|to|from|for|at)$/i.test(words.at(-1)))
+    words.pop();
+  if (words.length === 0)
+    return `An event in ${app}`;
+  return `${sentence(words)} in ${app}`;
+}
+function eventName(from, eventType, published) {
+  const type = eventType.trim();
+  const origin = from && !/^(app|connector)$/i.test(from) ? from : null;
+  if (Object.hasOwn(APP_EVENTS, type))
+    return APP_EVENTS[type];
+  if (TRIGGER_SLUG.test(type))
+    return appEvent(origin, type, published ?? undefined);
+  if (!origin)
+    return !type || type === "*" ? "Any event from a connected app" : "An event from a connected app";
+  const source = squashed(origin);
+  const name = SOURCES[source] ?? vendorName(origin);
+  if (!type || type === "*")
+    return `Any ${name} event arrives`;
+  const own = OWN_EVENTS[source]?.[type];
+  if (own)
+    return own;
+  return `${/^[AEIOU]/i.test(name) ? "An" : "A"} ${name} event arrives`;
+}
+function eventWords(from, stored) {
+  return /\s/.test(stored.trim()) ? stored : eventName(from, stored);
 }
 var LIVE_CHECK_IN_FRAME = [
   "This is a check-in your person just asked for, and they are watching this conversation now.",
@@ -6213,12 +6542,391 @@ function readLiveCheckIn(text) {
     return null;
   return text.slice(PREFIX.length);
 }
+var CHIEF_OF_STAFF_DEFAULT = {
+  briefTime: "08:00",
+  briefWeekdays: [1, 2, 3, 4, 5],
+  intervalMinutes: 240
+};
+var CHIEF_OF_STAFF_SCHEDULES = [
+  { minutes: 60, label: "Every hour" },
+  { minutes: 240, label: "Every 4 hours" },
+  { minutes: 720, label: "Twice a day" },
+  { minutes: 1440, label: "Once a day" }
+];
+function scheduleWords(minutes) {
+  const known = CHIEF_OF_STAFF_SCHEDULES.find((schedule) => schedule.minutes === minutes);
+  if (known)
+    return known.label.toLowerCase();
+  if (minutes % 60 === 0)
+    return `every ${minutes / 60} hours`;
+  return `every ${minutes} minutes`;
+}
+function clockWords(time) {
+  const [hours = "0", minutes = "00"] = time.split(":");
+  return `${Number(hours)}:${minutes}`;
+}
+var DAY_NAMES = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday"
+];
+function daysWords(weekdays) {
+  const days = [...weekdays].sort().join(",");
+  if (days === "1,2,3,4,5")
+    return "on weekdays";
+  if (days === "1,2,3,4,5,6,7")
+    return "every day";
+  return `on ${weekdays.map((day) => DAY_NAMES[day - 1]).join(", ")}`;
+}
+var CHIEF_OF_STAFF_DEFAULT_WORDS = `a morning brief at ${clockWords(CHIEF_OF_STAFF_DEFAULT.briefTime)} your time ${daysWords(CHIEF_OF_STAFF_DEFAULT.briefWeekdays)}, then ${scheduleWords(CHIEF_OF_STAFF_DEFAULT.intervalMinutes)}`;
+var CHIEF_OF_STAFF_WHAT_IT_IS = `One Bot that hears from all your Bots and brings you what needs you: ${CHIEF_OF_STAFF_DEFAULT_WORDS}, or on the schedule you choose.`;
+function scheduleChoiceLabel(minutes) {
+  const label = CHIEF_OF_STAFF_SCHEDULES.find((schedule) => schedule.minutes === minutes)?.label ?? `Every ${minutes} minutes`;
+  return minutes === CHIEF_OF_STAFF_DEFAULT.intervalMinutes ? `${label} (default)` : label;
+}
+function namesWords(names) {
+  if (names.length <= 1)
+    return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+function looksCount(count) {
+  if (count === 0)
+    return "No looks";
+  return count === 1 ? "1 look" : `${count} looks`;
+}
+var pressed = (look) => look.chiefOfStaff === false ? "Run now" : "Look now";
+function eventPhrase(event) {
+  const words = eventWords(event.app, event.name);
+  const app = appName(event.app);
+  return words.includes(app) ? `an event: ${words}` : `an event in ${app}: ${words}`;
+}
+function lookWakeSentence(look) {
+  const { wake } = look;
+  if (look.kind === "event_check")
+    return wake.event ? `Checked ${eventPhrase(wake.event)}.` : "Checked an event in one of your apps.";
+  switch (wake.source) {
+    case "schedule":
+      return "Looked on its schedule.";
+    case "brief":
+      return "Looked for your morning brief.";
+    case "run_now":
+      return `Looked because you pressed ${pressed(look)}.`;
+    case "event":
+      return wake.event ? `Looked for ${eventPhrase(wake.event)}.` : "Looked for an event in one of your apps.";
+    case "bot_report": {
+      const names = (wake.fromBots ?? []).map((bot) => bot.name);
+      return names.length > 0 ? `Looked because ${namesWords(names)} reported something.` : "Looked because a Bot reported something.";
+    }
+    case "in_flight": {
+      const title = wake.inFlight?.title?.trim();
+      return title ? `Looked because something under way changed: ${title}.` : "Looked because something under way changed.";
+    }
+    default:
+      return "Looked.";
+  }
+}
+var items = (count) => count === 1 ? "1 item" : `${count} items`;
+function lookReadSentence(look) {
+  if (look.kind === "event_check")
+    return null;
+  const { reads } = look;
+  if (reads.apps.length > 0) {
+    const [first, ...rest] = reads.apps;
+    const parts = [
+      `${items(first?.count ?? 0)} from ${first?.app ?? ""}`,
+      ...rest.map((app) => `${app.count} from ${app.app}`)
+    ];
+    return `Read ${namesWords(parts)}.`;
+  }
+  return reads.total > 0 ? `Read ${items(reads.total)}.` : null;
+}
+function lookCostSentence(look) {
+  if (look.round && !look.round.lead)
+    return "Cost no look. It was part of its Chief of Staff's round.";
+  if (look.looks === 0)
+    return "Cost no look.";
+  if (look.runNow)
+    return look.looks === 1 ? `Counted as 1 look for ${pressed(look)}, not a scheduled one.` : `Counted as ${look.looks} looks for ${pressed(look)}, not scheduled ones.`;
+  return `Counted as ${looksCount(look.looks).toLowerCase()}.`;
+}
+function lookSentences(look) {
+  return [
+    lookWakeSentence(look),
+    lookReadSentence(look),
+    lookCostSentence(look)
+  ].filter(Boolean).join(" ");
+}
+var MAX_TIME_ZONE_LENGTH = 64;
+var IANA_TIME_ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
+function personTimeZone(value) {
+  if (typeof value !== "string")
+    return;
+  const zone = value.trim();
+  if (zone.length === 0 || zone.length > MAX_TIME_ZONE_LENGTH || !IANA_TIME_ZONE_NAME.test(zone))
+    return;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: zone
+    }).resolvedOptions().timeZone;
+  } catch {
+    return;
+  }
+}
+function offsetAt(zone, at) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).formatToParts(at);
+  const get = (type) => Number(parts.find((part) => part.type === type)?.value);
+  const wall = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
+  return Math.round((wall - Math.floor(at.getTime() / 60000) * 60000) / 60000);
+}
+function deviceZoneDiffers(kept, device, now = new Date) {
+  const a = personTimeZone(kept);
+  const b = personTimeZone(device);
+  if (!a || !b || a === b)
+    return false;
+  const year = now.getUTCFullYear();
+  try {
+    return [
+      now,
+      new Date(Date.UTC(year, 0, 15)),
+      new Date(Date.UTC(year, 6, 15))
+    ].some((at) => offsetAt(a, at) !== offsetAt(b, at));
+  } catch {
+    return false;
+  }
+}
+function zoneName(zone, locale) {
+  if (/^(Etc\/)?(UTC|UCT|GMT|Universal|Zulu)$/.test(zone))
+    return "UTC";
+  try {
+    const name = new Intl.DateTimeFormat(locale, {
+      timeZone: zone,
+      timeZoneName: "longGeneric"
+    }).formatToParts(new Date).find((part) => part.type === "timeZoneName")?.value;
+    if (name && !/^GMT[+-]/.test(name))
+      return name;
+  } catch {}
+  return zone.replace(/_/g, " ");
+}
+function deviceTimeZone() {
+  try {
+    return personTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } catch {
+    return;
+  }
+}
+var NO_BREAK = " ";
+var DATE_FIELDS = [
+  "dateStyle",
+  "weekday",
+  "era",
+  "year",
+  "month",
+  "day"
+];
+var TIME_FIELDS = [
+  "timeStyle",
+  "dayPeriod",
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecondDigits"
+];
+var TIME_PARTS = new Set([
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecond",
+  "dayPeriod",
+  "timeZoneName"
+]);
+function unbreakable(text) {
+  return text.replace(/\s+/gu, NO_BREAK);
+}
+function glueParts(parts) {
+  const side = (part) => part ? TIME_PARTS.has(part.type) ? "time" : "date" : undefined;
+  let text = "";
+  parts.forEach((part, index) => {
+    if (part.type !== "literal") {
+      text += unbreakable(part.value);
+      return;
+    }
+    const before = side(parts.slice(0, index).reverse().find((p) => p.type !== "literal"));
+    const after = side(parts.slice(index + 1).find((p) => p.type !== "literal"));
+    const between = before && after && before !== after;
+    text += between ? part.value : unbreakable(part.value);
+  });
+  return text;
+}
+var formatters = new Map;
+function formatterFor(locale, options) {
+  const key = JSON.stringify([locale ?? null, options]);
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+function has(options, fields) {
+  return fields.some((field) => (field in options));
+}
+function write(at, options, locale) {
+  const date = at instanceof Date ? at : new Date(at);
+  if (!Number.isFinite(date.getTime()))
+    return "";
+  return glueParts(formatterFor(locale, options).formatToParts(date));
+}
+var NUMERIC_DATE = {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric"
+};
+var NUMERIC_TIME = {
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit"
+};
+function formatDateTime(at, options = {}, locale) {
+  const named = has(options, DATE_FIELDS) || has(options, TIME_FIELDS);
+  return write(at, named ? options : { ...NUMERIC_DATE, ...NUMERIC_TIME, ...options }, locale);
+}
+function formatDate(at, options = {}, locale) {
+  return write(at, has(options, DATE_FIELDS) ? options : { ...NUMERIC_DATE, ...options }, locale);
+}
+function formatTime(at, options = {}, locale) {
+  return write(at, has(options, TIME_FIELDS) ? options : { ...NUMERIC_TIME, ...options }, locale);
+}
+
+function resolve(clock = {}) {
+  const now = clock.now ?? new Date;
+  const device = clock.device === undefined ? deviceTimeZone() : clock.device ?? undefined;
+  const kept = personTimeZone(clock.zone);
+  const zone = kept ?? personTimeZone(device);
+  const named = kept && deviceZoneDiffers(kept, device, now) ? zoneName(kept, clock.locale) : null;
+  return { zone, named, now, locale: clock.locale };
+}
+function scheduleZoneNamed(clock = {}) {
+  return resolve(clock).named;
+}
+function parse5(iso) {
+  if (!iso)
+    return;
+  const at = new Date(iso);
+  return Number.isFinite(at.getTime()) ? at : undefined;
+}
+function dayNumber(at, zone) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    ...zone ? { timeZone: zone } : {},
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(at);
+  const get = (type) => Number(parts.find((part) => part.type === type)?.value);
+  return Math.round(Date.UTC(get("year"), get("month") - 1, get("day")) / 86400000);
+}
+function daysAhead(at, { zone, now }) {
+  return dayNumber(at, zone) - dayNumber(now, zone);
+}
+function timeOf(at, { zone, locale }) {
+  return formatTime(at, { ...zone ? { timeZone: zone } : {}, hour: "numeric", minute: "2-digit" }, locale);
+}
+function weekdayOf(at, { zone, locale }, weekday) {
+  return formatDate(at, { ...zone ? { timeZone: zone } : {}, weekday }, locale);
+}
+function dateOf(at, resolved) {
+  const { zone, locale, now } = resolved;
+  const year = (d) => new Intl.DateTimeFormat("en-US", {
+    ...zone ? { timeZone: zone } : {},
+    year: "numeric"
+  }).format(d);
+  return formatDate(at, {
+    ...zone ? { timeZone: zone } : {},
+    month: "short",
+    day: "numeric",
+    ...year(at) === year(now) ? {} : { year: "numeric" }
+  }, locale);
+}
+function clockOf(at, resolved) {
+  const time = timeOf(at, resolved);
+  return resolved.named ? `${time} ${resolved.named}` : time;
+}
+function sayNext(iso, clock = {}) {
+  const at = parse5(iso);
+  if (!at)
+    return iso;
+  const resolved = resolve(clock);
+  if (at.getTime() <= resolved.now.getTime())
+    return "Due now";
+  const time = clockOf(at, resolved);
+  const days = daysAhead(at, resolved);
+  if (days <= 0)
+    return `Today at ${time}`;
+  if (days === 1)
+    return `Tomorrow at ${time}`;
+  if (days < 7)
+    return `${weekdayOf(at, resolved, "long")} at ${time}`;
+  return `${dateOf(at, resolved)} at ${time}`;
+}
+function sayClock(iso, clock = {}) {
+  const at = parse5(iso);
+  if (!at)
+    return iso;
+  const resolved = resolve(clock);
+  const time = clockOf(at, resolved);
+  return daysAhead(at, resolved) === 0 ? time : `${weekdayOf(at, resolved, "short")}${NO_BREAK}${time}`;
+}
+function sayTimeOfDay(iso, clock = {}) {
+  const at = parse5(iso);
+  return at ? clockOf(at, resolve(clock)) : "";
+}
+function sayMoment(iso, clock = {}) {
+  const at = parse5(iso);
+  if (!at)
+    return "";
+  const resolved = resolve(clock);
+  const days = daysAhead(at, resolved);
+  const day = days === 0 ? "Today" : days === -1 ? "Yesterday" : days === 1 ? "Tomorrow" : Math.abs(days) < 7 ? weekdayOf(at, resolved, "long") : dateOf(at, resolved);
+  return `${day}, ${clockOf(at, resolved)}`;
+}
+function sayDay(iso, clock = {}) {
+  const at = parse5(iso);
+  if (!at)
+    return iso;
+  const resolved = resolve(clock);
+  const days = daysAhead(at, resolved);
+  if (days <= 0)
+    return "today";
+  if (days === 1)
+    return "tomorrow";
+  if (days < 7)
+    return weekdayOf(at, resolved, "long");
+  return dateOf(at, resolved);
+}
+function sayScheduleIn(schedule, clock = {}) {
+  const named = scheduleZoneNamed(clock);
+  return named ? `${schedule} · ${named}` : schedule;
+}
 var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
 var STEER_MARK = "[OpenBot: you are repeating yourself]";
+var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
 var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
 var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
-function withoutNotes(text) {
-  return text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+function withoutNotes(text, card = true) {
+  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+  return card ? outer.replace(UNSEEN_CARD_NOTE, "") : outer;
 }
 function encodedString(text) {
   const trimmed = text.trim();
@@ -6232,26 +6940,77 @@ function encodedString(text) {
   }
 }
 function withoutOpenBotNotes(text) {
-  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK))
+  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING))
     return text;
   const whole = encodedString(text);
   if (whole !== undefined) {
     const inner = withoutNotes(whole);
     return inner === whole ? text : JSON.stringify(inner);
   }
-  const outer = withoutNotes(text);
+  const outer = withoutNotes(text, false);
   const after = encodedString(outer);
   if (after === undefined)
-    return outer;
+    return withoutNotes(outer);
   const inner = withoutNotes(after);
   return inner === after ? outer : JSON.stringify(inner);
 }
+function botLookingState({
+  on,
+  offForAll,
+  paused
+}) {
+  if (!on)
+    return "off";
+  if (offForAll)
+    return "off-for-all";
+  if (paused)
+    return "paused";
+  return "on";
+}
+function botLookingBadge(state) {
+  switch (state) {
+    case "on":
+      return { label: "Proactivity on", tone: "on" };
+    case "paused":
+      return { label: "Proactivity paused", tone: "paused" };
+    case "off":
+      return { label: "Proactivity off", tone: "off" };
+    case "off-for-all":
+      return null;
+  }
+}
 export {
+  CHIEF_OF_STAFF_DEFAULT,
+  CHIEF_OF_STAFF_DEFAULT_WORDS,
+  CHIEF_OF_STAFF_SCHEDULES,
+  CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
+  appName,
+  botLookingBadge,
+  botLookingState,
+  deviceTimeZone,
+  deviceZoneDiffers,
+  eventName,
+  eventWords,
+  formatDate,
+  formatDateTime,
+  formatTime,
+  lookSentences,
+  lookWakeSentence,
   readAnotherAccountPrompt,
   readConnectPrompt,
   readLiveCheckIn,
   readToolName,
   researchRoleOfToolName,
-  withoutOpenBotNotes
+  sayClock,
+  sayDay,
+  sayMoment,
+  sayNext,
+  sayScheduleIn,
+  sayTimeOfDay,
+  scheduleChoiceLabel,
+  scheduleZoneNamed,
+  unbreakable,
+  withoutOpenBotNotes,
+  zoneName
 };

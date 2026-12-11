@@ -9,6 +9,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -333,7 +334,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -492,11 +493,16 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
    * and it failed a second or so after the page opened. The notice then moved into the column that
    * holds what goes under it, as a new element, at about the moment the test measured it, and the
    * measurement read the element that move had replaced. Here the delegation is held back until the
-   * notice is on screen and still, then answered, and Dismiss is measured again and again as the
-   * notice moves: before the move, as it lands, and after it.
+   * notice is on screen and still, then answered, and Dismiss is measured again and again as it
+   * lands and after.
+   *
+   * Since the stopped AI connection's card is drawn under every stopped turn (for a Bot connected
+   * over AG-UI too, when its run ended in the server's sentence), the column that holds it is there
+   * from the first frame, and the notice no longer moves when the delegation arrives: it stays the
+   * same element, with Dismiss beside its sentence throughout.
    */
   for (const engine of engines)
-    test(`Dismiss stays beside the sentence while the notice moves into place under the turn, in ${engine}`, async () => {
+    test(`Dismiss stays beside the sentence, and the notice stays in place, when the Bot's delegation arrives, in ${engine}`, async () => {
       const delegation = Promise.withResolvers<void>();
       scene = { ...fresh(), delegation: delegation.promise };
       const browser = browsers.get(engine);
@@ -518,15 +524,16 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
         expect(await dismissDrawn(page)).toEqual(DRAWN);
 
         const before = await stopped.elementHandle();
+        const answered = page.waitForResponse((response) =>
+          new URL(response.url()).pathname.endsWith("/delegation"),
+        );
         delegation.resolve();
-        const until = Date.now() + 10_000;
-        for (;;) {
+        await answered;
+        // Measured again and again while what the delegation changes is drawn.
+        const until = Date.now() + 2_000;
+        while (Date.now() < until) {
           expect(await dismissDrawn(page)).toEqual(DRAWN);
-          if (!(await before?.evaluate((row) => row.isConnected))) break;
-          if (Date.now() > until)
-            throw new Error(
-              "The notice was never drawn again once the Bot's delegation arrived, so its move was not measured.",
-            );
+          expect(await before?.evaluate((row) => row.isConnected)).toBe(true);
         }
 
         await shoot(page, `stopped-turn-dismiss-moving-2-moved-${engine}`);

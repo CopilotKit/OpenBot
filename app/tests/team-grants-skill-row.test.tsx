@@ -28,6 +28,7 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { answerAppsApi } from "./apps-api";
 import { answerBotsList } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
 import {
@@ -118,7 +119,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The Triage skill's page, as somebody in this edition opens it. */
 function open(edition: "team" | "personal" = "team") {

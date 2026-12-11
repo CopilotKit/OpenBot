@@ -169,10 +169,10 @@ const PROVIDERS = [
   },
   {
     id: "xai",
-    name: "xAI",
-    summary: "Use an xAI API key or sign in to your xAI account.",
+    name: "Grok",
+    summary: "Use a Grok API key or sign in to your Grok account.",
     logins: ["endpoint", "oauth"],
-    mark: "xai",
+    mark: null,
     caution: null,
   },
   {

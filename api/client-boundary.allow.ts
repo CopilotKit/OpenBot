@@ -563,16 +563,10 @@ export const ALLOWED: Allowed[] = [
     why: "image registries, never OpenBot's server",
   },
   {
-    file: "scripts/ci-watch.ts",
+    file: "scripts/fetch-retry.ts",
     what: "fetch()",
     rule: "third-party",
-    why: "GitHub's API, for a CI job's log, never OpenBot's server",
-  },
-  {
-    file: "scripts/flaky-tests.ts",
-    what: "fetch()",
-    rule: "third-party",
-    why: "GitHub's API, for the open flaky-test issues that set a test aside, never OpenBot's server",
+    why: "the one bounded retry CI scripts send their outside requests through (GitHub's API, release assets, model providers' lists), never OpenBot's server",
   },
   {
     file: "scripts/flaky-tests-watch.ts",

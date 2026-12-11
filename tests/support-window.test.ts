@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
@@ -13,6 +13,9 @@ import {
   windowReleases,
 } from "../scripts/support-window";
 import published from "./fixtures/support-window/releases-2026-11-17.json";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (277 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 // The 12-month support window (scripts/support-window.ts), against OpenBot's real published
 // releases as GitHub listed them on 2026-11-17 and its real spec.

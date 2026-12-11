@@ -12,6 +12,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { personBody } from "./accounts-api";
 import { teamBotOf } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { personLearningBody, reviewBody } from "./learning-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
@@ -376,7 +377,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** One screen: where it is, who looks at it, and what makes it ready to be looked at. */
 type Screen = {

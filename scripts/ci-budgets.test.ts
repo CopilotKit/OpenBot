@@ -1,13 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { legs, readBudgets, watchedBudgets } from "./ci-budget";
+import { WATCHED } from "./ci-sweep";
 import { type Budgets, EXPRESSION, jobKey, wildcard } from "./ci-watch";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (3 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * CI cannot grow slow without anybody seeing it. Every job of every workflow stops at its own
  * `timeout-minutes` rather than GitHub's six hours, and every job of a workflow CI watches
- * (.github/workflows/ci-watch.yml) has a budget in .github/ci-budgets.json, under its time limit,
+ * (scripts/ci-sweep.ts, WATCHED) has a budget in .github/ci-budgets.json, under its time limit,
  * which scripts/ci-watch.ts holds each run to.
  */
 
@@ -46,9 +50,8 @@ function limitOf(timeout: Job["timeout-minutes"]): number {
 
 const files = readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
 const budgets: Budgets = watchedBudgets(readBudgets(ROOT));
-const watch = Bun.YAML.parse(
-  readFileSync(join(WORKFLOWS, "ci-watch.yml"), "utf8"),
-) as { on: { workflow_run: { workflows: string[] } } };
+/** The workflows the sweep hands CI watch, by name. */
+const watched = WATCHED.map((file) => read(file).name);
 
 /**
  * The budget names a job reports under: its matrix expanded where the name uses it, and where a
@@ -105,7 +108,7 @@ describe("every job has a time limit", () => {
 describe("every job CI watches has a budget under its time limit", () => {
   test("every workflow with budgets is one CI watches", () => {
     for (const workflow of Object.keys(budgets))
-      expect(watch.on.workflow_run.workflows).toContain(workflow);
+      expect(watched).toContain(workflow);
   });
 
   for (const workflow of Object.keys(budgets)) {

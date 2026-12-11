@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
@@ -124,7 +125,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Scene = {
   name: string;
@@ -155,10 +156,10 @@ const SCENES: Scene[] = [
     name: "cos-beside-screens",
     path: "/beside",
     ready: async (page) => {
-      await page.getByText("What it closed").last().waitFor();
+      await page.locator("[data-row=coverage-row]").first().waitFor();
       await page.getByText("History").last().waitFor();
-      await page.locator("[data-slot=closed-row]").first().waitFor();
-      await page.locator("[data-slot=instructions-version]").first().waitFor();
+      await page.locator("[data-row=held-back-row]").first().waitFor();
+      await page.locator("[data-row=instructions-version]").first().waitFor();
     },
   },
 ];
@@ -290,7 +291,7 @@ function pairs(page: Page) {
         ].map(words),
         screen: [
           ...(screen?.querySelectorAll(
-            "[data-slot=coverage-row] [data-slot=item-title], [data-slot=closed-row] [data-slot=item-title], [data-slot=instructions-version] [data-slot=item-title]",
+            "[data-row=coverage-row] [data-slot=item-title], [data-row=held-back-row] [data-slot=item-title], [data-row=instructions-version] [data-slot=item-title]",
           ) ?? []),
         ].map(words),
         side:
@@ -345,11 +346,12 @@ describe.skipIf(!asked)(
                   expect(Object.keys(drawn)).toEqual(["page", "instructions"]);
                   for (const pair of Object.values(drawn))
                     expect(pair.side).toBe(size.width >= 1024);
-                  // Every Bot, item and version a card lists, its screen lists too.
+                  // Every Bot, held-back item and version a card lists, its screen lists too. What
+                  // it raised is on the Tasks tab, not the Activity screen.
                   for (const title of [
                     "Sales",
                     "Finance",
-                    "Send Acme the signed renewal",
+                    "Q4 pipeline closed above target",
                   ]) {
                     expect(drawn.page?.card).toContain(title);
                     expect(drawn.page?.screen.join(" ")).toContain(title);

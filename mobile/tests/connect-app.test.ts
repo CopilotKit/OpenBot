@@ -209,13 +209,30 @@ test("a route's parameters are read the same way, blanks and arrays left out", (
   expect(fromParams({ appId: ["a", "b"] })).toEqual({});
 });
 
-test("a code from the address is never shown: failed, the one the server sends, and any other read the same", () => {
-  expect(returnSentence("failed")).toBe(
+test("a code from the address is never shown: a step this build doesn't know reads as the old sentence", () => {
+  expect(returnSentence()).toBe(
     "Couldn't connect that account. Nothing was saved. Try again.",
   );
-  expect(returnSentence("<script>")).toBe(
+  expect(returnSentence({ reason: "<script>", code: "<b>" })).toBe(
     "Couldn't connect that account. Nothing was saved. Try again.",
   );
+});
+
+test("an app that said no is told as the app saying no, never as Try again", () => {
+  const returned = readReturn(
+    `${RETURN_ADDRESS}?error=failed&appId=workos&reason=refused&code=access_denied&ref=cf_0123456789ab`,
+  );
+  expect(returned).toEqual({
+    appId: "workos",
+    error: "failed",
+    reason: "refused",
+    code: "access_denied",
+  });
+  const said = returnSentence(returned ?? {});
+  expect(said).toContain("The app said no");
+  expect(said).not.toContain("Try again");
+  // A step without a code of its own still says which step it was.
+  expect(returnSentence({ reason: "expired" })).toContain("took too long");
 });
 
 test("the phone connects only where the deployment says so", () => {

@@ -25,7 +25,7 @@ function toCommand(
      *
      * The chip stays, one token wide, and is sent as `/<command>` at the start of the message. The
      * server finds it there and gives the Bot the skill's stored instructions, only for a skill
-     * that Bot holds or the person owns (server/src/plugins/picked-skill.ts). Nothing is hidden by this that was not
+     * that Bot holds or the person owns (the server). Nothing is hidden by this that was not
      * already: the instruction is the skill's own text, visible on the skills page, and a skill is
      * an instruction rather than a capability — it can only ask for tools the Bot already holds.
      */
@@ -36,7 +36,7 @@ function toCommand(
 /**
  * The person's own skills (written, uploaded or imported) as `/` commands. Every Bot they talk to
  * draws on them, as the Skills page says, whether or not the Bot was given them; the server gives a
- * run the same ones (server/src/plugins/tools.ts `skillsForRun`).
+ * run the same ones (the server `skillsForRun`).
  */
 function useOwnSkillCommands(): CommandOption[] {
   const me = useQuery(currentUserQueryOptions());

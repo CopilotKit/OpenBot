@@ -20,6 +20,7 @@ import {
   readModelFallback,
   useModelFallbacks,
 } from "@/lib/copilot/model-fallback";
+import { onFallback } from "@/lib/models/run-model";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
@@ -189,7 +190,7 @@ test("the answer another model gave after a refusal has OpenBot's note above it,
     view.getByRole("note", { name: "Note from OpenBot" }),
   );
   expect(note.textContent).toBe(NOTE);
-  expect(note.getAttribute("data-slot")).toBe("model-fallback");
+  expect(note.getAttribute("data-row")).toBe("model-fallback");
   // Above the answer, not under it.
   const answer = await waitFor(() =>
     view.getByText("Here is the port check script."),
@@ -243,6 +244,87 @@ test("a model as a person reads it, from the ids runs name it by", () => {
   );
   // Any other model keeps its id, as the app shows a model no listing names.
   expect(modelNameOf("gpt-5.5")).toBe("gpt-5.5");
+});
+
+/*
+ * THE CONVERSATION STAYS ON THE FALLBACK, AS CLAUDE CODE'S SESSION DOES, AND THE NOTE SAYS SO ONCE.
+ * "After a fallback, the session continues on the fallback model. To return to your original model,
+ * run /model" (code.claude.com/docs/en/model-config#automatic-model-fallback). A server that keeps it
+ * says `forConversation`; the note says until when, the picker is read again, and it shows the model
+ * the next message runs on, so picking any other, the one that declined included, is a change.
+ */
+test("a switch that holds for the conversation says so once, tells the picker to read again, and the picker shows the fallback", async () => {
+  const moved: unknown[] = [];
+  function Staying({ agent }: { agent: ScriptedBot }) {
+    const modelFallbacks = useModelFallbacks(agent, (fallback) =>
+      moved.push(fallback),
+    );
+    const [messages, setMessages] = useState<Message[]>(() => [
+      ...agent.messages,
+    ]);
+    useEffect(() => {
+      const subscription = agent.subscribe({
+        onMessagesChanged: ({ messages: now }) => setMessages([...now]),
+      });
+      return () => subscription.unsubscribe();
+    }, [agent]);
+    return (
+      <ChatTranscript
+        messages={messages}
+        modelFallbacks={modelFallbacks}
+        restoring={false}
+      />
+    );
+  }
+  const agent = new ScriptedBot((ids) =>
+    switchedRun(ids).map((event) =>
+      event.type === EventType.CUSTOM
+        ? ({
+            ...event,
+            value: { ...FALLBACK, forConversation: true },
+          } as BaseEvent)
+        : event,
+    ),
+  );
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider>
+        <Staying agent={agent} />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+  await act(async () => {
+    await agent.runAgent().catch(() => undefined);
+  });
+  const note = await waitFor(() =>
+    view.getByRole("note", { name: "Note from OpenBot" }),
+  );
+  expect(note.textContent).toBe(
+    `${NOTE} This conversation stays on Claude Opus 4.8 until you pick another model.`,
+  );
+  expect(moved).toEqual([{ ...FALLBACK, forConversation: true }]);
+
+  // What the server says the conversation runs on, as the picker shows it.
+  const catalogue = {
+    default: "claude-opus-5-5",
+    models: [
+      { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
+      { id: "claude-opus-4-8", label: "Claude Opus 4.8" },
+    ],
+  } as unknown as Parameters<typeof onFallback>[1];
+  const saved = { model: null, effort: null, fallback: FALLBACK };
+  expect(onFallback(saved, catalogue)?.model).toBe("claude-opus-4-8");
+  // Not offered here: shown as the pick was, never as a model the list doesn't have.
+  expect(
+    onFallback(
+      { ...saved, fallback: { ...FALLBACK, to: "claude-opus-4-1" } },
+      catalogue,
+    )?.model,
+  ).toBeNull();
+  // An older server says nothing of it: the pick as it was.
+  expect(
+    onFallback({ model: null, effort: null }, catalogue)?.model,
+  ).toBeNull();
 });
 
 test("a switch that doesn't name both models, or names one twice, is not one", () => {

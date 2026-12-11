@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import {
   mkdir,
   mkdtemp,
@@ -10,6 +17,9 @@ import {
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (762 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * What a local stack owns (scripts/stack-own.sh): its slot and so its ports, its name, and the
@@ -139,7 +149,7 @@ describe("the slot a checkout leases", () => {
   });
 
   test("the main checkout takes slot 0 and a worktree never does", async () => {
-    const main = await folder("openbot-backend");
+    const main = await folder("another-app");
     await writeFile(join(main, "file"), "x");
     git(main, "init", "-q", "-b", "main");
     git(main, "add", ".");
@@ -157,12 +167,8 @@ describe("the slot a checkout leases", () => {
     );
     // A folder inside a checkout is not that checkout.
     expect(
-      (
-        await helper(
-          'stack_own_checkout "$1"',
-          await folder("openbot-backend/sub"),
-        )
-      ).stdout,
+      (await helper('stack_own_checkout "$1"', await folder("another-app/sub")))
+        .stdout,
     ).toBe("none");
 
     const local = (root: string, kind: string) =>
@@ -262,16 +268,16 @@ describe("a .env copied from the main checkout, on a worktree's slot", () => {
 describe("a worktree's name", () => {
   test("the main checkout keeps its name, and each worktree has one of its own", async () => {
     const name = (root: string, kind: string) =>
-      helper('stack_own_name openbot-backend "$1" "$2"', root, kind);
+      helper('stack_own_name another-app "$1" "$2"', root, kind);
     const one = await folder("Fix Login");
     const two = await folder("elsewhere/Fix Login");
-    expect((await name(one, "main")).stdout).toBe("openbot-backend");
-    expect((await name(one, "none")).stdout).toBe("openbot-backend");
+    expect((await name(one, "main")).stdout).toBe("another-app");
+    expect((await name(one, "none")).stdout).toBe("another-app");
     const first = (await name(one, "linked")).stdout;
     const second = (await name(two, "linked")).stdout;
     // What Compose accepts, and different for two folders of the same name.
-    expect(first).toMatch(/^openbot-backend-fix-login-[0-9a-f]{6}$/);
-    expect(second).toMatch(/^openbot-backend-fix-login-[0-9a-f]{6}$/);
+    expect(first).toMatch(/^another-app-fix-login-[0-9a-f]{6}$/);
+    expect(second).toMatch(/^another-app-fix-login-[0-9a-f]{6}$/);
     expect(first).not.toBe(second);
     expect((await name(one, "linked")).stdout).toBe(first);
   });

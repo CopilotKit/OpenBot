@@ -679,7 +679,7 @@ def model_messages(messages):
 
 
 # Context entries that carry data and never instructions: the person's memory, its records quoted
-# as untrusted data by the server (`PersonalMemoryMiddleware` in server/src/memory/tools.ts).
+# as untrusted data by the server (`PersonalMemoryMiddleware` in the server).
 DATA_CONTEXT = frozenset({"OpenBot personal memory"})
 
 

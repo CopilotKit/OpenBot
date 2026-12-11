@@ -77,12 +77,46 @@ this the same way for every Bot, built in or connected.
 - It tries your message once more by itself. Where the model's provider recommends another model
   for that kind of request (Anthropic does for Claude), it tries that model, and a note above the
   answer says so: "Claude Opus 5.5 couldn't answer this, so Claude Opus 4.8 answered instead."
+- On a Bot whose model OpenBot runs, the conversation then stays on that model, as Claude Code
+  stays on it for the session, and the model picker shows it. To go back, pick a model in the
+  picker, the one that declined included. A Bot you connected runs its own model, so OpenBot tries
+  your message again on that model instead.
 - If the second try declines too, the turn ends with a notice saying why, in the provider's own
   words where it gave any. Edit or remove your last message and try again, or start a new
   conversation.
 
 A Bot that ends its turn with nothing at all to say is asked once to carry on. If it says nothing
 again, the turn ends with a notice that says so.
+
+## When your AI can't answer
+
+Your Bots run on an AI connection: your own, or your organization's (Settings, under **AI
+providers**). When the provider says something only you can fix, OpenBot stops starting work on
+that connection until it works again, so you aren't left with one failed answer after another:
+
+- the account is out of credit, or over a spending limit or a daily quota;
+- the key was turned down (wrong, revoked or expired);
+- the model the connection uses, or the address it calls, doesn't exist;
+- no AI is connected at all.
+
+A message you send then is refused before any Bot starts on it, and a card under it says which of
+these it is and what to do: **Add credit** (it opens your provider's billing page), **Fix your key**,
+**Choose a model that exists** or **Connect your AI**. On your organization's AI only an admin can
+fix it, and the card says so.
+
+Once you've fixed it with your provider, press **Check again** on the card. OpenBot makes one small
+call with the connection's own key and model. When it answers, the card says the connection works
+again, and you send your message again. OpenBot also checks by itself about every ten minutes, so a
+connection fixed while you're away starts working again without you. Adding a new model key in the
+Vault clears it at once.
+
+Routines on that connection wait: each run that comes due is refused before it starts, said once in
+its conversation, and never counted toward switching the routine off. They start again by themselves
+once the connection works. A passing rate limit is different: OpenBot waits it out and carries on,
+and nothing is refused.
+
+A Bot you connected at its own address that brings its own model isn't stopped by your connection.
+If it calls its model through OpenBot, those calls are refused in the same words.
 
 ## Open the canvas again
 
@@ -105,6 +139,17 @@ reflow as you drag. The conversation keeps at least 400 pixels and the panel 320
 On a window too narrow for both, the panel opens over the conversation instead, and has no line to
 drag.
 
+## Change how a deck, dashboard or document looks
+
+A deck, dashboard, document or page a Bot makes starts in OpenBot's default look, **Ink and blue**:
+title slides in ink, section slides, buttons and highlights in blue, and charts in blue first, then
+amber. It reads in light and in dark, and downloads as PowerPoint, Word or PDF look the same. Every
+Bot's artifacts get it, the ones you connect included.
+
+To change it, ask the Bot in the conversation, in your own words: "use our brand colours, navy
+#1e3a5f", "make the title slides white", "use Georgia for the headings". The Bot saves the new look
+as a new version of the artifact, and from then on that look replaces the default for it, in full.
+
 ## Sign a Bot in to a site
 
 When a Bot needs to sign in to a site, it asks you in the conversation. Type your login under
@@ -116,15 +161,19 @@ worked. Tick **Save to Vault** to keep it, and next time choose it under **Use a
 Some sites sign you in with Google or your company's single sign-on. The Bot hands those to you by
 itself, and you can take any sign-in over:
 
-1. Press **Take over to sign in**.
-2. Press **Open the Bot's browser**. In a conversation it opens beside it, so you don't leave.
-3. Press **Take control**, and sign in there yourself.
-4. Press **I've signed in**, or **Hand back** in the Bot's browser. The Bot carries on.
+1. Press **Take over to sign in**, or **Open the Bot's browser** if the Bot handed it to you. The
+   Bot's browser opens, with you in control.
+2. Sign in there yourself.
+3. Press **I've signed in**. The Bot carries on.
+
+Changed your mind? Press **Back to private sign-in**. The Bot's browser goes back to the Bot, and
+you're back on the private sign-in at the step you left: your login, the verification code, or the
+approval. The Bot keeps waiting, so nothing is lost.
 
 ### The sites a Bot stays signed in to
 
 A Bot's browser keeps its sign-ins for later conversations: one browser per Bot, for each person. To
-see which sites you signed a Bot in to, open the Bot's page, and under **Settings for this Bot** open
+see which sites you signed a Bot in to, open the Bot's page, and on its **Settings** tab open
 **Computer**. **Signed in** lists each site and the day. **Sign out** signs the Bot out of one site,
 whenever you like. It doesn't sign the Bot out of Google or another account the site signed you in
 with. The list is there where your OpenBot gives Bots computers.

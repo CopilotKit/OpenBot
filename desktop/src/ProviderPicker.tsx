@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
+  addressIn,
+  bedrockRegionOf,
   ENDPOINT_PRESETS,
   PROVIDERS_SHOWN_FIRST,
   shownFirst,
@@ -94,7 +96,7 @@ function shownAfterMore(provider: string | null): boolean {
 
 /** What approving in the browser does, for each provider that signs in that way. */
 const oauthExplanation: Record<string, string> = {
-  xai: "Authorize OpenBot to use models available to your xAI account.",
+  xai: "Authorize OpenBot to use models available to your Grok account.",
   cloudflare:
     "Choose one Cloudflare account in your browser and approve the request. Model calls go through that account's AI Gateway and are billed to its credits.",
 };
@@ -134,6 +136,8 @@ function endpointIdentity(baseUrl: string | undefined): string {
  * any other address, comes back on the OpenAI-compatible endpoint's row.
  */
 function endpointProvider(baseUrl: string | undefined): string {
+  // Amazon Bedrock's address is one per AWS Region: any region's comes back on its row.
+  if (bedrockRegionOf(baseUrl)) return "bedrock";
   return (
     Object.entries(ENDPOINT_PRESETS).find(
       ([, preset]) =>
@@ -754,9 +758,11 @@ export function ProviderPicker({
       />
       {r.id === "openai-compatible" ? (
         <EndpointMark />
-      ) : (
+      ) : r.mark ? (
         <Mark id={r.mark} name={r.name} />
-      )}
+      ) : // Named alone (shared/ai-provider-brands.ts): its owner gives no mark we may use, so the
+      // mark column stays empty and the name is all, never a tile with the name set small in it.
+      null}
       <span className="tile-name">{r.name}</span>
       <span className="tile-summary">{r.summary}</span>
     </label>
@@ -1150,6 +1156,39 @@ export function ProviderPicker({
                         }
                         spellCheck={false}
                       />
+                    </div>
+                  )}
+                  {fixedPreset?.regions && (
+                    <div className="field">
+                      <label htmlFor="region">Region</label>
+                      <select
+                        id="region"
+                        value={
+                          bedrockRegionOf(baseUrl) ??
+                          fixedPreset.regions[0]?.code ??
+                          ""
+                        }
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setBaseUrl(addressIn(fixedPreset, next));
+                          /*
+                           * Bedrock pairs a model with its region: a profile of one geography
+                           * isn't callable from another's. In the saved region the saved model
+                           * stays; in any other, the preset's global profile, callable from all.
+                           */
+                          setModel(
+                            bedrockRegionOf(held.OPENAI_BASE_URL) === next
+                              ? (held.BOT_MODEL ?? fixedPreset.model)
+                              : fixedPreset.model,
+                          );
+                        }}
+                      >
+                        {fixedPreset.regions.map((one) => (
+                          <option key={one.code} value={one.code}>
+                            {one.name}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   )}
                   <div className="field">

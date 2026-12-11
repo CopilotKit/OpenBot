@@ -14,6 +14,7 @@ import {
   type Person,
 } from "./artifact-pages-api";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -149,7 +150,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const context of contexts) await context.close();
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** A browser of one person's own, on the shared server, with the socket the test speaks for. */
 async function personBrowser(

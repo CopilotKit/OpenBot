@@ -11,6 +11,7 @@ import {
   appBody,
   type TodayServer,
 } from "./apps-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   confirmationResponse,
   connectionBody,
@@ -190,7 +191,7 @@ const browsers: Browser[] = [];
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * OPENBOT DESKTOP'S WINDOW, AS THE PAGE FINDS IT. The shell serves OpenBot from this computer

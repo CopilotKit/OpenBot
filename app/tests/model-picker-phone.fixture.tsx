@@ -95,7 +95,7 @@ const GEMINI = connection({
     code: "key-refused",
     detail: "Google refuses this key. Save a new one in Settings.",
   },
-  default: "gemini-3-pro",
+  default: "gemini-3.1-pro-preview",
   models: [],
 });
 

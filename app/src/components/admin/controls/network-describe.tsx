@@ -1,3 +1,4 @@
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { DescribeField } from "@/components/boundaries/describe-rule";
@@ -215,7 +216,7 @@ function replayWords(report: NetworkReplayReport): string {
   return `${of} this list ${[block, allow].filter(Boolean).join(" and ")}.`;
 }
 
-const WHEN = new Intl.DateTimeFormat(undefined, {
+const WHEN = dateTimeFormat({
   month: "short",
   day: "numeric",
 });

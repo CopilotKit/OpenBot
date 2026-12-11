@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Keeps one `flaky-test` issue per flaky test, after each run of a watched workflow
- * (.github/workflows/flaky-tests.yml). An open issue this opened, reopened or took on carries its
+ * (scripts/ci-sweep.ts, for each push's run of CI and Desktop). An open issue this opened, reopened or took on carries its
  * state block, and sets its test aside (scripts/flaky-tests.ts): the test still runs, and its
  * failure does not fail CI. An open issue without the block (ci-watch.ts's, or one from before this)
  * sets nothing aside until a run records its test failing and then passing: then this takes it on.
@@ -31,6 +31,7 @@
  * the event's; `--dry-run` says what it would do and does nothing.
  */
 import { appendFileSync, readFileSync } from "node:fs";
+import { fetchWithRetry } from "./fetch-retry";
 import {
   LABEL,
   NOTE_TITLE,
@@ -131,7 +132,7 @@ export function renderBody(state: State): string {
     ? `, last in [run ${state.last.run}](${state.last.url})`
     : "";
   return [
-    "A test that failed and then passed with no change to the code. While this issue is open the test is **set aside**: it still runs in CI and its results are counted here, but its failures do not fail a pull request or the merge queue (scripts/flaky-tests.ts).",
+    "A test that failed and then passed with no change to the code. While this issue is open the test is **set aside**: it still runs in CI and its results are counted here, but its failures do not fail a pull request or main (scripts/flaky-tests.ts).",
     "",
     `- **Owner:** ${owner}`,
     `- **Set aside since:** ${state.since}`,
@@ -278,7 +279,9 @@ export function plan(
       const said =
         observation.outcome === "flaky"
           ? "failed, then passed on its retry"
-          : "failed while set aside";
+          : observation.outcome === "teardown"
+            ? "ran out of time closing down after every test in it passed"
+            : "failed while set aside";
       if (!open) {
         const wasClosed = w.issue !== undefined;
         w.state = {
@@ -300,7 +303,12 @@ export function plan(
         );
       } else {
         // Only a fail-then-pass takes an issue on: a test it never set aside cannot fail set aside.
-        if (!w.state && observation.outcome !== "flaky") continue;
+        if (
+          !w.state &&
+          observation.outcome !== "flaky" &&
+          observation.outcome !== "teardown"
+        )
+          continue;
         adopt(w, observation, run);
       }
       if (!w.state) continue;
@@ -389,7 +397,8 @@ export class GitHub {
       throw new Spent(`it made the ${MAX_REQUESTS} requests one watch may`);
     }
     this.requests += 1;
-    const response = await fetch(`${this.api}/${path}`, {
+    const url = `${this.api}/${path}`;
+    const init: RequestInit = {
       method,
       headers: {
         Authorization: `Bearer ${this.token}`,
@@ -397,8 +406,13 @@ export class GitHub {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
-    });
+    };
+    // A read is tried again through a blip (scripts/fetch-retry.ts).
+    const response =
+      method === "GET"
+        ? await fetchWithRetry(url, init, { timeoutMs: 15_000 })
+        : // not a download: a write is sent once, so an issue is never filed or edited twice.
+          await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
     const remaining = Number(response.headers.get("x-ratelimit-remaining"));
     if (!response.ok) {
       throw new Error(

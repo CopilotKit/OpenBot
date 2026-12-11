@@ -5,12 +5,14 @@ import { useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useCSSVariable, withUniwind } from "uniwind";
 import { type ConversationSummary, ORGANIZATION_ID } from "../../../src/api";
+import { updateConversation } from "../../../src/api/generated/conversations/conversations";
 import { getCompanySignIn } from "../../../src/api/generated/people/people";
 import {
   authClient,
   openInSystemBrowser,
   renewHostedSignIn,
 } from "../../../src/auth";
+import { orderedChats } from "../../../src/chat-list-order";
 import { HELD_OUT, linkButtons } from "../../../src/company-sign-in";
 import { companySignInTicket } from "../../../src/company-sign-in-ticket";
 import {
@@ -42,8 +44,12 @@ import { linkCompanyAccount, onCompanyLinked } from "../../../src/link-company";
 import { shownConversation } from "../../../src/on-screen";
 import { openInPane } from "../../../src/open-conversation";
 import { onOrganizationGone } from "../../../src/organization-gone";
-import { queries } from "../../../src/queries";
-import { readAllAgain } from "../../../src/query-client";
+import { KINDS, queries } from "../../../src/queries";
+import {
+  readAgain,
+  readAllAgain,
+  writePinned,
+} from "../../../src/query-client";
 import {
   onRenewalNeedsClick,
   onRenewed,
@@ -162,8 +168,12 @@ export default function Conversations() {
     searching ? search.refresh : conversations.refresh,
     organizations.refresh,
   );
-  // Beside the list, the conversation picked, or else the newest. New chat starts its conversation there too.
-  const open = picked ?? conversations.data?.[0]?.id ?? null;
+  const chats = useMemo(
+    () => conversations.data && orderedChats(conversations.data),
+    [conversations.data],
+  );
+  // Beside the list, the conversation picked, or else the first in the Chats list. New chat starts its conversation there too.
+  const open = picked ?? chats?.[0]?.id ?? null;
   const { readNewest } = conversations;
   useEffect(
     () =>
@@ -214,10 +224,16 @@ export default function Conversations() {
    * The chats, or what the server found for the search. The matches answer what is in the box or aren't shown: while
    * the typing settles, or the first page is on its way, the list says it is searching, never "No matches".
    */
-  const found = searching && settled ? search.data : undefined;
+  const found = useMemo(
+    () =>
+      searching && settled && search.data
+        ? orderedChats(search.data)
+        : undefined,
+    [searching, settled, search.data],
+  );
   const listed: readonly ConversationSummary[] = searching
     ? (found ?? [])
-    : (conversations.data ?? []);
+    : (chats ?? []);
   const searchState = !searching
     ? undefined
     : !searchable(query)
@@ -356,6 +372,40 @@ export default function Conversations() {
             unread={unread}
             working={Boolean(item.busy) || item.work.length > 0}
             selected={wide && item.id === open}
+            pinned={item.pinned}
+            onSetPinned={(pinned) => {
+              // A pin is its own small change: it goes even while another action runs, and doesn't hold that one's buttons.
+              setError("");
+              void (async () => {
+                try {
+                  const saved = await updateConversation(
+                    ORGANIZATION_ID,
+                    item.id,
+                    { pinned },
+                  );
+                  const now = saved.pinned ?? pinned;
+                  conversations.patch((items) =>
+                    items.map((chat) =>
+                      chat.id === item.id ? { ...chat, pinned: now } : chat,
+                    ),
+                  );
+                  // A search's matches show it at once too, ahead of their read again.
+                  writePinned([...KINDS.conversations, "search"], item.id, now);
+                  readAgain(
+                    [...KINDS.conversations, "list"],
+                    [...KINDS.conversations, "search"],
+                  );
+                } catch (failure) {
+                  setError(
+                    failure instanceof Error
+                      ? failure.message
+                      : pinned
+                        ? "Couldn't pin that chat. Try again."
+                        : "Couldn't unpin that chat. Try again.",
+                  );
+                }
+              })();
+            }}
             onPress={() =>
               wide
                 ? setPicked(item.id)

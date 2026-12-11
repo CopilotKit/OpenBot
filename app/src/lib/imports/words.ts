@@ -1,3 +1,4 @@
+import { formatDate, formatTime } from "@openbot/shared/time-text";
 import type {
   AssistantImport,
   ImportApplyCount,
@@ -161,7 +162,7 @@ export function importDescription(
 ): string {
   const day = importDate(one.createdAt, now);
   if (one.source && KEPT_IN_STEP_BY_DESKTOP.has(one.source)) {
-    const time = new Date(one.createdAt).toLocaleTimeString(undefined, {
+    const time = formatTime(one.createdAt, {
       hour: "numeric",
       minute: "2-digit",
     });
@@ -175,7 +176,7 @@ export function importDescription(
 /** "Dec 8", or "Dec 8, 2025" for another year: when an import was made. */
 export function importDate(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
-  return date.toLocaleDateString(undefined, {
+  return formatDate(date, {
     month: "short",
     day: "numeric",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),

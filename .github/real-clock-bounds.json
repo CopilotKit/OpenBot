@@ -1,0 +1,90 @@
+{
+  "$comment": "scripts/real-clock-bounds.ts, for this repository: the folders it scans, the trees the walk must reach (more than a count of test files under a prefix, or at least one), and the standing offenders, each with why. The allow-list is checked both ways (a new offence fails, and so does an entry since fixed), so it only shrinks.",
+  "roots": ["."],
+  "atLeast": {
+    "app/": 1000
+  },
+  "present": [
+    "desktop/",
+    "mobile/",
+    "shared/",
+    "extension/",
+    "management-agent/",
+    "scripts/",
+    "tests/"
+  ],
+  "allow": [
+    {
+      "file": "app/tests/renderer-crash.ts",
+      "context": [],
+      "expression": "setTimeout(()=>{waitingForCrash.delete(told);resolve(renderersCrashed!==before);},CRASH_REPORT_MS)",
+      "reason": "Not a bound on a test: after a test has already failed with Playwright's page-gone words, how long the retry harness waits for Playwright's crash report before calling the failure the test's own. It resolves the moment the crash is reported, never passes a test, and only decides whether a failed one is retried."
+    },
+    {
+      "file": "app/tests/trusted-types.fixture.tsx",
+      "context": [],
+      "expression": "setTimeout(()=>done(\"didnotrun\"),1500)",
+      "reason": "Reads the absence of a frame's script, and the browsers give no signal for it: Chromium completes a frame whose srcdoc Trusted Types refused without firing load, WebKit neither loads nor completes it, and a sandboxed frame's message can arrive after its load. Tried 10 Dec 2026 (load + posted marker, readyState poll): red in both engines. A slow runner can only turn \"ran\" into \"did not run\" for the frame expected to run, which fails loudly."
+    },
+    {
+      "file": "app/tests/long-turn-reopen.test.tsx",
+      "context": [],
+      "expression": "expect(opening.answerMs).toBeLessThan(ANSWER_MS)",
+      "reason": "A real-browser load budget, opt-in (OPENBOT_APP_BROWSER): how soon a very long conversation shows its answer is the behaviour under test, the same budget its own wait gives up at, and its causes (renderer memory, element and text counts) are asserted beside it."
+    },
+    {
+      "file": "extension/tests/support/devtools.ts",
+      "context": [],
+      "expression": "setTimeout(()=>{waiting.delete(id);reject(newError(`${method}:noanswerin20s`));},20_000)",
+      "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "app/tests/recorder-browsers.test.tsx",
+      "context": [
+        "`once the person ${how === \"cancelled\" ? \"cancels on\" : \"closes\"} the Connect page, the row says so within a second, with Connect back`"
+      ],
+      "expression": "expect(Date.now()-at).toBeLessThan(1500)",
+      "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "extension/tests/idle-worker.browser.test.ts",
+      "context": [],
+      "expression": "setTimeout(()=>{waiting.delete(id);reject(newError(`${method}:noanswerin20s`));},20_000)",
+      "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "extension/tests/own-browser.browser.test.ts",
+      "context": [],
+      "expression": "setTimeout(resolve,Math.max(0,deadline-Date.now()))",
+      "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "extension/tests/own-browser.browser.test.ts",
+      "context": [],
+      "expression": "setTimeout(()=>reject(newError(`Noanswerto${full.action}in60s`)),60_000)",
+      "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "extension/tests/page-agent-hook.test.ts",
+      "context": [],
+      "expression": "Promise.race([done,Bun.sleep(3_000)])",
+      "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "extension/tests/steps-capture.test.ts",
+      "context": [
+        "\"a link click whose page sends telemetry on every click leaves once its window closes, not when the in-flight cap runs out\""
+      ],
+      "expression": "expect(performance.now()-began).toBeLessThan(TIMING.inflightCapMs/2)",
+      "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "extension/tests/steps-capture.test.ts",
+      "context": [
+        "\"a save the page started and its page change cancelled no longer holds the click: the top frame's next document ends it\""
+      ],
+      "expression": "expect(performance.now()-began).toBeLessThan(TIMING.inflightCapMs/2)",
+      "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    }
+  ]
+}

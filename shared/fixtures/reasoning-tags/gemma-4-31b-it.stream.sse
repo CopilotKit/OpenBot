@@ -1,0 +1,10 @@
+data: {"choices":[{"delta":{"content":"<thought>The user wants a specific response: \"OK\".\nThe constraint is","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920444,"id":"e9Qaa9mmGdjXm9cP1tHfUA","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" \"single word\".\nThe target word is \"OK\".","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920444,"id":"e9Qaa9mmGdjXm9cP1tHfUA","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"</thought>OK","role":"assistant"},"index":0}],"created":1796920444,"id":"e9Qaa9mmGdjXm9cP1tHfUA","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop","index":0}],"created":1796920444,"id":"e9Qaa9mmGdjXm9cP1tHfUA","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: [DONE]
+

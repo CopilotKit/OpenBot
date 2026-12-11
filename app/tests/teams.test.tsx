@@ -27,6 +27,7 @@ import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { OrganizationBoundary } from "@/components/organizations/organization-boundary";
 import { SettingsSidebar } from "@/components/settings/settings-sidebar";
 import { NewTeamPage } from "@/components/teams/new-team-page";
+import { SEARCH_FAILED } from "@/components/teams/people-typeahead";
 import { TeamDetailPage } from "@/components/teams/team-page";
 import { TeamsPage } from "@/components/teams/teams-page";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -83,6 +84,7 @@ import { Route as AdminNewTeamRoute } from "@/routes/_authed/admin/teams_.new";
 import { Route as SettingsTeamsRoute } from "@/routes/_authed/settings/teams";
 import { Route as SettingsTeamRoute } from "@/routes/_authed/settings/teams_.$teamId";
 import { Route as SettingsNewTeamRoute } from "@/routes/_authed/settings/teams_.new";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -492,7 +494,7 @@ afterAll(async () => {
   await settleReactWork();
   globalThis.WebSocket = originalWebSocket;
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function Detail() {
   const { teamId } = useParams({ strict: false }) as { teamId: string };
@@ -1761,34 +1763,42 @@ test("Add people never offers somebody from another organization: each organizat
   ).toEqual(new Set([HARBOR]));
 });
 
-test("Add people says when the search fails, and in words", async () => {
-  server.use(
-    getListOrganizationMembersMockHandler(() => {
-      throw HttpResponse.json(
-        {
-          type: "about:blank",
-          title: "Service unavailable",
-          status: 503,
-          detail: "Couldn't search people. Try again in a moment.",
-        },
-        {
-          status: 503,
-          headers: { "content-type": "application/problem+json" },
-        },
-      );
-    }),
-  );
-  const { dialog, person } = await openAddPeople(
-    "/settings/teams/team_sales",
-    "Sales",
-  );
-  await person.type(box(dialog), "pr");
-  expect(
-    (await within(dialog).findByRole("alert", {}, { timeout: 5_000 }))
-      .textContent,
-  ).toBe("Couldn't search people. Try again in a moment.");
-  expect(writes).toEqual([]);
-}, 10_000);
+// FOUND ON CLOUD (1.2.16): on the artifacts host the search was refused 404 "Not found.", and the
+// box said just that, in red, which read as nobody matching. A failed search says the search failed.
+test.each([
+  [
+    503,
+    "Service unavailable",
+    "Couldn't search people. Try again in a moment.",
+  ],
+  [404, "Not found.", "Not found."],
+])(
+  "Add people says when the search fails (%i), in its own words, never the server's bare refusal",
+  async (status, title, detail) => {
+    server.use(
+      getListOrganizationMembersMockHandler(() => {
+        throw HttpResponse.json(
+          { type: "about:blank", title, status, detail },
+          {
+            status,
+            headers: { "content-type": "application/problem+json" },
+          },
+        );
+      }),
+    );
+    const { dialog, person } = await openAddPeople(
+      "/settings/teams/team_sales",
+      "Sales",
+    );
+    await person.type(box(dialog), "pr");
+    expect(
+      (await within(dialog).findByRole("alert", {}, { timeout: 5_000 }))
+        .textContent,
+    ).toBe(SEARCH_FAILED);
+    expect(writes).toEqual([]);
+  },
+  10_000,
+);
 
 test("Tab takes the completion as the person's own name and leaves the caret at its end, so typing on adds to it", async () => {
   const { dialog, person } = await openAddPeople(
