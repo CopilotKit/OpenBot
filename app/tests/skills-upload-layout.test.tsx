@@ -366,7 +366,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   const sent: Sent[] = [];
   // The uploaded skill is in the list once it is uploaded, and on its own page from the start.
   let uploaded = !screen.upload;
@@ -375,7 +375,7 @@ async function open(
     const path = new URL(request.url()).pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path === UPLOADS && request.method() === "POST" && screen.upload) {
