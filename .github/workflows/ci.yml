@@ -43,7 +43,9 @@ permissions:
 # branch, and is never cancelled by the next one (scripts/workflow-concurrency.test.ts).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker') }}
+  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
+  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker') }}
 
 # Runners. This repository's runs take Depot's runners (https://depot.dev/docs/github-actions/runner-types),
 # which have no concurrency cap: GitHub's 60 standard runners are shared across the organization, and
@@ -75,6 +77,9 @@ jobs:
       actions: write
       # To read the tests set aside (the open flaky-test issues), once for the whole run.
       issues: read
+      # To read whether the pull request is still a draft now, not when the run's event fired
+      # (scripts/ci-changes.ts, liveDraft).
+      pull-requests: read
     outputs:
       # The tests set aside, as JSON, for every test job's flaky-tests-quarantine step.
       flaky_tests: ${{ steps.flaky.outputs.list }}
@@ -97,6 +102,9 @@ jobs:
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
       # A pull request's narrowed suite: `tests (changed files)` runs `bun test --changed=<it>`.
       changed_base: ${{ steps.decide.outputs.changed_base }}
+      # Whether the pull request is a draft now, not when the run's event fired (scripts/ci-changes.ts,
+      # liveDraft): the jobs a draft leaves out read it.
+      draft: ${{ steps.decide.outputs.draft }}
     steps:
       # A pull request's history, without file contents (a diff of names needs only the trees); any
       # other event needs none.
@@ -533,7 +541,7 @@ jobs:
   app-browser:
     name: app (real browser)
     needs: changes
-    if: needs.changes.outputs.app_browser == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
     # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
     runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
@@ -827,7 +835,7 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit). A merge group and main run it every time.
-    if: needs.changes.outputs.app_browser_webkit == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
     runs-on: *pool-linux
     # Usually about 5 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
@@ -1153,7 +1161,7 @@ jobs:
   app-browser-desktop:
     name: app (real browser, desktop setup window)
     needs: changes
-    if: needs.changes.outputs.app_browser == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
     runs-on: *pool-linux
     timeout-minutes: 25 # usually about 6 minutes
     permissions:
@@ -1392,7 +1400,7 @@ jobs:
   startup:
     name: startup (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.startup == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.startup == 'true' && needs.changes.outputs.draft != 'true'
     runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
     permissions:
