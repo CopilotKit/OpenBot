@@ -13,7 +13,7 @@ export interface OpenBotUpdate {
   latest: ClientRelease | null;
   /** True when latest is newer than current. */
   updateAvailable: boolean;
-  /** True when CopilotKit has said this release has a security problem (the signed security floor names a lowest safe release above current), so updating fixes it. False when it hasn't, or when that isn't known. */
+  /** True when OpenBot by CopilotKit has said this release has a security problem (the signed security floor names a lowest safe release above current), so updating fixes it. False when it hasn't, or when that isn't known. */
   security: boolean;
   /**
    * Where the newest release's notes are. Absent while latest is null.
