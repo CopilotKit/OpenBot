@@ -1361,6 +1361,17 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           expect(name.y).toBeGreaterThan(card.y + card.height / 2);
           // The name's box takes one of two columns.
           expect(box.width).toBeLessThanOrEqual(column.width / 2);
+          // A card held in the hand: smaller than the column, with a tile big enough to read as a
+          // logo, square with soft corners rather than a pill.
+          expect(card.width).toBeLessThanOrEqual(400);
+          const tile = page.locator("[data-card-logo]");
+          const size = await tile.boundingBox();
+          if (!size) throw new Error("no tile");
+          expect(size.width).toBeGreaterThanOrEqual(40);
+          const radius = await tile.evaluate((element) =>
+            Number.parseFloat(getComputedStyle(element).borderTopLeftRadius),
+          );
+          expect(radius).toBeLessThanOrEqual(size.width / 4);
         } finally {
           await page.close();
         }

@@ -55,7 +55,7 @@ export function BusinessCard({
   const letter = (team ? typedOrganization : typedName).charAt(0).toUpperCase();
   return (
     <div
-      className="w-full [perspective:900px]"
+      className="w-full max-w-sm [perspective:900px]"
       onPointerLeave={rest}
       onPointerMove={lean}
     >
@@ -68,7 +68,7 @@ export function BusinessCard({
             <div
               aria-hidden="true"
               className={cn(
-                "flex size-8 shrink-0 items-center justify-center rounded-lg text-sm font-semibold transition-colors duration-300",
+                "flex size-11 shrink-0 items-center justify-center rounded-md text-lg font-semibold transition-colors duration-300",
                 letter
                   ? "bg-primary text-primary-foreground"
                   : "border border-dashed bg-muted text-muted-foreground",
