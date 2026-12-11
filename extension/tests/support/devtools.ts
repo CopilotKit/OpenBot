@@ -6,6 +6,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { until as waitUntil } from "./until";
 
 export type Target = {
   targetId: string;
@@ -133,18 +134,13 @@ export async function launchChromium(dist: string): Promise<{
   }
 }
 
-export async function until<T>(
+/** The tests' one wait (./until.ts), with no deadline of its own, re-checked every 100 ms: each check is a DevTools
+ * round trip. */
+export function until<T>(
   check: () => T | Promise<T>,
   label: string,
-  ms: number,
 ): Promise<NonNullable<T>> {
-  const deadline = Date.now() + ms;
-  while (true) {
-    const value = await check();
-    if (value) return value as NonNullable<T>;
-    if (Date.now() > deadline) throw new Error(`Timed out: ${label}`);
-    await Bun.sleep(100);
-  }
+  return waitUntil(check, label, { every: 100 });
 }
 
 /** A session on a target for the length of `work`, detached after. */
