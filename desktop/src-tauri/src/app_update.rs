@@ -424,10 +424,7 @@ impl Feed {
             Err(unread) => return Err(unread.said),
         };
         if release(&own.version) != release(server) {
-            return Err(format!(
-                "{own_feed} names {}, not {server}",
-                own.version
-            ));
+            return Err(format!("{own_feed} names {}, not {server}", own.version));
         }
         if let (Some(app), Some(at)) = (latest.published, own.published) {
             if within_window(app, at) {
@@ -1452,7 +1449,10 @@ mod tests {
         dismiss(&config, &v("0.3.2"), None).unwrap();
         assert_eq!(shown(&known), None);
         // Kept on disk, so a reload or a restart reads the same answer.
-        assert_eq!(dismissed(&config).map(|closed| closed.version), Some(v("0.3.2")));
+        assert_eq!(
+            dismissed(&config).map(|closed| closed.version),
+            Some(v("0.3.2"))
+        );
         let restarted = Known::default();
         restarted.record(&Ok(Some(v("0.3.2"))));
         assert_eq!(shown(&restarted), None);
@@ -1463,7 +1463,10 @@ mod tests {
         // A page that had not caught up closing 0.3.2 again does not undo closing 0.3.3.
         dismiss(&config, &v("0.3.3"), None).unwrap();
         dismiss(&config, &v("0.3.2"), None).unwrap();
-        assert_eq!(dismissed(&config).map(|closed| closed.version), Some(v("0.3.3")));
+        assert_eq!(
+            dismissed(&config).map(|closed| closed.version),
+            Some(v("0.3.3"))
+        );
         assert_eq!(shown(&known), None);
         let _ = std::fs::remove_dir_all(&config);
     }
@@ -1913,7 +1916,11 @@ mod tests {
                     let mut request = [0u8; 4096];
                     let read = std::io::Read::read(&mut stream, &mut request).unwrap_or(0);
                     let head = String::from_utf8_lossy(&request[..read]).into_owned();
-                    let path = head.split_whitespace().nth(1).unwrap_or_default().to_owned();
+                    let path = head
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap_or_default()
+                        .to_owned();
                     seen.lock().unwrap().push(path.clone());
                     let releases = serving.lock().unwrap().clone();
                     let latest = releases.last().map(|(_, feed)| feed.clone());
@@ -1921,7 +1928,9 @@ mod tests {
                         "/latest/latest.json" | "/releases/latest/download/latest.json" => latest,
                         _ => releases
                             .iter()
-                            .find(|(tag, _)| path == format!("/releases/download/{tag}/latest.json"))
+                            .find(|(tag, _)| {
+                                path == format!("/releases/download/{tag}/latest.json")
+                            })
                             .map(|(_, feed)| feed.clone()),
                     };
                     let (status, body) = match body {
@@ -2081,10 +2090,16 @@ mod tests {
         let offer = older.offer(server.as_ref()).unwrap().unwrap();
         assert_eq!(offer.version, v("1.2.10"));
         let from = format!("{}/releases/download/v1.2.10/latest.json", feeds.base);
-        assert_eq!(offer.from.as_ref().map(reqwest::Url::as_str), Some(from.as_str()));
+        assert_eq!(
+            offer.from.as_ref().map(reqwest::Url::as_str),
+            Some(from.as_str())
+        );
         assert_eq!(
             feeds.asked(),
-            ["/latest/latest.json", "/releases/download/v1.2.10/latest.json"]
+            [
+                "/latest/latest.json",
+                "/releases/download/v1.2.10/latest.json"
+            ]
         );
         let known = Known::default();
         known.record_offer(&Ok(Some(offer)));
@@ -2092,15 +2107,27 @@ mod tests {
 
         // At or past the server: nothing past it.
         for current in ["1.2.10", "1.2.14"] {
-            assert_eq!(feeds.feed(current).offer(server.as_ref()), Ok(None), "{current}");
+            assert_eq!(
+                feeds.feed(current).offer(server.as_ref()),
+                Ok(None),
+                "{current}"
+            );
         }
 
         // A server inside the window of the Latest: the Latest, though newer than the server.
         openbot.runs(Some("v1.2.14"));
         let server = ask_release(&openbot, &session);
-        let offer = feeds.feed("1.2.10").offer(server.as_ref()).unwrap().unwrap();
+        let offer = feeds
+            .feed("1.2.10")
+            .offer(server.as_ref())
+            .unwrap()
+            .unwrap();
         assert_eq!((offer.version, offer.from), (v("1.2.18"), None));
-        let offer = feeds.feed("1.2.14").offer(server.as_ref()).unwrap().unwrap();
+        let offer = feeds
+            .feed("1.2.14")
+            .offer(server.as_ref())
+            .unwrap()
+            .unwrap();
         assert_eq!(offer.version, v("1.2.18"), "an app newer than its server");
 
         // A release the feeds have no feed for bounds the app to nothing past it.
@@ -2131,7 +2158,10 @@ mod tests {
         assert!(within_window(at("2026-12-11T00:00:01Z"), server));
         assert!(within_window(at("2026-12-11T23:59:59Z"), server));
         assert!(!within_window(at("2026-12-12T00:00:00Z"), server));
-        assert!(within_window(at("2025-06-01T00:00:00Z"), server), "an app older than its server");
+        assert!(
+            within_window(at("2025-06-01T00:00:00Z"), server),
+            "an app older than its server"
+        );
     }
 
     /// The release a server names, and the feed of that release, from the real updater blocks and
@@ -2150,11 +2180,14 @@ mod tests {
             let overlay: Value = serde_json::from_str(overlay).unwrap();
             let feeds = endpoints(Some(&overlay["plugins"]["updater"])).unwrap();
             assert_eq!(
-                release_feed(&feeds, &v("1.2.10")).map(String::from).as_deref(),
+                release_feed(&feeds, &v("1.2.10"))
+                    .map(String::from)
+                    .as_deref(),
                 Some("https://github.com/CopilotKit/OpenBot/releases/download/v1.2.10/latest.json")
             );
         }
-        let theirs = [reqwest::Url::parse("https://updates.example.com/openbot/latest.json").unwrap()];
+        let theirs =
+            [reqwest::Url::parse("https://updates.example.com/openbot/latest.json").unwrap()];
         assert_eq!(release_feed(&theirs, &v("1.2.10")), None);
     }
 

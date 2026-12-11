@@ -1733,7 +1733,12 @@ pub(crate) fn refresh_company_release<R: tauri::Runtime>(app: &tauri::AppHandle<
     if openbot_desktop_lib::connected::cloud::of(&address).is_some() {
         return;
     }
-    learn_account_now(app, &address, signed_in, chosen(app).organization_id.as_deref());
+    learn_account_now(
+        app,
+        &address,
+        signed_in,
+        chosen(app).organization_id.as_deref(),
+    );
 }
 
 /**
@@ -1780,7 +1785,12 @@ pub(crate) fn remember_account<R: tauri::Runtime>(
         email: email.to_owned(),
         version: version.map(str::to_owned),
     };
-    let before = state(app).connected.signed_in_as.lock().unwrap().replace(said);
+    let before = state(app)
+        .connected
+        .signed_in_as
+        .lock()
+        .unwrap()
+        .replace(said);
     if before.as_ref().is_some_and(|before| {
         before.address == address && before.email == email && before.version.as_deref() == version
     }) {

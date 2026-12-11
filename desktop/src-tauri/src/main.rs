@@ -2689,9 +2689,10 @@ fn follow_company_release_after_load<R: tauri::Runtime>(app: &tauri::AppHandle<R
             if let Some(feed) = app_update_feed(&app) {
                 log::info!(
                     "[app update] the connected OpenBot runs {}; reading the update feed again",
-                    known
-                        .server()
-                        .map_or_else(|| "no release that bounds updates".into(), |r| r.to_string())
+                    known.server().map_or_else(
+                        || "no release that bounds updates".into(),
+                        |r| r.to_string()
+                    )
                 );
                 read_app_update(&app, &feed);
             }
@@ -17395,7 +17396,8 @@ mod update_download_fallback_tests {
                 ),
                 _ => None,
             });
-            *archive.lock().unwrap() = format!("{github}/releases/download/v99.0.0/OpenBot.app.tar.gz");
+            *archive.lock().unwrap() =
+                format!("{github}/releases/download/v99.0.0/OpenBot.app.tar.gz");
             let mut context = tauri::test::mock_context(tauri::test::noop_assets());
             context.config_mut().plugins.0.insert(
                 "updater".into(),
@@ -17425,7 +17427,7 @@ mod update_download_fallback_tests {
                     from: Some(own_feed.clone()),
                 })));
             let (feeds, offered_from) = install_feeds(app.handle());
-            assert_eq!(feeds, [own_feed.clone()]);
+            assert_eq!(feeds, std::slice::from_ref(&own_feed));
             let downloaded = tauri::async_runtime::block_on(download_app_update(
                 &feeds,
                 |feed| app_updater(app.handle(), feed.or_else(|| offered_from.clone()), || {}),
@@ -17442,14 +17444,20 @@ mod update_download_fallback_tests {
             );
             match downloaded {
                 Ok((update, bytes)) => {
-                    assert!(genuine, "an archive whose signature does not match installed");
+                    assert!(
+                        genuine,
+                        "an archive whose signature does not match installed"
+                    );
                     assert_eq!(update.version, "99.0.0");
                     assert_eq!(bytes, PACKAGE);
                 }
                 Err(failed) => {
                     assert!(!genuine, "the genuine archive was refused: {failed:?}");
                     assert!(
-                        matches!(failed.class, telemetry::UpdateFailureClass::SignatureInvalid),
+                        matches!(
+                            failed.class,
+                            telemetry::UpdateFailureClass::SignatureInvalid
+                        ),
                         "{failed:?}"
                     );
                 }
@@ -17506,7 +17514,11 @@ mod follows_company_openbot_tests {
                 let mut request = [0u8; 4096];
                 let read = std::io::Read::read(&mut stream, &mut request).unwrap_or(0);
                 let head = String::from_utf8_lossy(&request[..read]).into_owned();
-                let path = head.split_whitespace().nth(1).unwrap_or_default().to_owned();
+                let path = head
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_owned();
                 let body = match path.as_str() {
                     "/latest/latest.json" | "/releases/latest/download/latest.json" => {
                         bodies.last().map(|(_, body)| body.clone())
@@ -17552,7 +17564,8 @@ mod follows_company_openbot_tests {
     fn app(name: &str, version: &str, base: &str) -> Shown {
         let mut context = tauri::test::mock_context(tauri::test::noop_assets());
         context.package_info_mut().version = semver::Version::parse(version).unwrap();
-        context.config_mut().identifier = format!("ai.copilotkit.openbot.test.follows-server.{name}");
+        context.config_mut().identifier =
+            format!("ai.copilotkit.openbot.test.follows-server.{name}");
         let overlay: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.windows-signing.conf.json")).unwrap();
         let mut updater = overlay["plugins"]["updater"].clone();
@@ -17697,7 +17710,10 @@ mod follows_company_openbot_tests {
         follow_company_release_after_load(shown.app.handle());
         let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while shown.offered().as_deref() != Some("1.2.18") {
-            assert!(std::time::Instant::now() < until, "read again after the load");
+            assert!(
+                std::time::Instant::now() < until,
+                "read again after the load"
+            );
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert_eq!(shown.installs_from(), None);
