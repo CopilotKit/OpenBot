@@ -9323,6 +9323,15 @@ is lent the mark on what it landed on, for Tauri's own drag script to move the w
 zoom it on a double-click), and the mark is given back on release. A control in the strip (a
 button, a link, a field, anything Tauri treats as one) is never lent it, and stays a control. Below
 the strip, nothing changes.
+
+The same holds over anything laid over the shell, and on a page with no shell: its top 48px, the
+window's title bar row (`TITLE_BAR`), moves the window, its controls stay controls. Reported on
+2026-12-11: with a table full screen, nothing moved the window at all. The view is drawn over the
+whole window, outside the shell, so a press on it never reached the shell's strip, and nothing in it
+carried a mark. A dialog's or a sheet's scrim did the same. Every Mac window's title bar moves it
+whatever is open in it, and Electron's drag regions (Claude Desktop, Cursor) move the window
+whatever the page draws over them, so this is one rule for every view over the shell, not a mark
+on each.
 */
 const OVERLAY_TITLE_BAR_PAGE: &str = r#"(() => {
   document.documentElement.dataset.desktopTitlebar = "overlay";
@@ -9355,6 +9364,9 @@ const OVERLAY_TITLE_BAR_PAGE: &str = r#"(() => {
   };
   // The page's first row under the bars over it: the height of the bar `PageShell` draws.
   const TOP_ROW = 56;
+  // The window's title bar row over anything laid over the shell: the room the app leaves above
+  // its content for the window's buttons (`pt-12`), which sit 21 to 37 down (`TRAFFIC_LIGHTS`).
+  const TITLE_BAR = 48;
   // What Tauri's drag script (tauri 2.12, window/scripts/drag.js) treats as a control.
   const CONTROL_TAGS = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "LABEL", "SUMMARY"]);
   const CONTROL_ROLES = new Set(["button", "link", "menuitem", "tab", "checkbox", "radio", "switch", "option"]);
@@ -9415,9 +9427,12 @@ const OVERLAY_TITLE_BAR_PAGE: &str = r#"(() => {
       giveBack();
       if (event.button !== 0 || !(event.target instanceof Element)) return;
       const wrapper = event.target.closest('[data-slot="sidebar-wrapper"]');
-      if (!wrapper) return;
-      const overSidebar = event.target.closest('[data-slot="sidebar-container"]') !== null;
-      if (event.clientY >= stripBottom(wrapper, overSidebar)) return;
+      const overSidebar =
+        wrapper !== null && event.target.closest('[data-slot="sidebar-container"]') !== null;
+      // Anything laid over the shell (a table full screen, a dialog, a sheet, a picture opened
+      // large) or a page with no shell: the window's own title bar row.
+      const bottom = wrapper ? stripBottom(wrapper, overSidebar) : TITLE_BAR;
+      if (event.clientY >= bottom) return;
       // What Tauri walks from: the element pressed, or what holds a picture's lines (an icon).
       let held = null;
       for (const el of event.composedPath()) {

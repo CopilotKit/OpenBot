@@ -160,6 +160,7 @@
       "name": "@openbot/shared",
       "dependencies": {
         "canonicalize": "5.1.0",
+        "cldr-bcp47": "49.0.0",
         "jose": "6.2.10",
         "zod": "^4.4.3",
       },
@@ -1334,6 +1335,8 @@
     "class-validator": ["class-validator@0.14.4", "", { "dependencies": { "@types/validator": "^13.15.3", "libphonenumber-js": "^1.11.1", "validator": "^13.15.22" } }, "sha512-AwNusCCam51q703dW82x95tOqQp6oC9HNUl724KxJJOfnKscI8dOloXFgyez7LbTTKWuRBA37FScqVbJEoq8Yw=="],
 
     "class-variance-authority": ["class-variance-authority@0.7.1", "", { "dependencies": { "clsx": "^2.1.1" } }, "sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg=="],
+
+    "cldr-bcp47": ["cldr-bcp47@49.0.0", "", {}, "sha512-EHxRNhjo9dbvg3sflSaqxyjEieMkQiN92Vp/Vlmwi/91jTWFzM12/u2aApHxKq367PH6m7/vNtcnyxOTzlKSNw=="],
 
     "cli-cursor": ["cli-cursor@5.0.0", "", { "dependencies": { "restore-cursor": "^5.0.0" } }, "sha512-aCj4O5wKyszjMmDT4tZj93kxyydN/K5zPWSCe6/0AV/AA1pqe5ZBIw0a2ZfPQV7lL5/yb5HsUreJ6UFAF1tEQw=="],
 

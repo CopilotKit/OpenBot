@@ -14,10 +14,9 @@ on:
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
-  # A pull request a workflow opens with GITHUB_TOKEN (the release, the model lock refresh, the
-  # main-red revert) starts no pull_request run, so that workflow dispatches this one on its branch
-  # instead, and the run's `verify` reports on the pull request's head (scripts/bot-pr-checks.ts).
-  # A dispatched run runs everything, as a push to main does.
+  # By hand, to run everything on a branch, as a push to main does. A ruleset never counts a
+  # dispatched run's `verify`: a bot's pull request gets its checks by being pushed and opened with
+  # the CI App's token (scripts/bot-prs.test.ts).
   workflow_dispatch:
 
 # Least privilege by default. Jobs that need more must declare it locally.
@@ -1121,6 +1120,7 @@ jobs:
             app/tests/wedged-run-socket-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
             app/tests/whole-load-copy.test.ts
+            app/tests/window-drag-over-overlays.test.tsx
             app/tests/work-folded-layout.test.tsx
             app/tests/workspace-snapshots-layout.test.tsx
             app/tests/writes-answer-at-once-browser.test.tsx
@@ -1786,11 +1786,22 @@ jobs:
     env:
       CLIENT_ID: ${{ vars.SERVER_CHECK_APP_CLIENT_ID }}
     steps:
-      # Only the action its last step uses.
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          optional: |
+            SERVER_CHECK_APP_PRIVATE_KEY: off by decision (no GitHub App is set up), so the server check is not started
+            SERVER_CHECK_REPOSITORY: off by decision (no GitHub App is set up), so the server check is not started
+        env:
+          SERVER_CHECK_APP_PRIVATE_KEY: ${{ secrets.SERVER_CHECK_APP_PRIVATE_KEY != '' }}
+          SERVER_CHECK_REPOSITORY: ${{ secrets.SERVER_CHECK_REPOSITORY != '' }}
+      # Only the actions its steps use.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: |
+            .github/actions/secrets-preflight
             .github/actions/stop-on-failure
             scripts/gh.sh
           sparse-checkout-cone-mode: false

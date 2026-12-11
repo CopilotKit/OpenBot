@@ -41,6 +41,7 @@ import {
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { useOpenedUnread } from "@/lib/channels/mark-read";
 import {
   canHandToBot,
   handToBot,
@@ -919,6 +920,9 @@ export function ConversationView({
   ]);
 
   const dropArea = useRef<HTMLDivElement>(null);
+  // Whether it opens where the Bot's newest answer starts (`opening-place.ts`).
+  const openedUnread = useOpenedUnread(channelId);
+  const unreadOnOpen = useCallback(() => openedUnread().unseen, [openedUnread]);
 
   return (
     // The whole conversation takes a dropped file, as the box does (`dropArea`).
@@ -946,6 +950,7 @@ export function ConversationView({
           onSendQueuedNow={disabled ? undefined : sendQueuedNow}
           queued={queued}
           restoring={restoring}
+          unreadOnOpen={unreadOnOpen}
           readOnly={readOnly}
           kept={kept}
           older={older}
