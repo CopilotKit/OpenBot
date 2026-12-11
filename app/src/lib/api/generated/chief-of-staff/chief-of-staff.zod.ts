@@ -727,6 +727,12 @@ export const ListChiefOfStaffCoverageResponse = zod.object({
             .describe(
               "Whether the Bot already has Proactivity on for the person.",
             ),
+          paused: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the Bot's Proactivity paused for the person because nothing it raised got an answer for 14 days: it has Proactivity on, but doesn't look until they turn it back on. Missing from a server from before it, which reads as not paused.",
+            ),
         })
         .describe(
           "A Bot the person uses, and how the Chief of Staff covers it.",
@@ -840,6 +846,12 @@ export const UpdateChiefOfStaffCoverageResponse = zod.object({
             .boolean()
             .describe(
               "Whether the Bot already has Proactivity on for the person.",
+            ),
+          paused: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the Bot's Proactivity paused for the person because nothing it raised got an answer for 14 days: it has Proactivity on, but doesn't look until they turn it back on. Missing from a server from before it, which reads as not paused.",
             ),
         })
         .describe(
