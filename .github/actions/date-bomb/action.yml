@@ -3,8 +3,9 @@ description: >-
   Gets a job ready to run tests with the clock moved forward (scripts/date-bomb.ts): builds
   libfaketime from its pinned commit, proves the move on a test that holds a date five days out
   (it must pass unmoved and fail moved) and on a spawned process and that one's child, and gives the
-  steps after it DATE_BOMB (the script, to run as `bun "$DATE_BOMB" run --days <n> -- <command>`)
-  and DATE_BOMB_LIB (the library, to mount into a container). Fails when the clock does not move.
+  steps after it DATE_BOMB (the script, to run as `bun "$DATE_BOMB" run --days <n> -- <command>`),
+  DATE_BOMB_LIB (the library, to mount into a container) and DATE_BOMB_ENV_FILE (the variables to
+  pass it, for `docker run --env-file`). Fails when the clock does not move. Needs Bun on the PATH.
 
 # Kept once, here, for every repository that runs the Date bomb (.github/shared-ci.json): used as
 # `<owner>/<repo>/.github/actions/date-bomb@<sha>`, it brings the script beside it, so a caller
@@ -28,9 +29,13 @@ runs:
         set -euo pipefail
         script=$(cd "$(dirname "$SCRIPT")" && pwd)/date-bomb.ts
         lib=$(DATE_BOMB_CACHE="$RUNNER_TEMP/libfaketime" bun "$script" build)
+        # The variables that move a clock, by name, for `docker run --env-file`.
+        bun "$script" env-names > "$RUNNER_TEMP/date-bomb.env"
         {
           echo "DATE_BOMB=$script"
           echo "DATE_BOMB_LIB=$lib"
+          echo "DATE_BOMB_CACHE=$RUNNER_TEMP/libfaketime"
+          echo "DATE_BOMB_ENV_FILE=$RUNNER_TEMP/date-bomb.env"
         } >> "$GITHUB_ENV"
     - name: A date five days out passes unmoved and fails moved
       shell: bash

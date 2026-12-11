@@ -18,8 +18,9 @@
  * the docker CLI or an S3 store written in Go; anything statically linked), a container started
  * without the library, and timestamps the kernel writes (a file's mtime).
  *
- *   bun scripts/date-bomb.ts build
- *     builds the library (once; kept in DATE_BOMB_CACHE or the temp folder) and prints its path.
+ *   bun scripts/date-bomb.ts build [--image <image>]
+ *     builds the library (once; kept in DATE_BOMB_CACHE or the temp folder) and prints its path;
+ *     with --image, inside that image, for a container of it (a database) to load.
  *
  *   bun scripts/date-bomb.ts run --days <n> [--label <leg>] [--out <result.json>] [--root <dir>]
  *       [--probe] -- <command...>
@@ -92,27 +93,42 @@ function sh(command: string[], cwd?: string): void {
   }
 }
 
-/** Where the built library lives: DATE_BOMB_LIB when set, else the cache. */
+/**
+ * Where the built library lives: DATE_BOMB_LIB when set, else the cache. One built in a container
+ * image has a file of its own, named for the image.
+ */
 export function libraryPath(
   env: Record<string, string | undefined> = process.env,
+  image?: string,
 ): string {
-  if (env.DATE_BOMB_LIB) return env.DATE_BOMB_LIB;
+  if (env.DATE_BOMB_LIB && !image) return env.DATE_BOMB_LIB;
   const cache =
     env.DATE_BOMB_CACHE ||
     join(tmpdir(), `libfaketime-${LIBFAKETIME.commit.slice(0, 12)}`);
-  return join(cache, "libfaketime.so.1");
+  return join(
+    cache,
+    image
+      ? `libfaketime-${image.replace(/[^\w.-]+/g, "_")}.so.1`
+      : "libfaketime.so.1",
+  );
 }
 
 /**
  * Builds libfaketime from its pinned commit, once. Linux only: on macOS the library is loaded with
  * DYLD_INSERT_LIBRARIES, which the system strips from signed runtimes such as Bun's.
+ *
+ * With `image`, it is built inside that image (one with apt, such as a database's), for a container
+ * of that image to load: a library built against a newer C library than the image's does not load
+ * there at all (Ubuntu 24.04's glibc 2.39 asks for symbols Debian 12's 2.36 lacks), and the
+ * container exits. DATE_BOMB_DOCKER names the container command (docker by default).
  */
 export async function buildLibrary(
   env: Record<string, string | undefined> = process.env,
+  image?: string,
 ): Promise<string> {
-  const path = libraryPath(env);
+  const path = libraryPath(env, image);
   if (existsSync(path)) return path;
-  if (process.platform !== "linux") {
+  if (process.platform !== "linux" && !image) {
     throw new Error(
       `libfaketime moves the clock on Linux only (this is ${process.platform})`,
     );
@@ -136,7 +152,24 @@ export async function buildLibrary(
     }
     writeFileSync(join(work, "source.tar.gz"), archive);
     sh(["tar", "-xzf", "source.tar.gz", "--strip-components=1"], work);
-    sh(["make", "-C", join(work, "src"), "libfaketime.so.1"]);
+    if (image) {
+      sh([
+        env.DATE_BOMB_DOCKER || "docker",
+        "run",
+        "--rm",
+        "--volume",
+        `${work}:/libfaketime`,
+        "--env",
+        "DEBIAN_FRONTEND=noninteractive",
+        "--entrypoint",
+        "sh",
+        image,
+        "-c",
+        "apt-get update -qq && apt-get install -y -qq --no-install-recommends make gcc libc6-dev >/dev/null && make -C /libfaketime/src libfaketime.so.1",
+      ]);
+    } else {
+      sh(["make", "-C", join(work, "src"), "libfaketime.so.1"]);
+    }
     // Moved into place whole, so two builds at once never leave half a library.
     const built = join(folder, `.libfaketime.so.1.${process.pid}`);
     renameSync(join(work, "src", "libfaketime.so.1"), built);
@@ -164,6 +197,12 @@ export function clockEnv(
     FAKETIME_DONT_FAKE_MONOTONIC: "1",
     // A child starts from the same offset, not from a start date of its own.
     FAKETIME_DONT_RESET: "1",
+    // An offset needs no clock shared between processes (that is for the faketime command's
+    // speed-ups); without this the library takes a semaphore that a server such as PostgreSQL
+    // cannot find, and crashes on its first connection.
+    FAKETIME_DISABLE_SHM: "1",
+    // Files keep the times the kernel gave them, as Bun's own stat calls already read them.
+    NO_FAKE_STAT: "1",
     // The real time when the leg started, for a probe that can no longer read it.
     DATE_BOMB_REAL_NOW: String(realNow),
     DATE_BOMB_DAYS: String(days),
@@ -624,7 +663,11 @@ if (import.meta.main) {
   };
   switch (own[0]) {
     case "build":
-      console.log(await buildLibrary());
+      console.log(await buildLibrary(process.env, option("--image")));
+      break;
+    case "env-names":
+      // For `docker run --env-file`: a name alone passes the value the leg set on the way in.
+      console.log(Object.keys(clockEnv("", 0, 0, {})).join("\n"));
       break;
     case "run":
       if (!rest.length) {
