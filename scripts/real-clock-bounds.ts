@@ -87,6 +87,15 @@
  * What a test does instead: pin the clock near the data's dates (`setSystemTime(NOW)`), or make the
  * data off the clock the screen reads (`new Date(Date.now() - 2 * DAY)`).
  *
+ * A TIME MADE OFF THE REAL CLOCK, WRITTEN OUT. Made relative to now ("two hours ago"), a time's
+ * words still hang on where now falls: two hours before 01:00 is yesterday, nine days back another
+ * week. app/tests/time-text.test.ts (#3409) read `new Date()`, made times off it, and asserted on what
+ * its formatters wrote; main went red every night from 00:00 to 02:00 UTC (fixed by #3450). It is
+ * flagged as AROUND-NOW: inside a test that asserts something, a formatter of ours (a time word whole
+ * at either end of its name: `relativeTime`, `sayClock`, `shortWhen`) given the real clock or a name
+ * made from it, in a file that pins no clock. What a test does instead: pin the clock at each point
+ * that matters, or hand the formatter a fixed `now`.
+ *
  * THE ALLOW-LIST is checked both ways: a new offence fails, and so does a listed one that has since
  * been fixed, so the list only shrinks.
  */
@@ -100,7 +109,8 @@ export type Role =
   | "race"
   | "watchdog"
   | "cross-clock"
-  | "dated";
+  | "dated"
+  | "around-now";
 export type Offence = {
   file: string;
   line: number;
@@ -570,6 +580,147 @@ export function datedIn(
   return found;
 }
 
+/** A call of a function by its name: `sayClock(`, not `x.sayClock(`. */
+const NAMED_CALL = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g;
+/**
+ * A formatter of ours, by its name: a time word whole at either end of it (`relativeTime`,
+ * `sayClock`, `shortWhen`, `formatDate`, `dayAndTime`, `timeOfDay`, `sayMoment`), not one that only
+ * holds the letters (`refusedThreeTimes`, `utimes`) or gets and sets a date's parts. The platform's
+ * own `toLocale…String` is not one: a test that writes a time with it builds what it expects the
+ * same way, at the same moment, as the code it checks.
+ */
+const WRITES_TIME = (name: string) =>
+  !/^(?:get|set|to)[A-Z]/.test(name) &&
+  name !== "Date" &&
+  (/^(?:time|clock|when|date|day|moment)[A-Z]/.test(name) ||
+    /[a-z](?:Time|Clock|When|Date|Day|Moment|Ago)$/.test(name));
+/** A bare read of the real clock: `new Date()`, `Date.now()`. */
+const NOW_READ = /\bnew\s+Date\s*\(\s*\)|\bDate\s*\.\s*now\s*\(\s*\)/;
+
+/**
+ * AROUND NOW: a time made off the real clock, written out by a formatter, and asserted on. Made
+ * relative to now ("two hours before now"), its words still change with where now falls: two hours
+ * before 01:00 is yesterday, nine days back is another week, forty another year. So a test of the
+ * words passes most of the day and fails around a boundary: app/tests/time-text.test.ts (#3409) read
+ * `new Date()`, built "earlier" two hours back, asserted on `sayClock(earlier, { now })`,
+ * `shortWhen` and others, and turned main red every night from 00:00 to 02:00 UTC (fixed by #3450,
+ * which pins the clock at midday and just after midnight).
+ *
+ * Flagged: inside a test that asserts something, a call that writes a time out (`WRITES_TIME`)
+ * given the real clock, or a name made from it (`const now = new Date()`, `const earlier = new
+ * Date(now.getTime() - 2 * HOUR)`), in a file that pins no clock. What a test does instead: pin the
+ * clock (`setSystemTime(...)`) at each point that matters, or hand the formatter a fixed `now`.
+ */
+export function aroundNowIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  if (FAKE_CLOCK.test(stripped)) return [];
+  const code = blankLiterals(stripped);
+  if (!NOW_READ.test(code)) return [];
+  const contexts = contextsOf(code, stripped);
+  /** The innermost test or group a position is in, or none. */
+  const innermost = (at: number) =>
+    contexts
+      .filter((c) => c.start <= at && c.end >= at)
+      .sort((a, b) => b.start - a.start)[0];
+  const bindings: { at: number; name: string; expr: string }[] = [];
+  for (const m of code.matchAll(ASSIGNMENT)) {
+    const from = (m.index as number) + m[0].length;
+    bindings.push({
+      at: m.index as number,
+      name: m[1],
+      expr: code.slice(from, expressionEnd(code, from)),
+    });
+  }
+  /**
+   * The names made off the real clock that a call at `at` can see: those bound in a block around it
+   * or outside every block, then every name made from one of them, until none is added. A `now`
+   * pinned in one test is not the `now` another test read off the clock.
+   */
+  const fromNowAt = (at: number) => {
+    const around = contexts.filter((c) => c.start <= at && c.end >= at);
+    const seen = bindings.filter((b) => {
+      const home = innermost(b.at);
+      return home === undefined || around.includes(home);
+    });
+    const names = new Set<string>();
+    const reads = (text: string) =>
+      NOW_READ.test(text) || [...names].some((n) => word(n).test(text));
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const b of seen)
+        if (!names.has(b.name) && reads(b.expr)) {
+          names.add(b.name);
+          grew = true;
+        }
+    }
+    // A later binding of the same name in a nearer block hides one read off the clock.
+    for (const b of seen)
+      if (names.has(b.name) && !reads(b.expr) && innermost(b.at) !== undefined)
+        names.delete(b.name);
+    return reads;
+  };
+  /*
+   * What a test expects, written the same way as the screen and off the same clock (`toBe(\`… on
+   * ${formatDate(at, …)}\`)`) holds whatever the day: the test and the code ask the same question at
+   * the same moment. A formatter whose words are only that, inside a matcher or kept in a name used
+   * only there, is not the thing checked.
+   */
+  const matchers: [number, number][] = [];
+  for (const m of code.matchAll(/\.\s*to[A-Z]\w*\s*\(/g)) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close >= 0) matchers.push([open, close]);
+  }
+  const inMatcher = (at: number) =>
+    matchers.some(([open, close]) => open < at && at < close);
+  const onlyExpected = (at: number, close: number) => {
+    if (inMatcher(at)) return true;
+    const bound =
+      /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*$/.exec(
+        code.slice(Math.max(0, at - 80), at),
+      );
+    if (!bound) return false;
+    // Its uses after the call: an option of the call's own (`day: "numeric"`) is not one.
+    const after = close + 1;
+    const uses = [
+      ...code.slice(after).matchAll(new RegExp(word(bound[1]), "g")),
+    ];
+    return (
+      uses.length > 0 &&
+      uses.every((use) => inMatcher(after + (use.index as number)))
+    );
+  };
+  const found: Offence[] = [];
+  for (const m of code.matchAll(NAMED_CALL)) {
+    if (!WRITES_TIME(m[1])) continue;
+    const at = m.index as number;
+    const open = at + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    if (onlyExpected(at, close)) continue;
+    // A constructor builds a value, and a declaration names one: neither writes a time out.
+    const before = code.slice(Math.max(0, at - 10), at);
+    if (/\b(?:new|function)\s+$/.test(before)) continue;
+    if (!fromNowAt(at)(code.slice(open + 1, close))) continue;
+    // Only in a test that asserts something.
+    const inTest = contexts.filter((c) => c.start <= at && c.end >= at);
+    if (
+      inTest.length === 0 ||
+      !inTest.some((c) => /\bexpect\s*\(/.test(code.slice(c.start, c.end)))
+    )
+      continue;
+    found.push({
+      file,
+      line: lineOf(code, at),
+      role: "around-now",
+      matcher: m[1],
+      expression: squash(stripped.slice(at, close + 1)),
+      context: inTest.map((c) => c.name),
+    });
+  }
+  return found;
+}
+
 /** The sources of the modules `file` imports from beside it, as far as they can be read. */
 function importedBeside(file: string, source: string): string[] {
   const out: string[] = [];
@@ -640,6 +791,7 @@ export function scanTree(root: string, from = root): Offence[] {
       ...racesIn(rel, source),
       ...crossClocksIn(rel, source),
       ...datedIn(rel, source, importedBeside(file, source)),
+      ...aroundNowIn(rel, source),
     ];
   });
 }

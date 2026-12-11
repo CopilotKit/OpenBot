@@ -264,6 +264,66 @@ test("what you've connected is listed", async () => {
 });
 `,
   );
+  // The shape of app/tests/time-text.test.ts before #3450: times made two hours, nine days and forty
+  // days off the real clock, written out by formatters, and asserted on. Red from 00:00 to 02:00 UTC.
+  fixture(
+    "around/time-text.test.ts",
+    `test("a relative time, a scheduled time and the phone's times hold no breakable space inside the time", () => {
+  const now = new Date();
+  const earlier = new Date(now.getTime() - 2 * 3_600_000).toISOString();
+  for (const one of [
+    relativeTime(earlier, now),
+    relativeTime(new Date(now.getTime() - 9 * 86_400_000).toISOString(), now),
+    sayClock(earlier, { now }),
+    timeOfDay(earlier),
+    shortWhen(new Date(now.getTime() - 40 * 86_400_000).toISOString(), now),
+  ])
+    expect(one).not.toMatch(BREAKABLE);
+  expect(dayAndTime(earlier, now)).toMatch(/\\d:\\d\\d/);
+});
+`,
+  );
+  // The same test as #3450 left it, the clock pinned at each point that matters: nothing.
+  fixture(
+    "clean/time-text-pinned.test.ts",
+    `import { setSystemTime } from "bun:test";
+for (const at of ["2026-12-10T12:00:00Z", "2026-12-11T00:30:00Z"])
+  test(\`times hold no breakable space, at \${at}\`, () => {
+    setSystemTime(new Date(at));
+    const now = new Date();
+    const earlier = new Date(now.getTime() - 2 * 3_600_000).toISOString();
+    expect(sayClock(earlier, { now })).not.toMatch(BREAKABLE);
+    setSystemTime();
+  });
+`,
+  );
+  // A now fixed in one test, beside another test that reads the real clock for something else, and
+  // a formatter that only holds the letters of a time: nothing.
+  fixture(
+    "clean/fixed-now.test.ts",
+    `test("when a limit resets", () => {
+  const now = new Date(2026, 10, 30, 14, 0);
+  expect(resetsWhen(new Date(2026, 10, 30, 16).toISOString(), now)).toBe("today at 4:00 PM");
+});
+
+test("a run started now is stamped", () => {
+  const now = new Date();
+  expect(stamp(now)).toBeTruthy();
+  expect(refusedThreeTimes(now)).toBe(true);
+});
+`,
+  );
+  // What the test expects, written the same way as the screen off the same clock, inline in the
+  // matcher and through a name used only there: it holds any day, so nothing.
+  fixture(
+    "clean/expected-alike.test.ts",
+    `test("a wait names its time, with the day when it is another day", async () => {
+  const at = new Date(Date.now() + 3 * 86_400_000);
+  const time = formatTime(at, { hour: "numeric", minute: "2-digit" });
+  expect(view.textContent).toBe(\`Waiting until \${formatDate(at, { month: "short" })} at \${time}\`);
+});
+`,
+  );
   fixture(
     "clean/tests/titled.test.tsx",
     `const conversation = { title: "Last year", createdAt: "2025-10-01T10:00:00.000Z" };
@@ -334,6 +394,18 @@ test("a screen's words for a fixed date asserted on the real clock are seen, wit
   ]);
 });
 
+test("a time made off the real clock, written out by a formatter and asserted on, is seen, through names made from it", () => {
+  const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("around/"));
+  expect(hits.map((o) => [o.line, o.role, o.matcher])).toEqual([
+    [5, "around-now", "relativeTime"],
+    [6, "around-now", "relativeTime"],
+    [7, "around-now", "sayClock"],
+    [8, "around-now", "timeOfDay"],
+    [9, "around-now", "shortWhen"],
+    [12, "around-now", "dayAndTime"],
+  ]);
+});
+
 test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll's sleep, a race of events, a page's script and a constant pin are nothing", () => {
   expect(
     report(
@@ -342,17 +414,22 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
           !o.file.startsWith("deep/") &&
           !o.file.startsWith("racing/") &&
           !o.file.startsWith("pinned/") &&
-          !o.file.startsWith("dated/"),
+          !o.file.startsWith("dated/") &&
+          !o.file.startsWith("around/"),
       ),
     ),
   ).toEqual([]);
   expect(testFiles(FIXTURES).map((f) => f.slice(FIXTURES.length + 1))).toEqual([
+    "around/time-text.test.ts",
+    "clean/expected-alike.test.ts",
+    "clean/fixed-now.test.ts",
     "clean/pinned.test.ts",
     "clean/steady.test.ts",
     "clean/tests/cards-from-now.test.tsx",
     "clean/tests/cards-pinned.test.tsx",
     "clean/tests/cards.calls.ts",
     "clean/tests/titled.test.tsx",
+    "clean/time-text-pinned.test.ts",
     "clean/waits.test.ts",
     "dated/tests/cards.calls.ts",
     "dated/tests/cards.test.tsx",
