@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import {
   cpSync,
   existsSync,
@@ -23,6 +30,9 @@ import {
   TITLE,
 } from "./date-bomb";
 import { readableBunEnv } from "./flaky-tests";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * The Date bomb job (scripts/date-bomb.ts): a test holding a date five days out passes with the

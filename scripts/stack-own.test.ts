@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import {
   mkdir,
   mkdtemp,
@@ -10,6 +17,9 @@ import {
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (762 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * What a local stack owns (scripts/stack-own.sh): its slot and so its ports, its name, and the

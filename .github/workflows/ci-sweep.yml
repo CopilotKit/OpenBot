@@ -1,6 +1,6 @@
 name: CI sweep
 
-# CI's housekeeping, every ten minutes, on one small runner (scripts/ci-sweep.ts). It replaces
+# CI's housekeeping, every ten minutes, on one runner (scripts/ci-sweep.ts). It replaces
 # CI watch, Flaky tests and Contributor CI, which each started a run of their own on every run of CI
 # and Desktop (`workflow_run`), and the merge queue's sweep, which went with the queue. Each tick:
 #
@@ -45,8 +45,8 @@ concurrency:
 jobs:
   sweep:
     name: sweep
-    # A small runner of its own: it calls the API, and must not wait behind the runs it reads.
-    runs-on: depot-ubuntu-24.04
+    # Depot's 4 cores, a runner of its own: it calls the API, and must not wait behind the runs it reads.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     permissions:
       contents: read

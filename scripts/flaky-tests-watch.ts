@@ -31,6 +31,7 @@
  * the event's; `--dry-run` says what it would do and does nothing.
  */
 import { appendFileSync, readFileSync } from "node:fs";
+import { fetchWithRetry } from "./fetch-retry";
 import {
   LABEL,
   NOTE_TITLE,
@@ -396,7 +397,8 @@ export class GitHub {
       throw new Spent(`it made the ${MAX_REQUESTS} requests one watch may`);
     }
     this.requests += 1;
-    const response = await fetch(`${this.api}/${path}`, {
+    const url = `${this.api}/${path}`;
+    const init: RequestInit = {
       method,
       headers: {
         Authorization: `Bearer ${this.token}`,
@@ -404,8 +406,13 @@ export class GitHub {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
-    });
+    };
+    // A read is tried again through a blip (scripts/fetch-retry.ts).
+    const response =
+      method === "GET"
+        ? await fetchWithRetry(url, init, { timeoutMs: 15_000 })
+        : // not a download: a write is sent once, so an issue is never filed or edited twice.
+          await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
     const remaining = Number(response.headers.get("x-ratelimit-remaining"));
     if (!response.ok) {
       throw new Error(

@@ -75,6 +75,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { legRealNow, timeOfDayOffset } from "./date-bomb-time-of-day";
+import { fetchWithRetry } from "./fetch-retry";
 import { identity, parseBunOutput, readableBunEnv } from "./flaky-tests";
 import { GitHub } from "./flaky-tests-watch";
 
@@ -156,9 +157,11 @@ export async function buildLibrary(
   mkdirSync(folder, { recursive: true });
   const work = mkdtempSync(join(tmpdir(), "libfaketime-build-"));
   try {
-    const response = await fetch(LIBFAKETIME.source, {
-      signal: AbortSignal.timeout(60_000),
-    });
+    const response = await fetchWithRetry(
+      LIBFAKETIME.source,
+      {},
+      { timeoutMs: 60_000 },
+    );
     if (!response.ok) {
       throw new Error(`${LIBFAKETIME.source}: HTTP ${response.status}`);
     }

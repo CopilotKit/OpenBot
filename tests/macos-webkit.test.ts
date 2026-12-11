@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -8,6 +8,9 @@ import {
   isWebkitGuarded,
   windowServerKeepsSurfaces,
 } from "./support/macos-webkit";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (296 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * WebKit tests on a Mac must not film a window.
