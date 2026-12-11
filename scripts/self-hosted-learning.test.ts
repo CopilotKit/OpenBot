@@ -6,8 +6,8 @@ import {
   setupSelfHostedLearning,
 } from "./self-hosted-learning";
 
-// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (5 ms on a laptop), at least 15 s, not bun's default 5 s.
-setDefaultTimeout(15_000);
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 const apiUrl = "https://intelligence.example";
 const path = "/api/learning/projects/12/containers";

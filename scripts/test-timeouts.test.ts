@@ -7,7 +7,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { missingTimeout, missingTimeouts } from "./test-timeouts";
+import { allTimeoutProblems, timeoutProblems } from "./test-timeouts";
 
 // It runs git and parses every test file in the tree (3.6 s on a laptop): its own rule applies.
 setDefaultTimeout(30_000);
@@ -21,12 +21,13 @@ const check = (text: string, helper?: string) => {
   if (helper) writeFileSync(join(dir, `helper-${n}.ts`), helper);
   const path = join(dir, `case-${n}.test.ts`);
   writeFileSync(path, text.replaceAll("./helper", `./helper-${n}`));
-  return missingTimeout(path);
+  const problems = timeoutProblems(path);
+  return problems.length ? problems.join("\n") : undefined;
 };
 
 describe("a test file that starts processes sets its tests' time", () => {
   test("this repository's test files all do", () => {
-    expect(missingTimeouts()).toEqual([]);
+    expect(allTimeoutProblems()).toEqual([]);
   }, 60_000);
 
   test("one that runs git on the 5-second default fails, and names its tests", () => {
@@ -35,7 +36,9 @@ test("lists", () => {
   expect(Bun.spawnSync(["git", "ls-files"]).exitCode).toBe(0);
 });`);
     expect(why).toContain("1 test(s) (line 2)");
-    expect(why).toContain("setDefaultTimeout");
+    // It says exactly what to add.
+    expect(why).toContain("setDefaultTimeout(15_000);");
+    expect(why).toContain('import from "bun:test"');
   });
 
   test("setDefaultTimeout at its top, or a timeout on every test, passes", () => {
@@ -85,6 +88,57 @@ test("opens", async () => { const b = await chromium.launch(); await b.close(); 
 import { chromium } from "playwright";
 setDefaultTimeout(60_000);
 test("opens", async () => { const b = await chromium.launch(); await b.close(); });`),
+    ).toBeUndefined();
+  });
+
+  test("a test that launches a browser gets at least Playwright's 30 s, however it sets it", () => {
+    const launches = `import { chromium } from "playwright";
+test("opens", async () => { const b = await chromium.launch(); await b.close(); }`;
+    expect(
+      check(`import { setDefaultTimeout, test } from "bun:test";
+setDefaultTimeout(15_000);
+${launches});`),
+    ).toContain("Change it to setDefaultTimeout(30_000);");
+    expect(
+      check(`import { test } from "bun:test";
+const SHORT = 10 * 1000;
+${launches}, SHORT);`),
+    ).toContain("less than 30000");
+    expect(
+      check(`import { setDefaultTimeout, test } from "bun:test";
+const MINUTE = 60_000;
+setDefaultTimeout(MINUTE / 2 + 0);
+${launches});`),
+    ).toBeUndefined();
+    // Through a helper the test imports, as a page-rendering helper would launch.
+    expect(
+      check(
+        `import { setDefaultTimeout, test } from "bun:test";
+import { open } from "./helper";
+setDefaultTimeout(15_000);
+test("renders", async () => { await open(); });`,
+        `import { chromium } from "playwright-core";
+export const open = () => chromium.launch();`,
+      ),
+    ).toContain("launches a browser");
+  });
+
+  test("a launch given less than Playwright's own 180 s to start fails, wherever it is", () => {
+    expect(
+      check(
+        `import { beforeAll, setDefaultTimeout, test } from "bun:test";
+import { open } from "./helper";
+setDefaultTimeout(60_000);
+test("renders", async () => { await open(); });`,
+        `import { chromium } from "playwright";
+export const open = () => chromium.launch({ headless: true, timeout: 5_000 });`,
+      ),
+    ).toContain("given 5000 ms to start");
+    expect(
+      check(`import { setDefaultTimeout, test } from "bun:test";
+import { chromium } from "playwright";
+setDefaultTimeout(60_000);
+test("opens", async () => { await chromium.launch({ timeout: 0 }); await chromium.launch({ timeout: 3 * 60_000 }); });`),
     ).toBeUndefined();
   });
 
