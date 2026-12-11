@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -11,6 +11,9 @@ import {
   marker,
   revertBody,
 } from "./main-red-revert";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (4 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 // Runs, commits and jobs read from the GitHub API on 11 December 2026 (scripts/fixtures/main-red-revert):
 // CI's push runs on main, the commits between v1.2.16's green run (21537cc7c) and the first red one

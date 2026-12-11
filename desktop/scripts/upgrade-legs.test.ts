@@ -1,5 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { previousRelease, type Release, windowLegs } from "./upgrade-legs";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 // The releases the Desktop upgrade job runs from (upgrade-legs.ts), against part of OpenBot's real
 // published releases as GitHub listed them on 2026-11-17, and that day's release-policy.json.
