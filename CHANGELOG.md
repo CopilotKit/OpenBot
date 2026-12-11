@@ -8,6 +8,58 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.16
+
+**Before upgrading.**
+
+- **Upgrade from 1.2.14 straight to 1.2.16; skip 1.2.15.** 1.2.15 stopped starting on a database that holds
+  an imported memory twice, which a move between OpenBot installations could leave behind. 1.2.16 runs the
+  same twenty-one migrations as 1.2.15 (see its notes below, `0242` to `0262`), and first keeps one memory
+  of each such pair, forgetting the copies the way a person forgets a memory, so the person's memory shows
+  each one once. An installation where 1.2.15 stopped carries on from where it stopped. No downtime: servers
+  roll one by one. As for every upgrade that changes the database, take a backup first.
+
+**Telemetry.**
+
+- **Added: `provider_error` in `refusal_kind`.** A run that ended on a provider's 404 with no model named, 405 or 410 now reports `provider_error` instead of `other`.
+
+**Web app.**
+
+- **Fixed: no `403` errors in the console on a single-user OpenBot.** A browser that came in through the install's entry address now asks for the deployment's facts with its cookies from the start, so it is no longer refused on every page load. This needs a server that sets the entry address's new cookie.
+
+**Telemetry docs.** `docs/TELEMETRY.md` now lists `provider_error` among `refusal_kind`'s closed names. The server sends it for a provider's 404 with no model named, 405 or 410.
+
+**Conversations.**
+
+- **Fixed: a new conversation with a Bot showed the wrong model.** Starting a conversation with a Bot from the Bots panel, or by naming it with `@`, showed OpenBot's default model in the model picker instead of the Bot's own, while the first message ran on the Bot's. The picker now shows the Bot's default model and effort, and the first message runs on exactly what it shows, including a model you pick there.
+- **Fixed: a conversation the server carried on no longer says the Bot is working after it has answered.** If the page missed the server's word that the turn ended, it stayed working for good, with the answer folded into its steps and any message typed meanwhile unsent. It now checks with the server and settles within seconds, and the queued message goes next.
+
+**Web app and OpenBot Desktop.**
+
+- Full screen on a table now opens in every conversation and closes with Escape, and a page artifact's own Full screen button works.
+- **Fixed: a private page artifact said "Not found" when opened a few minutes after the Bot made it.** Its preview now shows in the side panel, full screen and its chat card, however long after it was made you open it.
+
+**Morning brief**
+
+- When more things need you than the brief names, it says how many more.
+
+**Times and dates no longer split across lines**
+
+- On a phone, a time like "10:23 AM" or a date like "Dec 10" stays on one line everywhere in OpenBot, including the Chief of Staff and Proactivity screens and OpenBot Mobile.
+
+**Managed upgrades.**
+
+- **Fixed: Managed updates no longer says a code was approved when none was asked for.** While OpenBot connects by itself without a code, the screen says only that it is connecting.
+- **Fixed: the managed upgrades docs no longer say every install needs an admin to approve a code.** OpenBot 1.2.16 and earlier connect with the licence alone.
+
+**Private sign-in.**
+
+- **Fixed: Take over to sign in stopped on an extra step, with "I've signed in" left behind.** One press now opens the Bot's browser full size with you in control, and "I've signed in" is right there on that screen.
+
+**Fixes**
+
+- A Bot's row in the Chief of Staff's settings now says whether the Bot itself is proactive (on, paused or off), as its own Proactivity tab does. The row's switch only says whether your Chief of Staff covers it.
+
 ## 1.2.15
 
 **Before upgrading.**
