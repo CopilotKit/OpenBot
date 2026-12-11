@@ -76,12 +76,28 @@ const ENGINE_REFUSED =
 const BLOCKED = "OpenBot can't run on this computer as it's set up.";
 
 /**
- * How long the account check waits for a container engine, and how often it asks again. A new
- * Windows computer installs Podman and its machine while the person signs in, a few minutes at
- * most; an engine that never comes is Install's failure to show, not this step's.
+ * How long the account check waits for a container engine. A new Windows computer installs Podman
+ * and its machine while the person signs in, a few minutes at most; an engine that never comes is
+ * Install's failure to show, not this step's.
  */
-const ENGINE_WAIT_MS = 2000;
 const ENGINE_WAIT_LIMIT_MS = 15 * 60 * 1000;
+/** The first ask again while the engine comes up, and the longest gap the asks grow to. */
+const ENGINE_WAIT_FIRST_MS = 2000;
+const ENGINE_WAIT_MOST_MS = 30_000;
+
+/**
+ * How long the account check waits before it asks again, after `asked` asks found no engine: 2 s,
+ * twice as long each time, at most 30 s. Install settling the engine asks at once instead
+ * (`engineSettled`), so a longer gap never holds up an engine that has come up.
+ *
+ * Every ask once used to start the CLI's `onboard local-terms`, a Docker preflight it records in its
+ * usage data, every 2 seconds for as long as no engine answered, the window hidden or not: 386k runs
+ * from about 2,000 Macs in 14 days. The shell now starts the CLI only once the engine answers, and
+ * asks from a hidden window check nothing; these asks are cheap, and fewer the longer the wait.
+ */
+export function engineWaitMs(asked: number): number {
+  return Math.min(ENGINE_WAIT_FIRST_MS * 2 ** asked, ENGINE_WAIT_MOST_MS);
+}
 
 /**
  * The CopilotKit account step of a local first run: sign in, then read and accept the evaluation
@@ -222,6 +238,23 @@ export function CopilotKitAccount({
   /** When the account check first found no engine answering, while it waits for one. */
   const waitingSince = useRef<number | null>(null);
   const askAgain = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** How many times the check has asked again in this wait (`engineWaitMs`). */
+  const askedAgain = useRef(0);
+  /** The wait's next ask was not set while the page was hidden: asked once it shows again. */
+  const askWhenShown = useRef(false);
+  /** The next ask of a wait for the engine, unless the page is hidden. */
+  const askAgainLater = useCallback(() => {
+    if (document.visibilityState === "hidden") {
+      askWhenShown.current = true;
+      return;
+    }
+    const wait = engineWaitMs(askedAgain.current);
+    askedAgain.current += 1;
+    askAgain.current = setTimeout(() => {
+      askAgain.current = null;
+      checkAgain.current();
+    }, wait);
+  }, []);
   const check = useCallback(() => {
     /*
      * Not asked at all until Install has the engine answering and new enough. The check reaches the
@@ -247,8 +280,8 @@ export function CopilotKitAccount({
           !settled.current &&
           terms.status === "blocked" &&
           terms.reason === "unsupported-engine";
-        // Refused before Install has settled the engine: asked once more when it has, not every two
-        // seconds meanwhile.
+        // Refused before Install has settled the engine: asked once more when it has, not again and
+        // again meanwhile.
         if (refusedBeforeUpdate) {
           checkWhenSettled.current = true;
           setSeen({ at: "waiting-for-engine" });
@@ -264,14 +297,12 @@ export function CopilotKitAccount({
           waitingSince.current = since;
           if (Date.now() - since < ENGINE_WAIT_LIMIT_MS) {
             setSeen({ at: "waiting-for-engine" });
-            askAgain.current = setTimeout(
-              () => checkAgain.current(),
-              ENGINE_WAIT_MS,
-            );
+            askAgainLater();
             return;
           }
         }
         waitingSince.current = null;
+        askedAgain.current = 0;
         if (terms.status === "engine-too-small")
           setSeen({
             at: "failed",
@@ -316,17 +347,53 @@ export function CopilotKitAccount({
         setSeen({ at: "failed", said: COULD_NOT_CHECK, retry: "check" });
       },
     );
-  }, [connectApps]);
+  }, [connectApps, askAgainLater]);
   const checkAgain = useRef(check);
   checkAgain.current = check;
 
-  // Install settled the engine: the check that waited for it is asked now.
+  // Install settled the engine: the check that waited for it is asked now, as is a wait's next ask,
+  // rather than after the wait's longer gaps.
   // biome-ignore lint/correctness/useExhaustiveDependencies: when the engine settles, not each render.
   useEffect(() => {
-    if (!engineSettled || !checkWhenSettled.current) return;
+    if (!engineSettled) return;
+    const waiting = askAgain.current !== null || askWhenShown.current;
+    if (!checkWhenSettled.current && !waiting) return;
     checkWhenSettled.current = false;
+    if (askAgain.current) clearTimeout(askAgain.current);
+    askAgain.current = null;
+    askedAgain.current = 0;
+    if (document.visibilityState === "hidden") {
+      askWhenShown.current = true;
+      return;
+    }
+    askWhenShown.current = false;
     check();
   }, [engineSettled]);
+
+  /*
+   * Hidden, the wait for the engine asks nothing: closing the window only hides it, and it once
+   * asked every 2 seconds until OpenBot quit. Shown again, it asks at once and starts its gaps over.
+   * MDN's Page Visibility API: a page "doesn't want to poll the server for updates when the page
+   * isn't visible". Where the page is not told (Windows), the shell answers a hidden window's ask
+   * without checking anything.
+   */
+  useEffect(() => {
+    const pageSays = () => {
+      if (document.visibilityState === "hidden") {
+        if (askAgain.current === null) return;
+        clearTimeout(askAgain.current);
+        askAgain.current = null;
+        askWhenShown.current = true;
+        return;
+      }
+      if (!askWhenShown.current) return;
+      askWhenShown.current = false;
+      askedAgain.current = 0;
+      checkAgain.current();
+    };
+    document.addEventListener("visibilitychange", pageSays);
+    return () => document.removeEventListener("visibilitychange", pageSays);
+  }, []);
 
   /**
    * The CLI's `login`: done at once when it already has a sign-in, otherwise it opens the browser

@@ -1213,7 +1213,9 @@ fn preflight_terms(preflight: Option<&Value>) -> Result<Terms, Failure> {
 
 /**
 What the Account step's sign-in check is waiting on, kept from one check to the next so the desktop
-log says each change once. The window asks every 2 seconds while no engine answers.
+log says each change once. The window asks every few seconds while no engine answers, and less
+often the longer it waits; the CLI is started only once the engine answers
+(`terms_once_engine_answers`).
 
 On a new Mac the step said "Checking your CopilotKit account…" for minutes while Install put Podman
 in, and only the CLI's own log, a failed preflight every few seconds, said why.
@@ -1255,9 +1257,16 @@ impl AccountWait {
                     checks: 1,
                     step: step.map(str::to_owned),
                 });
+                // Only the CLI's own causes are its preflight's; OpenBot's own wait asks no CLI.
+                let why = match *cause {
+                    "engine_not_answering" | "own_machine" => {
+                        format!("no engine answers yet ({cause}), so the CLI is not asked")
+                    }
+                    cause => format!("the CLI's preflight says {cause}"),
+                };
                 return Some(format!(
-                    "[account] waiting for the engine before the sign-in check: the CLI's \
-                     preflight says {cause}; install step: {step_said}"
+                    "[account] waiting for the engine before the sign-in check: {why}; install \
+                     step: {step_said}"
                 ));
             };
             wait.checks += 1;
@@ -2997,6 +3006,21 @@ pub fn engine_known() -> bool {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .is_some()
+}
+
+/// How long the engine has to answer `engine_answers_now` before it counts as not answering.
+const ENGINE_PROBE_LIMIT: Duration = Duration::from_secs(5);
+
+/**
+Whether the engine OpenBot runs on answers right now: the engine's own `version`, a local call that
+sends nothing anywhere and starts no CLI. False when no engine is known yet (`use_engine`).
+*/
+pub fn engine_answers_now() -> bool {
+    let address = ENGINE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    address.is_some_and(|address| address.responds_within(ENGINE_PROBE_LIMIT) == Some(true))
 }
 
 /// What the CLI is told about its engine. Addresses and a name; nothing here is a secret.
@@ -6137,13 +6161,39 @@ pub fn shown_sign_in_page(attempt: &str) -> Option<SignInPage> {
         .map(|(_, page)| page.clone())
 }
 
-/// The evaluation agreement against the installed CLI.
+/// The evaluation agreement against the installed CLI, asked only while its engine answers
+/// (`terms_once_engine_answers`).
 pub fn terms_installed(attempt: &str) -> Result<Terms, Failure> {
-    let attempt = Attempt::register(attempt);
-    one_at_a_time(&attempt.0, Limits::for_action(Action::Status), |limits| {
-        let cli = installed()?;
-        terms(&cli, limits, &attempt.0)
+    terms_once_engine_answers(engine_answers_now, || {
+        let attempt = Attempt::register(attempt);
+        one_at_a_time(&attempt.0, Limits::for_action(Action::Status), |limits| {
+            let cli = installed()?;
+            terms(&cli, limits, &attempt.0)
+        })
     })
+}
+
+/**
+The agreement from the CLI, asked only once the engine answers (`engine_answers`); until then, that
+the engine is not ready, with no CLI started.
+
+`onboard local-terms` runs the CLI's Docker preflight first and records it in the CLI's usage data
+each time. The Account step asks every few seconds while it waits for an engine, and with none
+answering every ask was a failed preflight: 386k `local-terms` runs and 193k mostly failed
+`local_preflight_checked` events from about 2,000 Macs in 14 days. Podman Desktop and Rancher
+Desktop wait the same way: a cheap check of the engine on a timer, and the heavier work only once
+it answers.
+*/
+pub fn terms_once_engine_answers(
+    engine_answers: impl FnOnce() -> bool,
+    ask_the_cli: impl FnOnce() -> Result<Terms, Failure>,
+) -> Result<Terms, Failure> {
+    if !engine_answers() {
+        return Ok(Terms::EngineNotReady {
+            cause: "engine_not_answering",
+        });
+    }
+    ask_the_cli()
 }
 
 /// `local connect` in `installation` against the installed CLI, within the limits of `status`.
@@ -11605,6 +11655,64 @@ overlay 164506208 20481024 135620148 14% /
                 "[account] sign-in check failed after 1.0s: Timeout",
             ]
         );
+        // OpenBot's own wait, where no CLI was asked, is not put down to the CLI's preflight.
+        let mut wait = AccountWait::default();
+        assert_eq!(
+            wait.heard(
+                start,
+                took,
+                &Ok(Terms::EngineNotReady {
+                    cause: "engine_not_answering"
+                }),
+                None
+            )
+            .as_deref(),
+            Some(
+                "[account] waiting for the engine before the sign-in check: no engine answers yet \
+                 (engine_not_answering), so the CLI is not asked; install step: none running"
+            )
+        );
+    }
+
+    /**
+    About 2,000 Macs ran `onboard local-terms` 386k times in 14 days, each a Docker preflight the CLI
+    records in its usage data, mostly failed: the Account step asked every 2 seconds while no engine
+    answered, and with Install stopped and the window closed (it only hides) it never stopped. The
+    CLI is now started only once the engine answers. An idle half hour of the window's asks with no
+    engine, through the real CLI process path, starts the CLI not once; the first ask after the
+    engine answers starts it once.
+    */
+    #[test]
+    fn an_idle_account_step_with_no_engine_never_starts_the_cli() {
+        let no_engine =
+            include_str!("../test-fixtures/local-eval/onboard-local-terms-no-engine.json").trim();
+        let required = r#"{"command":"onboard local-terms","status":"required","accepted":false,"version":"v1","url":"https://copilotkit.ai/legal/developer-edition","organizationName":"CopilotKit"}"#;
+        // The CLI's own answer with no engine: its preflight failed, and it said so in usage data.
+        let fixture = Fixture::new("local-eval-terms-idle", &format!("sequence\n0\n{no_engine}"));
+        let cli = fixture.cli();
+        let cancel = Cancel::default();
+        let engine_answers = std::cell::Cell::new(false);
+        let ask = || {
+            terms_once_engine_answers(
+                || engine_answers.get(),
+                || terms(&cli, short(Duration::from_secs(30)), &cancel),
+            )
+        };
+        // Half an hour of the window asking every 2 seconds, the most often it ever has.
+        for _ in 0..(30 * 60 / 2) {
+            assert!(matches!(ask(), Ok(Terms::EngineNotReady { .. })));
+        }
+        assert_eq!(fixture.calls(), 0, "the CLI ran while no engine answered");
+
+        // The engine answers, and the CLI's preflight passes.
+        std::fs::write(
+            fixture.root.join("scenario"),
+            format!("sequence\n0\n{required}"),
+        )
+        .unwrap();
+        engine_answers.set(true);
+        assert!(matches!(ask(), Ok(Terms::Required { .. })));
+        assert_eq!(fixture.calls(), 1);
     }
 
     /**

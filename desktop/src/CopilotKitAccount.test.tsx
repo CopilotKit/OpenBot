@@ -1,7 +1,15 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  jest,
+  mock,
+  test,
+} from "bun:test";
 import { readFileSync } from "node:fs";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GoAhead } from "./SetupProgress";
 
@@ -308,6 +316,85 @@ test("while Install sets up the engine, the signed-in account step says so, then
     invokeCalls.filter((call) => call.command === "sign_in_to_copilotkit"),
   ).toHaveLength(1);
 }, 15000);
+
+/**
+ * About 2,000 Macs ran the CLI's `onboard local-terms` 386k times in 14 days: this step asked every
+ * 2 seconds for as long as no engine answered, with Install stopped and the window closed (it only
+ * hides) until OpenBot quit. Each ask is now further apart the longer the wait, at most 30 seconds,
+ * none while the page is hidden, one at once when it shows, and one at once when Install has the
+ * engine answering.
+ */
+test("waiting for an engine that never comes, the step asks less and less often, and never while hidden", async () => {
+  invokeHandler = alreadySignedIn(async ({ command }) => {
+    if (command === "local_eval_terms") return noEngine;
+    throw new Error(`unexpected ${command}`);
+  });
+  const asks = () =>
+    invokeCalls.filter((call) => call.command === "local_eval_terms").length;
+  /** What the step does over `ms` of the fake clock, a second at a time. */
+  const passes = async (ms: number) => {
+    for (let left = ms; left > 0; left -= 1_000)
+      await act(async () => {
+        jest.advanceTimersByTime(Math.min(1_000, left));
+      });
+  };
+  let visibility: DocumentVisibilityState = "visible";
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => visibility,
+  });
+  const turn = async (to: DocumentVisibilityState) => {
+    visibility = to;
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  };
+  const account = (engineSettled: boolean) => (
+    <CopilotKitAccount
+      root="/tmp/account-idle"
+      onDone={() => {}}
+      engineSettled={engineSettled}
+    />
+  );
+  jest.useFakeTimers();
+  try {
+    // Install stopped before the engine answered: nothing settles it, and the step waits.
+    const screen = render(account(false));
+    await passes(1_000);
+    expect(
+      screen.getByRole("heading", { name: "Setting up this computer" }),
+    ).toBeTruthy();
+    expect(asks()).toBe(1);
+
+    // Half an hour on screen: 2, 4, 8 and 16 seconds apart, then every 30. Every 2 seconds was 900.
+    await passes(30 * 60_000);
+    expect(asks()).toBeGreaterThan(50);
+    expect(asks()).toBeLessThanOrEqual(1 + 4 + 60);
+
+    // Closed (hidden) for an hour: nothing at all.
+    await turn("hidden");
+    const hidden = asks();
+    await passes(60 * 60_000);
+    expect(asks()).toBe(hidden);
+
+    // Shown again: one ask at once, then 2 seconds later, the gaps starting over.
+    await turn("visible");
+    await passes(100);
+    expect(asks()).toBe(hidden + 1);
+    await passes(2_000);
+    expect(asks()).toBe(hidden + 2);
+
+    // Install has the engine answering: asked at once, not at the end of the current gap.
+    await passes(3_000);
+    const before = asks();
+    screen.rerender(account(true));
+    await passes(100);
+    expect(asks()).toBe(before + 1);
+  } finally {
+    jest.useRealTimers();
+    visibility = "visible";
+  }
+});
 
 /**
  * macOS's password prompt comes only on Continue, said in a card on the Account step, and closing
