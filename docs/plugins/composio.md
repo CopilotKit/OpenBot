@@ -637,6 +637,18 @@ page and a card in a conversation say the same thing a call would find:
 | `not_granted`          | Enabled, and this Bot holds none of its actions                            | **Request access**                |
 | `owner_grantable`      | Enabled, this Bot holds none of its actions, and the person looking owns the Bot and the app lets owners give it | **Give** the app to the Bot, connecting first where needed |
 
+Two answers sit beside the state. `cannotConnect` is set for an app the directory lists that this
+deployment can't connect at all. Most are apps whose company lets people sign in only through apps
+registered with it, and Composio holds no such registration for them, so the sentence says that is
+the company's rule and that OpenBot has to be registered with it first. Its state stays `disabled`,
+but the card shows that sentence and no button, for an admin as much as anybody, there is nothing
+to request, and a Bot that asks is told the same sentence. Browse apps lists these apps last, marked
+**Not available** with the same sentence and nothing to press (`listAppDirectory` with
+`unavailable=true`), as ChatGPT and Claude list a connector that isn't available to you. `restrictedBy: app_not_approved` is set where the
+organization allows only approved apps (the MCP allowlist) and an app nobody has added isn't one:
+adding it is then an admin's, so the card offers **Request access**, never a one-press add the
+allowlist would refuse.
+
 "Connected" is what this deployment last recorded: the same `verified` and probe columns the
 Connections page reads. Nothing asks the vendor per page load, so an account ended in
 Composio's dashboard reads as `ready` until the next call or re-check finds out — and the call that
@@ -669,9 +681,12 @@ the refusal ends that. The card is drawn in the transcript, never folded into th
 `GET /api/v2/organizations/{organizationId}/bots/{botId}/apps` lists every app the Bot holds,
 including a grant whose app is gone; `.../bots/{botId}/apps/{appId}` answers for one app by key or
 by name, held or not.
-Both answer only for a Bot the person may use. Connections lists only enabled apps on its own tab;
-the directory (**Browse apps**) is readable by anybody signed in, and while the organization's apps
-are open anybody may add what they find there.
+Both answer only for a Bot the person may use. Connections lists only enabled apps on its own tab
+(**Your apps**), and every one of them, connected or not: an app an admin added for everybody is on
+each member's **Your apps** at once, saying **Not connected** with **Connect** until they sign in, and
+one press starts the sign-in. A Bot names the ones still to connect too (`manage_my_connections`
+`list`, `toConnect`). The directory (**Browse apps**) is readable by anybody signed in, and while the
+organization's apps are open anybody may add what they find there.
 
 ### Requesting access
 

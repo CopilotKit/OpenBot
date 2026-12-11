@@ -2,6 +2,10 @@ import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
 import {
+  OnChiefOfStaffSchedule,
+  useReportsToChiefOfStaff,
+} from "@/components/chief-of-staff/schedule";
+import {
   IconBulb,
   IconChevronDown,
   IconChevronRight,
@@ -41,6 +45,10 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  OFF_FOR_ALL_LABEL,
+  type ProactivityOff,
+} from "@/lib/bot-proactivity/looking";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { failureSaid } from "@/lib/load-failure";
@@ -54,7 +62,12 @@ import {
   watchedSubject,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
-import { CHECK_IN_INTERVALS, intervalLabel } from "@/lib/routines/merged";
+import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
+import {
+  CHECK_IN_INTERVALS,
+  intervalLabel,
+  ON_CHIEF_OF_STAFF_SCHEDULE,
+} from "@/lib/routines/merged";
 import { useUserPreferences } from "@/lib/settings/message-list";
 import { queryClient } from "@/query-client";
 import { SuggestionRow } from "./suggestion-row";
@@ -150,8 +163,7 @@ export function useCheckInsBlocked(): string | null {
   return blockedLabel(useProactivityOff());
 }
 
-/** Who turned proactivity off for a person: their admin, or they themselves; null while it is on. */
-export type ProactivityOff = "admin" | "self" | null;
+export type { ProactivityOff };
 
 /**
  * Who turned proactivity off for this person, whatever each Bot's own setting says, or null while it
@@ -167,9 +179,7 @@ export function useProactivityOff(): ProactivityOff {
 
 /** What a proactive check's row says in place of when it runs next, while proactivity is off. */
 export function blockedLabel(off: ProactivityOff): string | null {
-  if (off === "admin") return "Turned off by your admin";
-  if (off === "self") return "Off for all your Bots";
-  return null;
+  return off ? OFF_FOR_ALL_LABEL[off] : null;
 }
 
 /**
@@ -304,6 +314,8 @@ export function TurnOnResearchDialog({
       channel.active && !channel.task && channel.agentIds.includes(agentId),
   );
   const add = useMutation(createProactiveSettingMutationOptions(queryClient));
+  // A Bot that reports to the Chief of Staff looks on its schedule: no how often of its own.
+  const onChiefOfStaffSchedule = useReportsToChiefOfStaff()(agentId);
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
@@ -326,7 +338,7 @@ export function TurnOnResearchDialog({
                   botId: agentId,
                   conversationId: channelId,
                   focus,
-                  intervalMinutes,
+                  ...(onChiefOfStaffSchedule ? {} : { intervalMinutes }),
                 },
                 { onSuccess: onClose },
               );
@@ -384,30 +396,37 @@ export function TurnOnResearchDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field>
-                <FieldLabel htmlFor={`${id}-interval`}>How often</FieldLabel>
-                <Select
-                  items={intervalItems}
-                  onValueChange={(value) => {
-                    if (value !== null) setIntervalMinutes(value);
-                  }}
-                  value={intervalMinutes}
-                >
-                  <SelectTrigger className="w-full" id={`${id}-interval`}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {intervals.map((interval) => (
-                      <SelectItem
-                        key={interval.minutes}
-                        value={interval.minutes}
-                      >
-                        {interval.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+              {onChiefOfStaffSchedule ? (
+                <Field>
+                  <FieldLabel>How often</FieldLabel>
+                  <OnChiefOfStaffSchedule />
+                </Field>
+              ) : (
+                <Field>
+                  <FieldLabel htmlFor={`${id}-interval`}>How often</FieldLabel>
+                  <Select
+                    items={intervalItems}
+                    onValueChange={(value) => {
+                      if (value !== null) setIntervalMinutes(value);
+                    }}
+                    value={intervalMinutes}
+                  >
+                    <SelectTrigger className="w-full" id={`${id}-interval`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {intervals.map((interval) => (
+                        <SelectItem
+                          key={interval.minutes}
+                          value={interval.minutes}
+                        >
+                          {interval.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
               <Field>
                 <FieldLabel htmlFor={`${id}-focus`}>
                   What to look for (optional)
@@ -477,6 +496,12 @@ const sinceThen = (iso: string) =>
 export function lastCheckInLine(run: LastCheckIn | null | undefined) {
   if (!run) return null;
   const when = sinceThen(run.startedAt);
+  /*
+   * OpenBot stopped it before the Bot finished looking. Its outcome is failed, since the outcome is a
+   * closed list, but it is a stop, said as one, with the server's sentence on why.
+   */
+  if (checkStopped(run))
+    return run.why ? `Stopped ${when}. ${run.why}` : `Stopped ${when}.`;
   switch (run.outcome) {
     case "running":
       return `Started ${when}.`;
@@ -489,6 +514,29 @@ export function lastCheckInLine(run: LastCheckIn | null | undefined) {
     case "skipped":
       return run.why ? `Skipped ${when}. ${run.why}` : `Skipped ${when}.`;
   }
+}
+
+/**
+ * Where the last check stands, for finding its line: the outcome, or "stopped" for one OpenBot
+ * stopped, which the server sends as failed with a `stopReason`.
+ */
+export function lastCheckInState(
+  run: LastCheckIn | null | undefined,
+): string | undefined {
+  if (!run) return undefined;
+  return checkStopped(run) ? STOPPED_STATUS : run.outcome;
+}
+
+/**
+ * The last check's line in its tone: a failure in destructive, a stop in the tone of what needs the
+ * person (never a failure's red), and anything else as the row's own quiet line.
+ */
+export function lastCheckInTone(
+  run: LastCheckIn | null | undefined,
+): string | undefined {
+  const state = lastCheckInState(run);
+  if (state === STOPPED_STATUS) return "text-warning";
+  return state === "failed" ? "text-destructive" : undefined;
 }
 
 /**
@@ -518,7 +566,12 @@ export function SettingRow({
   agentId?: string;
 }) {
   // When it starts, what it does, and where it stands: the Routines list's sentence for a check-in.
-  const summary = `${intervalLabel(setting.intervalMinutes)} · Tells you · ${checkInStatus(setting, blocked)}`;
+  // While its Bot reports to the Chief of Staff it looks on that schedule; the row is a link, so the
+  // way to change it is on the page it opens.
+  const often = setting.followsChiefOfStaff
+    ? ON_CHIEF_OF_STAFF_SCHEDULE
+    : intervalLabel(setting.intervalMinutes);
+  const summary = `${often} · Tells you · ${checkInStatus(setting, blocked)}`;
   const last = lastCheckInLine(setting.lastRun);
   const outcome = setting.lastRun?.outcome;
   const subject = watchedSubject(setting.subject, botName);
@@ -548,7 +601,8 @@ export function SettingRow({
         </ItemDescription>
         {last && (outcome === "skipped" || outcome === "failed") ? (
           <ItemDescription
-            className={outcome === "failed" ? "text-destructive" : undefined}
+            className={lastCheckInTone(setting.lastRun)}
+            data-last-check={lastCheckInState(setting.lastRun)}
           >
             {last}
           </ItemDescription>

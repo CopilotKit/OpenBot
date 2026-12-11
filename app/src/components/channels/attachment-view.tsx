@@ -1,5 +1,5 @@
-import { IconAlertTriangle, IconX } from "@/components/icons";
 import { useEffect, useState } from "react";
+import { IconAlertTriangle, IconX } from "@/components/icons";
 import {
   Dialog,
   DialogClose,
@@ -7,6 +7,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { whenFree } from "@/lib/client";
+import { VIEW_ONLY } from "@/lib/view-only";
 
 /**
  * What an absent file is called, in one place, because two surfaces now say it.
@@ -157,6 +159,8 @@ export function AttachmentLightbox({
         render={
           trigger ?? <button aria-label={`Open ${label}`} type="button" />
         }
+        // Opens the picture and nothing else, so it works in a read-only conversation too.
+        {...VIEW_ONLY}
       >
         {children}
       </DialogTrigger>
@@ -179,6 +183,7 @@ export function AttachmentLightbox({
         }}
         overlayClassName="bg-black/80 supports-backdrop-filter:backdrop-blur-sm"
         showCloseButton={false}
+        {...VIEW_ONLY}
       >
         {/* Named for a screen reader; the picture carries the same name in its alt text. */}
         <DialogTitle className="sr-only">{label}</DialogTitle>
@@ -239,7 +244,10 @@ function probeDocument(url: string): Promise<boolean> {
   const existing = probesInFlight.get(url);
   if (existing) return existing;
 
-  const probe = fetch(url, { method: "HEAD", credentials: "include" })
+  // A transcript with many documents asks for each in turn, with the page's other requests.
+  const probe = whenFree(() =>
+    fetch(url, { method: "HEAD", credentials: "include" }),
+  )
     .then((response) => response.status === 404)
     .finally(() => {
       // Cleared however it settled, so the next mount asks again rather than inheriting an answer
@@ -320,11 +328,13 @@ function probeFile(url: string): Promise<FileFacts> {
    * `no-store`, so the browser does not answer from the picture it just failed to draw: a
    * revalidation of that comes back 304 with no length and no type, and the tile lost its size.
    */
-  const probe = fetch(url, {
-    method: "HEAD",
-    credentials: "include",
-    cache: "no-store",
-  })
+  const probe = whenFree(() =>
+    fetch(url, {
+      method: "HEAD",
+      credentials: "include",
+      cache: "no-store",
+    }),
+  )
     .then((response): FileFacts => {
       if (response.status === 404) return { missing: true };
       if (!response.ok) return { missing: false };

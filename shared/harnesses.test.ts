@@ -1,3 +1,4 @@
+// ci-reads: shared/marks/*.svg
 import { expect, test } from "bun:test";
 import {
   DEFAULT_BOT_ENGINE,

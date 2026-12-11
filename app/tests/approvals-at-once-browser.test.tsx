@@ -23,6 +23,7 @@ import {
 } from "./bot-grants-api";
 import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -280,7 +281,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Each stylesheet built so far, by the classes it was built for. */
 const css = new Map<string, string>();

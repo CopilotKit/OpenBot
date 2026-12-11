@@ -265,6 +265,24 @@ export function PageSection({
 }
 
 /**
+ * ROWS THAT SAY ALL THEY HOLD, for a screen whose rows are settings: each row's title and
+ * description wrap, however narrow the window, instead of stopping at a line or two with "…", and a
+ * row with a description keeps its switch, picker or chevron at the top, beside the title. Put it on
+ * the screen's frame (`PageShell`'s `className`), so every row on the screen keeps it, whichever file
+ * draws the row.
+ *
+ * FOUND AT 390PX (Proactivity 2): the Chief of Staff's settings cut "Which Bot is your Chief of
+ * Staff" and "Proactivity from all your Bots" mid-sentence, and the titles of what it closed. A
+ * description is the row's meaning; on a settings screen it is never cut.
+ */
+export const WHOLE_ROWS = cn(
+  "[&_[data-slot=item-description]]:line-clamp-none",
+  "[&_[data-slot=item-title]]:[-webkit-line-clamp:unset] [&_[data-slot=item-title]]:overflow-visible",
+  "[&_[data-slot=item-title]_.truncate]:whitespace-normal [&_[data-slot=item-title]_.truncate]:overflow-visible",
+  "[&_[data-slot=item]:has([data-slot=item-description])]:items-start",
+);
+
+/**
  * The rows of a list: each row a card of its own, 8px from the next, as the design draws a list of
  * settings.
  *

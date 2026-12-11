@@ -23,6 +23,10 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "sign-in-steps-layout.test.tsx": {
+    most: 1,
+    why: "proves the approval step stops looking at the Bot's page once the sign-in has moved on",
+  },
   "admin-history-sync-layout.test.tsx": {
     most: 1,
     why: "proves the key and workspace filled the way a browser's autofill fills them send nothing until Connect is pressed",
@@ -134,6 +138,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "sidebar-current-row.test.tsx": {
     most: 1,
     why: "lets the browser work out what is under a pointer that has not moved, which it does on a timer",
+  },
+  "sign-in-take-over-layout.test.tsx": {
+    most: 1,
+    why: "lets the sign-in form's own poll of the request run, to prove the refusal is never drawn a second time",
   },
   "stay-signed-in-browser.test.tsx": {
     most: 1,

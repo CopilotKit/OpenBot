@@ -3,7 +3,14 @@
  * server's certificate and the install's client certificate, and the service refuses any client
  * without a certificate from that CA.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { rmSync } from "node:fs";
 import { ManagementClient } from "../src/client";
 import {
@@ -11,6 +18,9 @@ import {
   makePki,
   type TestPki,
 } from "./fake-management-service";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (10 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const installId = "6f1c1a52-2f0e-4c3b-9b1e-6a3f0f6b2d11";
 let pki: TestPki;
@@ -50,6 +60,15 @@ describe("management client", () => {
     expect(
       reply.commands.map((entry) => (entry as { kind: string }).kind),
     ).toEqual(["pause", "desired-state"]);
+    // It says it reads commands bound to its install, so the command names it, and the signed
+    // desired state carries the cut-over.
+    expect(service.bound).toEqual([true]);
+    expect(reply.commands).toContainEqual(
+      expect.objectContaining({ id: "c1", installId }),
+    );
+    expect(reply.commands).toContainEqual(
+      expect.objectContaining({ kind: "desired-state", boundCommands: true }),
+    );
     await client.result({
       commandId: "c1",
       ok: true,

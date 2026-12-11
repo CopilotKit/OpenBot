@@ -32,13 +32,13 @@ import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
 import {
-  forgetFirstMessage,
-  putBackFirstMessage,
-} from "@/components/channels/composer/kept-first-message";
-import {
   BotSwitcher,
   useMayChangeBot,
 } from "@/components/channels/composer/bot-switcher";
+import {
+  forgetFirstMessage,
+  putBackFirstMessage,
+} from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
@@ -83,6 +83,7 @@ import {
 import {
   type AgentChannel,
   type ChannelSummary,
+  type ChannelWork,
   channelKeys,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
@@ -100,6 +101,7 @@ import {
   turnsLeftRunning,
   turnsNoLongerAway,
 } from "@/lib/channels/turns-finished-away";
+import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
 import { useConversationActivity } from "@/lib/computers/activity";
 import {
@@ -115,6 +117,7 @@ import { factsFor, offerItsOwnTools } from "@/lib/copilot/bot-offer";
 import type { InterruptAnswer } from "@/lib/copilot/bot-raised-interrupts";
 import { isBrokenStream, STREAM_BROKE } from "@/lib/copilot/broken-stream";
 import {
+  awaitHeldTurn,
   endsOnStep,
   followCarriedRun,
   followServerTurn,
@@ -125,6 +128,7 @@ import {
   stopCarriedTurn,
   turnAnswered,
   waitsOnPerson,
+  withHeldTurn,
 } from "@/lib/copilot/carried-turn";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
@@ -140,6 +144,8 @@ import {
   keptTranscript,
   transcriptEra,
 } from "@/lib/copilot/kept-transcripts";
+import { holdLiveWindow } from "@/lib/copilot/live-window";
+import { useModelFallbacks } from "@/lib/copilot/model-fallback";
 import {
   askRunEnding,
   askRunGoing,
@@ -210,7 +216,10 @@ import {
 } from "@/lib/desktop/connection-lost";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
+import {
+  conversationModelQueryOptions,
+  modelCatalogueQueryOptions,
+} from "@/lib/models/queries";
 import { useConversationModel } from "@/lib/models/run-model";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
@@ -321,6 +330,12 @@ function nextRosterChange(ms: number): Promise<void> {
  */
 const CARRY_ON_FIRST_LOOK_MS = 400;
 const CARRY_ON_LOOK_CAP_MS = 5_000;
+
+/**
+ * How long a join replays a turn the server carried to its end before the stored thread is read
+ * instead: no run is going, so a join that brings nothing stays open (`followHeldTurn`).
+ */
+const CARRIED_REPLAY_MS = 5_000;
 
 /**
  * Backstop for a message typed before the runtime agent exists; it must not be discarded.
@@ -874,6 +889,15 @@ export function ChannelChat({
   }, [runtimeAgentId, queries]);
   // The Bot waiting to try its model again, said on the turn's live line (`reconnecting.ts`).
   const reconnecting = useReconnecting(agent);
+  // A turn the model declined that the Bot answered on another model, said above that answer.
+  // Subscribed here, before the join below starts, so a reload's replay draws it again. A move that
+  // holds for the conversation is read again by the picker, so it shows the model the next message
+  // runs on, and picking any other puts the conversation back on it.
+  const modelFallbacks = useModelFallbacks(agent, () => {
+    void queryClient.invalidateQueries({
+      queryKey: conversationModelQueryOptions(channel.id).queryKey,
+    });
+  });
 
   /**
    * First-message seed from the compose screen. It is taken once per mount and retained until the
@@ -1026,6 +1050,21 @@ export function ChannelChat({
   useEffect(
     () => () => holdPartOfHistory(channel.threadId, false, historyHolder),
     [channel.threadId, historyHolder],
+  );
+  /*
+   * A CONVERSATION FOLLOWED LIVE KEEPS ITS OLDER STEPS' RESULTS SHORT: a long result a page of
+   * messages back is cut to what its line reads of it, and read back whole when its step is opened
+   * (`live-window.ts`). Where the server puts a run's left-out history back. A turn of 1,712 steps
+   * crashed the tab that followed it (the nightly soak).
+   */
+  useEffect(
+    () =>
+      holdLiveWindow(agent, {
+        allowed: () => pageSizeRef.current !== undefined,
+        threadId: channel.threadId,
+        agentId: runtimeAgentId,
+      }),
+    [agent, channel.threadId, runtimeAgentId],
   );
   /** How many messages of the older pages read so far could not be read: said with the newest's. */
   const olderUnreadable = useRef(0);
@@ -1331,7 +1370,7 @@ export function ChannelChat({
            */
           keptUntil: () => {
             const quiet = watchQuietRun({
-              ask: () => askRunLiveness(channel.id),
+              ask: (asked) => askRunLiveness(channel.id, asked),
               quietMs: quietRunPeriod.ms,
               // Going on the server with nothing heard here: followed by a join of its own below.
               silentAfter: SILENT_AFTER_ASKS,
@@ -2386,8 +2425,15 @@ export function ChannelChat({
    * though the conversation's work still lists it until the server's word that it is gone arrives.
    */
   const [stoppedCarried, setStoppedCarried] = useState<string | null>(null);
+  /*
+   * The person's turn the server holds, as this page read it afresh after the turn's run was cut off
+   * (`awaitHeldTurn`), while this page waits for the run that carries it on. The server that died
+   * says nothing more, so the conversation's work, as the socket last said it, may not list it.
+   */
+  const [heldTurn, setHeldTurn] = useState<ChannelWork | null>(null);
+  const work = withHeldTurn(channel.work, heldTurn);
   const carriedByServer = serverCarriesTurn(
-    channel.work?.filter((entry) => entry.key !== stoppedCarried),
+    work?.filter((entry) => entry.key !== stoppedCarried),
   );
   const carriedByServerRef = useRef(carriedByServer);
   carriedByServerRef.current = carriedByServer;
@@ -2410,7 +2456,7 @@ export function ChannelChat({
    * the page showed at most that it was working.
    */
   const serverRuns = serverRunsHere(
-    channel.work?.filter((entry) => entry.key !== stoppedCarried),
+    work?.filter((entry) => entry.key !== stoppedCarried),
   );
   const serverRunsRef = useRef(serverRuns);
   serverRunsRef.current = serverRuns;
@@ -2421,6 +2467,8 @@ export function ChannelChat({
       // After the conversation has joined its thread: a run going then streams in through that join.
       await joinSettled();
       let waitMs = CARRY_ON_FIRST_LOOK_MS;
+      // When the conversation was last read from the server, or a run of it last heard here.
+      let lastSure = Date.now();
       while (current && serverRunsRef.current) {
         const target = agentRef.current;
         // This tab's own turn follows the server's runs itself (`deliver`), and a join is a run.
@@ -2441,7 +2489,24 @@ export function ChannelChat({
         if (followed !== null) {
           if (carriedByServerRef.current) lastCarriedRun.current = followed;
           waitMs = CARRY_ON_FIRST_LOOK_MS;
+          lastSure = Date.now();
           continue;
+        }
+        /*
+         * THE SERVER SAYS NO RUN IS GOING: ITS WORK IS READ AGAIN, NOT TAKEN ON TRUST. The work said
+         * the server was carrying the turn, and only the socket's word that it was over ended it
+         * here. Found on OpenBot Cloud (Sofía, 2026-12-11): the server carried a turn on once Notion
+         * was ready, answered in 22 seconds and let go of it, and the conversation went on saying the
+         * Bot was working for as long as anybody looked, the answer folded into its steps and "try
+         * now", typed meanwhile, never sent. This loop asked the server every five seconds whether a
+         * run was going, heard no each time, and still waited on a word that never came. So once the
+         * server says no run is going, the work is read again, no oftener than
+         * `CARRY_ON_LOOK_CAP_MS` (`readWorkAgain`): between two runs of a turn it still lists the
+         * turn and the conversation goes on working; a turn that is over is over here too.
+         */
+        if (!busyHere && Date.now() - lastSure >= CARRY_ON_LOOK_CAP_MS) {
+          lastSure = Date.now();
+          void readWorkAgain(queryClient, channel.id);
         }
         /*
          * NOTHING TO JOIN YET: ASKED AGAIN SOON. The server says it is running the turn as the turn
@@ -2634,6 +2699,23 @@ export function ChannelChat({
    */
   const quietReplay = useRef(false);
 
+  /**
+   * How the last run that replay brought ended, when it failed: the words its RUN_ERROR kept, as
+   * `fail` would have said them. Null when that run did not fail, or no replay brought one.
+   *
+   * THE SERVER'S WORDS, NOT A RUN WHOSE END NOBODY KEPT. Found through a wedged port forward: the
+   * model provider refused a run while its socket passed nothing, the turn was read back from the
+   * thread, and it ended "The Bot stopped before it finished" with Carry on, though the thread kept the
+   * run's RUN_ERROR in the provider's words and a reload showed them. The replay that judges the turn
+   * brings that RUN_ERROR; it is not said as it comes (`quietReplay`), but kept here, and said as the
+   * turn's last word when the server says the run it judged by stopped.
+   */
+  const replayedFailure = useRef<{
+    message: string;
+    code?: string;
+    refused: boolean;
+  } | null>(null);
+
   /** Join the thread on this agent, as a turn of its own: see `carried-turn.ts`. */
   const joinThread = (target: typeof agent) => () =>
     whileObserved(target, () => joinKept(copilotkit, target));
@@ -2757,7 +2839,7 @@ export function ChannelChat({
     /*
      * NO SKILL ROW. A `/` skill stays at the start of the person's words as `/<command>`, and the
      * server gives the Bot that skill's stored instructions in the instructions it writes for the run
-     * (server/src/plugins/picked-skill.ts). A system row added here never reached a Bot as an
+     * (the server). A system row added here never reached a Bot as an
      * instruction: a built-in Bot's runtime drops it, and every harness reads one the browser wrote
      * as conversation data.
      */
@@ -2852,8 +2934,8 @@ export function ChannelChat({
            * its own (`carried-turn.ts`). This run's stream won't bring it, so the watch ends and the
            * turn follows that run below.
            */
-          ask: async () => {
-            const going = await askRunGoing(channel.id);
+          ask: async (asked) => {
+            const going = await askRunGoing(channel.id, asked);
             if (
               going.liveness === "live" &&
               going.runId &&
@@ -2896,6 +2978,81 @@ export function ChannelChat({
             else quiet.heard();
           },
         });
+        /*
+         * THE TURN GOES ON ON THE SERVER WHEN THE SERVER STILL HOLDS IT (`awaitHeldTurn`). Waited on
+         * while the server holds it, the conversation reading as working; then the run that carries it
+         * on is followed to its end, or, when that run came and went between two looks, the thread is
+         * joined and replayed once the server says it finished. True when the turn went on there: whatever was
+         * said of the run cut off here is not this turn's last word. `going` is told just before a run
+         * going is followed.
+         */
+        const followHeldTurn = async (going: () => void): Promise<boolean> => {
+          const held = await awaitHeldTurn({
+            conversationId: channel.id,
+            stopped: stoppedSince(stops),
+            onHeld: setHeldTurn,
+            // The run cut off here, as this browser heard it start: any newer one carried the turn.
+            cut: heardRunId,
+          });
+          try {
+            if (held.state === "going") {
+              going();
+              await followServerTurn({
+                agent: target,
+                conversationId: channel.id,
+                heard: null,
+                join: joinThread(target),
+                quietMs: quietRunPeriod.ms,
+                stopped: stoppedSince(stops),
+              });
+              return true;
+            }
+            if (
+              held.state === "carried" &&
+              endedWhole(await askRunEnding(channel.id, held.runId))
+            ) {
+              /*
+               * Joined, as opening the conversation does: the thread as the server keeps it replaces
+               * this turn's copy, without what the cut-off run had drawn of an answer it redid. For a
+               * moment only (`CARRIED_REPLAY_MS`): no run is going, so a join that brings nothing
+               * stays open until a quiet run's watch gives up on it, 45 seconds on.
+               */
+              const replayed = followCarriedRun({
+                agent: target,
+                join: joinThread(target),
+                conversationId: channel.id,
+                quietMs: quietRunPeriod.ms,
+              });
+              const replayedInTime = await Promise.race([
+                replayed.then(() => true),
+                afterMs(CARRIED_REPLAY_MS).then(() => false),
+              ]);
+              if (!replayedInTime) {
+                await target.detachActiveRun().catch(() => undefined);
+                await replayed.catch(() => undefined);
+              }
+              /*
+               * AND READ BACK WHEN THE JOIN BROUGHT NO ANSWER. Found in the two-server kill test in
+               * WebKit: the join of a thread with no run going brought nothing and stayed open, and
+               * the answer the server had stored stayed off the screen past the test's bound. The
+               * stored thread is read, and read again once the turn is over, as a turn whose stream
+               * broke here is.
+               */
+              if (!turnAnswered(target.messages)) {
+                const whole = await readBackFromThread(
+                  target,
+                  existingMessageIds,
+                );
+                if (whole) reportReadBack(target);
+                readAfterTurn.current = true;
+              }
+              return true;
+            }
+            return false;
+          } finally {
+            setHeldTurn(null);
+          }
+        };
         const run = withVoiceContext(
           copilotkit,
           target.agentId,
@@ -2962,6 +3119,7 @@ export function ChannelChat({
              */
             if (carried !== null || silent || ending !== "finished") {
               await detached;
+              replayedFailure.current = null;
               quietReplay.current = true;
               let last: string | null = null;
               try {
@@ -3088,6 +3246,35 @@ export function ChannelChat({
            */
           if (carriedByServerRef.current) break;
           /*
+           * Nor while the server still holds the turn, its server having died, though the work this
+           * page was told of does not list it: the server that died says nothing more. Found in the
+           * two-server kill test, killed mid-step: the run went quiet here with no word of its end, and
+           * the turn said it was interrupted while another server carried it to its answer.
+           */
+          if (await followHeldTurn(() => undefined)) {
+            replayedFailure.current = null;
+            break;
+          }
+          /*
+           * A RUN THE SERVER SAYS STOPPED, WHOSE RUN_ERROR THE REPLAY BROUGHT, ENDS IN ITS OWN WORDS
+           * (`replayedFailure`), as it would have had this browser heard it. A turn the server keeps
+           * as refused is drawn under its message from that record, so its words are not said again.
+           */
+          const failure = replayedFailure.current;
+          replayedFailure.current = null;
+          if (ended !== "unreachable" && !lostTouch && failure !== null) {
+            if (failure.refused)
+              void queryClient.invalidateQueries({
+                queryKey: channelKeys.refusedTurns(channel.id),
+              });
+            else
+              setRunError({
+                message: failure.message,
+                ...(failure.code ? { code: failure.code } : {}),
+              });
+            break;
+          }
+          /*
            * A run this browser lost touch with is not said to have stopped unless the server says it
            * did: OpenBot lost touch with it, which is what happened.
            */
@@ -3105,25 +3292,25 @@ export function ChannelChat({
          * run's stream ends in an error while the run goes on, or another server carries the turn on
          * in a run of its own. When the server says a run is going, the failure is not said: the
          * turn rejoins the thread and follows that run, and its own end says how the turn went.
+         *
+         * AND NOT WHILE THE SERVER STILL HOLDS THE TURN. The server running it died: its run was cut
+         * off ("Runner connection dropped"), and another server takes the turn up only once it sees
+         * the first is gone, so at first no run is going. The page waits while the conversation's
+         * work lists the turn, reading as working with no notice, and follows the run as it starts
+         * (`followHeldTurn`). The notice is said only once the server no longer holds the turn.
          */
         if (
           turnFailure.current !== null &&
           !turnRefused.current &&
-          !stoppedHere.current &&
-          (await askRunGoing(channel.id)).liveness === "live"
+          !stoppedHere.current
         ) {
           const lost = turnFailure.current;
-          turnFailure.current = null;
-          awaitingReply.current = false;
-          setRunError((shown) => (shown?.message === lost ? null : shown));
-          await followServerTurn({
-            agent: target,
-            conversationId: channel.id,
-            heard: null,
-            join: joinThread(target),
-            quietMs: quietRunPeriod.ms,
-            stopped: stoppedSince(stops),
-          });
+          const putAway = () => {
+            turnFailure.current = null;
+            awaitingReply.current = false;
+            setRunError((shown) => (shown?.message === lost ? null : shown));
+          };
+          if (await followHeldTurn(putAway)) putAway();
         }
         /*
          * A RUN THAT ENDED BEFORE THE BOT ANSWERED MAY NOT BE THE END OF THE TURN. The server carries
@@ -3157,16 +3344,18 @@ export function ChannelChat({
         /*
          * The server may still be running the run whose stream broke here, or carrying the turn on
          * in its next one: followed to its end before the thread is read back, so a turn still going
-         * is not answered as cut off and asked again beside the server's own run.
+         * is not answered as cut off and asked again beside the server's own run. A turn the server
+         * holds with no run going yet, its server having died, is waited for (`followHeldTurn`).
          */
-        await followServerTurn({
-          agent: target,
-          conversationId: channel.id,
-          heard: null,
-          join: joinThread(target),
-          quietMs: quietRunPeriod.ms,
-          stopped: stoppedSince(stops),
-        });
+        if (!(await followHeldTurn(() => undefined)))
+          await followServerTurn({
+            agent: target,
+            conversationId: channel.id,
+            heard: null,
+            join: joinThread(target),
+            quietMs: quietRunPeriod.ms,
+            stopped: stoppedSince(stops),
+          });
         const whole = await readBackFromThread(target, existingMessageIds);
         if (whole) reportReadBack(target);
         const unrun = unansweredToolCalls(target.messages).size > 0;
@@ -3186,6 +3375,7 @@ export function ChannelChat({
       }
     } finally {
       watching.unsubscribe();
+      setHeldTurn(null);
       setRunsInFlight((count) => count - 1);
     }
     /*
@@ -3540,7 +3730,20 @@ export function ChannelChat({
       onRunInitialized: () => {
         runErrorSaid.current = false;
       },
+      // A run the replay brought after a failure supersedes it, whatever comes of it.
+      onRunStartedEvent: () => {
+        if (quietReplay.current) replayedFailure.current = null;
+      },
       onRunErrorEvent: ({ event }) => {
+        // Brought by the replay that judges a turn this browser stopped hearing: kept, not said.
+        if (quietReplay.current) {
+          const code = runErrorCode(event);
+          replayedFailure.current = {
+            message: stoppedReason(event?.message),
+            ...(code ? { code } : {}),
+            refused: refusedForPerson(event?.message) || refusedRun(event),
+          };
+        }
         // Seen failing here is read, though the roster never hears of it (mark-read.ts).
         runEndedIn(channel.id);
         runErrorSaid.current = true;
@@ -3622,6 +3825,8 @@ export function ChannelChat({
         );
       },
       onRunFinishedEvent: ({ event }) => {
+        // A run the replay brought that finished: its failure, if one came before it, is old news.
+        if (quietReplay.current) replayedFailure.current = null;
         // However it finished, seen finishing here is read (mark-read.ts).
         runEndedIn(channel.id);
         /*
@@ -3763,7 +3968,7 @@ export function ChannelChat({
      * pressed Stop. The server's stop for the thread takes it off its queue, and reaches a run going
      * too. The conversation stops reading as working at once; a Stop the server refused says so.
      */
-    const carried = channel.work?.find(
+    const carried = work?.find(
       (entry) => isTurnWork(entry) && entry.key !== stoppedCarried,
     );
     const routed =
@@ -4177,7 +4382,7 @@ export function ChannelChat({
               //
               // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
               // skill stays at the start of the words as `/<command>`, where the server finds it and
-              // gives the Bot its instructions (server/src/plugins/picked-skill.ts).
+              // gives the Bot its instructions (the server).
               const asked =
                 draft.attachments.length === 0 && draft.commandIds.length === 0
                   ? await waitingQuestion()
@@ -4269,7 +4474,7 @@ export function ChannelChat({
              *
              * `runError` carries whatever ended the turn, in that thing's own words. A Bot that stopped
              * streaming says so, because the deployment's stall watchdog writes that sentence into the
-             * run before closing it; see server/src/channels/stall-guard.ts.
+             * run before closing it; see the server.
              */
             stopped={stoppedTurn ?? undefined}
             // Each turn the server refused, under its own message, kept as later turns are sent.
@@ -4277,12 +4482,12 @@ export function ChannelChat({
             /*
              * A run on a connection that stopped working is refused, so this is drawn under the
              * latest refusal as well as under `stopped`; it draws nothing unless the server says
-             * the conversation's connection stopped.
+             * the conversation's connection stopped. A Bot that takes no model pick (an agent
+             * connected over AG-UI) gets the same card when its run ended in the server's very
+             * sentence: OpenBot's gateway refuses its model calls in those words.
              */
             stoppedNotice={
-              runError?.code === BOT_KEY_REFUSED ||
-              ((runError !== null || refused.refusals.size > 0) &&
-                picksModel) ? (
+              runError !== null || refused.refusals.size > 0 ? (
                 <>
                   {/*
                    * The Bot's agent refused its key: the way to the key, under the turn, for
@@ -4291,17 +4496,17 @@ export function ChannelChat({
                   {runError?.code === BOT_KEY_REFUSED ? (
                     <BotKeyRefusedNotice botId={runtimeAgentId} />
                   ) : null}
-                  {(runError !== null || refused.refusals.size > 0) &&
-                  picksModel ? (
-                    <StoppedConnectionNotice
-                      channelId={channel.id}
-                      onChooseModel={() => openComposerModelPicker()}
-                      said={[
-                        ...(runError !== null ? [runError.message] : []),
-                        ...refused.refusals.values(),
-                      ]}
-                    />
-                  ) : null}
+                  <StoppedConnectionNotice
+                    channelId={channel.id}
+                    onChooseModel={
+                      picksModel ? () => openComposerModelPicker() : undefined
+                    }
+                    onlyWhenSaid={!picksModel}
+                    said={[
+                      ...(runError !== null ? [runError.message] : []),
+                      ...refused.refusals.values(),
+                    ]}
+                  />
                 </>
               ) : undefined
             }
@@ -4321,6 +4526,7 @@ export function ChannelChat({
             stoppedDismissed={stoppedDismissal.dismissed}
             onDismissStopped={stoppedDismissal.dismiss}
             reconnecting={reconnecting}
+            modelFallbacks={modelFallbacks}
             /*
              * What the server says this conversation waits on: a Bot its Bot asked, a routine.
              * Hidden while this tab's own turn is going, which already shows itself and would

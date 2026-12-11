@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -125,7 +126,7 @@ test("a memory a Bot formed says where it read it in plain words", async () => {
   ) as HTMLElement;
   // The day in the person's locale, with the year only when it isn't this year.
   const read = new Date("2026-11-13T15:20:00.000Z");
-  const day = read.toLocaleDateString(undefined, {
+  const day = formatDate(read, {
     month: "short",
     day: "numeric",
     ...(read.getFullYear() === new Date().getFullYear()

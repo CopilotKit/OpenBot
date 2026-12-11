@@ -3,6 +3,10 @@ import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import {
+  OnChiefOfStaffSchedule,
+  useReportsToChiefOfStaff,
+} from "@/components/chief-of-staff/schedule";
 import { IconChevronRight } from "@/components/icons";
 import { PageCard, PageShell } from "@/components/layout/page-shell";
 import {
@@ -39,11 +43,17 @@ import {
   type ChannelSummary,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  GOAL_EVENT_SOURCES_BEFORE,
+  useGoalEventSources,
+} from "@/lib/deployment/queries";
+import { failureSaid } from "@/lib/load-failure";
 import {
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
 } from "@/lib/proactive";
+import { draftValues } from "@/lib/routines/draft";
 import {
   browserTimeZone,
   DOES,
@@ -54,7 +64,6 @@ import {
   type RoutineFormValues,
   STARTS,
 } from "@/lib/routines/form";
-import { draftValues } from "@/lib/routines/draft";
 import { CHECK_IN_INTERVALS } from "@/lib/routines/merged";
 import {
   createFromPlanMutationOptions,
@@ -66,10 +75,9 @@ import {
   type RuleField,
   type RuleMessages,
 } from "@/lib/routines/rules";
+import { cn } from "@/lib/utils";
 import { openingOf } from "@/lib/voice/cut";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
-import { cn } from "@/lib/utils";
 
 /** The conversations a routine for this Bot may post in: live ones the Bot is in. */
 function conversationsWith(
@@ -167,15 +175,28 @@ export function NewRoutinePage({
   const allowed = useQuery(proactiveAllowedQueryOptions()).data === true;
   // The same request as `allowed`: both read one key.
   const checkIns = useQuery(proactiveSettingsQueryOptions());
-  // FOUND IN REVIEW: Slack was offered as a source in every edition. The personal edition has no
-  // Slack (Connections leaves it out), so a goal woken by a Slack event there never ran, while its
-  // row named the event as if it would.
+  /*
+   * Only a source the server matches to a goal's subscriptions (`goalEventSources`): one it doesn't
+   * would be saved and never start the goal. Every other source starts a goal through a trigger,
+   * added on the goal's page.
+   *
+   * FOUND IN REVIEW: Slack was offered in the personal edition, which has no Slack. FOUND 9 DECEMBER
+   * 2026: Slack and Connected app were offered everywhere, and neither had ever started a goal:
+   * Slack's events reach a goal only through a Slack trigger, and nothing sends a connected app's.
+   */
+  const matched = useGoalEventSources() ?? GOAL_EVENT_SOURCES_BEFORE;
+  const eventSources = EVENT_SOURCES.filter((source) =>
+    matched.includes(source),
+  );
+  // The personal edition has no Slack, so the sources a trigger brings don't name it there.
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
-  const eventSources = personal
-    ? EVENT_SOURCES.filter((source) => source !== "slack")
-    : EVENT_SOURCES;
+  const triggerSources = personal
+    ? "Linear, Sentry, PagerDuty, email and webhooks"
+    : "Slack, Linear, Sentry, PagerDuty, email and webhooks";
   const timeZone = browserTimeZone();
+  // A check-in for a Bot that reports to the Chief of Staff looks on its schedule, not its own.
+  const reportsToChiefOfStaff = useReportsToChiefOfStaff();
   // A write was saved, or its answer was lost. Lock the form to prevent duplicate work.
   const saved = createFromPlan.error instanceof SavedButRefused;
   const plan = createFromPlan.variables;
@@ -212,13 +233,26 @@ export function NewRoutinePage({
       return;
     try {
       // A tell with check-ins off is held by the rule on It should, so this is what was chosen.
-      await createFromPlan.mutateAsync(planRoutine(value, timeZone));
+      await createFromPlan.mutateAsync(
+        planRoutine(value, timeZone, undefined, {
+          onChiefOfStaffSchedule: reportsToChiefOfStaff(value.agentId),
+        }),
+      );
     } catch {
       // The alert under the form says what happened, from `createFromPlan.error`.
       return;
     }
     // The person may have left, by the sidebar, while this ran; then there is nowhere to send them.
-    if (open.current) await navigate(after(value.agentId));
+    // A tell is a proactive check, listed on its Bot's Proactivity tab, not among the routines.
+    if (open.current)
+      await navigate(
+        value.does === "tell" && value.agentId
+          ? {
+              to: "/bots/$agentId/proactivity",
+              params: { agentId: value.agentId },
+            }
+          : after(value.agentId),
+      );
   });
 
   /**
@@ -580,10 +614,18 @@ export function NewRoutinePage({
                 state.values.does,
                 state.values.starts,
                 state.values.eventSource,
+                state.values.agentId,
               ]}
             >
-              {([does, starts, eventSource]) =>
-                does === "tell" ? (
+              {([does, starts, eventSource, agentId]) =>
+                does === "tell" && reportsToChiefOfStaff(agentId ?? "") ? (
+                  // Its Bot reports to the Chief of Staff, so it looks on that schedule: a how
+                  // often of its own would do nothing, and none is sent.
+                  <Field>
+                    <FieldLabel>How often</FieldLabel>
+                    <OnChiefOfStaffSchedule />
+                  </Field>
+                ) : does === "tell" ? (
                   <form.Field name="interval">
                     {(field) => (
                       <Field>
@@ -699,6 +741,12 @@ export function NewRoutinePage({
                       <FieldDescription>
                         Events come from the repositories you connected in{" "}
                         <Link to="/connections">Apps</Link>.
+                      </FieldDescription>
+                    ) : null}
+                    {starts === "event" ? (
+                      <FieldDescription>
+                        {triggerSources} start a goal through a trigger. Add one
+                        on the goal's page once it's made.
                       </FieldDescription>
                     ) : null}
                     {starts === "event" && "eventType" in shown ? (

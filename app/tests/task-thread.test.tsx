@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { formatDate, formatTime } from "@openbot/shared/time-text";
 import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
 import {
   environmentManager,
@@ -40,6 +41,7 @@ import { refreshTaskCards } from "@/lib/channels/use-channel-events";
 import { applyHint } from "@/lib/live/apply-hints";
 import { inAppPath, markdownComponents } from "@/lib/markdown";
 import { queryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -190,7 +192,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function draw(children: ReactNode, client?: QueryClient) {
   const rootRoute = createRootRoute({
@@ -635,7 +637,7 @@ test("a card that had stopped reading its task reads it again when the conversat
     client,
   );
   await view.findByText("Done");
-  expect(lastActivityOf(view)).toBe("Finished 10 minutes ago");
+  expect(lastActivityOf(view)).toBe("Finished 10\u00A0minutes\u00A0ago");
 
   // The person replied in its thread and the task carries on. Done is no longer read on a timer,
   // so nothing tells the card: it still says Done well past the few seconds a working card waits.
@@ -762,10 +764,11 @@ test("last activity moves when the task does something, and keeps ageing when it
     <TaskCard channelId="channel_task" taskId="task-1" title="Order seeds" />,
   );
   await view.findByText("Working");
-  expect(lastActivityOf(view)).toMatch(/^Last activity 5\d seconds ago$/);
+  expect(lastActivityOf(view)).toMatch(/^Last activity 5\d\sseconds\sago$/);
   // The task says and does nothing: the same stamp reads older as the seconds pass, by itself.
   await waitFor(
-    () => expect(lastActivityOf(view)).toBe("Last activity 1 minute ago"),
+    () =>
+      expect(lastActivityOf(view)).toBe("Last activity 1\u00A0minute\u00A0ago"),
     { timeout: 6_000 },
   );
   // It takes a step: the stamp moves, and the card shows it on its next read.
@@ -773,7 +776,7 @@ test("last activity moves when the task does something, and keeps ageing when it
   await waitFor(
     () =>
       expect(lastActivityOf(view)).toMatch(
-        /^Last activity (now|\d seconds? ago)$/,
+        /^Last activity (now|\d\sseconds?\sago)$/,
       ),
     { timeout: 6_000 },
   );
@@ -807,15 +810,12 @@ test("a working task that waits to try again says so and when, and reads as befo
   expect(elapsedOf(view)).toMatch(/^12:0\d$/);
   expect(waitingOf(view)).toBe("retry");
   // The time is the person's own clock's, with the date only when it is another day.
-  const time = at.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const time = formatTime(at, { hour: "numeric", minute: "2-digit" });
   const sameDay = at.toDateString() === new Date().toDateString();
   expect(tryingAgainOf(view)?.textContent).toBe(
     sameDay
       ? `Waiting to try again at ${time}`
-      : `Waiting to try again on ${at.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${time}`,
+      : `Waiting to try again on ${formatDate(at, { month: "short", day: "numeric" })} at ${time}`,
   );
   expect(tryingAgainOf(view)?.querySelector("time")?.dateTime).toBe(
     at.toISOString(),
@@ -828,7 +828,7 @@ test("a working task that waits to try again says so and when, and reads as befo
   await waitFor(
     () =>
       expect(tryingAgainOf(view)?.textContent).toBe(
-        `Waiting to try again on ${later.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${later.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`,
+        `Waiting to try again on ${formatDate(later, { month: "short", day: "numeric" })} at ${formatTime(later, { hour: "numeric", minute: "2-digit" })}`,
       ),
     { timeout: 6_000 },
   );
@@ -847,7 +847,7 @@ test("a working task that waits to try again says so and when, and reads as befo
     timeout: 9_000,
   });
   expect(waitingOf(view)).toBeNull();
-  expect(lastActivityOf(view)).toMatch(/^Last activity 1\d minutes ago$/);
+  expect(lastActivityOf(view)).toMatch(/^Last activity 1\d\sminutes\sago$/);
   expect(view.getByText("Working")).toBeTruthy();
 }, 30_000);
 
@@ -868,7 +868,7 @@ test("a task that is not waiting to try again, or is no longer working, reads as
     <TaskCard channelId="channel_task" taskId="task-1" title="Order seeds" />,
   );
   await none.findByText("Working");
-  expect(lastActivityOf(none)).toBe("Last activity 2 minutes ago");
+  expect(lastActivityOf(none)).toBe("Last activity 2\u00A0minutes\u00A0ago");
   expect(tryingAgainOf(none)).toBeNull();
   expect(waitingOf(none)).toBeNull();
   cleanup();
@@ -881,7 +881,7 @@ test("a task that is not waiting to try again, or is no longer working, reads as
     <TaskCard channelId="channel_task" taskId="task-1" title="Order seeds" />,
   );
   await absent.findByText("Working");
-  expect(lastActivityOf(absent)).toBe("Last activity 2 minutes ago");
+  expect(lastActivityOf(absent)).toBe("Last activity 2\u00A0minutes\u00A0ago");
   expect(tryingAgainOf(absent)).toBeNull();
   expect(waitingOf(absent)).toBeNull();
   cleanup();
@@ -893,7 +893,7 @@ test("a task that is not waiting to try again, or is no longer working, reads as
     <TaskCard channelId="channel_task" taskId="task-1" title="Order seeds" />,
   );
   await past.findByText("Working");
-  expect(lastActivityOf(past)).toBe("Last activity 2 minutes ago");
+  expect(lastActivityOf(past)).toBe("Last activity 2\u00A0minutes\u00A0ago");
   expect(tryingAgainOf(past)).toBeNull();
   expect(waitingOf(past)).toBeNull();
   cleanup();
@@ -998,6 +998,82 @@ test("a task that couldn't finish says why once, on the line it reports, not on 
     ).toHaveLength(1);
     cleanup();
   }
+});
+
+/*
+ * FOUND IN THE PRODUCT (2026-12-09): a task OpenBot stopped (the run guard: the step limit, or a Bot
+ * that kept repeating itself) said the server's sentence on its card and again on the line it
+ * reports under the card, that line was tinted as a failure, each had an Open thread, and its icon,
+ * a stop square, read as an empty checkbox. As a task that couldn't finish does, it says why once,
+ * on the line; a stop is no failure; under its own card the card alone leads into the thread.
+ */
+test("a task OpenBot stopped says why once, under its card, as no failure, with one way into its thread", async () => {
+  const sentence =
+    "OpenBot stopped this run because the Bot's last steps kept turning up nothing new. Open its conversation and reply with what to try differently.";
+  task = {
+    ...task,
+    status: "stopped",
+    stopReason: "no_progress",
+    next: null,
+    failure: sentence,
+    failedAt: ago(1),
+    stoppedAt: null,
+    workingSince: null,
+  } as typeof task;
+  // As the conversation that asked draws them: the card, and the line it reports under it.
+  const view = draw(
+    <>
+      <TaskCard channelId="channel_task" taskId="task-1" title="Door round" />
+      <TaskReport kind="failed" taskId="task-1" underCard>
+        <p>{sentence}</p>
+      </TaskReport>
+    </>,
+  );
+  const card = await view.findByRole("region", { name: /^Task: / });
+  await waitFor(() =>
+    expect(card.getAttribute("data-state")).toBe("stopped_short"),
+  );
+  const line = view.getByRole("region", { name: "A task was stopped" });
+  await waitFor(() =>
+    expect(line.getAttribute("data-state")).toBe("stopped_short"),
+  );
+  // Said once: on the line, never on the card as well.
+  expect(card.textContent).not.toContain("turning up nothing new");
+  expect(view.getAllByText(sentence)).toHaveLength(1);
+  expect(line.textContent).toContain(sentence);
+  // A stop, not a failure: no failure tint on the line.
+  expect(line.className).not.toContain("destructive");
+  // One way into its thread: the card's.
+  const ways = view.getAllByRole("button", { name: /thread/i });
+  expect(ways).toHaveLength(1);
+  expect(card.contains(ways[0] as Node)).toBe(true);
+  // Never the stop square, which reads as an empty checkbox: OpenBot paused it until a reply.
+  for (const tile of [card, line]) {
+    expect(tile.querySelector(".icon-player-stop")).toBeNull();
+    expect(tile.querySelector(".icon-player-pause-circle")).not.toBeNull();
+  }
+});
+
+test("away from its card, a task OpenBot stopped still leads into its thread from the line it reports", async () => {
+  task = {
+    ...task,
+    status: "stopped",
+    stopReason: "step_limit",
+    next: null,
+    failure: "OpenBot stopped this run after 100 steps.",
+    failedAt: ago(1),
+    stoppedAt: null,
+    workingSince: null,
+  } as typeof task;
+  const view = draw(
+    <TaskReport kind="failed" taskId="task-1">
+      <p>OpenBot stopped this run after 100 steps.</p>
+    </TaskReport>,
+  );
+  await view.findByRole("region", { name: "A task was stopped" });
+  await waitFor(() =>
+    expect(view.getAllByRole("button", { name: /thread/i })).toHaveLength(1),
+  );
 });
 
 /*

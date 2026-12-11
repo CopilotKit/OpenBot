@@ -7,6 +7,7 @@ import {
   mock,
   test,
 } from "bun:test";
+import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
@@ -14,6 +15,18 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import type { ReactNode } from "react";
+import type {
+  AiConnectionEntry,
+  AiConnectionProblem,
+} from "@/lib/api/generated/model";
+import {
+  getCheckAiConnectionMockHandler,
+  getCheckPersonalAiConnectionMockHandler,
+  getGetAiConnectionMockHandler,
+  getGetAiConnectionResponseMock,
+  getGetPersonalAiConnectionMockHandler,
+  getGetPersonalAiConnectionResponseMock,
+} from "@/lib/api/generated/models/models.msw";
 import {
   getGetPersonMockHandler,
   getGetPersonResponseMock,
@@ -22,6 +35,7 @@ import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
 
@@ -32,17 +46,24 @@ const { StoppedConnectionNotice } = await import(
 const { ModelPicker } = await import(
   "@/components/channels/composer/model-picker"
 );
+const { ChatTranscript } = await import(
+  "@/components/channels/chat-transcript"
+);
 
 /*
- * A run refused because the AI connection it would use stopped working (plans/multiple-ai-
- * connections-spec.md, step 4). After the refusal the conversation reads its model choice again; its
- * `stopped` names the connection and why, and the notice says so with Reconnect for whoever can fix
- * it and Choose another model for everybody. The refusal's own words are never matched.
+ * A run refused because the AI connection it would use can't serve it: the person's own AI account
+ * is out of credit, its key was turned down, its model doesn't exist, nothing is connected, a sign-in
+ * ended. After the refusal the conversation reads its model choice again; its `stopped` names the
+ * connection and why, and the card says so with the one press that fixes it, Check again where a
+ * check can clear it, and Choose another model. Driven by the server's state, never by matching the
+ * refusal's words, so the same card is drawn after a reload.
  */
 
 const ORG = "/api/v2/organizations/default";
 const CHANNEL = "conversation-a";
 const SENTENCE = "Your Claude plan sign-in ended. Sign in again to use it.";
+const OUT_OF_CREDIT =
+  "OpenAI says this account is out of credit or over its spending limit. Add credit or raise the limit, then check again.";
 
 const SOL = { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", vendor: "openai" };
 const OPUS = { id: "claude-opus-5-5", label: "Claude Opus 5.5" };
@@ -112,7 +133,14 @@ afterAll(async () => {
   await settleReactWork();
   setCurrentOrganization(undefined);
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
+
+function servePerson(role: "admin" | "member") {
+  const person = getGetPersonResponseMock();
+  server.use(
+    getGetPersonMockHandler({ ...person, person: { ...person.person, role } }),
+  );
+}
 
 function serve({
   owner,
@@ -123,9 +151,8 @@ function serve({
   role: "admin" | "member";
   stopped: boolean;
 }) {
-  const person = getGetPersonResponseMock();
+  servePerson(role);
   server.use(
-    getGetPersonMockHandler({ ...person, person: { ...person.person, role } }),
     http.get(`*${ORG}/model-catalogue`, () =>
       HttpResponse.json(catalogueWith(owner)),
     ),
@@ -146,11 +173,77 @@ function serve({
   );
 }
 
+/**
+ * The conversation's connection stopped with `problem`: listed in the catalogue as `listed`, and
+ * named by the choice's `stopped` until `fixed()` says it works (`stopped` null after).
+ */
+function serveStopped({
+  listed,
+  problem,
+  role = "member",
+  fixed = () => false,
+}: {
+  listed: CatalogueConnection | null;
+  problem: AiConnectionProblem;
+  role?: "admin" | "member";
+  fixed?: () => boolean;
+}) {
+  servePerson(role);
+  server.use(
+    http.get(`*${ORG}/model-catalogue`, () =>
+      HttpResponse.json({
+        ...catalogueWith(
+          listed?.owner === "organization" ? "organization" : "personal",
+        ),
+        connections: listed
+          ? [{ ...listed, ready: false, problem, isDefault: true }]
+          : [],
+      }),
+    ),
+    http.get(`*${ORG}/people/me/model-choices/${CHANNEL}`, () => {
+      choiceReads += 1;
+      return HttpResponse.json({
+        model: null,
+        effort: null,
+        connection: null,
+        stopped: fixed() ? null : { connection: listed?.id ?? null, problem },
+      });
+    }),
+  );
+}
+
+function entry(
+  id: string,
+  provider: string,
+  problem: AiConnectionProblem | null,
+): AiConnectionEntry {
+  return {
+    id,
+    provider,
+    login: "api-key",
+    model: null,
+    endpointHost: null,
+    isDefault: true,
+    ready: problem === null,
+    problem,
+    connectedAt: "2026-12-09T09:00:00.000Z",
+  };
+}
+
+const OPENAI_KEY = connection({
+  id: "openai",
+  provider: "openai",
+  login: "api-key",
+  source: "openai",
+});
+
 const wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
 );
 
-test("a refused run with stopped set draws the sentence, Reconnect and Choose another model", async () => {
+const user = () => userEvent.setup({ document });
+
+test("a refused run with stopped set draws the card: its sentence, Sign in again and Choose another model", async () => {
   serve({ owner: "personal", role: "member", stopped: true });
   let chose = 0;
   const view = render(
@@ -164,17 +257,19 @@ test("a refused run with stopped set draws the sentence, Reconnect and Choose an
   );
   await view.findByText(SENTENCE);
   expect(choiceReads).toBeGreaterThan(0);
-  const reconnect = view.getByRole("link", { name: "Reconnect" });
-  expect(reconnect.getAttribute("href")).toBe(
+  const signIn = view.getByRole("link", { name: "Sign in again" });
+  expect(signIn.getAttribute("href")).toBe(
     "/settings/providers/anthropic?owner=personal",
   );
-  await userEvent
-    .setup({ document })
-    .click(view.getByRole("button", { name: "Choose another model" }));
+  // A sign-in that ended isn't cleared by asking the provider again.
+  expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
+  await user().click(
+    view.getByRole("button", { name: "Choose another model" }),
+  );
   expect(chose).toBe(1);
 });
 
-test("under a refusal that already says the sentence, it isn't said twice: only the ways on", async () => {
+test("outside a refusal's row, a sentence already said above isn't said twice: only the title and the ways on", async () => {
   serve({ owner: "personal", role: "member", stopped: true });
   const view = render(
     <StoppedConnectionNotice
@@ -184,34 +279,301 @@ test("under a refusal that already says the sentence, it isn't said twice: only 
     />,
     { wrapper },
   );
-  await view.findByRole("link", { name: "Reconnect" });
+  await view.findByRole("link", { name: "Sign in again" });
   expect(view.queryByText(SENTENCE)).toBeNull();
-  expect(
-    view.getByRole("button", { name: "Choose another model" }),
-  ).toBeTruthy();
 });
 
-test("a member on the organization's connection gets no Reconnect", async () => {
+test("a member on the organization's connection gets no fix", async () => {
   serve({ owner: "organization", role: "member", stopped: true });
   const view = render(
     <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
     { wrapper },
   );
   await view.findByText(SENTENCE);
-  expect(view.queryByRole("link", { name: "Reconnect" })).toBeNull();
+  expect(view.queryByRole("link")).toBeNull();
   expect(
     view.getByRole("button", { name: "Choose another model" }),
   ).toBeTruthy();
 });
 
-test("an admin on the organization's connection gets Reconnect to its page in Settings → AI providers", async () => {
+test("an admin on the organization's connection gets the fix, to its page in Settings → AI providers", async () => {
   serve({ owner: "organization", role: "admin", stopped: true });
   const view = render(
     <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
     { wrapper },
   );
-  const reconnect = await view.findByRole("link", { name: "Reconnect" });
-  expect(reconnect.getAttribute("href")).toBe("/settings/providers/anthropic");
+  const signIn = await view.findByRole("link", { name: "Sign in again" });
+  expect(signIn.getAttribute("href")).toBe("/settings/providers/anthropic");
+});
+
+/*
+ * Every problem the server can name gets its card, with the one press that names its fix. The
+ * sentence is the server's, drawn as it comes.
+ */
+test("out of credit on an API key: Add credit opens the provider's own billing page in a new tab", async () => {
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: { code: "out-of-credit", detail: OUT_OF_CREDIT },
+  });
+  const view = render(
+    <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+    { wrapper },
+  );
+  await view.findByText(OUT_OF_CREDIT);
+  const add = view.getByRole("link", { name: "Add credit" });
+  expect(add.getAttribute("href")).toBe(
+    "https://platform.openai.com/settings/organization/billing/overview",
+  );
+  expect(add.getAttribute("target")).toBe("_blank");
+  expect(add.getAttribute("rel")).toContain("noreferrer");
+  expect(view.getByRole("button", { name: "Check again" })).toBeTruthy();
+});
+
+test("out of credit where the provider has no one billing page: Add credit goes to the connection's page", async () => {
+  serveStopped({
+    listed: connection({
+      id: "my-gateway",
+      provider: "openai-compatible",
+      login: "endpoint",
+      source: "gateway",
+    }),
+    problem: {
+      code: "out-of-credit",
+      detail: "Your gateway is out of credit.",
+    },
+  });
+  const view = render(
+    <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+    { wrapper },
+  );
+  const add = await view.findByRole("link", { name: "Add credit" });
+  expect(add.getAttribute("href")).toBe(
+    "/settings/providers/my-gateway?owner=personal",
+  );
+  expect(add.getAttribute("target")).toBeNull();
+});
+
+test("a key turned down, or gone: Fix your key, to the connection's page", async () => {
+  for (const code of ["key-refused", "no-key"]) {
+    serveStopped({
+      listed: OPENAI_KEY,
+      problem: { code, detail: "OpenAI turned down this key." },
+    });
+    const view = render(
+      <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+      { wrapper },
+    );
+    const fix = await view.findByRole("link", { name: "Fix your key" });
+    expect(fix.getAttribute("href")).toBe(
+      "/settings/providers/openai?owner=personal",
+    );
+    // Check again only where the provider's own answer made the mark.
+    expect(view.queryByRole("button", { name: "Check again" }) !== null).toBe(
+      code === "key-refused",
+    );
+    cleanup();
+    queryClient.clear();
+    server.resetHandlers();
+  }
+});
+
+test("a model that doesn't exist: Choose a model that exists, Check again and Choose another model", async () => {
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: {
+      code: "model-not-found",
+      detail: "OpenAI can't find the model gpt-9.",
+    },
+  });
+  const view = render(
+    <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+    { wrapper },
+  );
+  const choose = await view.findByRole("link", {
+    name: "Choose a model that exists",
+  });
+  expect(choose.getAttribute("href")).toBe(
+    "/settings/providers/openai?owner=personal",
+  );
+  expect(view.getByRole("button", { name: "Check again" })).toBeTruthy();
+  expect(
+    view.getByRole("button", { name: "Choose another model" }),
+  ).toBeTruthy();
+});
+
+test("no AI connected at all: Connect your AI, to the person's own chooser on OpenBot Cloud, and no other model to choose", async () => {
+  servePerson("member");
+  server.use(
+    getGetAiConnectionMockHandler({
+      ...getGetAiConnectionResponseMock(),
+      editable: false,
+    }),
+    getGetPersonalAiConnectionMockHandler({
+      ...getGetPersonalAiConnectionResponseMock(),
+      available: true,
+      uses: "none",
+    }),
+  );
+  serveStopped({
+    listed: null,
+    problem: {
+      code: "not-connected",
+      detail: "Connect your AI to use Bots.",
+    },
+  });
+  const view = render(
+    <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+    { wrapper },
+  );
+  const connect = await view.findByRole("link", { name: "Connect your AI" });
+  expect(connect.getAttribute("href")).toBe(
+    "/settings/providers/new?owner=personal",
+  );
+  expect(
+    view.queryByRole("button", { name: "Choose another model" }),
+  ).toBeNull();
+});
+
+/*
+ * Check again: one real call with the connection's key, through the generated client. Checking says
+ * so on its button; still broken draws the new sentence; working again says so and reads the
+ * conversation's model choice again; a failed check says why and can be pressed again.
+ */
+test("Check again on the person's own connection: checking, then still broken with the provider's new sentence", async () => {
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: { code: "out-of-credit", detail: OUT_OF_CREDIT },
+  });
+  const NOW = "OpenAI says this account is over its monthly spending limit.";
+  let answer: () => void = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const checked: string[] = [];
+  server.use(
+    getCheckPersonalAiConnectionMockHandler(async ({ request }) => {
+      checked.push(new URL(request.url).pathname);
+      await answered;
+      return entry("openai", "openai", { code: "out-of-credit", detail: NOW });
+    }),
+  );
+  const view = render(
+    <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+    { wrapper },
+  );
+  await user().click(await view.findByRole("button", { name: "Check again" }));
+  const checking = await view.findByRole("button", { name: "Checking…" });
+  expect(checking.hasAttribute("disabled")).toBe(true);
+  expect(checked).toEqual([`${ORG}/people/me/ai-connections/openai/check`]);
+  answer();
+  await view.findByText(NOW);
+  expect(view.getByRole("status")).toBeTruthy();
+  expect(
+    view.getByRole("button", { name: "Check again" }).hasAttribute("disabled"),
+  ).toBe(false);
+});
+
+test("Check again that finds it working: Working again, and the conversation's model choice read again", async () => {
+  let fixed = false;
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: { code: "key-refused", detail: "OpenAI turned down this key." },
+    fixed: () => fixed,
+  });
+  server.use(
+    getCheckPersonalAiConnectionMockHandler(() => {
+      fixed = true;
+      return entry("openai", "openai", null);
+    }),
+  );
+  const view = render(
+    <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+    { wrapper },
+  );
+  const press = await view.findByRole("button", { name: "Check again" });
+  const readsBefore = choiceReads;
+  await user().click(press);
+  await view.findByText("Working again.");
+  // The model choice is read again, and says the connection runs now; the card stays to say so.
+  await waitFor(() => expect(choiceReads).toBeGreaterThan(readsBefore));
+  await waitFor(() =>
+    expect(
+      view.container
+        .querySelector('[data-slot="stopped-connection"]')
+        ?.getAttribute("data-state"),
+    ).toBe("working"),
+  );
+  expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
+  expect(view.queryByRole("link")).toBeNull();
+});
+
+test("a member can check the organization's connection, through the organization's check, with no fix of their own", async () => {
+  serveStopped({
+    listed: { ...OPENAI_KEY, owner: "organization", login: null },
+    problem: {
+      code: "out-of-credit",
+      detail:
+        "Your organization's OpenAI account is out of credit. Ask an admin to add credit.",
+    },
+  });
+  const checked: string[] = [];
+  server.use(
+    getCheckAiConnectionMockHandler(({ request }) => {
+      checked.push(new URL(request.url).pathname);
+      return entry("openai", "openai", {
+        code: "out-of-credit",
+        detail: "Still out of credit. Ask an admin to add credit.",
+      });
+    }),
+  );
+  const view = render(
+    <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+    { wrapper },
+  );
+  await user().click(await view.findByRole("button", { name: "Check again" }));
+  await view.findByText("Still out of credit. Ask an admin to add credit.");
+  expect(checked).toEqual([`${ORG}/ai-connections/openai/check`]);
+  expect(view.queryByRole("link")).toBeNull();
+});
+
+test("a check that fails says why and can be pressed again", async () => {
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: { code: "out-of-credit", detail: OUT_OF_CREDIT },
+  });
+  server.use(
+    http.post(`*${ORG}/people/me/ai-connections/openai/check`, () =>
+      HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "Too many requests",
+          status: 429,
+          detail: "Too many checks. Try again in a minute.",
+        },
+        {
+          status: 429,
+          headers: { "Content-Type": "application/problem+json" },
+        },
+      ),
+    ),
+  );
+  const view = render(
+    <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+    { wrapper },
+  );
+  await user().click(await view.findByRole("button", { name: "Check again" }));
+  await waitFor(() =>
+    expect(
+      view.container
+        .querySelector('[data-slot="stopped-connection"]')
+        ?.getAttribute("data-state"),
+    ).toBe("check-failed"),
+  );
+  expect(
+    view.getByRole("button", { name: "Check again" }).hasAttribute("disabled"),
+  ).toBe(false);
+  // The server's sentence stays, beside why the check didn't happen.
+  expect(view.getByText(OUT_OF_CREDIT)).toBeTruthy();
 });
 
 const GOOGLE_RETIRED =
@@ -219,49 +581,23 @@ const GOOGLE_RETIRED =
 
 /*
  * A run refused on a Google sign-in OpenBot no longer offers: the server's words, and one press to
- * Google Gemini's API key on the same connection, never Reconnect to a sign-in that can't be made.
+ * Google Gemini's API key on the same connection, never a sign-in that can't be made.
  */
 test("a run on a retired Google sign-in says so, with Add a Gemini API key straight to its key", async () => {
-  const person = getGetPersonResponseMock();
-  server.use(
-    getGetPersonMockHandler({
-      ...person,
-      person: { ...person.person, role: "member" },
+  serveStopped({
+    listed: connection({
+      id: "google",
+      provider: "google",
+      login: "oauth",
+      source: "google",
     }),
-    http.get(`*${ORG}/model-catalogue`, () =>
-      HttpResponse.json({
-        ...catalogueWith("personal"),
-        connections: [
-          connection({
-            id: "google",
-            provider: "google",
-            login: "oauth",
-            source: "google",
-            isDefault: true,
-            ready: false,
-            problem: { code: "sign-in-retired", detail: GOOGLE_RETIRED },
-          }),
-        ],
-      }),
-    ),
-    http.get(`*${ORG}/people/me/model-choices/${CHANNEL}`, () =>
-      HttpResponse.json({
-        model: null,
-        effort: null,
-        connection: null,
-        stopped: {
-          connection: "google",
-          problem: { code: "sign-in-retired", detail: GOOGLE_RETIRED },
-        },
-      }),
-    ),
-  );
+    problem: { code: "sign-in-retired", detail: GOOGLE_RETIRED },
+  });
   const view = render(
     <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
     { wrapper },
   );
   await view.findByText(GOOGLE_RETIRED);
-  expect(view.queryByRole("link", { name: "Reconnect" })).toBeNull();
   const add = view.getByRole("link", { name: "Add a Gemini API key" });
   expect(add.getAttribute("href")).toBe(
     "/settings/providers/google/change?owner=personal",
@@ -273,79 +609,41 @@ const RETIRED_SAYS =
 const RETIRED_SAYS_TO_A_MEMBER =
   "OpenBot no longer offers your organization's AI provider. An admin has to connect another one.";
 
-/*
- * A run refused on a connection saved for a provider OpenBot no longer offers (problem
- * `provider-retired`, under an id this app doesn't know). Nothing reconnects it: the way on is its
- * page in Settings → AI providers, where it is removed and another AI connected.
- */
-function serveRetired(
-  owner: "personal" | "organization",
-  role: "admin" | "member",
-  detail: string,
-) {
-  const person = getGetPersonResponseMock();
-  const problem = { code: "provider-retired", detail };
-  server.use(
-    getGetPersonMockHandler({ ...person, person: { ...person.person, role } }),
-    http.get(`*${ORG}/model-catalogue`, () =>
-      HttpResponse.json({
-        ...catalogueWith(owner),
-        connections: [
-          connection({
-            id: "retired-ai",
-            provider: "retired-ai",
-            login:
-              owner === "organization" && role === "member" ? null : "endpoint",
-            source: "gateway",
-            owner,
-            isDefault: true,
-            ready: false,
-            problem,
-            default: "",
-            models: [],
-            listed: false,
-          }),
-          connection({ id: "openai", provider: "openai", owner }),
-        ],
-      }),
-    ),
-    http.get(`*${ORG}/people/me/model-choices/${CHANNEL}`, () =>
-      HttpResponse.json({
-        model: null,
-        effort: null,
-        connection: null,
-        stopped: { connection: "retired-ai", problem },
-      }),
-    ),
-  );
+function retired(owner: "personal" | "organization", member = false) {
+  return connection({
+    id: "retired-ai",
+    provider: "retired-ai",
+    login: member ? null : "endpoint",
+    source: "gateway",
+    owner,
+    default: "",
+    models: [],
+    listed: false,
+  });
 }
 
-test("a run on a provider OpenBot no longer offers says so, with Remove it to its page and never Reconnect", async () => {
-  serveRetired("personal", "member", RETIRED_SAYS);
-  let chose = 0;
+test("a run on a provider OpenBot no longer offers says so, with Remove it to its page", async () => {
+  serveStopped({
+    listed: retired("personal"),
+    problem: { code: "provider-retired", detail: RETIRED_SAYS },
+  });
   const view = render(
-    <StoppedConnectionNotice
-      channelId={CHANNEL}
-      onChooseModel={() => {
-        chose += 1;
-      }}
-    />,
+    <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
     { wrapper },
   );
   await view.findByText(RETIRED_SAYS);
-  expect(view.queryByRole("link", { name: "Reconnect" })).toBeNull();
   const remove = view.getByRole("link", { name: "Remove it" });
   expect(remove.getAttribute("href")).toBe(
     "/settings/providers/retired-ai?owner=personal",
   );
-  await userEvent
-    .setup({ document })
-    .click(view.getByRole("button", { name: "Choose another model" }));
-  expect(chose).toBe(1);
 });
 
 test("the organization's retired provider: an admin gets Remove it, a member reads that an admin has to", async () => {
-  serveRetired("organization", "admin", RETIRED_SAYS);
+  serveStopped({
+    listed: retired("organization"),
+    problem: { code: "provider-retired", detail: RETIRED_SAYS },
+    role: "admin",
+  });
   const admin = render(
     <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
     { wrapper },
@@ -356,16 +654,16 @@ test("the organization's retired provider: an admin gets Remove it, a member rea
   queryClient.clear();
   server.resetHandlers();
 
-  serveRetired("organization", "member", RETIRED_SAYS_TO_A_MEMBER);
+  serveStopped({
+    listed: retired("organization", true),
+    problem: { code: "provider-retired", detail: RETIRED_SAYS_TO_A_MEMBER },
+  });
   const member = render(
     <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
     { wrapper },
   );
   await member.findByText(RETIRED_SAYS_TO_A_MEMBER);
   expect(member.queryByRole("link")).toBeNull();
-  expect(
-    member.getByRole("button", { name: "Choose another model" }),
-  ).toBeTruthy();
 });
 
 test("a refused run with stopped null draws nothing here", async () => {
@@ -406,9 +704,8 @@ function serveNoDefault(
   role: "admin" | "member",
   owner: "personal" | "organization",
 ) {
-  const person = getGetPersonResponseMock();
+  servePerson(role);
   server.use(
-    getGetPersonMockHandler({ ...person, person: { ...person.person, role } }),
     http.get(`*${ORG}/model-catalogue`, () =>
       HttpResponse.json(catalogueWith(owner)),
     ),
@@ -436,7 +733,6 @@ test("no default: it says to choose one, with Choose a default into Settings for
   await view.findByText(NO_DEFAULT);
   const link = view.getByRole("link", { name: "Choose a default" });
   expect(link.getAttribute("href")).toBe("/settings/providers");
-  expect(view.queryByRole("link", { name: "Reconnect" })).toBeNull();
   expect(
     view.getByRole("button", { name: "Choose another model" }),
   ).toBeTruthy();
@@ -450,4 +746,100 @@ test("no default on the organization's connections: a member reads it and gets n
   );
   await view.findByText(NO_DEFAULT);
   expect(view.queryByRole("link")).toBeNull();
+});
+
+/*
+ * In the conversation: the card is the refusal. Under a refused turn whose sentence is the server's
+ * `stopped`, it takes the place of the refusal's row and says the sentence once; after a reload it
+ * is drawn the same, from the refused turns the server keeps.
+ */
+const messages: Message[] = [
+  { id: "u1", role: "user", content: "Summarise my inbox." },
+];
+
+test("under a refused turn the card takes the refusal row's place, saying the sentence once", async () => {
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: { code: "out-of-credit", detail: OUT_OF_CREDIT },
+  });
+  const view = render(
+    <ChatTranscript
+      messages={messages}
+      refusals={new Map([["u1", OUT_OF_CREDIT]])}
+      restoring={false}
+      stoppedNotice={
+        <StoppedConnectionNotice
+          channelId={CHANNEL}
+          onChooseModel={() => {}}
+          said={[OUT_OF_CREDIT]}
+        />
+      }
+    />,
+    { wrapper },
+  );
+  await view.findByRole("link", { name: "Add credit" });
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  expect(view.getAllByText(OUT_OF_CREDIT)).toHaveLength(1);
+});
+
+test("a refusal in other words keeps its row, with the card under it", async () => {
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: { code: "out-of-credit", detail: OUT_OF_CREDIT },
+  });
+  const view = render(
+    <ChatTranscript
+      messages={messages}
+      refusals={new Map([["u1", "This organization needs a card on file."]])}
+      restoring={false}
+      stoppedNotice={
+        <StoppedConnectionNotice
+          channelId={CHANNEL}
+          onChooseModel={() => {}}
+          said={["This organization needs a card on file."]}
+        />
+      }
+    />,
+    { wrapper },
+  );
+  await view.findByText(OUT_OF_CREDIT);
+  expect(view.getByTestId("transcript-stopped")).toBeTruthy();
+});
+
+/*
+ * A Bot somebody connected over AG-UI picks no model here. OpenBot's gateway refuses its model calls
+ * in the server's sentence, and its run ends in those words: the same card, and nothing for a run
+ * that ended in other words.
+ */
+test("a connected Bot's run that ended in the server's sentence gets the card; one in other words gets none", async () => {
+  serveStopped({
+    listed: OPENAI_KEY,
+    problem: { code: "out-of-credit", detail: OUT_OF_CREDIT },
+  });
+  const other = render(
+    <StoppedConnectionNotice
+      channelId={CHANNEL}
+      onlyWhenSaid
+      said={["The Bot's server didn't answer."]}
+    />,
+    { wrapper },
+  );
+  await waitFor(() => expect(choiceReads).toBeGreaterThan(0));
+  await settleReactWork();
+  expect(other.container.textContent).toBe("");
+  cleanup();
+
+  const same = render(
+    <StoppedConnectionNotice
+      channelId={CHANNEL}
+      onlyWhenSaid
+      said={[OUT_OF_CREDIT]}
+    />,
+    { wrapper },
+  );
+  await same.findByRole("link", { name: "Add credit" });
+  // No model picker for a Bot that takes no pick.
+  expect(
+    same.queryByRole("button", { name: "Choose another model" }),
+  ).toBeNull();
 });

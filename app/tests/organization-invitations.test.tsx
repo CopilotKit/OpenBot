@@ -653,7 +653,7 @@ describe("the words and the controls", () => {
       "Member",
     ]);
     expect(sentInvitationLine(sent("a", "ana@example.com", "pending", 6))).toBe(
-      "Member · Pending · Expires in 6 days",
+      "Member · Pending · Expires in\u00A06\u00A0days",
     );
     expect(
       sentInvitationLine(sent("a", "ana@example.com", "expired", -3)),
@@ -665,7 +665,7 @@ describe("the words and the controls", () => {
       "https://openbot.example/invitations/inv_1",
     );
     expect(receivedInvitationLine(received("a", "pending"))).toBe(
-      "Lee Park invited you to join as a member. Expires in 6 days.",
+      "Lee Park invited you to join as a member. Expires in\u00A06\u00A0days.",
     );
     expect(
       receivedInvitationLine({ ...received("a", "pending"), role: "admin" }),

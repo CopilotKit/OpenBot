@@ -31,13 +31,14 @@ import {
   CreateApiKeyBody,
   ListApiKeysResponse,
 } from "@/lib/api/generated/api-keys/api-keys.zod";
+import type { ApiKey } from "@/lib/api/generated/model";
 import {
   getGetDeploymentMockHandler,
   getGetDeploymentResponseMock,
 } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { getListOrganizationsMockHandler } from "@/lib/api/generated/organizations/organizations.msw";
-import type { ApiKey } from "@/lib/api/generated/model";
 import { queryClient as appQueryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -76,7 +77,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function draw() {
   const rootRoute = createRootRoute();
@@ -134,9 +135,9 @@ test("lists the person's keys with when each was made, last used and expires", a
     '[data-slot="item"]',
   );
   expect(used?.textContent).toContain("obk_Xy");
-  expect(used?.textContent).toContain("Created Nov 14, 2026");
+  expect(used?.textContent).toContain("Created Nov\u00A014,\u00A02026");
   expect(used?.textContent).toMatch(/Last used .+ ago|Last used/);
-  expect(used?.textContent).toContain("Expires Feb 12, 2027");
+  expect(used?.textContent).toContain("Expires Feb\u00A012,\u00A02027");
 
   const unused = view.getByText("Laptop script").closest('[data-slot="item"]');
   expect(unused?.textContent).toContain("Never used");

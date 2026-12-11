@@ -16,6 +16,7 @@ import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { SendFileTool } from "@/lib/copilot/send-file-tool";
 import { readableTurns } from "@/lib/copilot/thread-messages";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -55,7 +56,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** A conversation in which the person asked for notes and the Bot sent them with `send_file`. */
 function storedThread(args: Record<string, unknown>, answer: unknown) {

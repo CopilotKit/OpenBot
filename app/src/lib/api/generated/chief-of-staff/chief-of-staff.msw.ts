@@ -5,15 +5,23 @@ import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
+  ChiefOfStaffAppPage,
+  ChiefOfStaffApps,
   ChiefOfStaffClosedItemPage,
   ChiefOfStaffCoverage,
   ChiefOfStaffCoveragePage,
+  ChiefOfStaffInFlightPage,
   ChiefOfStaffInstructionVersionPage,
   ChiefOfStaffInstructions,
+  ChiefOfStaffMadePage,
   ChiefOfStaffState,
+  ChooseChiefOfStaffBotRequest,
   SetUpChiefOfStaffRequest,
+  UpdateChiefOfStaffAppsRequest,
   UpdateChiefOfStaffCoverageRequest,
   UpdateChiefOfStaffInstructionsRequest,
+  UpdateChiefOfStaffRequest,
+  UpdateChiefOfStaffScheduleRequest,
 } from "../model";
 
 export const getGetChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
@@ -32,8 +40,42 @@ export const getGetChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
       startedAt: "2026-12-08T08:00:02Z",
       finishedAt: "2026-12-08T08:01:40Z",
     },
-    nextSweepAt: "2026-12-09T08:00:00Z",
+    nextSweepAt: "2026-12-08T09:00:00Z",
+    intervalMinutes: 60,
     covered: 3,
+    apps: 4,
+    paused: false,
+    hasLooked: true,
+    builtIn: true,
+    builtInBotId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+  },
+  off: null,
+});
+
+export const getUpdateChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
+  chiefOfStaff: {
+    botId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+    name: "Chief of Staff",
+    conversationId: "5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73",
+    checkInId: "0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87",
+    createdAt: "2026-12-07T09:00:00Z",
+    lastRun: {
+      outcome: "raised",
+      trigger: "schedule",
+      skipReason: null,
+      why: null,
+      itemsRaised: 1,
+      startedAt: "2026-12-08T08:00:02Z",
+      finishedAt: "2026-12-08T08:01:40Z",
+    },
+    nextSweepAt: "2026-12-08T09:00:00Z",
+    intervalMinutes: 60,
+    covered: 3,
+    apps: 4,
+    paused: false,
+    hasLooked: true,
+    builtIn: true,
+    builtInBotId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
   },
   off: null,
 });
@@ -54,8 +96,14 @@ export const getSetUpChiefOfStaffResponseMock = (): ChiefOfStaffState => ({
       startedAt: "2026-12-08T08:00:02Z",
       finishedAt: "2026-12-08T08:01:40Z",
     },
-    nextSweepAt: "2026-12-09T08:00:00Z",
+    nextSweepAt: "2026-12-08T09:00:00Z",
+    intervalMinutes: 60,
     covered: 3,
+    apps: 4,
+    paused: false,
+    hasLooked: true,
+    builtIn: true,
+    builtInBotId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
   },
   off: null,
 });
@@ -98,6 +146,35 @@ export const getUpdateChiefOfStaffCoverageResponseMock =
         proactive: true,
       },
     ],
+  });
+
+export const getUpdateChiefOfStaffScheduleResponseMock =
+  (): ChiefOfStaffState => ({
+    chiefOfStaff: {
+      botId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+      name: "Chief of Staff",
+      conversationId: "5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73",
+      checkInId: "0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87",
+      createdAt: "2026-12-07T09:00:00Z",
+      lastRun: {
+        outcome: "raised",
+        trigger: "schedule",
+        skipReason: null,
+        why: null,
+        itemsRaised: 1,
+        startedAt: "2026-12-08T08:00:02Z",
+        finishedAt: "2026-12-08T08:01:40Z",
+      },
+      nextSweepAt: "2026-12-08T09:00:00Z",
+      intervalMinutes: 60,
+      covered: 3,
+      apps: 4,
+      paused: false,
+      hasLooked: true,
+      builtIn: true,
+      builtInBotId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+    },
+    off: null,
   });
 
 export const getGetChiefOfStaffInstructionsResponseMock =
@@ -167,7 +244,100 @@ export const getListChiefOfStaffClosedItemsResponseMock =
         },
         outcome: "held",
         raisedAsItemId: null,
+        why: "Rosa already has the signed renewal; you sent it yesterday.",
         closedAt: "2026-12-08T08:01:40Z",
+      },
+    ],
+    nextCursor: null,
+  });
+
+export const getChooseChiefOfStaffBotResponseMock = (): ChiefOfStaffState => ({
+  chiefOfStaff: {
+    botId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+    name: "Chief of Staff",
+    conversationId: "5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73",
+    checkInId: "0b6f4e2a-9c1d-4a7e-8f3b-5d2c1e0a9b87",
+    createdAt: "2026-12-07T09:00:00Z",
+    lastRun: {
+      outcome: "raised",
+      trigger: "schedule",
+      skipReason: null,
+      why: null,
+      itemsRaised: 1,
+      startedAt: "2026-12-08T08:00:02Z",
+      finishedAt: "2026-12-08T08:01:40Z",
+    },
+    nextSweepAt: "2026-12-08T09:00:00Z",
+    intervalMinutes: 60,
+    covered: 3,
+    apps: 4,
+    paused: false,
+    hasLooked: true,
+    builtIn: true,
+    builtInBotId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+  },
+  off: null,
+});
+
+export const getListChiefOfStaffAppsResponseMock = (): ChiefOfStaffAppPage => ({
+  apps: [
+    { appId: "gmail", name: "Gmail", enabled: true, needsReconnect: false },
+    { appId: "slack", name: "Slack", enabled: false, needsReconnect: false },
+  ],
+  nextCursor: null,
+});
+
+export const getUpdateChiefOfStaffAppsResponseMock = (): ChiefOfStaffApps => ({
+  apps: [
+    { appId: "gmail", name: "Gmail", enabled: true, needsReconnect: false },
+    { appId: "slack", name: "Slack", enabled: false, needsReconnect: false },
+  ],
+});
+
+export const getListChiefOfStaffInFlightResponseMock =
+  (): ChiefOfStaffInFlightPage => ({
+    facts: [
+      {
+        id: "task_failed:2c7f1a90-4e3b-4d8a-9f12-6b0e5d4c3a21",
+        kind: "task_failed",
+        title: "Draft the renewal reply to Rosa",
+        detail: "Gmail refused the account.",
+        botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+        botName: "Sales Bot",
+        since: "2026-12-08T09:12:00Z",
+        taskId: "2c7f1a90-4e3b-4d8a-9f12-6b0e5d4c3a21",
+        conversationId: "8e1d2c3b-4a5f-4e6d-9c7b-1a2b3c4d5e6f",
+        appId: null,
+      },
+      {
+        id: "connection_broken:slack",
+        kind: "connection_broken",
+        title: "Slack",
+        detail:
+          "Your connection was cut off. Connect it again for your Bots to read it.",
+        botId: null,
+        botName: null,
+        since: "2026-12-08T07:40:00Z",
+        taskId: null,
+        conversationId: null,
+        appId: "slack",
+      },
+    ],
+    nextCursor: null,
+  });
+
+export const getListChiefOfStaffMadeResponseMock =
+  (): ChiefOfStaffMadePage => ({
+    made: [
+      {
+        id: "artifact:Zk3d9aQm1tY2b8Xc4LpR0w",
+        kind: "artifact",
+        title: "Monday brief",
+        botId: "agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e",
+        conversationId: "5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73",
+        artifactId: "Zk3d9aQm1tY2b8Xc4LpR0w",
+        artifactKind: "document",
+        madeAt: "2026-12-08T08:01:40Z",
       },
     ],
     nextCursor: null,
@@ -196,6 +366,45 @@ export const getGetChiefOfStaffMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getGetChiefOfStaffResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateChiefOfStaffMockHandler = (
+  overrideResponse?:
+    | ChiefOfStaffState
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string },
+            UpdateChiefOfStaffRequest
+          >
+        >[0],
+      ) => Promise<ChiefOfStaffState> | ChiefOfStaffState),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; personId: string },
+    UpdateChiefOfStaffRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/chief-of-staff",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string },
+          UpdateChiefOfStaffRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateChiefOfStaffResponseMock(),
         { status: 200 },
       );
     },
@@ -304,6 +513,45 @@ export const getUpdateChiefOfStaffCoverageMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getUpdateChiefOfStaffCoverageResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateChiefOfStaffScheduleMockHandler = (
+  overrideResponse?:
+    | ChiefOfStaffState
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string },
+            UpdateChiefOfStaffScheduleRequest
+          >
+        >[0],
+      ) => Promise<ChiefOfStaffState> | ChiefOfStaffState),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; personId: string },
+    UpdateChiefOfStaffScheduleRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/chief-of-staff/schedule",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string },
+          UpdateChiefOfStaffScheduleRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateChiefOfStaffScheduleResponseMock(),
         { status: 200 },
       );
     },
@@ -471,14 +719,189 @@ export const getListChiefOfStaffClosedItemsMockHandler = (
     options,
   );
 };
+
+export const getChooseChiefOfStaffBotMockHandler = (
+  overrideResponse?:
+    | ChiefOfStaffState
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string },
+            ChooseChiefOfStaffBotRequest
+          >
+        >[0],
+      ) => Promise<ChiefOfStaffState> | ChiefOfStaffState),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<
+    { organizationId: string; personId: string },
+    ChooseChiefOfStaffBotRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/chief-of-staff/bot",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string },
+          ChooseChiefOfStaffBotRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChooseChiefOfStaffBotResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getListChiefOfStaffAppsMockHandler = (
+  overrideResponse?:
+    | ChiefOfStaffAppPage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<ChiefOfStaffAppPage> | ChiefOfStaffAppPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/chief-of-staff/apps",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListChiefOfStaffAppsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateChiefOfStaffAppsMockHandler = (
+  overrideResponse?:
+    | ChiefOfStaffApps
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string },
+            UpdateChiefOfStaffAppsRequest
+          >
+        >[0],
+      ) => Promise<ChiefOfStaffApps> | ChiefOfStaffApps),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; personId: string },
+    UpdateChiefOfStaffAppsRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/chief-of-staff/apps",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string },
+          UpdateChiefOfStaffAppsRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateChiefOfStaffAppsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getListChiefOfStaffInFlightMockHandler = (
+  overrideResponse?:
+    | ChiefOfStaffInFlightPage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<ChiefOfStaffInFlightPage> | ChiefOfStaffInFlightPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/chief-of-staff/in-flight",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListChiefOfStaffInFlightResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getListChiefOfStaffMadeMockHandler = (
+  overrideResponse?:
+    | ChiefOfStaffMadePage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; personId: string }>
+        >[0],
+      ) => Promise<ChiefOfStaffMadePage> | ChiefOfStaffMadePage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; personId: string }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/chief-of-staff/made",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; personId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListChiefOfStaffMadeResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getChiefOfStaffMock = () => [
   getGetChiefOfStaffMockHandler(),
+  getUpdateChiefOfStaffMockHandler(),
   getSetUpChiefOfStaffMockHandler(),
   getListChiefOfStaffCoverageMockHandler(),
   getUpdateChiefOfStaffCoverageMockHandler(),
+  getUpdateChiefOfStaffScheduleMockHandler(),
   getGetChiefOfStaffInstructionsMockHandler(),
   getUpdateChiefOfStaffInstructionsMockHandler(),
   getListChiefOfStaffInstructionVersionsMockHandler(),
   getResetChiefOfStaffInstructionsMockHandler(),
   getListChiefOfStaffClosedItemsMockHandler(),
+  getChooseChiefOfStaffBotMockHandler(),
+  getListChiefOfStaffAppsMockHandler(),
+  getUpdateChiefOfStaffAppsMockHandler(),
+  getListChiefOfStaffInFlightMockHandler(),
+  getListChiefOfStaffMadeMockHandler(),
 ];

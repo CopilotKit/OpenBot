@@ -40,7 +40,8 @@ export type RoutinePlan =
         conversationId: string;
         focus: string;
         subject: string;
-        intervalMinutes: number;
+        /** Left out for a Bot that reports to the Chief of Staff, which looks on its schedule. */
+        intervalMinutes?: number;
       };
     };
 
@@ -69,11 +70,14 @@ export function checkInSubject(
 /**
  * What the form's answers make. TanStack Form hands `onSubmit` the raw values, not zod's trimmed
  * output, so the text answers are trimmed here. A `cron` given is used in place of the form's own.
+ * An Only tell you for a Bot that reports to the Chief of Staff (`onChiefOfStaffSchedule`) sends no
+ * how often: it looks on the Chief of Staff's schedule, and the form showed none to pick.
  */
 export function planRoutine(
   values: RoutineFormValues,
   timezone: string,
   cron?: string,
+  { onChiefOfStaffSchedule = false }: { onChiefOfStaffSchedule?: boolean } = {},
 ): RoutinePlan {
   const { agentId, channelId } = values;
   const instruction = values.instruction.trim();
@@ -88,7 +92,9 @@ export function planRoutine(
         conversationId: channelId,
         focus: instruction,
         subject: checkInSubject(values),
-        intervalMinutes: Number(values.interval),
+        ...(onChiefOfStaffSchedule
+          ? {}
+          : { intervalMinutes: Number(values.interval) }),
       },
     };
   }

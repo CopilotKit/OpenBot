@@ -45,7 +45,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Every event the trail records, by the type it is stored under. `server/tests/audit-words.test.ts`
+ * Every event the trail records, by the type it is stored under. The server's own test
  * fails on a type the server registers without words here, so a new one cannot reach the screen as
  * its stored name.
  */
@@ -151,6 +151,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.sign_in_completed": "Sign in on the computer",
   "computer.sign_in_failed": "Sign in on the computer",
   "computer.sign_in_cancelled": "Cancel a sign-in",
+  "computer.sign_in_back_to_form": "Go back to the private sign-in",
   "computer.stopped": "Stop the computer",
   "computer.reset": "Reset the computer",
   "computer.browser_cleared": "Clear the browser",
@@ -462,7 +463,7 @@ export function taskRefusalWords(reason: unknown): string | undefined {
 }
 
 /**
- * What each of a component's data functions reads, in a person's words. `server/tests/audit-words.test.ts`
+ * What each of a component's data functions reads, in a person's words. The server's own test
  * fails on a function the server ships without words here.
  */
 export const DATA_FUNCTION_WORDS: Readonly<Record<string, string>> = {
@@ -525,6 +526,52 @@ export function auditEventWords(eventType: string): string {
           .replace(/^agent\./, "bot.")
           .replace(/\./g, " "),
       );
+}
+
+/**
+ * The stored names whose words, as a row's What says them, hold what somebody typed: what the
+ * server's search of the trail (`search` on listAuditEvents) matches beside the stored text, so
+ * "save a file" finds `computer_write_file` and `host/write_file` over the whole trail, as the search
+ * box found them in the rows it had loaded. Ignoring case; blank names nothing.
+ *
+ * - `eventTypes`: types whose words hold it (`auditEventWords`).
+ * - `actions`: action names as a row stores them in `action`, an approval's `tool` or an app call's
+ *   target: `computer_write_file`, the bare `write_file` an older row records, `host/write_file`.
+ * - `changes`: a `configuration.changed` row's `change` whose words hold it (`auditChangeWords`).
+ */
+export function storedNamesWorded(typed: string): {
+  eventTypes: string[];
+  actions: string[];
+  changes: string[];
+} {
+  const wanted = typed.trim().toLowerCase();
+  if (wanted === "") return { eventTypes: [], actions: [], changes: [] };
+  const holds = (words: string | undefined) =>
+    words?.toLowerCase().includes(wanted) === true;
+  const eventTypes = Object.keys(AUDIT_EVENT_WORDS).filter((type) =>
+    holds(auditEventWords(type)),
+  );
+  const actions = Object.keys(ACTIONS)
+    .filter((name) => holds(ACTIONS[name]))
+    .flatMap((name) =>
+      name.startsWith("host_")
+        ? [name, `host/${name.slice("host_".length)}`]
+        : name.startsWith("computer_")
+          ? [name, name.slice("computer_".length)]
+          : [name],
+    );
+  // Every way a plugin change is said, by what it gave or took; the rest by their own words.
+  const changes = ["plugin_granted", "plugin_revoked", ...Object.keys(CHANGES)]
+    .filter((change) =>
+      [
+        { change },
+        { change, kind: "skill" },
+        { change, kind: "bot" },
+        { change, refs: ["a/b", "a/c"] },
+      ].some((payload) => holds(auditChangeWords(payload))),
+    )
+    .filter((change, index, all) => all.indexOf(change) === index);
+  return { eventTypes, actions, changes };
 }
 
 /**

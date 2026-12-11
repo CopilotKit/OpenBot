@@ -1,0 +1,38 @@
+name: Main is green
+description: >-
+  Fails unless CI is green at exactly this commit: main's own CI run of the push passed, or
+  Publish release's own call of CI did (scripts/main-green.ts). Waits while main's CI is still
+  running. Every workflow that publishes, signs, releases or deploys runs this first, so nothing
+  ships from a red commit now that pull requests merge without a merge queue. The job needs
+  `actions: read`.
+
+inputs:
+  sha:
+    description: The commit that ships. Empty, the run's own commit.
+    required: false
+    default: ""
+  wait-minutes:
+    description: How long to wait for main's CI at the commit to finish.
+    required: false
+    default: "60"
+  token:
+    description: The token that reads the runs.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: 1.4.3
+        no-cache: true
+    - name: CI is green at this commit
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        SHA: ${{ inputs.sha || github.sha }}
+        MAIN_GREEN_WAIT_MINUTES: ${{ inputs.wait-minutes }}
+        # This action's own copy of the repository, whose root is three folders above it.
+        SCRIPT: ${{ github.action_path }}/../../../scripts/main-green.ts
+      run: bun "$SCRIPT" "$SHA"

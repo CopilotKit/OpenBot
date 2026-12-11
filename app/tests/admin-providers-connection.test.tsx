@@ -813,7 +813,7 @@ describe.skipIf(!asked)("Admin → AI providers: the organization's AI", () => {
             // Nothing listed yet, so nothing to search.
             expect(
               await dialog
-                .getByRole("textbox", { name: "Search models" })
+                .getByRole("searchbox", { name: "Search models" })
                 .count(),
             ).toBe(0);
             // A model is still allowed by its full name, and then listed.

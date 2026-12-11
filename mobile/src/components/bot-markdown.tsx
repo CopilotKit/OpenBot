@@ -6,6 +6,7 @@ import {
   type MarkdownStyle,
 } from "react-native-enriched-markdown";
 import { useUniwind } from "uniwind";
+import { FILE_REFERENCE_LINK } from "../markdown-file-links";
 import { scheme } from "../scheme";
 import { writtenSoFar } from "../streaming-markdown";
 import { webLink } from "../web-link";
@@ -22,7 +23,7 @@ function messageStyle(theme: keyof typeof scheme): MarkdownStyle {
     fontWeight: "normal",
   };
   return {
-    paragraph: body,
+    paragraph: { ...body, marginBottom: 12 },
     h1: heading,
     h2: heading,
     h3: heading,
@@ -31,9 +32,24 @@ function messageStyle(theme: keyof typeof scheme): MarkdownStyle {
     h6: heading,
     strong: { fontFamily: "Inter_700Bold", fontWeight: "normal" },
     link: { color, underline: true },
+    // Give file names a little weight while keeping them as native links that wrap with the surrounding text.
+    linkVariants: {
+      [FILE_REFERENCE_LINK]: {
+        color,
+        underline: true,
+        fontFamily: "Inter_500Medium",
+      },
+    },
     list: { ...body, bulletColor: muted, markerColor: muted, marginLeft: 4 },
     blockquote: { ...body, borderColor, backgroundColor: colors.muted },
-    code: { color, backgroundColor: colors.muted, borderColor },
+    code: {
+      color,
+      fontSize: 13,
+      // The native renderer draws to the line bounds. A quiet surface keeps that fill from
+      // looking like a control at the height of the surrounding sentence.
+      backgroundColor: colors.secondary,
+      borderColor: colors.secondary,
+    },
     codeBlock: {
       color,
       backgroundColor: colors.muted,

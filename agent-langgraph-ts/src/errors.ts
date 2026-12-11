@@ -12,6 +12,9 @@
  * `@langchain/google`'s `RequestError` / `AuthError` (`statusCode`, `message` = Google's words).
  * Each is read here by what it carries rather than by class, so a wrapped one reads the same.
  */
+import { quotaOf } from "../../shared/model-retry.ts";
+
+import { MODEL_WINDOW_TOO_SMALL as MODEL_WINDOW_TOO_SMALL_CODE } from "../../shared/context-overflow.ts";
 
 export const MODEL_REFUSED = "OPENBOT_MODEL_REFUSED";
 export const MODEL_AUTH_REQUIRED = "OPENBOT_MODEL_AUTH_REQUIRED";
@@ -19,6 +22,13 @@ export const MODEL_BILLING = "OPENBOT_MODEL_BILLING";
 export const MODEL_UNREACHABLE = "OPENBOT_MODEL_UNREACHABLE";
 /** The request was still too long after every way of making room: the latest message is. */
 export const MODEL_MESSAGE_TOO_LONG = "OPENBOT_MODEL_MESSAGE_TOO_LONG";
+
+/**
+ * The request can't fit the model however much room is made: what every request carries is past the
+ * limit the provider named (shared/context-overflow.ts). Carries the provider's own words, numbers
+ * and all; the server says the rest.
+ */
+export const MODEL_WINDOW_TOO_SMALL = MODEL_WINDOW_TOO_SMALL_CODE;
 
 /** What a person reads when a run fails for a reason that is not the provider's. */
 export const RUN_FAILED =
@@ -39,17 +49,102 @@ export type RunFailure = {
   message: string;
   code?: string;
   category?: ErrorCategory;
+  /** More for the RUN_ERROR's `metadata`, beside `errorCategory`: a refusal's category and words. */
+  metadata?: Record<string, string>;
 };
 
 /**
- * The model declined to answer: Anthropic's `stop_reason: "refusal"`, OpenAI's `refusal` content,
- * Gemini's safety stop. The one real refusal, sent as category "refusal" so the server says so.
+ * What a provider said about why its model declined, as far as it said anything: the policy area
+ * (Anthropic's `stop_details.category`: `cyber`, `bio`, `reasoning_extraction`…; `content_filter`
+ * for OpenAI's filter, `safety` for Gemini's), its own sentence (`stop_details.explanation`, which
+ * Anthropic says to show and never parse), and the model that declined. Each may be missing:
+ * Anthropic sends `category: null` for a refusal outside its named areas.
+ * https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback#refusal-response
+ */
+export type DeclinedDetails = {
+  category?: string;
+  explanation?: string;
+  model?: string;
+};
+
+/**
+ * The model declined to answer: Anthropic's `stop_reason: "refusal"`, OpenAI's content filter or
+ * `refusal` content, Gemini's safety stop, or OpenBot's model gateway saying one of them
+ * (`declinedByGateway`). The one real refusal, sent as category "refusal" so the server says so,
+ * with what the provider said about it (`details`) so the server can say why and choose the model
+ * Anthropic recommends for trying again.
  */
 export class ModelDeclinedError extends Error {
-  constructor(words: string) {
-    super(words || "The model declined to answer this request.");
+  readonly details: DeclinedDetails;
+  constructor(
+    words: string,
+    details: DeclinedDetails = {},
+    options?: { cause?: unknown },
+  ) {
+    super(words || "The model declined to answer this request.", options);
     this.name = "ModelDeclinedError";
+    this.details = cleanDetails(details);
   }
+}
+
+/** A category as a closed word, an explanation cut to a sentence's length, a model's name. */
+function cleanDetails(details: DeclinedDetails): DeclinedDetails {
+  const category = details.category?.trim().toLowerCase();
+  const explanation = details.explanation?.trim().slice(0, 500);
+  const model = details.model?.trim();
+  return {
+    ...(category && /^[a-z0-9_]{1,40}$/.test(category) ? { category } : {}),
+    ...(explanation ? { explanation } : {}),
+    ...(model && /^[\w.:/@-]{1,120}$/.test(model) ? { model } : {}),
+  };
+}
+
+/**
+ * OpenBot's model gateway saying a model declined: it ends an
+ * answer whose provider stopped with a classifier refusal in the wire's own error, so a Bot that
+ * knows nothing of refusals still fails its run and is told why. Its words carry this marker:
+ * "Claude declined to answer this request. [openbot_model_declined category=cyber model=claude-opus-5-5]
+ * This request was declined because it could enable cyber harm." A category or model it couldn't
+ * name is `none` or `unknown`.
+ */
+export const DECLINED_MARKER =
+  /\[openbot_model_declined category=([a-z0-9_]+) model=([^\]\s]+)\]\s*([\s\S]*)$/;
+
+/** The gateway's refusal in an error's words, as a ModelDeclinedError, or undefined. */
+export function declinedByGateway(
+  error: unknown,
+): ModelDeclinedError | undefined {
+  if (error instanceof ModelDeclinedError) return error;
+  for (const link of links(error)) {
+    for (const said of [providerWords(link), text(link.message)]) {
+      if (!said) continue;
+      const found = DECLINED_MARKER.exec(said);
+      if (!found) continue;
+      const [, category, model, explanation] = found;
+      const before = said.slice(0, found.index).trim();
+      return new ModelDeclinedError(
+        before || "The model declined to answer this request.",
+        {
+          ...(category && category !== "none" ? { category } : {}),
+          ...(model && model !== "unknown" ? { model } : {}),
+          ...(explanation?.trim() ? { explanation: explanation.trim() } : {}),
+        },
+        { cause: error },
+      );
+    }
+  }
+  return undefined;
+}
+
+/** A refusal's details as the RUN_ERROR's metadata names them (the server reads these). */
+export function declinedMetadata(
+  details: DeclinedDetails,
+): Record<string, string> {
+  return {
+    ...(details.category ? { refusalCategory: details.category } : {}),
+    ...(details.explanation ? { refusalExplanation: details.explanation } : {}),
+    ...(details.model ? { refusalModel: details.model } : {}),
+  };
 }
 
 /**
@@ -61,6 +156,20 @@ export class MessageTooLongError extends Error {
   constructor(words: string) {
     super(words || "The request is too long for the model.");
     this.name = "MessageTooLongError";
+  }
+}
+
+/**
+ * The provider refused the request as too big, and what every request carries (the instructions and
+ * the tools, or an account's per-minute cap below any request) is already past its limit, so no room
+ * made in the conversation can fit it. Ended at once rather than cleared harder three times, as
+ * Claude Code says "compacting cannot make it fit" instead of compacting. Carries the provider's own
+ * words.
+ */
+export class WindowTooSmallError extends Error {
+  constructor(words: string) {
+    super(words || "The request is too large for the model.");
+    this.name = "WindowTooSmallError";
   }
 }
 
@@ -264,9 +373,17 @@ export function categoryFor(
   kind: string,
   words: string,
 ): ErrorCategory {
+  /*
+   * A 429 is out of credit only when OpenBot's one reading of provider answers says so
+   * (`shared/model-retry.ts`): Gemini says "check your plan and billing details" for a per-minute
+   * limit too, which is a throttle, and a daily quota is a limit that resets, not credit.
+   */
+  const limited = status === 429 || /rate_limit|resource_exhausted/.test(kind);
   if (
-    BILLING.test(words) ||
-    /insufficient_quota|billing_error|credit/.test(kind)
+    limited
+      ? quotaOf(words, kind) === "spend"
+      : BILLING.test(words) ||
+        /insufficient_quota|billing_error|credit/.test(kind)
   )
     return "billing_error";
   if (OUTDATED.test(words)) return "outdated_client";
@@ -368,6 +485,17 @@ export function unreachableMessage(address: string | undefined): string {
   return `OpenBot couldn't reach the AI model${at}. Check that it's running and the address is right.`;
 }
 
+/** A declined run's RUN_ERROR: category "refusal", and what the provider said about it. */
+function declinedFailure(declined: ModelDeclinedError): RunFailure {
+  const metadata = declinedMetadata(declined.details);
+  return {
+    message: declined.message,
+    code: MODEL_REFUSED,
+    category: "refusal",
+    ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+  };
+}
+
 export type FailureContext = {
   /** Who serves the model, by the name a person knows it by. See `providerName`. */
   provider: string;
@@ -404,14 +532,18 @@ export function runFailure(
         category: "invalid_request",
       };
     }
-    if (link instanceof ModelDeclinedError) {
+    if (link instanceof WindowTooSmallError) {
       return {
         message: link.message,
-        code: MODEL_REFUSED,
-        category: "refusal",
+        code: MODEL_WINDOW_TOO_SMALL_CODE,
+        category: "invalid_request",
       };
     }
+    if (link instanceof ModelDeclinedError) return declinedFailure(link);
   }
+  // The gateway's refusal, where nothing read it on the way (a call that didn't stream).
+  const gateway = declinedByGateway(error);
+  if (gateway) return declinedFailure(gateway);
 
   for (const link of chain) {
     // An error the provider sent part way through its stream has no status of its own.

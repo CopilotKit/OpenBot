@@ -242,7 +242,12 @@ test("a model whose maker has no mark vendored gets the app's plain model icon i
   expect(row.querySelector("svg.icon-cube")).not.toBeNull();
 });
 
-test("Google and xAI models carry their makers' marks in the list", async () => {
+/*
+ * A Gemini model carries Google's mark. A Grok model carries none: the only one kept was a copy of
+ * the retired xAI mark, and its owner, SpaceXSI, gives none for this use
+ * (shared/ai-provider-brands.ts), so the list's plain model glyph stands beside it.
+ */
+test("a Gemini model carries its maker's mark in the list, and a Grok model the plain glyph", async () => {
   const view = render(
     <ModelPicker
       catalogue={{
@@ -262,13 +267,15 @@ test("Google and xAI models carry their makers' marks in the list", async () => 
     />,
   );
   const popup = await openStandalone(view, "Model: Grok 4.7");
-  for (const label of ["Grok 4.7", "Gemini 3.8 Flash"])
-    expect(
-      within(popup)
-        .getByRole("option", { name: label })
-        .querySelector("img")
-        ?.getAttribute("data-mark"),
-    ).toBe(label);
+  expect(
+    within(popup)
+      .getByRole("option", { name: "Gemini 3.8 Flash" })
+      .querySelector("img")
+      ?.getAttribute("data-mark"),
+  ).toBe("Gemini 3.8 Flash");
+  const grok = within(popup).getByRole("option", { name: "Grok 4.7" });
+  expect(grok.querySelector("img")).toBeNull();
+  expect(grok.querySelector("svg")).not.toBeNull();
 });
 
 test("the trigger names the chosen effort beside the model", () => {
@@ -734,14 +741,12 @@ test("a message goes at once on the pick on screen, without waiting for the serv
     exposure: "allowed",
     models: catalogue.models.filter((model) => model.id !== "gpt-6-sol"),
   };
+  // The read is held until the test answers it, below: a send that waited for it would never go,
+  // and meets the test's own timeout. No timer of ours races it.
   let sent = false;
   await act(async () => {
-    await Promise.race([
-      beforeSend().then(() => {
-        sent = true;
-      }),
-      new Promise((resolve) => setTimeout(resolve, 500)),
-    ]);
+    await beforeSend();
+    sent = true;
   });
   expect(sent).toBe(true);
 

@@ -1,8 +1,8 @@
 import { compareKeys, sortKey } from "@openbot/shared/artifacts/format";
 import type { CellValue, Column } from "@openbot/shared/artifacts/kinds";
+import { useContext, useState } from "react";
+import { GalleryFrame, UnboxedFrames } from "@/components/gallery/frame";
 import { IconArrowDown, IconArrowsSort, IconArrowUp } from "@/components/icons";
-import { useState } from "react";
-import { GalleryFrame } from "@/components/gallery/frame";
 import {
   Table,
   TableBody,
@@ -93,6 +93,7 @@ export function ArtifactTable({
 }) {
   const [sort, setSort] = useState<SortState>(null);
   const onPaper = useArtifactMedium() === "print";
+  const unboxed = useContext(UnboxedFrames);
   const ordered = sortRows(
     rows.map((cells, position) => ({ cells, position })),
     columns,
@@ -102,7 +103,14 @@ export function ArtifactTable({
   const table = (
     <div
       className={cn(
-        "flex flex-col overflow-hidden rounded-lg border border-border",
+        "flex flex-col overflow-hidden",
+        // In its card the table runs to the card's edges, its heading row a strip across it.
+        framed &&
+          !unboxed &&
+          "-mx-4 -mb-3 [&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4",
+        // Unboxed, it is drawn as a document's table: no strip, its first column in line with the title.
+        unboxed &&
+          "[&_:is(th,td):first-child]:pl-0 [&_:is(th,td):last-child]:pr-0",
         !framed && className,
       )}
       data-slot="artifact-table"
@@ -113,7 +121,18 @@ export function ArtifactTable({
         className={size === "large" ? "text-lg" : undefined}
         containerClassName="min-h-0 flex-1"
       >
-        <TableHeader>
+        {/*
+         * Unboxed, as a document's table: no strip, a line under the heading as the rows have, and
+         * opaque for the heading that stays in view, in the colour of the page it sits on (the
+         * card, or a theme's own background).
+         */}
+        <TableHeader
+          className={
+            unboxed
+              ? "bg-card in-data-own-surface:bg-background [&_tr]:border-b"
+              : undefined
+          }
+        >
           <TableRow>
             {columns.map((column, index) => {
               const align = alignOf(column);

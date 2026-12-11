@@ -10,7 +10,14 @@
  * Driven as the agent runs: its config read from a directory laid out as the chart mounts it, and
  * `Flux.ensure` against a Kubernetes API (fake-kube-api.ts) holding the objects.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +26,9 @@ import { Flux } from "../src/flux";
 import { Kube } from "../src/kube";
 import { FakeKubeApi } from "./fake-kube-api";
 import { makePki, type TestPki } from "./fake-management-service";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (16 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const directories: string[] = [];
 let pki: TestPki;

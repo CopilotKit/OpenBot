@@ -4,6 +4,7 @@ import { PEOPLE_PATH } from "./accounts-api";
 import { APPS_PATH } from "./apps-api";
 import { bundle } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { MEMBERS_PATH, OwnRowServer } from "./own-row-presses.server";
 import { still } from "./page-still";
 import {
@@ -65,7 +66,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const browserOf = (engine: string) => {
   const browser = browsers.find(([name]) => name === engine)?.[1];

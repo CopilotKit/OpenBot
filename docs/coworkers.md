@@ -21,6 +21,22 @@ In the code and the database a Bot is often a "coworker" or an "agent", and a co
 
 Package-provided Bots are public and ownerless. A Bot a person makes is owned by that person.
 
+## Start from a template
+
+The Bots page's **Templates** tab lists templates a new Bot can start from (`shared/bot-templates.ts`):
+each with what it does, what it still needs from you (such as your calendar and email apps), what to
+ask it, and the skills it brings. **Use template** opens New Bot filled in from it, and **Create Bot**
+makes an ordinary Bot: private to you, with the template's instructions as its role, and the
+template's skills saved as your own and offered on it. Nothing remembers which template a Bot came
+from.
+
+You can also ask a Bot for one ("make me a Bot from the Plan my day template"). It lists the templates
+for you, and a card shows the template and the Bot it will make, its name, instructions and skills,
+before anything is made. The Bot is made exactly as Create Bot makes it. A skill under the template's
+name that is somebody else's stays as it is, and the template's goes under the next free name, such
+as `/week-ahead-2`; a second Bot from the same template shares the skills the first one saved. Give
+the new Bot the apps it needs on its page afterwards.
+
 ## Standing role
 
 A remote Bot receives a system message derived from its name, title and role description:
@@ -67,13 +83,22 @@ An owner can also publish a Bot as a Team Bot, to everybody signed in or to name
 visibility is unchanged by it. A published Bot stays invisible to teammates until it has a role
 description and a name other than a placeholder such as "New Bot".
 
-A Team Bot reaches a Personal app through its **owner's own account** when the owner has connected
-it — for everyone it is published to, triggers included — and otherwise through the asker's own
-account, with their consent. That holds for an app an administrator granted the Bot. An app the
-owner gave the Bot themselves always uses the asker's own account, so publishing a Bot never hands
-teammates the owner's account. A Shared app is the governed alternative: one account that belongs to
-the deployment, with an administrator approving who may use it through each Bot. See
+A Team Bot uses **each person's own account** at a Personal app, whoever gave it the app: its owner
+or an administrator. It never reaches its owner's account for anybody else, triggers included. The
+first time a person's turn needs their account, the Bot asks them on a card in the conversation
+(**Allow once**, **Always allow for this Bot**, **Always allow for all shared Bots**, **Skip**), and a
+person who hasn't connected the app is asked to connect it. They can also allow it ahead of time with
+**Allow** on that app's row on the Bot's **Apps** page, which is the same standing answer as
+**Always allow for this Bot**; Settings → Approvals → Shared Bots forgets every such answer. A Bot on
+a framework engine (LangGraph and the rest) and an AG-UI Bot somebody connected follow the same rule
+and show the same card. A Shared app still uses the organization's one shared account, with an
+administrator approving who may use it through each Bot. See
 [Composio → Shared apps](plugins/composio.md#shared-apps).
+
+The server says this per app on each Bot (`teammatesUse` on the Bot's apps: `own`), whether or not
+the Bot is published yet, and the Bot's **Sharing** page names those apps to its owner and to an
+administrator, in the web app, OpenBot Desktop and OpenBot Mobile. Older servers answered `owner` for
+an app an administrator gave the Bot that its owner had connected; the screens say nothing for it.
 
 ## Conversations
 

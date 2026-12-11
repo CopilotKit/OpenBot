@@ -1,11 +1,19 @@
 import { declinedByPerson } from "@openbot/shared/approval-outcomes";
+import { withoutOpenBotNotes } from "@openbot/shared/openbot-notes";
+
+/**
+ * A result without the notes OpenBot wrote onto it for the model ("Already fetched earlier in this
+ * run…" above a read answered again, the run guard's "[OpenBot: you are repeating yourself]…" after
+ * a step's result). Shared with OpenBot Mobile; see `shared/openbot-notes.ts`.
+ */
+export { withoutOpenBotNotes };
 
 /**
  * What the server puts in front of a refused call's reason.
  *
  * Written out here rather than imported, because this crosses a network: the server's copy travels
  * in a tool result and this one reads it, the same way a status code is declared at both ends. It
- * must match `REFUSAL_MARKER` in `server/src/plugins/tools.ts`.
+ * must match `REFUSAL_MARKER` in the server.
  *
  * The alternative is guessing a refusal from its wording, which breaks the first time an
  * administrator rephrases a policy message, and fails silently by drawing a refusal as a result.
@@ -44,16 +52,18 @@ const OTHER_PART = "Returned a file.";
  * text block: Read on a picture or a PDF, or an MCP tool that answered in several parts. Everything
  * that reads a result here reads text, and one `.trim()` on a list took the whole conversation down.
  *
- * A string is kept exactly as it came, so a refusal marker or a JSON envelope still reads the same.
+ * A string is kept as it came, so a refusal marker or a JSON envelope still reads the same, less the
+ * notes OpenBot wrote onto it for the model ({@link withoutOpenBotNotes}): every card and step reads
+ * its result through here, live and after a reload, so none of them reads a note as the answer.
  * A list becomes its text parts, a paragraph each, with a short line for each picture, document or
  * other part in its place. Anything else (an object, a number, `null`) is shown as JSON. The live
  * stream and a stored history both come through here, so they draw the same.
  */
 export function toolResultText(content: unknown): string | undefined {
   if (content === undefined) return undefined;
-  if (typeof content === "string") return content;
+  if (typeof content === "string") return withoutOpenBotNotes(content);
   if (Array.isArray(content)) {
-    return (
+    return withoutOpenBotNotes(
       content
         .map((part): string => {
           if (typeof part !== "object" || part === null) return jsonOf(part);
@@ -65,7 +75,7 @@ export function toolResultText(content: unknown): string | undefined {
         })
         .filter((line) => line !== "")
         // A blank line between parts: the result is drawn as markdown, which runs single lines together.
-        .join("\n\n")
+        .join("\n\n"),
     );
   }
   return jsonOf(content);
@@ -80,9 +90,15 @@ function jsonOf(value: unknown): string {
   }
 }
 
-/** A result as text whatever it arrived as. A string is returned untouched. */
+/**
+ * A result as text whatever it arrived as, without OpenBot's notes to the model. Every reader below
+ * starts here, so one handed a result that did not come through {@link toolResultText} reads it the
+ * same.
+ */
 function textOf(value: unknown): string {
-  return typeof value === "string" ? value : (toolResultText(value) ?? "");
+  return typeof value === "string"
+    ? withoutOpenBotNotes(value)
+    : (toolResultText(value) ?? "");
 }
 
 /**
@@ -106,19 +122,41 @@ export function asText(value: unknown): string {
   const text = textOf(value);
   const trimmed = text.trim();
   if (!trimmed.startsWith('"')) return text;
+  const known = text.length >= DECODED_FROM ? decoded.get(text) : undefined;
+  if (known !== undefined) return known;
+  let answer = text;
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    return typeof parsed === "string" ? parsed : text;
+    if (typeof parsed === "string") answer = parsed;
   } catch {
-    return text;
+    // Not a JSON string after all: what arrived is what it says.
   }
+  if (text.length >= DECODED_FROM) {
+    if (decoded.size >= DECODED_KEPT) decoded.clear();
+    decoded.set(text, answer);
+  }
+  return answer;
 }
+
+/**
+ * THE LONG RESULTS ALREADY DECODED, BY WHAT ARRIVED. Every draw of a conversation reads each step's
+ * result again, several times over (whether it failed, was cut off, asks the person, which app it
+ * came from), and the SDK hands the screen a new copy of the conversation at every event, so the
+ * same result arrives as a new string each time. Decoding a long one is a whole parse and a new
+ * string of its length: following a long turn, the page decoded gigabytes a minute of results it had
+ * decoded already (`live-turn-memory.test.tsx`). Kept here, a result is decoded once. Only results
+ * of {@link DECODED_FROM} characters or more, where decoding costs more than finding it, and at most
+ * {@link DECODED_KEPT} of them, about the newest page's (`live-window.ts`): dropped together when full.
+ */
+const decoded = new Map<string, string>();
+const DECODED_FROM = 1_000;
+const DECODED_KEPT = 256;
 
 /**
  * The content inside the untrusted-content envelope, without the notice in front of it.
  *
  * The server marks every connector result as outside data before the model reads it
- * (`server/src/untrusted-content.ts`). The notice is for the model; a person reading the transcript
+ * (the server). The notice is for the model; a person reading the transcript
  * wants the vendor's answer, drawn the way it always was. Declared at both ends like
  * {@link REFUSAL_MARKER}. Text with no envelope is returned unchanged.
  */

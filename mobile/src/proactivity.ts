@@ -17,8 +17,25 @@ import type {
   ChiefOfStaffCoveredBot,
   ChiefOfStaffInstructionsSource,
   ChiefOfStaffOffBy,
+  EventWakeUp,
   LastCheckIn,
+  MorningBriefSettings,
+  ProactivityLook,
+  ProactivityWake,
 } from "./api/generated/model";
+import {
+  botLookingBadge,
+  botLookingState,
+  CHIEF_OF_STAFF_DEFAULT,
+  CHIEF_OF_STAFF_SCHEDULES,
+  CHIEF_OF_STAFF_WHAT_IT_IS,
+  formatDate,
+  formatTime,
+  lookSentences,
+  lookWakeSentence,
+  withoutOpenBotNotes,
+  zoneName,
+} from "./shared-copy/tool-name";
 import { momentWhen, shortWhen } from "./when";
 
 /**
@@ -36,7 +53,8 @@ export const SUGGEST_NEXT_STEP_TOOL = "suggest_next_step";
 
 /** The server's answer to a call, decoded however many times it was encoded as JSON text. */
 function decoded(result: unknown): unknown {
-  let value = result;
+  // Without OpenBot's notes to the model (shared/openbot-notes.ts), which would leave the answer no JSON at all.
+  let value = typeof result === "string" ? withoutOpenBotNotes(result) : result;
   for (let depth = 0; depth < 3 && typeof value === "string"; depth++) {
     try {
       value = JSON.parse(value);
@@ -251,20 +269,139 @@ export function offLine(off: ChiefOfStaffOffBy | string): {
       };
 }
 
-/** What a Chief of Staff is, said on its page before it is set up and after, as on the web app. */
-export const WHAT_IT_IS =
-  "One Bot that hears from all your Bots and brings you what needs you, each morning.";
+/**
+ * What a Chief of Staff is, said on its page before it is set up and after, as on the web app, with its default
+ * timing from the one place every surface reads it (shared/chief-of-staff-schedule.ts, through ./shared-copy).
+ */
+export const WHAT_IT_IS = CHIEF_OF_STAFF_WHAT_IT_IS;
 export const WHAT_IT_DOES =
-  "Each morning it asks the Bots it covers what they found, drops what doesn't need you, and raises the rest in one place. A Bot that reaches you directly still tells you itself. It never acts for you: anything it suggests asks you first.";
+  "On its schedule it has the Bots it covers look, drops what doesn't need you, and raises the rest in one place. The Bots that report to it look on its schedule, not their own. A Bot that reaches you directly keeps its own schedule and still tells you itself. It never acts for you: anything it suggests asks you first.";
+
+/** How often the Chief of Staff looks, as the web app offers it: the four a check-in's how often has. */
+export const SCHEDULES = CHIEF_OF_STAFF_SCHEDULES;
+
+/**
+ * What the server does when no schedule is sent, from the one default every surface reads. An OpenBot from
+ * before Proactivity 2 used another.
+ */
+export const DEFAULT_SCHEDULE_MINUTES = CHIEF_OF_STAFF_DEFAULT.intervalMinutes;
+
+/**
+ * The schedule to set once set-up has answered, or undefined to keep what the server made.
+ *
+ * Only a schedule the person picked is ever sent, and only when it differs from the one the server
+ * made: a pick left alone keeps the server's own default, whichever OpenBot version it is, so the
+ * phone never turns the default into a choice the person didn't make. A server from before schedules
+ * says no `intervalMinutes`, and is sent nothing.
+ */
+export function scheduleToSend(
+  picked: number | null,
+  made: number | undefined,
+): number | undefined {
+  if (picked === null || made === undefined || picked === made)
+    return undefined;
+  return picked;
+}
+
+/** A schedule in words: "Every hour", or the minutes for one this app doesn't know. */
+export function scheduleLabel(minutes: number): string {
+  return (
+    SCHEDULES.find((schedule) => schedule.minutes === minutes)?.label ??
+    `Every ${minutes} minutes`
+  );
+}
+
+/** What the Schedule row says under its title. */
+export const SCHEDULE_REACHES =
+  "The Bots that report to it look on this schedule too.";
+
+/**
+ * The Chief of Staff's row in Notifications, once set up: how many Bots it covers, and how often it
+ * looks. A server from before schedules doesn't say how often (`intervalMinutes` absent).
+ */
+export function coversLine(covered: number, intervalMinutes?: number): string {
+  const covers = `Covers ${covered === 1 ? "1 Bot" : `${covered} Bots`}.`;
+  return intervalMinutes === undefined
+    ? covers
+    : `${covers} Looks ${scheduleLabel(intervalMinutes).toLowerCase()}.`;
+}
+
+/** What a Bot's proactivity says while it looks on the person's Chief of Staff's schedule. */
+export const ON_CHIEF_OF_STAFF_SCHEDULE = "On your Chief of Staff's schedule";
+
+/**
+ * Whether a Bot's proactivity looks on the Chief of Staff's schedule: any of its check-ins that says it
+ * follows it. A server from before sends no `followsChiefOfStaff`, which is its own schedule.
+ */
+export function followsChiefOfStaff(
+  checkIns: readonly { botId: string; followsChiefOfStaff?: boolean }[],
+  botId: string,
+): boolean {
+  return checkIns.some(
+    (checkIn) =>
+      checkIn.botId === botId && checkIn.followsChiefOfStaff === true,
+  );
+}
 export const NEW_BOTS_JOIN = "New Bots you start using join switched on.";
 
-/** How a check-in last went, as the web app says it, or null before the first. */
+/**
+ * A Bot's Proactivity switch, said in the present tense as the web app's tab says it: how often it looks while it is
+ * on, on the Chief of Staff's schedule or its own.
+ */
+export function proactiveLine(
+  on: boolean,
+  follows: boolean,
+  intervalMinutes?: number,
+): string {
+  if (!on) return "Off. It doesn't look until you turn it on.";
+  const when = follows
+    ? "on your Chief of Staff's schedule"
+    : intervalMinutes === undefined
+      ? "on its schedule"
+      : scheduleLabel(intervalMinutes).toLowerCase();
+  return `Looks ${when} and tells you when something needs you.`;
+}
+
+/** What a check watches, as its row says it: its subject, or everything the Bot reads. */
+export function watchesLine(check: { subject: string; focus: string }): {
+  title: string;
+  description?: string;
+} {
+  const subject = check.subject.trim();
+  const focus = check.focus.trim();
+  return {
+    title: subject || "Everything it can read",
+    ...(focus ? { description: focus } : {}),
+  };
+}
+
+/**
+ * Whether OpenBot stopped a check's last run before its Bot finished: its outcome is failed, and
+ * `stopReason` set is what says it was a stop and not a failure.
+ */
+export function checkStopped(
+  run: Pick<LastCheckIn, "outcome" | "stopReason"> | null | undefined,
+): boolean {
+  return run?.outcome === "failed" && Boolean(run.stopReason);
+}
+
+/**
+ * How a check-in last went, as the web app says it, or null before the first. Its time on the person's kept clock
+ * (`zone`, getMorningBriefSettings' `timeZone`), named when the phone keeps another.
+ */
 export function lastRunLine(
   run: LastCheckIn | null | undefined,
   now = new Date(),
+  zone?: string | null,
 ): string | null {
   if (!run) return null;
-  const when = momentWhen(run.startedAt, now);
+  const when = momentWhen(run.startedAt, now, zone);
+  /*
+   * OpenBot stopped it before the Bot finished looking. Its outcome is failed, since the outcome is a
+   * closed list, but it is a stop, said as one, with the server's sentence on why.
+   */
+  if (checkStopped(run))
+    return run.why ? `Stopped ${when}. ${run.why}` : `Stopped ${when}.`;
   switch (run.outcome) {
     case "running":
       return `Started ${when}.`;
@@ -281,9 +418,20 @@ export function lastRunLine(
   }
 }
 
-/** When the morning sweep runs next, or that it doesn't while proactivity is off. */
-export function nextSweepLine(at: string | null | undefined, now = new Date()) {
-  return at ? momentWhen(at, now) : "None while proactivity is off.";
+/**
+ * When it looks next, at whatever time its schedule lands, on the person's kept clock (`zone`) and named when the
+ * phone keeps another, or that it doesn't while proactivity is off.
+ */
+export function nextLookLine(
+  at: string | null | undefined,
+  now = new Date(),
+  zone?: string | null,
+) {
+  if (!at) return "None while proactivity is off.";
+  // A time already past is one the scheduler hasn't picked up yet: it is due, as on the web app.
+  return Date.parse(at) <= now.getTime()
+    ? "Due now"
+    : momentWhen(at, now, zone);
 }
 
 /** A covered Bot's line: whose it is, and when the person last used it. */
@@ -298,25 +446,33 @@ export function usedLine(
 }
 
 /**
- * Whether a covered Bot's row says "Proactivity on": only when the Bot has it on of its own and proactivity isn't off for
- * the person. While their admin or they turned it off, no Bot of theirs looks, so the notice above says why, once.
+ * What a covered Bot's row says of its proactivity beside its name: "Proactivity on", "Proactivity paused" or
+ * "Proactivity off", from the one rule its Proactivity screen and the web app read (shared/bot-looking.ts). Nothing
+ * while their admin or they turned proactivity off for all their Bots: the notice above says why, once.
  */
-export function showsProactivityOn(
-  bot: Pick<ChiefOfStaffCoveredBot, "proactive">,
+export function coveredBotLooking(
+  bot: Pick<ChiefOfStaffCoveredBot, "proactive" | "paused">,
   off: string | null,
-): boolean {
-  return bot.proactive && off === null;
+): { label: string; tone: "on" | "paused" | "off" } | null {
+  return botLookingBadge(
+    botLookingState({
+      on: bot.proactive,
+      offForAll: off !== null,
+      paused: bot.paused === true,
+    }),
+  );
 }
 
 /** The longest learned note the server keeps, in characters. */
 export const NOTE_MAX = 2000;
 
-/** One thing the Chief of Staff closed of a Bot's: raised or held back, and when. */
+/** One thing the Chief of Staff closed of a Bot's: raised or held back, and when, on the person's kept clock. */
 export function closedLine(
   closed: Pick<ChiefOfStaffClosedItem, "outcome" | "closedAt">,
   now = new Date(),
+  zone?: string | null,
 ): string {
-  const when = momentWhen(closed.closedAt, now);
+  const when = momentWhen(closed.closedAt, now, zone);
   return closed.outcome === "raised"
     ? `Raised · ${when}`
     : closed.outcome === "held"
@@ -351,4 +507,121 @@ export function versionSource(source: ChiefOfStaffInstructionsSource | string) {
       : source === "reset"
         ? "Reset to default"
         : "Saved";
+}
+
+/**
+ * When the morning brief comes (getMorningBriefSettings), as the person's clock reads it: "8:00 AM on weekdays". The
+ * days are ISO numbered, 1 Monday to 7 Sunday.
+ */
+export function briefLine(
+  brief: Pick<MorningBriefSettings, "time" | "weekdays"> &
+    Partial<Pick<MorningBriefSettings, "timeZone">>,
+): string {
+  const [hours, minutes] = brief.time.split(":").map(Number);
+  const clock =
+    hours === undefined || Number.isNaN(hours)
+      ? brief.time
+      : formatTime(new Date(2026, 0, 5, hours, minutes || 0), {
+          hour: "numeric",
+          minute: "2-digit",
+        });
+  // The zone it is kept in, always, as the web app's Morning brief row says it: "8:00 AM Pacific Time".
+  const time = brief.timeZone ? `${clock} ${zoneName(brief.timeZone)}` : clock;
+  const sorted = [...new Set(brief.weekdays)].sort((a, b) => a - b);
+  const days = sorted.join(",");
+  const on =
+    days === "1,2,3,4,5"
+      ? "on weekdays"
+      : days === "1,2,3,4,5,6,7"
+        ? "every day"
+        : `on ${sorted
+            // 2026-01-05 is a Monday, so day n is the 4th plus n.
+            .map((day) =>
+              formatDate(new Date(2026, 0, 4 + day), { weekday: "short" }),
+            )
+            .join(", ")}`;
+  return `${time} ${on}`;
+}
+
+/**
+ * One event that wakes a check (listEventWakeUps), as its row says it: the event in the server's plain words ("A new
+ * email arrives in Gmail"), and under it the person's condition as they wrote it, or that every such event wakes it.
+ */
+export function wakeUpLine(
+  wakeUp: Pick<
+    EventWakeUp,
+    "eventName" | "condition" | "enabled" | "waitingForSecret"
+  >,
+): { title: string; description: string } {
+  return {
+    title: wakeUp.eventName.trim() || "An app event",
+    description: [
+      wakeUp.condition?.trim() || "Every time",
+      wakeUp.enabled ? null : "Off",
+      wakeUp.waitingForSecret ? "Waiting for its signing secret" : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
+
+/**
+ * What woke a look (listProactivityActivity), in one sentence: "Looked because you pressed Look now." The web
+ * app's words, from shared/proactivity-look-words.ts.
+ */
+export function wakeWords(wake: ProactivityWake): string {
+  return lookWakeSentence({ wake });
+}
+
+/** How a look came out, in a sentence. A state this app doesn't know says nothing more. */
+function outcomeWords({ outcome }: ProactivityLook): string | null {
+  const why = outcome.why?.trim();
+  const things = (count: number) =>
+    count === 1 ? "1 thing" : `${count} things`;
+  switch (outcome.state) {
+    case "running":
+      return "Looking now.";
+    case "quiet":
+      return "Nothing needed you.";
+    case "raised":
+      return `Raised ${things(outcome.raised)}.`;
+    case "held_back":
+      return outcome.heldBack
+        ? `Held back ${things(outcome.heldBack)}.`
+        : "Held back what it found.";
+    case "skipped":
+      return why ? `Skipped. ${why}` : "Skipped.";
+    case "failed":
+      return why ? `Couldn't finish. ${why}` : "Couldn't finish.";
+    case "not_woken":
+      return why || "It didn't match, so it didn't look.";
+    default:
+      return null;
+  }
+}
+
+/**
+ * A look's row: when, then what woke it, what it read and what it cost, and how it came out, each a whole sentence
+ * (shared/proactivity-look-words.ts), as the web app's Activity says them.
+ */
+export function lookLine(
+  look: ProactivityLook,
+  zone?: string | null,
+): {
+  title: string;
+  description: string;
+} {
+  return {
+    // On the person's kept clock, named when the phone keeps another.
+    title: momentWhen(look.startedAt, new Date(), zone),
+    description: [
+      lookSentences(look),
+      look.wake.event?.summary?.trim()
+        ? `It was "${look.wake.event.summary.trim()}".`
+        : null,
+      outcomeWords(look),
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
 }

@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { build, type Plugin } from "esbuild";
+import { DEFAULT_THEME } from "../src/components/artifacts/kinds/designs";
+import { resolveThemeVariables } from "../src/components/artifacts/kinds/theme-colors";
 
 /**
  * `bun run artifacts:kit`: the kit a page artifact is compiled against.
@@ -447,6 +449,28 @@ function cssBlock(css: string, prelude: string, file: string) {
   fail(`${file}: ${prelude} is never closed`);
 }
 
+/**
+ * The default artifact design ("Ink and blue", shared/artifacts/default-design.ts) over the tokens,
+ * as the app's renderer lays it over a deck, a dashboard or a document nobody themed: the brand blue
+ * as `primary`, with the text on it worked out readable, in light and in dark. A page's own CSS comes
+ * after the kit, so a page that sets its own colours keeps them.
+ */
+function defaultDesignCss() {
+  const block = (selector: string, mode: "light" | "dark") =>
+    [
+      `${selector} {`,
+      ...Object.entries(resolveThemeVariables(DEFAULT_THEME, mode)).map(
+        ([name, value]) => `  ${name}: ${value};`,
+      ),
+      "}",
+    ].join("\n");
+  return [
+    "/* The default artifact design, from shared/artifacts/default-design.ts */",
+    block(":root", "light"),
+    block(".dark", "dark"),
+  ].join("\n");
+}
+
 function themeCss() {
   const appTheme = readFileSync(appThemeFile, "utf8");
   const darkVariant = /^@custom-variant dark .*;$/m.exec(appTheme)?.[0];
@@ -508,6 +532,8 @@ function themeCss() {
     " * Tailwind itself (from tailwindcss/ beside this file) before it.",
     " */",
     '@import "./tokens.css";',
+    "",
+    defaultDesignCss(),
     "",
     darkVariant,
     "",

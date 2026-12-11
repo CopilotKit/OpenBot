@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { Badge, type Tone } from "@/components/gallery/frame";
@@ -17,6 +18,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { statusInk } from "@/components/ui/status-tint";
 import { Switch } from "@/components/ui/switch";
 import { skillTitle } from "@/lib/learning/display";
 import { cn } from "@/lib/utils";
@@ -368,7 +370,7 @@ export function Reach({
       <CardRows>
         <Item data-reach={wide ? "everyone" : "some"} size="sm">
           <ItemMedia
-            className={cn(wide && "bg-warning/10 text-warning ring-warning/30")}
+            className={cn(wide && [statusInk.warning, "ring-warning/30"])}
             variant="icon"
           >
             {wide ? <IconWorld /> : <IconUsers />}
@@ -425,7 +427,7 @@ export function counted(count: number, one: string, many: string): string {
 export function dayOf(iso: string, now: Date = new Date()): string | null {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return null;
-  return when.toLocaleDateString(undefined, {
+  return formatDate(when, {
     month: "short",
     day: "numeric",
     ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),

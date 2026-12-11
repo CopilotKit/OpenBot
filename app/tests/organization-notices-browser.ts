@@ -169,25 +169,14 @@ export class FakeServer {
   }
   /** Each wait for the hold's next refusal, called when it comes. */
   private refusalWaiters: (() => void)[] = [];
-  /** Settles when the hold refuses its next request, from any address; fails after `ms` without one. */
-  nextRefusal(ms: number): Promise<void> {
-    const before = this.refusedInAll();
-    return new Promise((resolve, reject) => {
-      const waiter = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      const timer = setTimeout(() => {
-        this.refusalWaiters = this.refusalWaiters.filter(
-          (one) => one !== waiter,
-        );
-        reject(
-          new Error(
-            `Nothing was asked again within ${ms} ms of being refused ${before} times.`,
-          ),
-        );
-      }, ms);
-      this.refusalWaiters.push(waiter);
+  /**
+   * Settles when the hold refuses its next request, from any address. Only that settles it: an app
+   * that stopped asking meets the test's own timeout, not a timer raced against the refusal
+   * (tests/real-clock-bounds.test.ts).
+   */
+  nextRefusal(): Promise<void> {
+    return new Promise((resolve) => {
+      this.refusalWaiters.push(resolve);
     });
   }
   /** How an address refuses somebody removed from Northwind; undefined while they are a member. */
@@ -198,6 +187,10 @@ export class FakeServer {
   refusedForMove = new Map<string, number>();
   /** Each list asked for, by organization and address, in order. */
   asked: string[] = [];
+  /** A Bot in Northwind that somebody shared with Dana by name, or none. */
+  sharedBot:
+    | ({ id: string; name: string } & Record<string, unknown>)
+    | undefined;
 
   answer(request: Request): Answer {
     const url = new URL(request.url());
@@ -254,6 +247,23 @@ export class FakeServer {
       return this.notFound();
     if (method !== "GET") return this.notFound();
     this.asked.push(`${organization} ${rest}`);
+    /*
+     * One Bot, as the server answers it (agents/routes.ts): in the organization it is in, to somebody
+     * it is shared with, and as not found in every other, by the same rule.
+     */
+    const oneBot = rest.match(/^\/bots\/([^/]+)$/);
+    if (oneBot) {
+      const shared = this.sharedBot;
+      return shared &&
+        organization === NORTHWIND.id &&
+        decodeURIComponent(oneBot[1] ?? "") === shared.id
+        ? { status: 200, json: { bot: shared } }
+        : {
+            status: 404,
+            json: problemBody(404, "Couldn't find that Bot.", "NOT_FOUND"),
+            contentType: "application/problem+json",
+          };
+    }
     switch (rest) {
       case "/people/me":
         return {

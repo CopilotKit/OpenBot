@@ -1364,6 +1364,31 @@ run("management agent on a real cluster", () => {
     expect(pinned()).toBe(to.digest);
   });
 
+  test("a command signed for another install is refused, and one for this install runs", async () => {
+    const theirs = await service.command({
+      id: `theirs-${Date.now()}`,
+      kind: "resume",
+      args: {},
+      installId: crypto.randomUUID(),
+    });
+    const mine = await service.command({
+      id: `mine-${Date.now()}`,
+      kind: "resume",
+      args: {},
+    });
+    // Both go out in one reply, so once this install's is answered, the other was read too.
+    const result = await until(
+      "this install's command answered",
+      () => service.results.find((entry) => entry.commandId === mine.id),
+      5,
+    );
+    expect(result.ok).toBe(true);
+    expect(service.bound.at(-1)).toBe(true);
+    expect(
+      service.results.find((entry) => entry.commandId === theirs.id),
+    ).toBeUndefined();
+  });
+
   test("after a failed upgrade and a person's recovery, Flux is pinned back to the accepted release", async () => {
     service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
     // A release whose image does not exist, upgradable from the accepted one.

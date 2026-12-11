@@ -123,6 +123,12 @@ const FILTERS = [
   "rule",
   "from",
   "to",
+  // What was typed in the search box, where the server searches the trail (`auditSearch`).
+  "search",
+  // The personal edition's Outcome, Started by and Bot filters, where the server takes them (`auditFacets`).
+  "outcome",
+  "startedBy",
+  "noBot",
 ] as const satisfies readonly (keyof ExportAuditEventsParams)[];
 
 /**
@@ -136,10 +142,12 @@ export function auditFilterParams(search = ""): ExportAuditEventsParams {
   const query = new URLSearchParams(
     search.startsWith("?") ? search.slice(1) : search,
   );
-  const params: Record<string, string> = {};
+  const params: Record<string, string | boolean> = {};
   for (const name of FILTERS) {
     const value = query.get(name);
-    if (value !== null) params[name] = value;
+    if (value === null) continue;
+    // The one filter that is a yes or no.
+    params[name] = name === "noBot" ? value === "true" : value;
   }
   return params as ExportAuditEventsParams;
 }

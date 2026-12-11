@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { AGENT_ORB_CSS } from "../../shared/agent-orb";
@@ -22,6 +22,9 @@ import {
   toTheAiStep,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * The AI step's form holds still while the install behind it comes and goes.
@@ -1700,22 +1703,33 @@ describe.skipIf(!asked)("restored provider focus", () => {
   }, 30_000);
 });
 
-const PROVIDERS = [
+/** The rows shown first, in order. */
+const PROVIDERS_FIRST = [
   "OpenAI",
   "Anthropic",
   "Google Gemini",
-  "xAI",
-  "TrustedRouter",
-  "Privatemode AI",
+  "Grok",
+  "OpenRouter",
   "Any OpenAI-compatible endpoint",
 ];
+/** The rows behind Show more, in the catalogue's order. */
+const PROVIDERS_AFTER_MORE = [
+  "LiteLLM",
+  "TrustedRouter",
+  "Privatemode AI",
+  "Amazon Bedrock",
+];
+/** Named alone: their owners give no mark a product may use (shared/ai-provider-brands.ts). */
+const NAMED_ALONE = ["Google Gemini", "Grok", "Amazon Bedrock"];
+const PROVIDERS = [...PROVIDERS_FIRST, ...PROVIDERS_AFTER_MORE];
 
 /*
  * Seen on Windows G (the default 1000x800 window): on "Connect your AI" the last providers sat under
  * the step's pinned foot, Continue and the background row, with a sliver of one tile's edge
  * showing, and nothing said the list went on. The flexible body now scrolls independently of
- * Continue, and each provider scrolls into view. At1000x800 every provider shows at once;
- * scrolling just the body's bottom padding is harmless.
+ * Continue, and each provider scrolls into view. At 1000x800 the six shown first show at once;
+ * scrolling just the body's bottom padding is harmless. The rest come after Show more, and scroll
+ * into view the same way.
  */
 describe.skipIf(!asked)("Connect your AI with every provider", () => {
   for (const [width, height] of [
@@ -1770,28 +1784,36 @@ describe.skipIf(!asked)("Connect your AI with every provider", () => {
             };
           });
         const first = await look();
-        expect(first.tiles.map((tile) => tile.name)).toEqual(PROVIDERS);
+        expect(first.tiles.map((tile) => tile.name)).toEqual(PROVIDERS_FIRST);
         if (height >= 800) {
-          // The flexible body may scroll its bottom padding; every provider still shows whole.
+          // The flexible body may scroll its bottom padding; the six first still show whole.
           expect(first.tiles).toEqual(
-            PROVIDERS.map((name) => ({ name, shown: true })),
+            PROVIDERS_FIRST.map((name) => ({ name, shown: true })),
           );
           expect(first.scrolling.every((name) => name === "setup-body")).toBe(
             true,
           );
-          return;
         }
-        expect(first.scrolling).toEqual(["setup-body"]);
-        // Some are clipped by the body at this size, with more scrollable content below.
-        expect(first.tiles.some((tile) => !tile.shown)).toBe(true);
-        expect(first.goesOn).toBe(true);
-        // A wheel over the list scrolls the card, and brings every provider into view.
+        // Show more adds the rest after the six. From the top of the list, a wheel over it scrolls
+        // the body, and brings every provider into view.
+        await page
+          .getByRole("button", { name: "Show more", exact: true })
+          .click();
+        await settled(page);
+        await page.evaluate(() => {
+          document.querySelector<HTMLElement>(
+            ".provider-layout .setup-body",
+          )!.scrollTop = 0;
+        });
+        await settled(page);
+        let now = await look();
+        expect(now.tiles.map((tile) => tile.name)).toEqual(PROVIDERS);
+        expect(now.scrolling.every((name) => name === "setup-body")).toBe(true);
         const seen = new Set(
-          first.tiles.filter((tile) => tile.shown).map((tile) => tile.name),
+          now.tiles.filter((tile) => tile.shown).map((tile) => tile.name),
         );
         await page.mouse.move(width / 2, height / 3);
-        let now = first;
-        for (let turn = 0; turn < 12 && now.goesOn; turn += 1) {
+        for (let turn = 0; turn < 16 && now.goesOn; turn += 1) {
           await page.mouse.wheel(0, 90);
           await page.waitForTimeout(150);
           now = await look();
@@ -1808,6 +1830,231 @@ describe.skipIf(!asked)("Connect your AI with every provider", () => {
     }, 30_000);
   }
 });
+
+/*
+ * David's decision of 2026-12-09: "Connect your AI" lists OpenAI, Anthropic, Google Gemini, xAI,
+ * OpenRouter and any OpenAI-compatible endpoint, then Show more for LiteLLM, TrustedRouter and
+ * Privatemode AI. Every row's mark is drawn (its picture loaded, not an empty tile), the rows Show
+ * more reveals come into view, OpenRouter asks for its key alone and LiteLLM for its proxy's address
+ * and a model. Light and dark, at the window's default size and its smallest. Run with
+ * `OPENBOT_APP_ENGINE=webkit` too, the engine the Mac window draws with.
+ * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each state.
+ */
+describe.skipIf(!asked)(
+  "Connect your AI: the six first, then Show more",
+  () => {
+    const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
+    for (const [width, height] of [
+      [1000, 800],
+      [720, 560],
+    ] as const) {
+      for (const colorScheme of ["light", "dark"] as const) {
+        test(`${width}x${height} ${colorScheme}: the six, Show more, every mark drawn, OpenRouter and LiteLLM`, async () => {
+          const page = await browser.newPage({
+            viewport: { width, height },
+            colorScheme,
+          });
+          const shot = async (state: string) => {
+            const shots = process.env.OPENBOT_APP_SHOTS;
+            if (shots)
+              await page.screenshot({
+                path: `${shots}/providers-${state}-${width}x${height}-${colorScheme}-${engine}.png`,
+              });
+          };
+          /** The rows shown, each mark's state, and whether the window overflows. */
+          const look = () =>
+            page.evaluate(() => {
+              const body = document.querySelector<HTMLElement>(
+                ".provider-layout .setup-body",
+              );
+              const bounds = body?.getBoundingClientRect();
+              const rows = [
+                ...document.querySelectorAll<HTMLElement>(
+                  "fieldset.providers .tile",
+                ),
+              ].map((tile) => {
+                const image =
+                  tile.querySelector<HTMLImageElement>(".mark-tile img");
+                const box = tile.getBoundingClientRect();
+                return {
+                  name: tile.querySelector(".tile-name")?.textContent ?? "",
+                  // A vendored picture that loaded, or the endpoint row's own drawn icon.
+                  mark: image
+                    ? image.complete && image.naturalWidth > 0
+                      ? "drawn"
+                      : "empty"
+                    : tile.querySelector(".mark-tile svg")
+                      ? "icon"
+                      : "none",
+                  inBody:
+                    !!bounds &&
+                    box.top >= bounds.top - 1 &&
+                    box.bottom <= bounds.bottom + 1,
+                };
+              });
+              const more = document.querySelector<HTMLButtonElement>(
+                "button.show-more-providers",
+              );
+              const moreBox = more?.getBoundingClientRect();
+              return {
+                rows,
+                more: more
+                  ? {
+                      label: more.textContent,
+                      expanded: more.getAttribute("aria-expanded"),
+                    }
+                  : null,
+                moreInBody:
+                  !!bounds &&
+                  !!moreBox &&
+                  moreBox.top >= bounds.top - 1 &&
+                  moreBox.bottom <= bounds.bottom + 1,
+                overflow:
+                  document.documentElement.scrollHeight > innerHeight ||
+                  document.documentElement.scrollWidth > innerWidth,
+              };
+            });
+          const markOf = (name: string) =>
+            name === "Any OpenAI-compatible endpoint"
+              ? "icon"
+              : NAMED_ALONE.includes(name)
+                ? "none"
+                : "drawn";
+          try {
+            await toTheAiStep(page);
+            await settled(page);
+            await shot("list");
+            const collapsed = await look();
+            expect(
+              collapsed.rows.map(({ name, mark }) => ({ name, mark })),
+            ).toEqual(
+              PROVIDERS_FIRST.map((name) => ({ name, mark: markOf(name) })),
+            );
+            expect(collapsed.more).toEqual({
+              label: "Show more",
+              expanded: "false",
+            });
+            expect(collapsed.overflow).toBe(false);
+
+            await page
+              .getByRole("button", { name: "Show more", exact: true })
+              .click();
+            await settled(page);
+            await shot("list-more");
+            const expanded = await look();
+            expect(
+              expanded.rows.map(({ name, mark }) => ({ name, mark })),
+            ).toEqual(PROVIDERS.map((name) => ({ name, mark: markOf(name) })));
+            expect(expanded.more).toEqual({
+              label: "Show less",
+              expanded: "true",
+            });
+            // The first row Show more revealed is in view: the press shows what it did. Where the
+            // window has the room, every revealed row and Show less under them are too.
+            expect(
+              expanded.rows.find((row) => row.name === PROVIDERS_AFTER_MORE[0])
+                ?.inBody,
+            ).toBe(true);
+            if (height >= 800) {
+              expect(
+                expanded.rows
+                  .filter((row) => PROVIDERS_AFTER_MORE.includes(row.name))
+                  .every((row) => row.inBody),
+              ).toBe(true);
+              expect(expanded.moreInBody).toBe(true);
+            }
+            expect(expanded.overflow).toBe(false);
+
+            await page.getByText("OpenRouter", { exact: true }).click();
+            await page
+              .getByLabel("OpenRouter API key", { exact: true })
+              .waitFor();
+            await settled(page);
+            await shot("openrouter");
+            expect(
+              await page.getByLabel("Base URL", { exact: true }).count(),
+            ).toBe(0);
+            expect(
+              await page
+                .getByRole("link", { name: "Get an OpenRouter API key" })
+                .count(),
+            ).toBe(1);
+            const chosen = await look();
+            expect(
+              chosen.rows.map(({ name, mark }) => ({ name, mark })),
+            ).toEqual([{ name: "OpenRouter", mark: "drawn" }]);
+            expect(chosen.overflow).toBe(false);
+
+            await page
+              .getByRole("button", { name: "Choose a different provider" })
+              .click();
+            await settled(page);
+            await page.getByText("LiteLLM", { exact: true }).click();
+            await page.getByLabel("Model name", { exact: true }).waitFor();
+            await settled(page);
+            await shot("litellm");
+            expect(
+              await page.evaluate(() => ({
+                address:
+                  document.querySelector<HTMLInputElement>("#base")?.value,
+                model:
+                  document.querySelector<HTMLInputElement>("#model")?.value,
+              })),
+            ).toEqual({ address: "http://localhost:4000/v1", model: "" });
+            expect(
+              await page
+                .getByLabel("LiteLLM API key, if it needs one", { exact: true })
+                .count(),
+            ).toBe(1);
+            const litellm = await look();
+            expect(
+              litellm.rows.map(({ name, mark }) => ({ name, mark })),
+            ).toEqual([{ name: "LiteLLM", mark: "drawn" }]);
+            expect(litellm.overflow).toBe(false);
+
+            // Amazon Bedrock: its AWS Region and a Bedrock API key, no address and no model.
+            await page
+              .getByRole("button", { name: "Choose a different provider" })
+              .click();
+            await settled(page);
+            const moreAgain = page.getByRole("button", {
+              name: "Show more",
+              exact: true,
+            });
+            if (await moreAgain.count()) await moreAgain.click();
+            await page.getByText("Amazon Bedrock", { exact: true }).click();
+            const region = page.getByLabel("Region", { exact: true });
+            await region.waitFor();
+            await region.selectOption("eu-central-1");
+            await page
+              .getByLabel("Amazon Bedrock API key", { exact: true })
+              .fill("ABSK-synthetic-bedrock-key");
+            await settled(page);
+            await shot("bedrock");
+            expect(
+              await page.getByLabel("Base URL", { exact: true }).count(),
+            ).toBe(0);
+            expect(
+              await page.getByLabel("Model name", { exact: true }).count(),
+            ).toBe(0);
+            expect(
+              await page
+                .getByRole("link", { name: "Get an Amazon Bedrock API key" })
+                .count(),
+            ).toBe(1);
+            const bedrock = await look();
+            expect(
+              bedrock.rows.map(({ name, mark }) => ({ name, mark })),
+            ).toEqual([{ name: "Amazon Bedrock", mark: "none" }]);
+            expect(bedrock.overflow).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+      }
+    }
+  },
+);
 
 /*
  * A ChatGPT plan signed in to by an earlier version went through Codex's sign-in, which a ChatGPT
@@ -2158,8 +2405,8 @@ describe.skipIf(!asked)(
           await page
             .getByRole("button", { name: "Choose a different provider" })
             .click();
-          await page.getByText("xAI", { exact: true }).click();
-          await page.getByLabel("xAI API key", { exact: true }).click();
+          await page.getByText("Grok", { exact: true }).click();
+          await page.getByLabel("Grok API key", { exact: true }).click();
           await page.keyboard.type(KEY);
           await settled(page);
           expect(await look("ekey")).toEqual(whole);

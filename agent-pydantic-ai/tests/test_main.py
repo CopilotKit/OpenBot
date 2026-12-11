@@ -39,12 +39,33 @@ def _sse(events):
 def _provider_app(seen):
     app = FastAPI()
 
-    # `openai:` is the Responses API in Pydantic AI, so that is the route an OpenAI key and an
-    # OpenAI-compatible endpoint both reach.
+    # Which OpenAI API a model takes is the model's to decide (`openai_api` in
+    # shared/model_providers.py): the Responses API for the models that need it, Chat Completions,
+    # which every OpenAI-compatible endpoint serves, for every other.
+    @app.post("/v1/chat/completions")
+    async def openai_chat(request: Request):
+        body = await request.json()
+        seen.append(("openai-chat", body["model"]))
+        chunk = {
+            "id": "c",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": body["model"],
+            "choices": [{"index": 0, "delta": {"role": "assistant", "content": "hello"}, "finish_reason": None}],
+        }
+        done = {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+
+        async def stream():
+            for data in (chunk, done):
+                yield f"data: {json.dumps(data)}\n\n"
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
     @app.post("/v1/responses")
     async def openai_responses(request: Request):
         body = await request.json()
-        seen.append(("openai", body["model"]))
+        seen.append(("openai-responses", body["model"]))
         response = {
             "id": "resp",
             "object": "response",
@@ -108,13 +129,14 @@ def _provider_app(seen):
 @pytest.fixture
 def provider():
     seen = []
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    # Bound here and handed to the server, so the port is never free for another process.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
     server = uvicorn.Server(
-        uvicorn.Config(_provider_app(seen), host="127.0.0.1", port=port, log_level="error")
+        uvicorn.Config(_provider_app(seen), log_level="error")
     )
-    thread = threading.Thread(target=server.run, daemon=True)
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
@@ -122,6 +144,7 @@ def provider():
     yield f"http://127.0.0.1:{port}", seen
     server.should_exit = True
     thread.join(timeout=10)
+    listener.close()
 
 
 def _endpoint(model):
@@ -134,7 +157,7 @@ def _endpoint(model):
             "OPENAI_BASE_URL": f"{base}/v1",
             "ANTHROPIC_API_KEY": "",
         },
-        ("openai", model),
+        ("openai-chat", model),
     )
 
 
@@ -168,6 +191,8 @@ CHOICES = {
     "an Ollama model named with its tag": _endpoint("llama3.1:8b"),
     # And a tag on a model that shares its name with a provider Pydantic AI knows.
     "an Ollama model named like a provider": _endpoint("mistral:7b"),
+    # A Gemini key saved in Settings: Google's OpenAI-compatible endpoint serves no Responses API.
+    "a Gemini model on an OpenAI-compatible endpoint": _endpoint("gemini-3.8-flash"),
     "an OpenAI key": (
         lambda base: {
             "BOT_PROVIDER": "",
@@ -176,7 +201,18 @@ CHOICES = {
             "OPENAI_BASE_URL": f"{base}/v1",
             "ANTHROPIC_API_KEY": "",
         },
-        ("openai", "gpt-5.5"),
+        ("openai-responses", "gpt-5.5"),
+    ),
+    # A model that takes Chat Completions stays on it, on OpenAI's own key too.
+    "an OpenAI key for a Chat Completions model": (
+        lambda base: {
+            "BOT_PROVIDER": "",
+            "BOT_MODEL": "gpt-4.1-mini",
+            "OPENAI_API_KEY": "test-key",
+            "OPENAI_BASE_URL": f"{base}/v1",
+            "ANTHROPIC_API_KEY": "",
+        },
+        ("openai-chat", "gpt-4.1-mini"),
     ),
 }
 
@@ -210,7 +246,7 @@ BLANK_URLS = {
     "an OpenAI key": (
         {"BOT_PROVIDER": "openai", "BOT_MODEL": "gpt-5.5", "OPENAI_API_KEY": "test-key", "ANTHROPIC_API_KEY": ""},
         ("https", "api.openai.com", "/v1/responses"),
-        ("openai", "gpt-5.5"),
+        ("openai-responses", "gpt-5.5"),
     ),
     "an Anthropic key": (
         {"BOT_PROVIDER": "anthropic", "BOT_MODEL": "claude-sonnet-4-5", "ANTHROPIC_API_KEY": "test-key", "OPENAI_API_KEY": ""},

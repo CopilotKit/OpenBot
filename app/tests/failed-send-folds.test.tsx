@@ -20,6 +20,7 @@ import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { SendFileTool } from "@/lib/copilot/send-file-tool";
 import { readableTurns } from "@/lib/copilot/thread-messages";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   DECK_FILE,
   DECK_MISSING,
@@ -67,7 +68,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function draw(stored: unknown[]) {
   const { messages, unreadable } = readableTurns(stored);

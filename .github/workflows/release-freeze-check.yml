@@ -1,0 +1,50 @@
+name: Release freeze check
+
+# The check "release freeze" on every pull request into main (scripts/release-freeze.ts): it passes
+# while no release is in progress, and while one is, from its cut until it is Latest, only for that
+# release's own pull requests. Required by a ruleset on main with nobody on its bypass list, so not
+# even an admin merge gets past it. Release freeze (release-freeze.yml) runs it again on each open
+# pull request when the freeze goes on or off.
+#
+# It reads the pull request's branch name and labels through the API, and runs only this script.
+# (A pull request's own workflows run from its branch, so one could change this file; holding that
+# too needs the check to come from a GitHub App instead, the follow-up to this.)
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review, edited]
+
+permissions: {}
+
+# A newer push replaces the run before it. A label change waits for the run in progress instead,
+# then runs, so the latest answer is the one that stands.
+concurrency:
+  group: release-freeze-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: ${{ github.event.action != 'labeled' && github.event.action != 'unlabeled' }}
+
+jobs:
+  check:
+    name: release freeze
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 5 # two API reads
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release-freeze.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      - name: Is this pull request part of a release in progress
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number }}
+        run: bun scripts/release-freeze.ts check "$PULL"

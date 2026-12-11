@@ -161,6 +161,7 @@ export function TeamCombobox({
         <ComboboxInput
           aria-label="Search teams"
           placeholder="Search teams"
+          search
           showTrigger={false}
         />
         <TeamListStatus search={search} />

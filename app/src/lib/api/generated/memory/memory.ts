@@ -1919,7 +1919,7 @@ export const getListMemorySourceToolsUrl = (
 };
 
 /**
- * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing, and that list or search the person's own records (mail, messages, issues, pages, files, events), sorted by app, then by label. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a Bot could read facts in from
  */
 export const listMemorySourceTools = async (

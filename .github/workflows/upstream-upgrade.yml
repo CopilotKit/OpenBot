@@ -31,7 +31,7 @@ jobs:
   integrate:
     name: integrate and test
     if: vars.OPENBOT_UPSTREAM_UPGRADES == 'true' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60
     permissions:
       contents: read
@@ -121,6 +121,9 @@ jobs:
               -C "$RUNNER_TEMP" openbot-upstream-candidate
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
         if: always()
         with:
           name: upstream-integration-${{ github.run_id }}
@@ -148,7 +151,7 @@ jobs:
     name: push and propose
     needs: integrate
     if: needs.integrate.outputs.status == 'ready'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
       contents: write
@@ -238,7 +241,7 @@ jobs:
             echo
             echo "Before publishing a release from this, review migration and configuration changes and write that release's version, starting versions, database transition, downtime and recovery into \`release-policy.json\`."
           } > "$RUNNER_TEMP/upstream-pr.md"
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$UPGRADE_BRANCH" \
+          bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$UPGRADE_BRANCH" \
             --title "Integrate upstream $UPSTREAM_TAG" --body-file "$RUNNER_TEMP/upstream-pr.md"
           if [ "$TOKEN_KIND" != app ]; then
             {

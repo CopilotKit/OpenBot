@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -191,7 +192,9 @@ test("reset lists exactly what it deletes and delete who loses the Bot, each say
   expect(reset?.getAllByText(/You can't undo this\./).length).toBe(1);
   expect(reset?.queryAllByText(/can't be undone/).length).toBe(0);
   // Asked every time: only once, or no.
-  expect(reset?.queryByRole("radio", { name: "Always allow here" })).toBeNull();
+  expect(
+    reset?.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
+  ).toBeNull();
 
   expect(remove?.getByText("Delete Ledger")).toBeTruthy();
   expect(remove?.getByText("Who loses it")).toBeTruthy();
@@ -289,6 +292,99 @@ test("sharing reads as the Sharing page: who it is published to, its link, who g
   ).toBeTruthy();
 });
 
+test("a Bot from a template: the templates as the Templates tab lists them, and a card showing the template and the Bot it makes", async () => {
+  const view = draw("templates");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  expect(
+    waiting.getByText("Make a new Bot from the Plan My Day template"),
+  ).toBeTruthy();
+  // The template it starts from, the Bot it makes, and where each skill goes.
+  expect(waiting.getByText("From the template")).toBeTruthy();
+  expect(waiting.getByTestId("template-row-plan-my-day")).toBeTruthy();
+  expect(waiting.getByText("Morning plan")).toBeTruthy();
+  expect(waiting.getByText("Private")).toBeTruthy();
+  expect(waiting.getByText("/week-ahead-2")).toBeTruthy();
+  expect(
+    waiting.getByText(
+      "/week-ahead is somebody else's skill, so this one is /week-ahead-2.",
+    ),
+  ).toBeTruthy();
+  expect(
+    waiting.getByText("Already one of your skills. The new Bot shares it."),
+  ).toBeTruthy();
+
+  await view.findByText("Open Morning plan");
+  const cards = cardsOf(view.container);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "done",
+    "refused",
+  ]);
+  const [read, made, unknown] = cards.map((card) => within(card));
+  // Every template, each opening its details on the Templates tab.
+  const listed = read?.getByRole("list", { name: "Templates" });
+  expect(listed?.querySelectorAll("li").length).toBe(5);
+  expect(
+    read?.getByTestId("template-row-plan-my-day").getAttribute("href"),
+  ).toBe("/bots/templates/plan-my-day");
+  expect(read?.getByText("Open Templates")).toBeTruthy();
+  expect(made?.getByText("Made from the Plan My Day template.")).toBeTruthy();
+  expect(made?.getByText("The new Bot")).toBeTruthy();
+  expect(made?.getByText("Skills it has")).toBeTruthy();
+  expect(
+    unknown?.getByText(/^There's no template called Tax return\./),
+  ).toBeTruthy();
+});
+
+test("a bug report waits with exactly what it sends, then says where it went; refused, it says why", async () => {
+  const view = draw("bugs");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  const call = CALLS.find((one) => one.id === "call-bug-waiting");
+  expect(
+    waiting.getByText("Send a bug report to OpenBot by CopilotKit"),
+  ).toBeTruthy();
+  expect(
+    waiting.getByText(
+      "A bug report goes outside your organization, to OpenBot by CopilotKit, so it asks you every time.",
+    ),
+  ).toBeTruthy();
+  expect(waiting.getByText("What is sent")).toBeTruthy();
+  // Word for word what the intake receives.
+  expect(waiting.getByText(String(call?.args.whatHappened))).toBeTruthy();
+  expect(waiting.getByText(String(call?.args.expected))).toBeTruthy();
+  expect(waiting.getByText("OpenBot adds")).toBeTruthy();
+  // Asked every time: only once, or no.
+  expect(
+    waiting.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
+  ).toBeNull();
+
+  await view.findByText("Open Report a bug");
+  const cards = cardsOf(view.container);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "refused",
+    "refused",
+  ]);
+  const [sent, routine, off] = cards.map((card) => within(card));
+  expect(sent?.getByText("Sent")).toBeTruthy();
+  expect(
+    sent?.getByText(
+      "The OpenBot team will look into it. Its reference is FOR-482.",
+    ),
+  ).toBeTruthy();
+  expect(routine?.getByText("Not sent")).toBeTruthy();
+  expect(
+    routine?.getByText(/^A bug report is only sent when you ask for it/),
+  ).toBeTruthy();
+  expect(
+    off?.getByText(/^Bug reporting is turned off for this OpenBot/),
+  ).toBeTruthy();
+});
+
 test("an approval for either tool is titled with what it does to the Bot, by its name", () => {
   const asks = (tool: string, args: unknown, name?: string) =>
     approvalPhrase({
@@ -324,5 +420,20 @@ test("an approval for either tool is titled with what it does to the Bot, by its
   );
   expect(asks("share_bot", { action: "assign" }, "Scout")).toBe(
     "pin Scout on a team's Bots lists",
+  );
+  // A new Bot from a template, by the template its preview names; a bug report, by where it goes.
+  expect(
+    approvalPhrase({
+      toolRef: "openbot-settings/manage_bot",
+      scope: "openbot-settings",
+      args: { action: "from_template" },
+      target: { change: { after: { template: { name: "Plan My Day" } } } },
+    }),
+  ).toBe("make a new Bot from the Plan My Day template");
+  expect(asks("manage_bot", { action: "from_template" })).toBe(
+    "make a new Bot from a template",
+  );
+  expect(asks("report_a_bug", { whatHappened: "It broke." })).toBe(
+    "send a bug report to OpenBot by CopilotKit",
   );
 });

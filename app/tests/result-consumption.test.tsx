@@ -245,6 +245,8 @@ test("one mounted answer sends once; remounts keep the same observed identifiers
     view.rerender(element());
     intersect();
   }
+  // The one request goes out in its turn (`REQUESTS_AT_ONCE`, lib/client.ts), not in this tick.
+  await flush();
   expect(requests).toHaveLength(1);
   finish(new Response(null, { status: 204 }));
   await flush();

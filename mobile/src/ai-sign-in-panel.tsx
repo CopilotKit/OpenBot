@@ -145,7 +145,7 @@ export function AiSignInPanel({
           {begun.userCode ? (
             <>
               <Text tone="muted" className="text-center">
-                Enter this code on {provider === "openai" ? "OpenAI" : "xAI"}'s
+                Enter this code on {provider === "openai" ? "OpenAI" : "Grok"}'s
                 page
               </Text>
               <Text

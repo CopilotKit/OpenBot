@@ -1,11 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence } from "motion/react";
 import { LoadingRows } from "@/components/layout/loading-rows";
-import { PageShell } from "@/components/layout/page-shell";
+import { PageSection, PageShell } from "@/components/layout/page-shell";
 import { BotGroupSection } from "@/components/routines/bot-group";
+import { ProactivityPointer } from "@/components/routines/proactivity-pointer";
 import { RoutineBox } from "@/components/routines/routine-box";
 import { Unfold } from "@/components/routines/unfold";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  agentListQueryOptions,
+  botsByIdQueryOptions,
+} from "@/lib/agents/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
@@ -22,10 +26,11 @@ const EXAMPLES = [
 
 /**
  * The Routines page: one box that makes a routine from a sentence, then every routine the person
- * has grouped by Bot. The switch for every Bot's check-ins is in Settings → Notifications.
+ * has grouped by Bot, then a row for each proactive Bot pointing to its Proactivity tab, where its
+ * proactive checks now live (Routines does work; Proactivity tells you).
  *
- * Reads what `RoutinesList` reads (routines, goals, check-ins, and the shown and hidden Bots for
- * the groups), so each row opens and changes its own record the way it always did. The standard
+ * Reads what `RoutinesList` reads (routines, goals, and the shown and hidden Bots for the groups),
+ * so each row opens and changes its own record the way it always did. The standard
  * `PageShell` header, as every other page has, with the box as its first content and no New routine
  * button: the box is how a routine starts.
  */
@@ -39,26 +44,40 @@ export function RoutinesHome() {
   const rows = mergeRoutines({
     routines: routines.data?.routines ?? [],
     goals: goals.data ?? [],
-    checkIns: checkIns.data ?? [],
+    // Proactive checks live on each Bot's Proactivity tab; the section below points there.
+    checkIns: [],
   });
   const groups = routinesByBot(
     rows,
     shownBots.data ?? [],
     hiddenBots.data ?? [],
   );
+  // The Bots no list has, read together for their names, never one request each.
+  const unknown = useQuery({
+    ...botsByIdQueryOptions(
+      groups.filter((group) => !group.known).map((group) => group.botId),
+    ),
+    retry: false,
+  });
+  const readName = (botId: string) =>
+    unknown.data?.find((bot) => bot.id === botId)?.name;
   // The Bots are waited for too: a row whose Bot is not read yet would be drawn under "A Bot".
   const pending =
     routines.isPending ||
     goals.isPending ||
-    checkIns.isPending ||
     shownBots.isPending ||
     hiddenBots.isPending;
   const failed = [
     routines.error ? "routines" : null,
     goals.error ? "goals" : null,
-    checkIns.error ? "proactive checks" : null,
     shownBots.error || hiddenBots.error ? "Bots" : null,
   ].filter((name): name is string => name !== null);
+  const proactive = (checkIns.data?.length ?? 0) > 0;
+  /*
+   * Empty means no routines, whatever the Bots watch: proactive checks aren't routines any more, and
+   * since every person who uses a Bot has a Chief of Staff with checks (decision 1), counting them
+   * here meant nobody saw the welcome and its examples. The Proactivity section still shows below.
+   */
   const empty = !pending && failed.length === 0 && rows.length === 0;
 
   return (
@@ -81,13 +100,7 @@ export function RoutinesHome() {
         {failed.length > 0 ? (
           <p className="mb-4 text-destructive text-sm" role="alert">
             {loadFailure(
-              [
-                routines.error,
-                goals.error,
-                checkIns.error,
-                shownBots.error,
-                hiddenBots.error,
-              ],
+              [routines.error, goals.error, shownBots.error, hiddenBots.error],
               `Couldn't load your ${failed.join(" and ")}. Try again in a moment.`,
             )}
           </p>
@@ -100,12 +113,23 @@ export function RoutinesHome() {
           <AnimatePresence initial={false}>
             {groups.map((group) => (
               <Unfold key={group.botId}>
-                <BotGroupSection group={group} />
+                <BotGroupSection
+                  group={group}
+                  readName={readName(group.botId)}
+                />
               </Unfold>
             ))}
           </AnimatePresence>
         )}
       </div>
+      {pending || !proactive ? null : (
+        <PageSection
+          description="What your Bots watch and tell you about is on each Bot's Proactivity tab."
+          title="Proactivity"
+        >
+          <ProactivityPointer />
+        </PageSection>
+      )}
     </PageShell>
   );
 }

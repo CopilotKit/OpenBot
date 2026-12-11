@@ -389,6 +389,17 @@ def prompt_cache_key(thread_id: str) -> str:
     return f"openbot-{hashlib.sha256(thread_id.encode('utf-8')).hexdigest()[:32]}"
 
 
+def run_prompt_cache_key() -> str | None:
+    """The key of the run in progress (`prompt_cache_key` of its thread), or None without a thread.
+
+    For a model client that keys its cache itself rather than through the requests keyed here: a
+    ChatGPT plan's Codex backend, which `_takes_key` leaves alone, keys its cache on a `session-id`
+    header the client sends, and the engine gives it this key as that session.
+    """
+    thread = _run_thread.get()
+    return prompt_cache_key(thread) if thread else None
+
+
 def thread_from(body: Any) -> str | None:
     """The thread a run's AG-UI body names (`threadId`, or `thread_id`), or None."""
     if not isinstance(body, dict):
@@ -471,6 +482,13 @@ def install() -> None:
     if _installed:
         return
     import importlib
+
+    # And a model's tagged reasoning taken out of its answer text, on every engine that wraps its
+    # app in `RunModelKey` (each one that calls Chat Completions), at the same place. See
+    # reasoning_tags.py.
+    import reasoning_tags
+
+    reasoning_tags.install()
 
     for name in ("httpx", "httpx2"):
         try:

@@ -228,7 +228,7 @@ test("a member changes a saved rule in place", async () => {
   // The organization's rule is shown, and can't be changed.
   expect(
     view
-      .getByRole("combobox", { name: "Behaviour for Share on Drive" })
+      .getByRole("combobox", { name: "Behaviour for Share on drive" })
       .hasAttribute("disabled"),
   ).toBe(true);
 });
@@ -559,7 +559,7 @@ test("Reset forgets every answer the person gave shared Bots, as the API's own w
 /*
  * What always asks, said where the switches are, in the words onboarding uses, and only what is
  * true: a Bot deleting a file in its own workspace is an ordinary change
- * (server/src/approvals/policy.ts, NOT_ACCOUNT_ACTIONS), so the page must not promise that every
+ * (the server, NOT_ACCOUNT_ACTIONS), so the page must not promise that every
  * delete asks. The switch says it adds every change on top.
  */
 test.each(["team", "personal"] as const)(
@@ -587,7 +587,7 @@ test.each(["team", "personal"] as const)(
 );
 
 /*
- * FOUND IN THE 1.0 RC1 MAC PASS: a rule saved from an approval card's "Always allow here" was
+ * FOUND IN THE 1.0 RC1 MAC PASS: a rule saved from an approval card's "Always allow for this Bot" was
  * titled by its tool id ("computer_click", "composio-gmail/GMAIL_SEND_EMAIL" over "on
  * composio-gmail"). It is titled in the words the card used for the same action.
  */

@@ -134,6 +134,13 @@ let refuseGroupSend = false;
 let refuseCreate = false;
 /** Joins whose replay the server has streamed to its end. */
 let joinsReplayed = 0;
+/**
+ * While set, a join's replay waits for it after its pace: the case sent while the conversation is
+ * still joining holds the join until Send, so it is that case whatever the runner's load. Paced
+ * alone, a loaded WebKit runner typed the question slower than the 1.5 s replay, and the join had
+ * finished before Send (CI run 48629191098, twice).
+ */
+let joinHeld: Promise<void> | undefined;
 const conversations = new Map<
   string,
   { threadId: string; history: boolean; ran: boolean }
@@ -145,6 +152,7 @@ function reset() {
   refuseGroupSend = false;
   refuseCreate = false;
   joinsReplayed = 0;
+  joinHeld = undefined;
   conversations.clear();
   groups.clear();
   conversations.set("existing", {
@@ -249,6 +257,7 @@ async function answer(request: Request, path: string): Promise<Response> {
     const body = (await request.json()) as { threadId: string };
     return sse(async function* () {
       await pause(pace.join);
+      await joinHeld;
       yield { type: "RUN_STARTED", threadId: body.threadId, runId: "replay" };
       yield {
         type: "MESSAGES_SNAPSHOT",
@@ -758,6 +767,11 @@ describe.skipIf(!asked)("Send paints at once", () => {
     for (const one of CASES)
       test(`${one.name}: the message and "Thinking" within ${SHOWN_WITHIN_MS} ms, in ${engine}`, async () => {
         reset();
+        let releaseJoin = () => {};
+        if (one.duringJoin)
+          joinHeld = new Promise((done) => {
+            releaseJoin = done;
+          });
         const page = await open(engine, one.path);
         try {
           await still(page);
@@ -774,6 +788,8 @@ describe.skipIf(!asked)("Send paints at once", () => {
           await page.keyboard.press("Enter");
           // Sent while the conversation was still joining: the case this is about.
           if (one.duringJoin) expect(joinedBefore).toBe(0);
+          // Sent: the join may finish now, as it would on its own a moment later.
+          releaseJoin();
           const slug = one.name.toLowerCase().replaceAll(/[^a-z]+/g, "-");
           // What shows 300 ms after Send, while every answer is still held: a moment is the point.
           if (shots) await page.waitForTimeout(300);
@@ -800,6 +816,7 @@ describe.skipIf(!asked)("Send paints at once", () => {
             SHOWN_WITHIN_MS,
           );
         } finally {
+          releaseJoin();
           await page.close();
         }
       }, 60_000);
@@ -838,6 +855,91 @@ describe.skipIf(!asked)("Send paints at once", () => {
         await page.close();
       }
     }, 60_000);
+
+  /*
+   * TYPING GOES ON WHILE THE CONVERSATION IS MADE. Sent from home, the "Picking a Bot" placeholder
+   * stands in for the conversation while OpenBot picks the Bot and makes it; sent from a new
+   * conversation, that screen stays up for the same moment. Its box used to be switched off on the
+   * placeholder (anything typed there was lost) and, on a new conversation, to drop what was typed
+   * with the screen. Now the caret stays in the box, as ChatGPT keeps it, and what is typed and
+   * attached there is in the conversation's box once it opens, unsent until the person sends it.
+   */
+  const FOLLOW_UP = "Also the tide at Dover";
+  const startingFrom = [
+    { name: "home", path: "/", placeholder: true },
+    { name: "a new conversation", path: "/channel/new", placeholder: false },
+  ];
+  for (const engine of engines)
+    for (const from of startingFrom)
+      test(`sent from ${from.name}, what is typed and attached while the conversation is made is in its box, unsent, in ${engine}`, async () => {
+        reset();
+        const page = await open(engine, from.path);
+        const slug = from.name.replaceAll(" ", "-");
+        try {
+          await still(page);
+          const box = () => page.getByRole("textbox", { name: "Message" });
+          const madeBefore = made;
+          await box().click();
+          await page.keyboard.type(QUESTION);
+          await page.keyboard.press("Enter");
+          if (from.placeholder) {
+            await page.waitForURL(/\/start\//, { waitUntil: "commit" });
+            await page.getByText("Picking a Bot").waitFor();
+          } else {
+            await page.getByText(QUESTION).first().waitFor();
+          }
+          // No click: the caret came with the message, so typing simply carries on.
+          await page.keyboard.type(FOLLOW_UP);
+          await page
+            .locator('input[type="file"]')
+            .first()
+            .setInputFiles(
+              {
+                name: FILE_NAME,
+                mimeType: "text/csv",
+                buffer: Buffer.from("day,high\nmon,4.2\n"),
+              },
+              { timeout: 2_000 },
+            )
+            // A box that takes no files has no input to set; the strip is asserted below.
+            .catch(() => undefined);
+          await shoot(page, `keep-typing-${slug}-1-while-made-${engine}`);
+          // Still being made: the Bot has not been picked yet.
+          expect(made).toBe(madeBefore);
+          if (from.placeholder) expect(page.url()).toContain("/start/");
+          expect((await box().innerText()).trim()).toBe(FOLLOW_UP);
+          await page.locator("form").getByText(FILE_NAME).waitFor();
+
+          await page.waitForURL(/\/channel\/conversation-/);
+          // In the conversation's box, with the file, and the caret still there.
+          await page.waitForFunction(
+            (words) =>
+              [...document.querySelectorAll('[role="textbox"]')].some(
+                (one) => one.textContent?.trim() === words,
+              ),
+            FOLLOW_UP,
+          );
+          await page.locator("form").getByText(FILE_NAME).waitFor();
+          expect(
+            await box().evaluate(
+              (element) =>
+                element === document.activeElement ||
+                element.contains(document.activeElement),
+            ),
+          ).toBe(true);
+          // The first message is answered, and the follow-up waits in the box: nothing sent it.
+          const column = page.locator('[role="log"], [data-transcript-column]');
+          await column.getByText(ANSWER).first().waitFor({ timeout: 30_000 });
+          await shoot(page, `keep-typing-${slug}-2-opened-${engine}`);
+          expect(await column.getByText(FOLLOW_UP).count()).toBe(0);
+          expect((await box().innerText()).trim()).toBe(FOLLOW_UP);
+          // Sent when the person sends it.
+          await page.keyboard.press("Enter");
+          await column.getByText(FOLLOW_UP).first().waitFor();
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
   /*
    * A group message the server refuses is drawn while it goes, then taken off: nothing stays on

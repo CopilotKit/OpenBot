@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -43,12 +44,6 @@ const ORIGIN = "http://openbot.test";
 const LATENCY_MS = 300;
 /** The fixture's directory: 1,800 apps, 18 pages of 100 as the screen used to read them. */
 const APPS = 1_800;
-/**
- * The first rows are on screen inside this. Reading every page first takes at least eighteen times
- * the latency (5.4 seconds) before a row can be drawn.
- */
-const FIRST_PAGE_MS = 3_000;
-
 /** A phone, and a wide desktop window. */
 const WIDTHS = [390, 1440] as const;
 
@@ -143,7 +138,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -235,6 +230,8 @@ const popularReads = [
     new URLSearchParams({
       source: "directory",
       limit: "50",
+      // And the apps this OpenBot can't connect, listed last as Not available.
+      unavailable: "true",
       search: name,
     }).toString(),
 );
@@ -245,7 +242,6 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
         const name = `${engine}-${theme}-${width}`;
 
         test(`the first page shows at once and the next loads on scrolling, in ${name}`, async () => {
-          const started = Date.now();
           const page = await open(engine, theme, width);
           try {
             // The placeholders, while the first page is on its way (unstyled here, so of no size).
@@ -255,12 +251,16 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
 
             const first = page.getByTestId("directory-app0000");
             await first.waitFor({ timeout: 15_000 });
-            const shownAfter = Date.now() - started;
-            // One request, one page, and the count of the whole directory.
+            // One request, one page, and the count of the whole directory. Read the moment the
+            // first row is on screen, this is what "at once" means, with no clock to lose to a
+            // loaded machine (tests/real-clock-bounds.test.ts): a screen that read every page
+            // before drawing has sent all eighteen reads by now.
             expect((await reads(page)).sort()).toEqual(
-              [...popularReads, "?source=directory&limit=50"].sort(),
+              [
+                ...popularReads,
+                "?source=directory&limit=50&unavailable=true",
+              ].sort(),
             );
-            expect(shownAfter).toBeLessThan(FIRST_PAGE_MS);
             expect((await rows(page)).length).toBe(50);
             await page
               .getByText(`${APPS.toLocaleString("en-US")} apps`)
@@ -288,7 +288,9 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
               (query) => !query.includes("search="),
             );
             expect(read.length).toBeGreaterThanOrEqual(2);
-            expect(read[1]).toMatch(/^\?source=directory&limit=50&cursor=/);
+            expect(read[1]).toMatch(
+              /^\?source=directory&limit=50&unavailable=true&cursor=/,
+            );
             const twoPages = await rows(page);
             expect(twoPages.slice(0, 50)).toEqual(firstPage);
             expect(new Set(twoPages).size).toBe(twoPages.length);
@@ -307,7 +309,7 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
             await page.getByRole("button", { name: "Meetings" }).click();
             await page.getByText("900 apps").waitFor();
             expect((await reads(page)).slice(before)).toEqual([
-              "?source=directory&limit=50&search=meeting",
+              "?source=directory&limit=50&unavailable=true&search=meeting",
             ]);
             expect((await rows(page)).length).toBe(50);
           } finally {
@@ -322,7 +324,7 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
               .getByTestId("directory-app0000")
               .waitFor({ timeout: 15_000 });
             await page
-              .getByRole("textbox", { name: "Search apps" })
+              .getByRole("searchbox", { name: "Search apps" })
               .fill("app 1");
             await page
               .getByTestId("directory-app1000")
@@ -332,8 +334,8 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
             expect((await reads(page)).sort()).toEqual(
               [
                 ...popularReads,
-                "?source=directory&limit=50",
-                "?source=directory&limit=50&search=app+1",
+                "?source=directory&limit=50&unavailable=true",
+                "?source=directory&limit=50&unavailable=true&search=app+1",
               ].sort(),
             );
             expect((await rows(page)).length).toBe(50);

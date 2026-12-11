@@ -16,7 +16,13 @@ import {
   tableDataToTSV,
   defaultTranslations as words,
 } from "streamdown";
+import {
+  addressForOutside,
+  publicAppAddress,
+  usePublicAppAddress,
+} from "@/lib/public-address";
 import { cn } from "@/lib/utils";
+import { VIEW_ONLY } from "@/lib/view-only";
 
 /**
  * A table in a Bot's markdown, drawn as Streamdown draws one, whose Copy and Download keep its links.
@@ -25,9 +31,15 @@ import { cn } from "@/lib/utils";
  * alone: asked for a table of links, a person downloaded `| Release | OpenBot release notes |` and
  * lost every address in it (reported on 1.2.0-rc.4). Streamdown 2.8.1, its newest release, still
  * reads the text only, and its controls take no way to say how a cell is written out. So the table
- * is drawn here: the same wrapper, buttons, menus, icons and fullscreen view, class for class, with
- * a link written as `[words](address)` in Markdown and as `words (address)` in CSV and TSV. Its
- * body cells sit at the top of their row, where Streamdown's sit in the middle (`CELLS_AT_TOP`).
+ * is drawn here: the same buttons, menus, icons and fullscreen view, class for class, with a link
+ * written as `[words](address)` in Markdown and as `words (address)` in CSV and TSV. Its body cells
+ * sit at the top of their row, where Streamdown's sit in the middle (`CELLS_AT_TOP`).
+ *
+ * OUR LOOK, NOT STREAMDOWN'S. Streamdown frames a table in a box inside a box and fills its heading
+ * row. Here it is part of the words around it, wherever they are drawn (a reply, a document, a card):
+ * no box and no fill (`MarkdownTableHead`), lines between the rows, the first and last columns in
+ * line with the text, figures in even widths. A conversation's reply drew it so with styles of its
+ * own while every other place kept Streamdown's box; the look now lives here, once.
  *
  * Everything else follows Streamdown's own table: the `controls` and `tableMaxHeight` a caller
  * gives Streamdown, the buttons held while a reply is still arriving, and the copy's rich form,
@@ -69,7 +81,7 @@ function markdownLink(text: string, address: string): string {
   return `[${label}](${destination})`;
 }
 
-function readCell(cell: Element): Cell {
+function readCell(cell: Element, publicAddress: string | null): Cell {
   let markdown = "";
   let text = "";
   const walk = (node: Node) => {
@@ -88,11 +100,16 @@ function readCell(cell: Element): Cell {
       return;
     }
     // The address the link opens, written in full: a page of the app is a path on screen, and a file
-    // is read somewhere else, where only the whole address leads back.
-    const address =
-      element instanceof HTMLAnchorElement && element.getAttribute("href")
-        ? element.href
+    // is read somewhere else, where only the whole address leads back. That is this OpenBot's own
+    // web address, never the page's: in OpenBot Desktop the page is served from this computer, and
+    // `/routines` was written as `http://127.0.0.1:62378/routines` (OpenBot Desktop 1.2.14).
+    const href =
+      element instanceof HTMLAnchorElement
+        ? element.getAttribute("href")
         : null;
+    const address = href
+      ? addressForOutside(href, publicAddress, element.baseURI)
+      : null;
     if (address) {
       const said = linkWords(element);
       markdown += markdownLink(said, address);
@@ -109,12 +126,29 @@ function readCell(cell: Element): Cell {
   };
 }
 
-function readTable(table: HTMLTableElement) {
-  const headers = [...table.querySelectorAll("thead th")].map(readCell);
+function readTable(table: HTMLTableElement, publicAddress: string | null) {
+  const read = (cell: Element) => readCell(cell, publicAddress);
+  const headers = [...table.querySelectorAll("thead th")].map(read);
   const rows = [...table.querySelectorAll("tbody tr")].map((row) =>
-    [...row.querySelectorAll("th, td")].map(readCell),
+    [...row.querySelectorAll("th, td")].map(read),
   );
   return { headers, rows };
+}
+
+/** The table as HTML for the copy's rich form, its links written as {@link readCell} writes them. */
+export function tableHtml(
+  table: HTMLTableElement,
+  publicAddress: string | null,
+): string {
+  const copy = table.cloneNode(true) as HTMLTableElement;
+  for (const link of copy.querySelectorAll("a[href]")) {
+    const href = link.getAttribute("href") ?? "";
+    link.setAttribute(
+      "href",
+      addressForOutside(href, publicAddress, table.baseURI),
+    );
+  }
+  return copy.outerHTML;
 }
 
 function toMarkdown(headers: string[], rows: string[][]): string {
@@ -133,13 +167,18 @@ function toMarkdown(headers: string[], rows: string[][]): string {
   ].join("\n");
 }
 
-/** The table, written out in a format, links and all. */
+/**
+ * The table, written out in a format, links and all. A link to a page of the app is written on
+ * `publicAddress`, this OpenBot's own web address (lib/public-address.ts), or as a path where it
+ * has none.
+ */
 export function writeTable(
   table: HTMLTableElement,
   format: Format,
   separator: CSVSeparator = ",",
+  publicAddress: string | null = publicAppAddress(undefined),
 ): string {
-  const { headers, rows } = readTable(table);
+  const { headers, rows } = readTable(table, publicAddress);
   if (format === "markdown")
     return toMarkdown(
       headers.map((cell) => cell.markdown),
@@ -235,25 +274,50 @@ function useMenu() {
 }
 
 /*
- * Streamdown's class strings and icons, unchanged, so the table looks exactly as it did. The icons
- * are drawn at 16px except Copy's, as Streamdown draws them (it passes the others a `size` its
- * icons ignore).
+ * Streamdown's buttons, menus and icons, with our focus ring (a 2px `ring` outline, on the buttons
+ * and the menu items alike) and a 28px target. The icons are drawn at 16px except Copy's, as
+ * Streamdown draws them (it passes the others a `size` its icons ignore).
  */
 const BUTTON =
-  "cursor-pointer rounded-md p-1 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-grid min-h-7 min-w-7 cursor-pointer place-items-center rounded-md p-1 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50";
 const MENU =
   "absolute top-full right-0 z-20 mt-1 min-w-[120px] overflow-hidden rounded-md border border-border bg-background shadow-lg";
 const MENU_ITEM =
-  "w-full px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40";
+  "w-full px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 /*
- * The one change from Streamdown's look: a body cell sits at the top of its row. Streamdown leaves a
- * cell at the browser's default, the middle, so beside a cell that wraps to many lines a short one
- * floated halfway down and the top of the row read as empty (seen on a phone on 2026-11-26). Every
- * other table in the app already sets its cells at the top. The header row keeps the middle: its
- * cells never wrap, as Streamdown draws them, and the app's other tables centre theirs too.
+ * A body cell sits at the top of its row. Streamdown leaves a cell at the browser's default, the
+ * middle, so beside a cell that wraps to many lines a short one floated halfway down and the top of
+ * the row read as empty (seen on a phone on 2026-11-26). Every other table in the app already sets
+ * its cells at the top. Heading cells sit at the bottom instead (`HEADINGS_WRAP`), on the line
+ * nearest the rows they name.
  */
 const CELLS_AT_TOP = "[&_td]:align-top";
+
+/** The first and last columns line up with the words above and below the table. */
+const FLUSH_EDGES =
+  "[&_:is(th,td):first-child]:pl-0 [&_:is(th,td):last-child]:pr-0";
+
+/*
+ * A heading wraps when the table runs out of room, sitting on the line under it. Streamdown keeps a
+ * heading on one line, so one long heading pushed its column out of sight: a document's table of
+ * three wordy columns lost its third to a sideways scroll.
+ */
+const HEADINGS_WRAP = "[&_th]:whitespace-normal [&_th]:align-bottom";
+
+/*
+ * Copy, Download and Full screen show while the pointer is on the table or focus is in it, as a
+ * reply's own Copy shows on hover, so a page of tables isn't a row of icons over each. Where there is
+ * no hover (a touch screen), they always show. They fade rather than leave, so their row keeps its
+ * room and the table doesn't move when they appear, and they stay in the tab order: focus on one
+ * shows them all.
+ *
+ * An open Copy or Download menu keeps them shown (`has-[[data-slot=markdown-table-menu]]`), with the
+ * pointer anywhere. Focus alone doesn't: Safari doesn't focus a button on a click, so there the menu
+ * faded away with its buttons as soon as the pointer left the table.
+ */
+const ACTIONS_ON_HOVER =
+  "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/table:opacity-100 has-[[data-slot=markdown-table-menu]]:opacity-100";
 
 function Icon({ d, ...props }: SVGProps<SVGSVGElement> & { d: string }) {
   return (
@@ -286,6 +350,7 @@ const ICONS = {
 function CopyMenu() {
   const { isAnimating, controls } = useContext(StreamdownContext);
   const { open, setOpen, ref } = useMenu();
+  const publicAddress = usePublicAppAddress();
   const [copied, setCopied] = useState(false);
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -294,12 +359,19 @@ function CopyMenu() {
     const table = tableOf(ref.current);
     if (!table || !navigator.clipboard?.write) return;
     try {
-      const text = writeTable(table, format, csvSeparator(controls));
+      const text = writeTable(
+        table,
+        format,
+        csvSeparator(controls),
+        publicAddress,
+      );
       await navigator.clipboard.write([
         new ClipboardItem({
           "text/plain": new Blob([text], { type: "text/plain" }),
           // The rich form is the table itself, which keeps its links as links.
-          "text/html": new Blob([table.outerHTML], { type: "text/html" }),
+          "text/html": new Blob([tableHtml(table, publicAddress)], {
+            type: "text/html",
+          }),
         }),
       ]);
       setCopied(true);
@@ -323,7 +395,7 @@ function CopyMenu() {
         <Icon d={copied ? ICONS.check : ICONS.copy} height={14} width={14} />
       </button>
       {open ? (
-        <div className={MENU}>
+        <div className={MENU} data-slot="markdown-table-menu">
           <button
             className={MENU_ITEM}
             onClick={() => void copy("markdown")}
@@ -357,6 +429,7 @@ function CopyMenu() {
 function DownloadMenu() {
   const { isAnimating, controls } = useContext(StreamdownContext);
   const { open, setOpen, ref } = useMenu();
+  const publicAddress = usePublicAppAddress();
 
   const download = (format: "markdown" | "csv") => {
     const table = tableOf(ref.current);
@@ -364,7 +437,7 @@ function DownloadMenu() {
     const csv = format === "csv";
     save(
       `${filename(controls)}.${csv ? "csv" : "md"}`,
-      writeTable(table, format, csvSeparator(controls)),
+      writeTable(table, format, csvSeparator(controls), publicAddress),
       csv ? "text/csv" : "text/markdown",
     );
     setOpen(false);
@@ -383,7 +456,7 @@ function DownloadMenu() {
         <Icon d={ICONS.download} />
       </button>
       {open ? (
-        <div className={MENU}>
+        <div className={MENU} data-slot="markdown-table-menu">
           <button
             className={MENU_ITEM}
             onClick={() => download("csv")}
@@ -501,20 +574,26 @@ function Fullscreen({
               }}
               ref={view}
               role="dialog"
+              {...VIEW_ONLY}
             >
-              {/* biome-ignore lint/a11y/noStaticElementInteractions: only keeps a press inside the view from closing it, as Streamdown's does. */}
+              {/*
+               * Only keeps a press inside the view from closing it, as Streamdown's does. Never a
+               * key: Escape stopped here never reached the view, so with focus inside it (on Close,
+               * where it opens) Escape did nothing at all.
+               */}
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: see above. */}
               <div
                 className="flex h-full flex-col"
                 data-streamdown="table-wrapper"
                 onClick={(event) => event.stopPropagation()}
-                onKeyDown={(event) => event.stopPropagation()}
+                onKeyDown={() => {}}
                 role="presentation"
               >
                 <div className="flex items-center justify-end gap-1 p-4">
                   {showCopy ? <CopyMenu /> : null}
                   {showDownload ? <DownloadMenu /> : null}
                   <button
-                    className="rounded-md p-1 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="inline-grid min-h-7 min-w-7 place-items-center rounded-md p-1 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                     onClick={() => setOpen(false)}
                     ref={close}
                     title={words.exitFullscreen}
@@ -524,10 +603,18 @@ function Fullscreen({
                   </button>
                 </div>
                 {/* `relative` for the same reason as the table's own scroller: see `MarkdownTable`. */}
-                <div className="relative flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
+                {/*
+                 * The heading stays in view on the view's own ground, so the rows pass under it, not
+                 * through it. The ground is its cells', clipped to their padding: the line under the
+                 * heading is a border it shares with the rows, and WebKit drew a ground that reached
+                 * it over its upper half, so the line read half as thick as Chromium drew it.
+                 */}
+                <div className="relative flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_th]:bg-background [&_th]:bg-clip-padding">
                   <table
                     className={cn(
-                      "w-full border-collapse border border-border",
+                      "w-full divide-y divide-border tabular-nums",
+                      FLUSH_EDGES,
+                      HEADINGS_WRAP,
                       CELLS_AT_TOP,
                     )}
                     data-streamdown="table"
@@ -594,6 +681,17 @@ function useFollowNewRows(
   return ref;
 }
 
+/** A table's heading row, as Streamdown draws one but with no fill: the rows' lines mark it. */
+export function MarkdownTableHead({
+  className,
+  node: _node,
+  ...props
+}: ComponentProps<"thead"> & { node?: unknown }) {
+  return (
+    <thead className={className} data-streamdown="table-header" {...props} />
+  );
+}
+
 export function MarkdownTable({
   children,
   className,
@@ -610,13 +708,17 @@ export function MarkdownTable({
 
   return (
     <div
-      className="my-4 flex flex-col gap-2 rounded-lg border border-border bg-sidebar p-2"
+      className="group/table my-4 flex min-w-0 flex-col"
       data-streamdown="table-wrapper"
     >
       {showCopy || showDownload || showFullscreen ? (
         <div
-          className="flex items-center justify-end gap-1"
+          className={cn(
+            "flex items-center justify-end gap-1",
+            ACTIONS_ON_HOVER,
+          )}
           data-slot="markdown-table-actions"
+          {...VIEW_ONLY}
         >
           {showCopy ? <CopyMenu /> : null}
           {showDownload ? <DownloadMenu /> : null}
@@ -641,14 +743,19 @@ export function MarkdownTable({
        * a routine's daily briefing).
        */}
       <div
-        className="relative border-collapse overflow-x-auto overflow-y-auto rounded-md border border-border bg-background"
+        className="relative overflow-x-auto overflow-y-auto"
         ref={scroller}
         style={height ? { maxHeight: height } : undefined}
       >
         <table
           className={cn(
-            "w-full divide-y divide-border",
+            "w-full divide-y divide-border tabular-nums",
+            FLUSH_EDGES,
+            HEADINGS_WRAP,
             CELLS_AT_TOP,
+            showCopy || showDownload || showFullscreen
+              ? "[&_th]:pt-0.5"
+              : undefined,
             className,
           )}
           data-streamdown="table"

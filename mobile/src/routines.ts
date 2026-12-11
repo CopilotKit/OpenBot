@@ -16,10 +16,32 @@ const RUN_TONES: Record<string, RunTone> = {
   failed: "danger",
   skipped: "muted",
   waiting: "warning",
+  // OpenBot stopped it before its Bot finished: it needs the person, and it is not a failure.
+  stopped: "warning",
 };
 
-/** A run's status in words. Null for one a newer server sends that this app doesn't know. */
-export function runLabel(status: string): string | null {
+/**
+ * A run OpenBot stopped before its Bot finished, in a few words, by why: the step limit, a Bot that
+ * kept repeating itself, or one whose last steps kept turning up nothing new, each in its own words
+ * so they agree with the server's sentence under them. A reason a newer server sends that this app
+ * doesn't know is a plain stop. The web app's words (app/src/lib/run-stop.ts).
+ */
+export function stoppedLabel(reason: string | null | undefined): string {
+  if (reason === "step_limit") return "Stopped at the step limit";
+  if (reason === "repeating") return "Stopped: kept repeating";
+  if (reason === "no_progress") return "Stopped: no progress";
+  return "Stopped";
+}
+
+/**
+ * A run's status in words: one OpenBot stopped says why, never Succeeded. Null for one a newer
+ * server sends that this app doesn't know.
+ */
+export function runLabel(
+  status: string,
+  stopReason?: string | null,
+): string | null {
+  if (status === "stopped") return stoppedLabel(stopReason);
   return RUN_LABELS[status] ?? null;
 }
 
@@ -29,32 +51,43 @@ export function runTone(status: string | null | undefined): RunTone {
 }
 
 /** The Bot screen's line about a routine's last run. Null when there is none, or its status is unknown. */
-export function lastRunLine(status: string | null | undefined): string | null {
-  const label = status ? runLabel(status) : null;
+export function lastRunLine(
+  status: string | null | undefined,
+  stopReason?: string | null,
+): string | null {
+  const label = status ? runLabel(status, stopReason) : null;
   return label ? `Last run: ${label}` : null;
 }
 
-/** When a routine runs or ran, as a sentence reads it ("Tomorrow, 9:00 AM"); "Not yet" when it hasn't. */
-export const when = (iso: string | null | undefined) =>
-  momentWhen(iso) || "Not yet";
+/**
+ * When a routine runs or ran, as a sentence reads it ("Tomorrow, 9:00 AM"); "Not yet" when it hasn't. On the routine's
+ * own clock (`zone`, the one its schedule is kept in), named when the phone keeps another, so its next run and its
+ * schedule are one clock (shared/scheduled-time.ts).
+ */
+export const when = (iso: string | null | undefined, zone?: string | null) =>
+  momentWhen(iso, new Date(), zone) || "Not yet";
 /**
  * What a routine's row says under its name: when it runs next (or that it is paused), and its last
  * run only when that wasn't the usual success. A failed last run is the row's alert, in the color
- * of what failed, so it doesn't read as one more gray line.
+ * of what failed, so it doesn't read as one more gray line. One OpenBot stopped says so and why, in
+ * the line, never as a failure.
  */
 export function routineLines(routine: {
   enabled: boolean;
   nextRunAt?: string | null;
-  lastRun?: { status: string | null } | null;
+  timezone?: string | null;
+  lastRun?: { status: string | null; stopReason?: string | null } | null;
 }): { description: string; alert?: string } {
   const status = routine.lastRun?.status;
   const unusual =
     status && status !== "succeeded" && status !== "failed"
-      ? lastRunLine(status)
+      ? lastRunLine(status, routine.lastRun?.stopReason)
       : null;
   return {
     description: [
-      routine.enabled ? `Next run ${when(routine.nextRunAt)}` : "Paused",
+      routine.enabled
+        ? `Next run ${when(routine.nextRunAt, routine.timezone)}`
+        : "Paused",
       unusual,
     ]
       .filter(Boolean)

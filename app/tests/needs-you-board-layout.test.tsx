@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { approvalInboxResponse } from "./approvals-api";
 import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   CONVERSATIONS_PATH,
   conversationPage,
@@ -403,10 +404,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const PAGES = [
-  { name: "bots-page", path: "/bots" },
+  { name: "every-bot-board", path: "/every-bot" },
   { name: "bot-page", path: "/bots/inbox" },
 ] as const;
 
@@ -770,8 +771,8 @@ async function boardLook(page: Page) {
 describe.skipIf(!asked)("a long Needs you board", () => {
   const cases = [
     {
-      name: "bots-page",
-      path: "/bots",
+      name: "every-bot-board",
+      path: "/every-bot",
       rows: 9,
       cards: ["inbox", "ops", "research"],
       all: BIG_ROWS,
@@ -843,9 +844,9 @@ describe.skipIf(!asked)("a long Needs you board", () => {
 describe.skipIf(!asked)("what proactivity found on the Needs you board", () => {
   for (const engine of engines)
     for (const width of [390, 1280])
-      test(`names what each Bot watches, never the Bot again, on the bots-page in ${engine} at ${width}px`, async () => {
+      test(`names what each Bot watches, never the Bot again, on the every-Bot board in ${engine} at ${width}px`, async () => {
         for (const theme of shots ? THEMES : (["light"] as const)) {
-          const page = await open("/bots", engine, theme, width, {
+          const page = await open("/every-bot", engine, theme, width, {
             proactive: true,
           });
           try {
@@ -855,7 +856,7 @@ describe.skipIf(!asked)("what proactivity found on the Needs you board", () => {
               await page.screenshot({
                 path: join(
                   shots,
-                  `proactivity-bots-page-${engine}-${theme}-${width}.png`,
+                  `proactivity-every-bot-board-${engine}-${theme}-${width}.png`,
                 ),
                 fullPage: true,
               });

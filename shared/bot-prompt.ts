@@ -319,7 +319,7 @@ export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
  * forwarded link and were on no invite. Two of five qualifying calls were posted, and the answer read
  * as complete. Claude missed the same calls. On the same day a drafted follow-up thanked a customer
  * "for the kind words about the partnership", about a call with no transcript: nothing the Bot read
- * said it. Measured live (`read-the-source.live.test.ts` in the server's tests) on a thank-you note
+ * said it. Measured live (a live test of the server's) on a thank-you note
  * for a talk nobody wrote down, the Bot wrote that the talk "resonated" and gave "exactly what our
  * audience was hoping for"; on a follow-up from a silent call, that "we went through the three
  * options".
@@ -811,7 +811,7 @@ const COMPLETE_WORK_LINES = [
  *
  * OpenBot puts a card in front of the person before any delete, archive, send, share or post in their
  * apps or on websites, before any app tool its app marks destructive, and before any payment or
- * purchase (`server/src/approvals/policy.ts`), unless the person or their organisation has already
+ * purchase (the server), unless the person or their organisation has already
  * allowed that kind of action. The Bot's own computer is its scratch space and is left out
  * (`NOT_ACCOUNT_ACTIONS` there), so the guidance says "in their apps or on websites" and never
  * promises a card for a file the Bot deletes there. A Bot told by its approval card's description to
@@ -1451,6 +1451,12 @@ const CLEAN_OUTPUT_LINES = [
  * every engine, so a milestone line written on its own stopped the work it reported on. Anthropic's
  * Opus 5.5 guide gives the fix in so many words: status notes are welcome, "but put them in the same
  * message as your next tool call".
+ *
+ * A CODE CHANGE IS SHOWN, NOT SENT. Sam's run (2026-12-09): a Bot working on a pull request wanted to
+ * show the person its change, wrote it out as a patch, renamed it .diff.txt and sent it as a file, so
+ * the person got a download they never asked for instead of the change. The conversation draws a
+ * fenced diff as a diff (added and removed lines tinted, a file's header and its counts), so the change
+ * goes in the reply, trimmed to what matters, with the Bot's words about it; a file only when asked.
  */
 const REPLY_LINES = [
   "Size each reply to the question, and lead with the answer. A yes-or-no question gets yes or no",
@@ -1475,6 +1481,9 @@ const REPLY_LINES = [
   "vendor names come from their email addresses, so check those.'",
   "This is about words, not components: a chart, table or card the answer calls for under the rules",
   "above is still drawn.",
+  "",
+  "Show a code change in the conversation as a fenced diff block, trimmed to what matters, and talk it",
+  "through. Send a patch or diff as a file only when the person asks for one.",
   "",
   ...COMPLETE_WORK_LINES,
   "",

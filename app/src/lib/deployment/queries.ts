@@ -77,6 +77,25 @@ export type DeploymentCapabilities = {
    */
   midTurnMessages?: boolean;
   /**
+   * Whether an event from an app can wake a Bot's proactive check (the Event wake-ups operations).
+   * Absent from a server older than it, where a check looks only on its schedule, and a Bot's
+   * Proactivity tab offers no Wakes when.
+   */
+  eventWakeUps?: boolean;
+  /**
+   * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
+   * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
+   * older than it, which ignores `search`: there the box narrows only the rows already loaded.
+   */
+  auditSearch?: boolean;
+  /**
+   * Whether the server narrows the audit trail by outcome, by what started each event and to events
+   * about no Bot (`outcome`, `startedBy`, `noBot`), so the personal edition's Activity asks it for its
+   * Outcome, Bot and Started by filters and Export CSV holds what the table shows. Absent from a
+   * server older than them, which ignores them: there those filters narrow only the rows loaded.
+   */
+  auditFacets?: boolean;
+  /**
    * The artifacts host's origin (`https://artifacts.open.bot`), where an artifact's link opens, or
    * undefined where there is none or the server is older than it. A link to an artifact there opens
    * in the app instead (lib/artifacts/artifact-links.ts), where the person is already signed in.
@@ -108,6 +127,12 @@ export type DeploymentCapabilities = {
    * one (`lib/bot-browser/queries.ts`). Absent from a server older than it, where neither is offered.
    */
   botBrowserSignIns?: boolean;
+  /**
+   * Whether a person who took over a Bot's browser to sign in can go back to the private sign-in
+   * form (`backToSignInForm`). Absent from a server older than it, where the take-over is answered
+   * only by signing in by hand or cancelling.
+   */
+  signInBackToForm?: boolean;
   /**
    * Whether people sign in through the hosted sign-in, with their account with OpenBot by
    * CopilotKit: a hosted OpenBot. There an invitation is an email from OpenBot by CopilotKit, accepted
@@ -170,7 +195,23 @@ export type DeploymentCapabilities = {
    * doesn't say, which refuses it: the composer offers no Bot to switch to there.
    */
   conversationBotChange?: boolean;
+  /**
+   * Whether a conversation search can leave out its Bots' names (`match=words` on
+   * listConversations), so the Bots search lists the conversations that match by their own words
+   * beside the Bots. False from a server that doesn't say: there the Bots search finds Bots alone.
+   */
+  conversationSearchWords?: boolean;
+  /**
+   * The event sources whose events this OpenBot matches to a goal's subscriptions
+   * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
+   * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
+   * before it did.
+   */
+  goalEventSources?: readonly string[];
 };
+
+/** What a server too old to say `goalEventSources` matches to a goal's subscriptions: GitHub's events. */
+export const GOAL_EVENT_SOURCES_BEFORE: readonly string[] = ["github"];
 
 /**
  * Whether this page shows the OpenBot on this computer inside OpenBot Desktop. There a request is admitted by the
@@ -221,11 +262,26 @@ function showsOpenBotOnThisComputer(): Promise<boolean> {
  * browser it had let in: no deployment facts, so no release check and no attachment limits, and a
  * failed request in the console each time. That refusal is about the browser, not about a person,
  * so the page asks once more with its cookies. Any other OpenBot answers the first ask.
+ *
+ * A BROWSER THAT CAME IN THROUGH THE ENTRY ADDRESS ASKS WITH ITS COOKIES FIRST. The install's own
+ * cookie is one the page cannot read, so beside it the entry address sets one the page can
+ * ({@link INSTALL_ENTERED_COOKIE}), saying only that it came in there. Seen in the owner
+ * click-through of 10 Dec 2026: the first ask, without cookies, was refused on every load, two red
+ * 403s in the console each time. Told "not found" with them (the cookie outlived the install, and
+ * the person is signed in elsewhere, or another OpenBot on this host set it: a browser keeps cookies
+ * by host, not port), it is asked as nobody, as on any other OpenBot.
  */
 async function asNobody(options: {
   signal?: AbortSignal;
   fallback: string;
 }): Promise<Deployment> {
+  if (cameInThroughEntryAddress()) {
+    try {
+      return await getDeployment(DEPLOYMENT_ORGANIZATION, options);
+    } catch (error) {
+      if (!(error instanceof ClientError) || error.status !== 404) throw error;
+    }
+  }
   try {
     return await getDeployment(DEPLOYMENT_ORGANIZATION, {
       ...options,
@@ -235,6 +291,19 @@ async function asNobody(options: {
     if (!(error instanceof ClientError) || error.status !== 403) throw error;
     return getDeployment(DEPLOYMENT_ORGANIZATION, options);
   }
+}
+
+/**
+ * The cookie a single-user OpenBot's entry address (`/api/install/enter`) sets beside the install's
+ * own, which the page can read. It carries no secret: only that this browser came in there.
+ */
+export const INSTALL_ENTERED_COOKIE = "openbot_install_entered";
+
+function cameInThroughEntryAddress(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.cookie
+    .split(";")
+    .some((pair) => pair.trim().startsWith(`${INSTALL_ENTERED_COOKIE}=`));
 }
 
 export async function readDeployment(options: {
@@ -480,6 +549,7 @@ export function deploymentCapabilitiesQueryOptions() {
         botComputers: body.botComputers !== false,
         botBrowserSignIns:
           body.botComputers !== false && body.botBrowserSignIns === true,
+        signInBackToForm: body.signInBackToForm === true,
         hostedSignIn: body.hostedSignIn === true,
         computerStepsByReference: body.computerStepsByReference === true,
         runPartsByReference: body.runPartsByReference === true,
@@ -491,10 +561,19 @@ export function deploymentCapabilitiesQueryOptions() {
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
+        eventWakeUps: body.eventWakeUps === true,
+        auditSearch: body.auditSearch === true,
+        auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
+        conversationSearchWords: body.conversationSearchWords === true,
+        goalEventSources: Array.isArray(body.goalEventSources)
+          ? body.goalEventSources.filter(
+              (source): source is string => typeof source === "string",
+            )
+          : GOAL_EVENT_SOURCES_BEFORE,
         ...originOf(body.artifactsUrl),
       };
     },
@@ -566,6 +645,18 @@ export function useOffersBotBrowserSignIns(): boolean {
 }
 
 /**
+ * Whether a take-over of a sign-in can go back to the private form: true only once the server has
+ * said so, so an older server is never asked for a step it doesn't have.
+ */
+export function useOffersSignInBackToForm(enabled = true): boolean {
+  const capabilities = useQuery({
+    ...deploymentCapabilitiesQueryOptions(),
+    enabled,
+  });
+  return capabilities.data?.signInBackToForm === true;
+}
+
+/**
  * Whether this OpenBot keeps the Windows computers it makes for people: true only once the server
  * has said so. False while the answer is on its way, and from a server that doesn't say, so a screen
  * asks for the list only where there is one.
@@ -596,6 +687,18 @@ export function useOffersBugReports(
 }
 
 /**
+ * The event sources this OpenBot matches to a goal's subscriptions (`goalEventSources`). Undefined
+ * while the answer is on its way, so nothing is offered, or called broken, before it is known.
+ */
+export function useGoalEventSources(): readonly string[] | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isError) return GOAL_EVENT_SOURCES_BEFORE;
+  return capabilities.data
+    ? (capabilities.data.goalEventSources ?? GOAL_EVENT_SOURCES_BEFORE)
+    : undefined;
+}
+
+/**
  * Whether a conversation's Bot can be changed here: true only once the server has said so. False
  * while the answer is on its way and from a server that doesn't say, which refuses it.
  */
@@ -605,12 +708,31 @@ export function useChangesConversationBots(): boolean {
 }
 
 /**
+ * Whether the Bots search also finds conversations by their own words: true only once the server
+ * has said so. False while the answer is on its way and from a server that doesn't say, where the
+ * Bots search finds Bots alone, as before.
+ */
+export function useConversationSearchWords(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.conversationSearchWords === true;
+}
+
+/**
  * Whether a message typed while a Bot works is handed to it for its next step: true only once the
  * server has said so. Until then, and from a server that doesn't, it waits for the turn to end.
  */
 export function useMidTurnMessages(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.midTurnMessages === true;
+}
+
+/**
+ * Whether app events can wake a Bot's proactive check here: true only once the server has said so,
+ * so an older server is never asked for wake-ups it doesn't have.
+ */
+export function useEventWakeUps(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.eventWakeUps === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

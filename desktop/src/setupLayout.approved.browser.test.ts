@@ -2315,7 +2315,9 @@ describe.skipIf(!asked)("approved layout: booking", () => {
   ) => {
     await page.evaluate(
       ({ event, reportedHeight }) =>
-        new Promise<void>((resolve, reject) => {
+        // Settles only on the fixture's acknowledgement. A fixture that never answers meets the
+        // test's own timeout, rather than a 5 s timer a loaded runner can lose to a slow frame.
+        new Promise<void>((resolve) => {
           const frame = document.querySelector<HTMLIFrameElement>(
             'iframe[title="Booking calendar"]',
           )!;
@@ -2331,18 +2333,13 @@ describe.skipIf(!asked)("approved layout: booking", () => {
               message.data?.testCalendarAck
             ) {
               clearInterval(retry);
-              clearTimeout(timeout);
               window.removeEventListener("message", receive);
               resolve();
             }
           };
           window.addEventListener("message", receive);
+          // The frame may not be listening yet, so the message is sent again until it answers.
           const retry = setInterval(send, 25);
-          const timeout = setTimeout(() => {
-            clearInterval(retry);
-            window.removeEventListener("message", receive);
-            reject(new Error("calendar fixture did not acknowledge message"));
-          }, 5000);
           send();
         }),
       { event, reportedHeight },

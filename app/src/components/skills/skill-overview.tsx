@@ -21,6 +21,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { appsQueryOptions } from "@/lib/apps/queries";
 import { fileSize } from "@/lib/computers/sent-file";
+import { toolName } from "@/lib/plugins/tool-words";
 import { type Skill, skillFiles, skillOrigin } from "@/lib/skills/queries";
 
 /**
@@ -112,15 +113,17 @@ function toolGroups(
       each.tools.some((tool) => tool.ref === ref),
     );
     const tool = app?.tools.find((each) => each.ref === ref);
+    const split = ref.indexOf("/");
+    const key = split === -1 ? ref : ref.slice(0, split);
+    // In the words every list of an app's tools uses: "Send email", not "GMAIL SEND EMAIL".
     if (app && tool) {
-      add(connected, app.title, toolTitle(tool.name));
+      add(connected, app.title, toolName(key, tool.name));
       continue;
     }
-    const split = ref.indexOf("/");
     add(
       missing,
-      toolTitle(split === -1 ? ref : ref.slice(0, split)),
-      split === -1 ? "" : toolTitle(ref.slice(split + 1)),
+      toolTitle(key),
+      split === -1 ? "" : toolName(key, ref.slice(split + 1)),
     );
   }
   const list = (groups: Map<string, string[]>) =>

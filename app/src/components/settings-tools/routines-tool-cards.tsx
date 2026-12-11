@@ -11,6 +11,7 @@ import {
 } from "@/components/icons";
 import { KIND_ICON, KIND_LABEL } from "@/components/responsibilities/triggers";
 import { watchedSubject } from "@/lib/proactive";
+import { checkStopped, stoppedLabel } from "@/lib/run-stop";
 import { cn } from "@/lib/utils";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import { SettingsChangeCard, settingsChangeOf } from "./settings-change-card";
@@ -138,7 +139,7 @@ export function RunRoutineCard({
  * The ask before Run now: the sentence, then what the run does, as the done card draws the routine.
  * A run changes nothing about the routine, so its rows are values, never a before and an after: the
  * shared rows drew "Not set" over each one, as if running the routine made it. The server sends each
- * as a row with nothing before it (`prepareRoutineOperationCall` in openbot-backend).
+ * as a row with nothing before it (`prepareRoutineOperationCall` on the server).
  */
 export const RunRoutineApproval: SettingsApprovalBody = ({ change }) => {
   const rows = (change.changes ?? []).filter(
@@ -341,7 +342,12 @@ type CheckInShown = {
   focus: string;
   enabled: boolean;
   every: string;
-  lastRun: { outcome: string; why: string | null } | null;
+  lastRun: {
+    outcome: string;
+    why: string | null;
+    /** Why OpenBot stopped it, when it did: its outcome is failed then, and it is not a failure. */
+    stopReason: string | null;
+  } | null;
 };
 
 function checkInOf(value: unknown): CheckInShown | null {
@@ -359,7 +365,11 @@ function checkInOf(value: unknown): CheckInShown | null {
     enabled: checkIn.enabled !== false,
     every: text(checkIn.every) ?? "",
     lastRun: last
-      ? { outcome: text(last.outcome) ?? "", why: text(last.why) }
+      ? {
+          outcome: text(last.outcome) ?? "",
+          why: text(last.why),
+          stopReason: text(last.stopReason),
+        }
       : null,
   };
 }
@@ -373,6 +383,11 @@ function checkInTitle(checkIn: CheckInShown): string {
 function lastLine(checkIn: CheckInShown): string | null {
   const last = checkIn.lastRun;
   if (!last) return "Hasn't checked yet.";
+  // OpenBot stopped it: said as a stop, with the server's sentence on why.
+  if (checkStopped(last))
+    return last.why
+      ? `${stoppedLabel(last.stopReason)}. ${last.why}`
+      : `${stoppedLabel(last.stopReason)}.`;
   if (last.why) return last.why;
   if (last.outcome === "succeeded") return "Last check finished.";
   if (last.outcome === "running") return "Checking now.";
@@ -459,9 +474,16 @@ export function ListCheckInsCard({
                       <span
                         className={cn(
                           "text-muted-foreground text-xs",
-                          checkIn.lastRun?.outcome === "failed" &&
-                            "text-destructive",
+                          checkStopped(checkIn.lastRun)
+                            ? "text-warning"
+                            : checkIn.lastRun?.outcome === "failed" &&
+                                "text-destructive",
                         )}
+                        data-last-check={
+                          checkStopped(checkIn.lastRun)
+                            ? "stopped"
+                            : checkIn.lastRun?.outcome
+                        }
                       >
                         {last}
                       </span>

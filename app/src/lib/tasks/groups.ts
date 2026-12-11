@@ -11,11 +11,15 @@ import {
  * Ported from OpenDuet's Active list.
  */
 
-/** Top to bottom: what to read, what to answer, what to retry, what is running, what is done. */
+/**
+ * Top to bottom: what to read, what to answer, what to retry, what OpenBot stopped for the person to
+ * carry on, what is running, what is done.
+ */
 export const TASK_ORDER: readonly KnownTaskStatus[] = [
   "ready_for_review",
   "needs_input",
   "failed",
+  "stopped",
   "working",
   "resolved",
 ];
@@ -32,12 +36,16 @@ export const RESOLVED_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 /** A task with where it stands right now, its conversation's live busy signal included. */
 export type ListedTask = { task: BotTask; status: TaskStatus };
 
-/** Whether a task in this state waits on the person: something to read, answer or try again. */
+/**
+ * Whether a task in this state waits on the person: something to read, answer or try again, or one
+ * OpenBot stopped before its Bot finished, which carries on only when they reply.
+ */
 export function waitsOnYou(status: TaskStatus): boolean {
   return (
     status === "ready_for_review" ||
     status === "needs_input" ||
-    status === "failed"
+    status === "failed" ||
+    status === "stopped"
   );
 }
 

@@ -1,5 +1,6 @@
-import { IconArrowUpRight, IconWorld } from "@/components/icons";
+import { formatDate } from "@openbot/shared/time-text";
 import { useState } from "react";
+import { IconArrowUpRight, IconWorld } from "@/components/icons";
 import type { ResearchSource } from "@/lib/plugins/research-results";
 
 /** Enough to see what came back without the list taking over the conversation. */
@@ -117,7 +118,7 @@ function publishedOn(value: string | undefined): string | undefined {
     ? new Date(`${value}T00:00:00Z`)
     : new Date(value);
   if (Number.isNaN(day.getTime())) return undefined;
-  return day.toLocaleDateString(undefined, {
+  return formatDate(day, {
     year: "numeric",
     month: "short",
     day: "numeric",
