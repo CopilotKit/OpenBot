@@ -334,6 +334,78 @@ test("the tool tells the time on the test's own clock", async () => {
 });
 `,
   );
+  // The shape of a certificate warning's test before its fix: an injected clock started off the
+  // real clock, stepped a minute at a time, and "once a day" asserted. Red twice around 00:01 UTC
+  // on 11 Dec 2026, when the start fell at 23:58.
+  fixture(
+    "sameday/ca-warning.test.ts",
+    `const DAY = 86_400_000;
+test("a CA that enters its last month of issuing says so then, once a day", async () => {
+  const at = Date.now();
+  const { clock, issue, said } = await issuerOn(at, 365 + 40);
+  clock.now = at + 10 * DAY + 60_000;
+  await issue();
+  expect(said()).toEqual([LEAD]);
+  clock.now += 60_000;
+  await issue();
+  expect(said()).toEqual([LEAD]);
+  clock.now = at + 11 * DAY;
+  await issue();
+  expect(said()).toEqual([LEAD, LEAD]);
+});
+
+test("one boundary, in whole seconds", async () => {
+  const at = Math.floor(Date.now() / 1000) * 1000;
+  const refusedFrom = at + 5 * DAY;
+  const clock = { now: refusedFrom };
+  clock.now = refusedFrom + 1000;
+  expect(said()).toEqual([LEAD]);
+});
+`,
+  );
+  // The same tests as their fix left them, the time of day named: a start floored to the day, then
+  // midday or 23:58:30. A start that keeps the real time of day but is stepped by whole days only,
+  // and a clock stepped by minutes in a file that counts no days: nothing.
+  fixture(
+    "clean/ca-warning-midday.test.ts",
+    `const DAY = 86_400_000;
+const today = Math.floor(Date.now() / DAY) * DAY;
+test("said then, once a day", async () => {
+  const at = today + DAY / 2;
+  const { clock, issue, said } = await issuerOn(at, 365 + 40);
+  clock.now = at + 10 * DAY + 60_000;
+  await issue();
+  clock.now += 60_000;
+  expect(said()).toEqual([LEAD]);
+});
+
+test("a minute that crosses midnight UTC is a new day", async () => {
+  const at = today + DAY - 90_000;
+  const { clock, issue, said } = await issuerOn(at, 365 + 40);
+  clock.now = at + 10 * DAY + 60_000;
+  clock.now += 60_000;
+  expect(said()).toEqual([LEAD, LEAD]);
+});
+
+test("a day later, at the same time of day", async () => {
+  const at = Date.now();
+  const { clock, said } = await issuerOn(at, 400);
+  clock.now = at + DAY;
+  clock.now += 2 * DAY;
+  expect(said()).toEqual([LEAD]);
+});
+`,
+  );
+  fixture(
+    "clean/ttl.test.ts",
+    `test("a token lives a minute", () => {
+  const at = Date.now();
+  const clock = { now: at };
+  clock.now = at + 60_000;
+  expect(expired(clock)).toBe(true);
+});
+`,
+  );
   fixture(
     "clean/tests/titled.test.tsx",
     `const conversation = { title: "Last year", createdAt: "2025-10-01T10:00:00.000Z" };
@@ -416,7 +488,16 @@ test("a time made off the real clock, written out by a formatter and asserted on
   ]);
 });
 
-test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll's sleep, a race of events, a page's script and a constant pin are nothing", () => {
+test("a clock started off the real clock and stepped by less than a day, in a test that counts days, is seen at each step", () => {
+  const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("sameday/"));
+  expect(hits.map((o) => [o.line, o.role, o.expression])).toEqual([
+    [5, "same-day", "clock.now=at+10*DAY+60_000"],
+    [8, "same-day", "clock.now+=60_000"],
+    [20, "same-day", "clock.now=refusedFrom+1000"],
+  ]);
+});
+
+test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin and a named time of day are nothing", () => {
   expect(
     report(
       scanTree(FIXTURES).filter(
@@ -425,12 +506,14 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
           !o.file.startsWith("racing/") &&
           !o.file.startsWith("pinned/") &&
           !o.file.startsWith("dated/") &&
-          !o.file.startsWith("around/"),
+          !o.file.startsWith("around/") &&
+          !o.file.startsWith("sameday/"),
       ),
     ),
   ).toEqual([]);
   expect(testFiles(FIXTURES).map((f) => f.slice(FIXTURES.length + 1))).toEqual([
     "around/time-text.test.ts",
+    "clean/ca-warning-midday.test.ts",
     "clean/expected-alike.test.ts",
     "clean/fixed-now.test.ts",
     "clean/pinned.test.ts",
@@ -440,6 +523,7 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
     "clean/tests/cards.calls.ts",
     "clean/tests/titled.test.tsx",
     "clean/time-text-pinned.test.ts",
+    "clean/ttl.test.ts",
     "clean/waits.test.ts",
     "dated/tests/cards.calls.ts",
     "dated/tests/cards.test.tsx",
@@ -448,6 +532,7 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
     "pinned/tests/clock-helper.ts",
     "pinned/two-clocks.test.ts",
     "racing/limits.test.ts",
+    "sameday/ca-warning.test.ts",
   ]);
 });
 

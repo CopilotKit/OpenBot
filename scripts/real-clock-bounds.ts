@@ -96,6 +96,16 @@
  * made from it, in a file that pins no clock. What a test does instead: pin the clock at each point
  * that matters, or hand the formatter a fixed `now`.
  *
+ * A START OFF THE REAL CLOCK, ASSUMED TO STAY ON ITS DAY. A start read off the real clock keeps the
+ * real time of day, so "a minute later is the same day" holds except in the last minute before
+ * midnight. A test of a certificate warning said once a day started an injected clock at
+ * `Date.now()`, stepped it a minute and asserted "once a day"; at 23:58 UTC on 11 Dec 2026 the step
+ * crossed midnight and CI went red twice. It is flagged as SAME-DAY:
+ * in a test that counts days and pins no clock, a move by less than a day of an injected clock
+ * (`clock.now = at + 60_000`, `clock.now += 60_000`) the test started from such a name. What a test
+ * does instead: start at a named time of day (`Math.floor(Date.now() / DAY) * DAY + DAY / 2`), and
+ * give the minute before midnight a case of its own.
+ *
  * THE ALLOW-LIST is checked both ways: a new offence fails, and so does a listed one that has since
  * been fixed, so the list only shrinks.
  */
@@ -110,7 +120,8 @@ export type Role =
   | "watchdog"
   | "cross-clock"
   | "dated"
-  | "around-now";
+  | "around-now"
+  | "same-day";
 export type Offence = {
   file: string;
   line: number;
@@ -731,6 +742,166 @@ export function aroundNowIn(file: string, source: string): Offence[] {
   return found;
 }
 
+/** A day's length: `DAY`, `ONE_DAY`, `MS_PER_DAY`, `DAY_MS`, `86_400_000`, `24 * 60 * 60`, `24 * HOUR`. */
+const DAY_UNIT =
+  /\b[A-Z_]*DAYS?(?:_MS)?\b|\b86_?400_?000\b|\b24\s*\*\s*(?:60\s*\*\s*60\b|[A-Z_]*HOURS?(?:_MS)?\b)/;
+/** A start floored to a whole day, or set to a time of day: `Math.floor(Date.now() / DAY) * DAY`, `setUTCHours(12)`. */
+const DAY_ALIGNED = new RegExp(
+  String.raw`/\s*\(?\s*(?:${DAY_UNIT.source})|\bset(?:UTC)?Hours\s*\(|\bstartOf\s*\(`,
+);
+/** Less than a day: a fraction of one (`DAY / 2`), a number, or seconds, minutes or hours. */
+const subDay = (term: string) =>
+  DAY_UNIT.test(term)
+    ? /\//.test(term)
+    : /^\(?\s*\d/.test(term) ||
+      /\b[A-Z_]*(?:SECONDS?|MINUTES?|HOURS?)(?:_MS)?\b/.test(term);
+
+/** The top-level terms of a sum or difference: `at + 10 * DAY - 60_000` is `at`, `10 * DAY`, `60_000`. */
+function topLevelTerms(expr: string): string[] {
+  const terms: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const c = expr[i];
+    if (OPEN[c]) depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (
+      (c === "+" || c === "-") &&
+      depth === 0 &&
+      expr[i + 1] !== c &&
+      expr[i - 1] !== c &&
+      expr.slice(from, i).trim() !== ""
+    ) {
+      terms.push(expr.slice(from, i).trim());
+      from = i + 1;
+    }
+  }
+  terms.push(expr.slice(from).trim());
+  return terms.filter(Boolean);
+}
+
+/** An injected clock moved: `clock.now = …`, `issuer.clock.now += …`. */
+const CLOCK_MOVE = /\.\s*now\s*([+-]?)=(?![=>])/g;
+
+/**
+ * SAME DAY: a start read off the real clock, moved on by less than a day, in a test that counts
+ * days. The start keeps the real time of day, so a minute later is the same day except in the last
+ * minute before midnight: a test of a certificate warning said once a day read `Date.now()`,
+ * started the issuer's injected clock there, stepped it a minute and asserted "once a day"; at
+ * 23:58 UTC on 11 Dec 2026 the minute crossed midnight and CI went red twice (fixed by starting at
+ * a named time of day).
+ *
+ * Flagged: inside a test that asserts something, in a file that counts days (`DAY_UNIT`) and pins
+ * no clock, each move of an injected clock (`x.now = …`, `x.now += …`) by less than a day, once the
+ * test has set that clock from a name read off the real clock that keeps its time of day. A start
+ * floored to the day (`Math.floor(Date.now() / DAY) * DAY + DAY / 2`) names its time of day, and a
+ * clock moved by whole days only keeps the start's, so neither is flagged. What a test does
+ * instead: start at a named time of day, and give the moment before midnight a case of its own.
+ *
+ * Not seen: a time passed straight to the code (`issue(at + 60_000)`), with no clock object moved.
+ * The nightly Date bomb's time-of-day legs (scripts/date-bomb.ts, `--at`) start every test at
+ * 23:58:30, 23:59:59 and 00:00:01 UTC, and catch that shape by running it.
+ */
+export function sameDayIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  if (FAKE_CLOCK.test(stripped)) return [];
+  const code = blankLiterals(stripped);
+  if (!DAY_UNIT.test(code) || !CLOCK.test(code)) return [];
+  const contexts = contextsOf(code, stripped);
+  const innermost = (at: number) =>
+    contexts
+      .filter((c) => c.start <= at && c.end >= at)
+      .sort((a, b) => b.start - a.start)[0];
+  const bindings: { at: number; name: string; expr: string }[] = [];
+  for (const m of code.matchAll(ASSIGNMENT)) {
+    const from = (m.index as number) + m[0].length;
+    bindings.push({
+      at: m.index as number,
+      name: m[1],
+      expr: code.slice(from, expressionEnd(code, from)),
+    });
+  }
+  const reading = (names: Set<string>) => (text: string) =>
+    [...names].some((n) => word(n).test(text));
+  /** The names a move at `at` can see that were read off the real clock and keep its time of day. */
+  const unalignedAt = (at: number) => {
+    const around = contexts.filter((c) => c.start <= at && c.end >= at);
+    const seen = bindings.filter((b) => {
+      const home = innermost(b.at);
+      return home === undefined || around.includes(home);
+    });
+    const aligned = new Set<string>();
+    const unaligned = new Set<string>();
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const b of seen) {
+        if (aligned.has(b.name) || unaligned.has(b.name)) continue;
+        if (DAY_ALIGNED.test(b.expr) || reading(aligned)(b.expr)) {
+          aligned.add(b.name);
+          grew = true;
+        } else if (CLOCK.test(b.expr) || reading(unaligned)(b.expr)) {
+          unaligned.add(b.name);
+          grew = true;
+        }
+      }
+    }
+    // A later binding of the same name in a nearer block, not off the clock, hides it.
+    for (const b of seen)
+      if (
+        unaligned.has(b.name) &&
+        innermost(b.at) !== undefined &&
+        !CLOCK.test(b.expr) &&
+        !reading(unaligned)(b.expr)
+      )
+        unaligned.delete(b.name);
+    return unaligned;
+  };
+  type Move = { at: number; end: number; op: string; expr: string };
+  const byTest = new Map<Context, Move[]>();
+  for (const m of code.matchAll(CLOCK_MOVE)) {
+    const from = (m.index as number) + m[0].length;
+    const end = expressionEnd(code, from);
+    // The clock's own name, back to the start of `a.b.now`.
+    let at = m.index as number;
+    while (
+      at > 0 &&
+      /[\w$.\s]/.test(code[at - 1] ?? "") &&
+      code[at - 1] !== "\n"
+    )
+      at--;
+    while (/\s/.test(code[at] ?? "")) at++;
+    const test = innermost(at);
+    if (!test || !/\bexpect\s*\(/.test(code.slice(test.start, test.end)))
+      continue;
+    const moves = byTest.get(test) ?? [];
+    moves.push({ at, end, op: m[1], expr: code.slice(from, end) });
+    byTest.set(test, moves);
+  }
+  const found: Offence[] = [];
+  for (const [, moves] of byTest) {
+    const fromReal = (move: Move) =>
+      move.op === "" && reading(unalignedAt(move.at))(move.expr);
+    if (!moves.some(fromReal)) continue;
+    for (const move of moves) {
+      const real = unalignedAt(move.at);
+      const terms = topLevelTerms(move.expr).filter(
+        (t) => !reading(real)(t) && !/\.\s*now\b/.test(t),
+      );
+      if (move.op === "" && !fromReal(move)) continue;
+      if (!terms.some(subDay)) continue;
+      found.push({
+        file,
+        line: lineOf(code, move.at),
+        role: "same-day",
+        matcher: ".now",
+        expression: squash(stripped.slice(move.at, move.end)),
+        context: contextAt(contexts, move.at),
+      });
+    }
+  }
+  return found.sort((a, b) => a.line - b.line);
+}
+
 /** The sources of the modules `file` imports from beside it, as far as they can be read. */
 function importedBeside(file: string, source: string): string[] {
   const out: string[] = [];
@@ -802,6 +973,7 @@ export function scanTree(root: string, from = root): Offence[] {
       ...crossClocksIn(rel, source),
       ...datedIn(rel, source, importedBeside(file, source)),
       ...aroundNowIn(rel, source),
+      ...sameDayIn(rel, source),
     ];
   });
 }
