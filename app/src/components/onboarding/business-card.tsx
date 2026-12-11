@@ -20,8 +20,7 @@ const TILT = 8;
  *
  * The personal edition has no organization: the tile takes the person's letter, alone on top.
  *
- * It sits in a backdrop as wide as the step, a muted fill with a hairline edge, 40px in from each
- * side.
+ * It sits 40px in from each side of a backdrop as wide as the step, which has no fill or edge.
  *
  * ONE EXCEPTION TO THE LEVELS (docs/design-system.md): a faint wash of `primary` toward one corner
  * and the `shadow-2xl` of something held over the page. It is a card in the hand, not a group of
@@ -57,10 +56,10 @@ export function BusinessCard({
   const typedOrganization = organization?.trim() ?? "";
   const letter = (team ? typedOrganization : typedName).charAt(0).toUpperCase();
   return (
-    // The backdrop: as wide as the step, in a muted fill, with the card 40px in from each side.
-    // The card leans toward the pointer anywhere over it.
+    // The backdrop: room as wide as the step, with no fill or edge, and the card 40px in from each
+    // side. The card leans toward the pointer anywhere over it.
     <div
-      className="flex w-full justify-center rounded-xl border bg-muted p-10 [perspective:900px]"
+      className="flex w-full justify-center p-10 [perspective:900px]"
       data-card-backdrop=""
       onPointerLeave={rest}
       onPointerMove={lean}
