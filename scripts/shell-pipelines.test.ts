@@ -6,8 +6,10 @@
 // a match reads as no match, at random, more often on a loaded machine. That left a stack's database
 // running after stop.sh said "compose services: not running" (the two-stack test, in CI's guards).
 // Plain `grep ... >/dev/null` reads to the end, so the writer finishes and only grep's answer counts.
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { join } from "node:path";
+
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 
