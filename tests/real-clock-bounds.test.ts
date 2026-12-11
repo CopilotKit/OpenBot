@@ -311,6 +311,13 @@ test("a run started now is stamped", () => {
   expect(stamp(now)).toBeTruthy();
   expect(refusedThreeTimes(now)).toBe(true);
 });
+
+test("the tool tells the time on the test's own clock", async () => {
+  let now = Date.now();
+  const tools = clockTools({ now: () => new Date(now) });
+  now += 60_000;
+  expect(await tools.currentTime()).toContain("UTC");
+});
 `,
   );
   // What the test expects, written the same way as the screen off the same clock, inline in the

@@ -701,7 +701,17 @@ export function aroundNowIn(file: string, source: string): Offence[] {
     // A constructor builds a value, and a declaration names one: neither writes a time out.
     const before = code.slice(Math.max(0, at - 10), at);
     if (/\b(?:new|function)\s+$/.test(before)) continue;
-    if (!fromNowAt(at)(code.slice(open + 1, close))) continue;
+    /*
+     * A clock handed over as a function (`now: () => new Date(now)`) is the injected clock this
+     * guard asks for: the code reads the test's own time through it, not the real one. Only a time
+     * passed as a value is a time made off the clock.
+     */
+    const given = code
+      .slice(open + 1, close)
+      .replace(/(?:async\s*)?\(\s*\)\s*=>\s*(?:\{[^}]*\}|[^,})\]]+)/g, "")
+      // An option's name (`{ now: … }`) is not a value, whatever it shares a name with.
+      .replace(/([{,]\s*)[A-Za-z_$][\w$]*\s*:(?!:)/g, "$1");
+    if (!fromNowAt(at)(given)) continue;
     // Only in a test that asserts something.
     const inTest = contexts.filter((c) => c.start <= at && c.end >= at);
     if (
