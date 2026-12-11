@@ -188,6 +188,25 @@ export type Opened = {
 };
 
 /**
+ * The time on the page's own clock, which a test may have moved on (`page.clock`). A request the
+ * page makes while it goes to another address (Back, from full screen) is answered as its old
+ * document is torn down, and reading the clock there fails with "Execution context was destroyed":
+ * on 11 Dec 2026 that failed "Back says Back and goes back there" twice in one run. The clock the
+ * test installed stays with the page across the move, so it is read again from the new document.
+ */
+async function pageNow(page: Page): Promise<number> {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return await page.evaluate(() => Date.now());
+    } catch (error) {
+      const moving = /context was destroyed|navigation/i.test(String(error));
+      if (!moving || tries >= 20 || page.isClosed()) throw error;
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
+    }
+  }
+}
+
+/**
  * One page of the app: the conversation stand-in or the real app (`entry`), at `path` on the app's
  * address or on the artifacts host (`host`), in a theme and a window, with the server's setup in
  * `query`.
@@ -277,7 +296,8 @@ export async function open(options: {
         const madeAt = ticketMadeAt(url.searchParams.get("ticket"));
         if (
           madeAt !== null &&
-          madeAt + CONTENT_TICKET_MS <= (await page.evaluate(() => Date.now()))
+          madeAt + CONTENT_TICKET_MS <=
+            (options.clock ? await pageNow(page) : Date.now())
         )
           return route.fulfill({
             status: 404,
