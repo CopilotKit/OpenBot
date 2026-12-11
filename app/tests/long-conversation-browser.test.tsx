@@ -193,7 +193,14 @@ async function open(
   theme: (typeof THEMES)[number],
   width: number,
   query: string,
-  { busy = false }: { busy?: boolean } = {},
+  {
+    busy = false,
+    styledFromStart,
+  }: {
+    busy?: boolean;
+    /** The whole stylesheet in the page from its first frame, built for these classes. */
+    styledFromStart?: string[];
+  } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -209,17 +216,19 @@ async function open(
    * as the app is: from the classes its own files name. Drawn unstyled, its view filled nothing and
    * it read page after page. The rest is styled once drawn, as before.
    */
-  const early = query.includes("screen=group")
-    ? await stylesheet(
-        [
-          "src/components/channels/group-chat.tsx",
-          "src/components/channels/conversation-columns.tsx",
-          "tests/long-conversation-browser.fixture.tsx",
-        ].flatMap((file) =>
-          readFileSync(join(APP, file), "utf8").split(/[\s"'`{}]+/),
-        ),
-      )
-    : "";
+  const early = styledFromStart
+    ? await stylesheet(styledFromStart)
+    : query.includes("screen=group")
+      ? await stylesheet(
+          [
+            "src/components/channels/group-chat.tsx",
+            "src/components/channels/conversation-columns.tsx",
+            "tests/long-conversation-browser.fixture.tsx",
+          ].flatMap((file) =>
+            readFileSync(join(APP, file), "utf8").split(/[\s"'`{}]+/),
+          ),
+        )
+      : "";
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -541,6 +550,68 @@ describe.skipIf(!asked)("a long conversation", () => {
               Math.abs((await lineTop(held)) - before),
             ).toBeLessThanOrEqual(4);
             await shoot(page, `${name}-older`);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+  /*
+   * A group with lines a Bot said since the person last read it opens on the first of them, as Slack
+   * and Teams open on the first unread message, when landing at the newest line would put it above
+   * the top of the view (`opening-place.ts`). Opened as its route opens it, marking it read, so the
+   * place comes from what was unread before the mark. The group opened with nothing unread lands at
+   * its newest line (the test above).
+   */
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const width of WIDTHS)
+        test(`a group with unread lines opens on the first of them, in ${engine}, ${theme}, at ${width}px`, async () => {
+          const query = "screen=group&readThrough=970";
+          /*
+           * Styled from its first frame, as the app is: where it opens is measured against the layout
+           * the person sees, not one the stylesheet changes after the landing. The classes come from a
+           * first opening.
+           */
+          const first = await open(engine, theme, width, query);
+          const classes = await first.evaluate(() => [
+            ...new Set(
+              [...document.querySelectorAll("[class]")].flatMap((element) => [
+                ...element.classList,
+              ]),
+            ),
+          ]);
+          await first.close();
+          const page = await open(engine, theme, width, query, {
+            styledFromStart: classes,
+          });
+          try {
+            await page
+              .getByText(`Line ${GROUP_LINES - 1}.`, { exact: false })
+              .waitFor();
+            await still(page);
+            const view = "div:has(> [data-transcript-column])";
+            await settled(page, view);
+            await shoot(page, `group-unread-${engine}-${theme}-${width}`);
+            const place = await page.evaluate((selector) => {
+              const scroller = document.querySelector(selector) as HTMLElement;
+              const first = scroller.querySelector(
+                '[data-message-id="line-971"]',
+              );
+              if (!first) throw new Error("no first unread line");
+              return {
+                top:
+                  first.getBoundingClientRect().top -
+                  scroller.getBoundingClientRect().top,
+                fromEnd:
+                  scroller.scrollHeight -
+                  scroller.scrollTop -
+                  scroller.clientHeight,
+              };
+            }, view);
+            // The first unread line at the top of the view, the newest ones below it.
+            expect(place.top).toBeGreaterThanOrEqual(0);
+            expect(place.top).toBeLessThanOrEqual(80);
+            expect(place.fromEnd).toBeGreaterThan(0);
           } finally {
             await page.close();
           }
