@@ -188,7 +188,7 @@ test("only what this Bot waits on is shown, and it can be decided here", async (
   expect(view.getByText(/Which card\?/)).toBeTruthy();
   expect(view.queryByText(/Which wiki\?/)).toBeNull();
   expect(view.getAllByRole("button", { name: "Allow" })).toHaveLength(1);
-  // Always allow here waits in the row's menu.
+  // Always allow for this Bot waits in the row's menu.
   expect(view.getByRole("button", { name: /^More for / })).toBeTruthy();
   expect(view.getByRole("button", { name: "Deny" })).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "Allow" }));

@@ -1,5 +1,5 @@
 /**
- * Whether an approval may be answered with a standing answer: "Always allow here", or "Allow for
+ * Whether an approval may be answered with a standing answer: "Always allow for this Bot", or "Allow for
  * this conversation".
  *
  * OPEN BY DEFAULT. Deleting, sending, sharing, posting, paying and changing account settings ask
