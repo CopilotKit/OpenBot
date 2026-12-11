@@ -7310,6 +7310,18 @@ var OWN_TOOLS = {
     running: "Taking a screenshot",
     done: "Took a screenshot"
   },
+  openbot_browser_console_messages: {
+    running: "Reading the page's console",
+    done: "Read the page's console"
+  },
+  openbot_browser_network_requests: {
+    running: "Checking the page's requests",
+    done: "Checked the page's requests"
+  },
+  openbot_browser_network_request: {
+    running: "Reading a request",
+    done: "Read a request"
+  },
   openbot_own_browser_open: {
     running: "Opening a page in your browser",
     done: "Opened a page in your browser",
