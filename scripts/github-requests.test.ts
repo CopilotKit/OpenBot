@@ -357,16 +357,17 @@ describe("every dispatch in .github/ and scripts/ is one GitHub takes", () => {
 
   test("finds each workflow the release and CI dispatch", () => {
     // The list grows with the code; this only proves the search still finds what it must.
-    expect(new Set(found.map((d) => d.file))).toEqual(
-      new Set([
-        "release-freeze.yml",
-        "desktop-macos-signing.yml",
-        "desktop-signing.yml",
-        "downloads-sync.yml",
-        "stop-run.yml",
-        "guards.yml",
-      ]),
-    );
+    // A new dispatch joins the test below by itself, so only those known today are named here.
+    const files = new Set(found.map((d) => d.file));
+    for (const file of [
+      "release-freeze.yml",
+      "desktop-macos-signing.yml",
+      "desktop-signing.yml",
+      "downloads-sync.yml",
+      "stop-run.yml",
+      "guards.yml",
+    ])
+      expect(files).toContain(file);
     expect(found.length).toBeGreaterThanOrEqual(9);
   });
 
