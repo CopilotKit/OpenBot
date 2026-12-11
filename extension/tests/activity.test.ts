@@ -39,6 +39,7 @@ import {
 import { type ContextTimers, contextTimers } from "./support/context-timers";
 import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
+import { until } from "./support/until";
 
 const EXTENSION_ID = "test";
 const POPUP = { url: `chrome-extension://${EXTENSION_ID}/popup.html` };
@@ -55,13 +56,6 @@ let saved: Globals = {};
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = () => sleep(20);
-async function until(check: () => boolean | Promise<boolean>, label: string) {
-  const deadline = Date.now() + 8_000;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting: ${label}`);
-    await sleep(5);
-  }
-}
 
 // ---- The fake OpenBot -------------------------------------------------------------------------
 

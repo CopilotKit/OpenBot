@@ -35,6 +35,8 @@ import type {
   ModelAllowlist,
   ModelAllowlistChange,
   ModelUsage,
+  OpenBotUpdate,
+  OpenBotUpdateUnavailableResponse,
   OrganizationNotFoundResponse,
   OrganizationSettings,
   ServerErrorResponse,
@@ -2632,6 +2634,213 @@ export const useCheckSetup = <
 > => {
   return useMutation(getCheckSetupMutationOptions(options), queryClient);
 };
+export const getGetOpenBotUpdateUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/openbot-update`;
+};
+
+/**
+ * Return the release this OpenBot runs beside the newest one published, and whether this release has a security problem, so its administrators know to update it. An OpenBot a company runs itself can't update itself, so it tells them. It looks once a day, from the server and never from a browser, and sends nothing about itself: it reads the newest release from the repository it was built from, and the signed security floor of OpenBot by CopilotKit. The answer is kept between looks, so asking costs nothing. An OpenBot is updated as a whole, so this is answered only in the organization `default`, and only to its administrators. Where it doesn't look (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn't a release, an installation whose check was turned off with OPENBOT_UPDATE_CHECK=off, and any organization but `default`) it answers 404 with the code UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show. getDeployment's openbotUpdates says beforehand whether it looks.
+ * @summary Read whether a newer OpenBot is out
+ */
+export const getOpenBotUpdate = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OpenBotUpdate> => {
+  return apiRequest<OpenBotUpdate>(getGetOpenBotUpdateUrl(organizationId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetOpenBotUpdateQueryKey = (organizationId: string) => {
+  return [`/api/v2/organizations/${organizationId}/openbot-update`] as const;
+};
+
+export const getGetOpenBotUpdateQueryOptions = <
+  TData = Awaited<ReturnType<typeof getOpenBotUpdate>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OpenBotUpdateUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOpenBotUpdate>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetOpenBotUpdateQueryKey(organizationId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getOpenBotUpdate>>
+  > = ({ signal }) =>
+    getOpenBotUpdate(organizationId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getOpenBotUpdate>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetOpenBotUpdateQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getOpenBotUpdate>>
+>;
+export type GetOpenBotUpdateQueryError =
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OpenBotUpdateUnavailableResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetOpenBotUpdate<
+  TData = Awaited<ReturnType<typeof getOpenBotUpdate>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OpenBotUpdateUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOpenBotUpdate>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpenBotUpdate>>,
+          TError,
+          Awaited<ReturnType<typeof getOpenBotUpdate>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetOpenBotUpdate<
+  TData = Awaited<ReturnType<typeof getOpenBotUpdate>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OpenBotUpdateUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOpenBotUpdate>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpenBotUpdate>>,
+          TError,
+          Awaited<ReturnType<typeof getOpenBotUpdate>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetOpenBotUpdate<
+  TData = Awaited<ReturnType<typeof getOpenBotUpdate>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OpenBotUpdateUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOpenBotUpdate>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read whether a newer OpenBot is out
+ */
+
+export function useGetOpenBotUpdate<
+  TData = Awaited<ReturnType<typeof getOpenBotUpdate>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OpenBotUpdateUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOpenBotUpdate>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetOpenBotUpdateQueryOptions(organizationId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getGetArtifactCollaborationSettingUrl = (
   organizationId: string,
 ) => {

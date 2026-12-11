@@ -627,60 +627,11 @@ jobs:
       # Under scripts/flaky-tests.ts, like every real-browser list and the suite's shards: a test
       # that fails runs once more, one that then passes is flaky and named in the run's notes, and a
       # test set aside (an open flaky-test issue) still runs but does not fail the job.
+      # The files are found from the tree, not listed here (scripts/browser-files.ts): a pull request
+      # that adds a browser test changes no workflow, so it runs only what it reaches.
       - run: |
-          # One file per line, sorted: pull requests that each add a file then merge cleanly.
-          files=(
-            app/tests/a2ui-frame.test.tsx
-            app/tests/account-row-layout.test.tsx
-            app/tests/admin-people-remove-layout.test.tsx
-            app/tests/admin-providers-connection.test.tsx
-            app/tests/ai-connection-dialog.test.tsx
-            app/tests/audit-approval-trace-layout.test.tsx
-            app/tests/audit-bot-work-layout.test.tsx
-            app/tests/audit-change-outcome-layout.test.tsx
-            app/tests/audit-computer-limit-layout.test.tsx
-            app/tests/bot-orb-one-color.test.tsx
-            app/tests/bot-screen-record-layout.test.tsx
-            app/tests/boundaries-screens-layout.test.tsx
-            app/tests/checkbox-contrast.test.tsx
-            app/tests/compact-avatar-layout.test.tsx
-            app/tests/composer-bot-switcher-layout.test.tsx
-            app/tests/composer-dictation-notice-layout.test.tsx
-            app/tests/composer-keeps-draft-browser.test.tsx
-            app/tests/connect-your-ai.test.tsx
-            app/tests/consent-handoff.test.tsx
-            app/tests/conversation-intro-halo.test.tsx
-            app/tests/conversation-refusal-layout.test.tsx
-            app/tests/desktop-window-theme.test.tsx
-            app/tests/generated-image-browser.test.tsx
-            app/tests/large-picture-tile.test.tsx
-            app/tests/maths-rendering.test.tsx
-            app/tests/memory-card-layout.test.tsx
-            app/tests/memory-prompt-import-layout.test.tsx
-            app/tests/model-picker-phone-layout.test.tsx
-            app/tests/needs-you-board-layout.test.tsx
-            app/tests/onboarding-orb-room.test.tsx
-            app/tests/onboarding-reels.test.tsx
-            app/tests/onboarding-window-buttons.test.tsx
-            app/tests/opendots-rail-badge.test.tsx
-            app/tests/organization-menu-names.test.tsx
-            app/tests/playground-component-in-chat.test.tsx
-            app/tests/run-paused-card-layout.test.tsx
-            app/tests/skins-window-buttons.test.tsx
-            app/tests/status-fill-paint.test.tsx
-            app/tests/task-report-chip.test.tsx
-            app/tests/team-grants-screens-layout.test.tsx
-            app/tests/team-models-screens-layout.test.tsx
-            app/tests/teams-screens-layout.test.tsx
-            app/tests/theme-follows-system.test.tsx
-            app/tests/tool-line-reduced-motion.test.tsx
-            app/tests/transcript-rail-clearance.test.tsx
-            app/tests/transcript-room.test.tsx
-            app/tests/update-banner-layout.test.tsx
-            extension/tests/idle-worker.browser.test.ts
-            extension/tests/own-browser.browser.test.ts
-            extension/tests/recording-mark.browser.test.ts
-          )
+          mapfile -t files < <(bun scripts/browser-files.ts app-browser)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser"; exit 1; }
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
@@ -808,8 +759,8 @@ jobs:
   # per core: each file used to open Chromium and WebKit, and sixteen workers' 32 browsers on 16 cores
   # starved the tests that wait on a clock (a hold's Retry-After, a menu's load). This job began
   # with one file and ran its list one file after another; by 24 November it held 30 files in two
-  # engines each, took 35 minutes and was the whole length of a run. Add a new file to this one
-  # list, not a step of its own: a step runs after the one before it. Only a run narrowed to some of
+  # engines each, took 35 minutes and was the whole length of a run. A new file joins this one
+  # list by itself, never a step of its own: a step runs after the one before it. Only a run narrowed to some of
   # a file's tests (`-t`) gets its own step. scripts/ci-changes.test.ts holds every real-browser
   # job to this.
   #
@@ -823,9 +774,12 @@ jobs:
   # workers, 30 minutes.
   #
   # In shards, one runner each, as the suite is: one job took 16 to 17 minutes before the browser tests
-  # no job had ever named were added, and every file is still named here once. `bun test --shard`
+  # no job had ever named were added, and every file is still in the list once. `bun test --shard`
   # cuts the list by each file's recorded duration in that engine (scripts/browser-timings/), so the
-  # shards take about as long as each other, and each worker starts its slowest file first. Each
+  # shards take about as long as each other, and each worker starts its slowest file first. A new
+  # file the record does not name yet counts as the record's median, and the cut is made again on
+  # every run, so it shifts the shards' edges rather than piling onto one
+  # (https://bun.com/docs/test/parallel, "Balancing with --timings"). Each
   # shard writes what its files took over the record, kept as an artifact for refreshing it
   # (scripts/browser-timings.ts). scripts/browser-timings.test.ts fails when the record misses more
   # than a tenth of this list, or when a shard's share of it would run past the 8-minute job budget:
@@ -884,261 +838,10 @@ jobs:
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
+      # Found from the tree (scripts/browser-files.ts): every app test that chooses its engines.
       - run: |
-          # One file per line, sorted: pull requests that each add a file then merge cleanly.
-          files=(
-            app/tests/a2ui-bi.test.tsx
-            app/tests/a2ui-canvas.test.tsx
-            app/tests/a2ui-table-links.test.tsx
-            app/tests/access-requests-layout.test.tsx
-            app/tests/add-custom-mcp-card-layout.test.tsx
-            app/tests/admin-history-sync-layout.test.tsx
-            app/tests/admin-notion-one-press-layout.test.tsx
-            app/tests/admin-path-layout.test.tsx
-            app/tests/admin-request-notify-layout.test.tsx
-            app/tests/admin-switches-at-once-browser.test.tsx
-            app/tests/agent-orb-zoom.test.tsx
-            app/tests/ai-connection-at-once-browser.test.tsx
-            app/tests/another-account-layout.test.tsx
-            app/tests/answer-after-steps-layout.test.tsx
-            app/tests/app-access-press.test.tsx
-            app/tests/app-account-presses-browser.test.tsx
-            app/tests/app-error-reporting-browser.test.ts
-            app/tests/app-frame-skeleton-still.test.tsx
-            app/tests/app-grant-switch-browser.test.tsx
-            app/tests/approval-answer-carries-on-browser.test.tsx
-            app/tests/approval-answered-layout.test.tsx
-            app/tests/approval-card-reads-edits.test.tsx
-            app/tests/approval-card-says-what-and-where.test.tsx
-            app/tests/approval-left-carry-on-browser.test.tsx
-            app/tests/approval-rules-layout.test.tsx
-            app/tests/approvals-at-once-browser.test.tsx
-            app/tests/artifact-bridge-browser.test.ts
-            app/tests/artifact-collab-browser.test.tsx
-            app/tests/artifact-error-notice-layout.test.tsx
-            app/tests/artifact-events-socket.test.ts
-            app/tests/artifact-kinds-browser.test.tsx
-            app/tests/artifact-page-fullscreen-browser.test.ts
-            app/tests/artifact-page-present-browser.test.ts
-            app/tests/artifact-page-stays-in-frame-browser.test.ts
-            app/tests/artifact-page-storage-browser.test.ts
-            app/tests/artifact-panel-resize-browser.test.tsx
-            app/tests/artifact-sharing-screens-layout.test.tsx
-            app/tests/artifact-sign-in-refusal-browser.test.tsx
-            app/tests/artifact-tool-cards-browser.test.tsx
-            app/tests/artifacts-kit.test.ts
-            app/tests/artifacts-screens-layout-1.test.tsx
-            app/tests/artifacts-screens-layout-2.test.tsx
-            app/tests/artifacts-screens-layout-3.test.tsx
-            app/tests/artifacts-screens-layout-4.test.tsx
-            app/tests/artifacts-screens.test.tsx
-            app/tests/audit-try-a-change-browser.test.tsx
-            app/tests/back-navigation.test.tsx
-            app/tests/board-row-layout.test.tsx
-            app/tests/boot-screen.test.ts
-            app/tests/bot-browser-sign-ins-layout.test.tsx
-            app/tests/bot-file-links-browser.test.tsx
-            app/tests/bot-link-organization-browser.test.tsx
-            app/tests/bot-long-instructions-layout.test.tsx
-            app/tests/bot-not-synced-browser.test.tsx
-            app/tests/bot-owner-lists-layout.test.tsx
-            app/tests/bot-screen-full-size-browser.test.tsx
-            app/tests/bot-screen-sharp.test.tsx
-            app/tests/bot-setup-name-layout.test.tsx
-            app/tests/bot-sharing-tag-layout.test.tsx
-            app/tests/bot-sharing-teams-layout.test.tsx
-            app/tests/bot-templates-library.test.tsx
-            app/tests/bots-panel-start-conversation.test.tsx
-            app/tests/bots-panel-waiting-arcs.test.tsx
-            app/tests/bots-rail-page-browser.test.tsx
-            app/tests/browse-apps-pages.test.tsx
-            app/tests/browse-steps-layout.test.tsx
-            app/tests/bug-reports-layout.test.tsx
-            app/tests/canvas-colour-read.test.tsx
-            app/tests/card-after-steps-layout.test.tsx
-            app/tests/cards-fit-the-chat.test.tsx
-            app/tests/carry-on-carried-turn-browser.test.tsx
-            app/tests/chief-of-staff-layout.test.tsx
-            app/tests/chunk-recovery.test.tsx
-            app/tests/command-card-layout.test.tsx
-            app/tests/component-bots-layout.test.tsx
-            app/tests/composer-add-files-browser.test.tsx
-            app/tests/composer-dictate-again.test.tsx
-            app/tests/composer-dictation-caret.test.tsx
-            app/tests/composer-dictation-language.test.tsx
-            app/tests/composer-keeps-draft-browser.test.tsx
-            app/tests/composer-keeps-every-key-browser.test.tsx
-            app/tests/composer-long-paste-browser.test.tsx
-            app/tests/composer-send-while-dictating.test.tsx
-            app/tests/composer-touch-return.test.tsx
-            app/tests/computer-panel-phone-layout.test.tsx
-            app/tests/computer-starting-browser.test.tsx
-            app/tests/computers-press-at-once-browser.test.tsx
-            app/tests/connect-return-browser.test.tsx
-            app/tests/connected-bot-mistakes-layout.test.tsx
-            app/tests/conversation-access-ended.test.tsx
-            app/tests/conversation-allowances-layout.test.tsx
-            app/tests/conversation-banners-layout.test.tsx
-            app/tests/conversation-kept-browser.test.tsx
-            app/tests/conversation-reopen-end.test.tsx
-            app/tests/conversation-reply-toolbar-layout.test.tsx
-            app/tests/conversation-resume.test.tsx
-            app/tests/conversation-return-running.test.tsx
-            app/tests/conversation-row-secondary-click-browser.test.ts
-            app/tests/conversation-switch.test.tsx
-            app/tests/delete-account-layout.test.tsx
-            app/tests/desktop-versions.test.tsx
-            app/tests/desktop-window-sign-in.test.tsx
-            app/tests/detail-pane-resize-browser.test.tsx
-            app/tests/diff-in-chat-browser.test.ts
-            app/tests/failed-send-alone-browser.test.tsx
-            app/tests/failed-send-browser.test.tsx
-            app/tests/finished-run-no-stopped-notice-browser.test.tsx
-            app/tests/first-message-thinking.test.tsx
-            app/tests/free-runs-heads-up-layout.test.tsx
-            app/tests/group-conversation-gutter.test.tsx
-            app/tests/group-people-at-once-browser.test.tsx
-            app/tests/hand-back-row-layout.test.tsx
-            app/tests/home-holds-still.test.tsx
-            app/tests/home-no-answer.test.tsx
-            app/tests/home-screen-connect-browser.test.tsx
-            app/tests/import-grok-steps-layout.test.tsx
-            app/tests/import-repeat-presses-browser.test.tsx
-            app/tests/import-screens-browser.test.tsx
-            app/tests/live-screen-phone-keyboard-browser.test.tsx
-            app/tests/long-conversation-browser.test.tsx
-            app/tests/long-names-layout.test.tsx
-            app/tests/long-turn-reopen.test.tsx
-            app/tests/make-artifact-browser.test.tsx
-            app/tests/member-rows-long-names.test.tsx
-            app/tests/memory-imported-origin-browser.test.tsx
-            app/tests/memory-show-more-browser.test.tsx
-            app/tests/memory-sources-picker-browser.test.tsx
-            app/tests/model-fallback-layout.test.tsx
-            app/tests/model-picker-touch.test.tsx
-            app/tests/move-conversation-layout.test.tsx
-            app/tests/move-to-cloud-settings.test.tsx
-            app/tests/moved-apps-reconnect.test.tsx
-            app/tests/moved-elsewhere.test.tsx
-            app/tests/name-the-admins-layout.test.tsx
-            app/tests/new-bot-name-required-layout.test.tsx
-            app/tests/new-conversation-bot-default-browser.test.tsx
-            app/tests/new-conversation-from-anywhere.test.tsx
-            app/tests/new-conversation-picked-model.test.tsx
-            app/tests/offer-model-choice-card-layout.test.tsx
-            app/tests/offline-conversation-layout.test.tsx
-            app/tests/older-safari-build.test.ts
-            app/tests/one-card-per-artifact-browser.test.tsx
-            app/tests/one-press-connect-layout.test.tsx
-            app/tests/organization-held-actions.test.tsx
-            app/tests/organization-held-recovery.test.tsx
-            app/tests/organization-held-reload.test.tsx
-            app/tests/organization-members-remove.test.tsx
-            app/tests/organization-moving.test.tsx
-            app/tests/organization-removed.test.tsx
-            app/tests/organization-unavailable-admin-pages.test.tsx
-            app/tests/organization-unavailable-chat.test.tsx
-            app/tests/organization-unavailable-pages.test.tsx
-            app/tests/own-browser-card-layout.test.tsx
-            app/tests/own-row-presses-browser.test.tsx
-            app/tests/people-at-once-browser.test.tsx
-            app/tests/people-lists.test.tsx
-            app/tests/plan-notices-layout.test.tsx
-            app/tests/presses-at-once-browser.test.tsx
-            app/tests/proactivity-page-layout.test.tsx
-            app/tests/question-answer-prompt-browser.test.tsx
-            app/tests/queue-send-now-layout.test.tsx
-            app/tests/queue-survives-switch-browser.test.tsx
-            app/tests/queued-send-busy-browser.test.tsx
-            app/tests/queued-send-locked-browser.test.tsx
-            app/tests/reached-as-the-person-browser.test.tsx
-            app/tests/readable-actions-layout.test.tsx
-            app/tests/reconnecting-line-layout.test.tsx
-            app/tests/recovered-step-issues-browser.test.tsx
-            app/tests/refusals-said-browser.test.tsx
-            app/tests/rejoin-fresh-token-browser.test.tsx
-            app/tests/reload-keeps-answer-browser.test.tsx
-            app/tests/renderer-crash.test.ts
-            app/tests/renewal-keeps-typing-browser.test.tsx
-            app/tests/roster-working.test.tsx
-            app/tests/routine-run-now-layout.test.tsx
-            app/tests/routines-tool-cards.test.tsx
-            app/tests/routines-welcome-layout.test.tsx
-            app/tests/run-ended-unheard-layout.test.tsx
-            app/tests/run-refused-browser.test.tsx
-            app/tests/schedule-clock-layout.test.tsx
-            app/tests/search-clear-browser.test.tsx
-            app/tests/section-strip-routines.test.tsx
-            app/tests/select-long-names-layout.test.tsx
-            app/tests/select-scrolls-layout.test.tsx
-            app/tests/self-contained-account-menu.test.tsx
-            app/tests/send-paints-at-once-browser.test.tsx
-            app/tests/service-terms.test.tsx
-            app/tests/settings-admin-switch-browser.test.tsx
-            app/tests/settings-switches-at-once-browser.test.tsx
-            app/tests/settings-tool-cards-admin-layout.test.tsx
-            app/tests/settings-tool-cards-authoring-layout.test.tsx
-            app/tests/settings-tool-cards-bots-layout.test.tsx
-            app/tests/settings-tool-cards-chief-of-staff-layout.test.tsx
-            app/tests/settings-tool-cards-core.test.tsx
-            app/tests/settings-tool-cards-docs.test.tsx
-            app/tests/settings-tool-cards-github-layout.test.tsx
-            app/tests/settings-tool-cards-governance-layout.test.tsx
-            app/tests/settings-tool-cards-history-sync-layout.test.tsx
-            app/tests/settings-tool-cards-mine-layout.test.tsx
-            app/tests/settings-tool-cards-organization-layout.test.tsx
-            app/tests/settings-tool-cards-personal.test.tsx
-            app/tests/settings-tool-cards-proactivity-activity-layout.test.tsx
-            app/tests/settings-tool-cards-proactivity-layout.test.tsx
-            app/tests/settings-tool-cards-skills-layout.test.tsx
-            app/tests/settings-tool-cards-usage-layout.test.tsx
-            app/tests/shared-bot-whose-account-layout.test.tsx
-            app/tests/sidebar-current-row.test.tsx
-            app/tests/sidebar-long-roster.test.tsx
-            app/tests/sidebar-window-buttons.test.tsx
-            app/tests/sidebar-zoom-drag.test.tsx
-            app/tests/sign-in-app-disconnect-layout.test.tsx
-            app/tests/sign-in-reconnect-layout.test.tsx
-            app/tests/sign-in-returns-there.test.tsx
-            app/tests/sign-in-steps-layout.test.tsx
-            app/tests/sign-in-take-over-layout.test.tsx
-            app/tests/sign-in-with-apple-layout.test.tsx
-            app/tests/single-settings-account-menu-browser.test.tsx
-            app/tests/skills-upload-layout.test.tsx
-            app/tests/slider-look.test.tsx
-            app/tests/staging-icon-browser.test.ts
-            app/tests/stay-signed-in-browser.test.tsx
-            app/tests/step-rows-layout.test.tsx
-            app/tests/stopped-command-layout.test.tsx
-            app/tests/stopped-turn-dismiss-browser.test.tsx
-            app/tests/stopped-turn-return-browser.test.tsx
-            app/tests/strip-labels-browser.test.tsx
-            app/tests/strip-version-layout.test.tsx
-            app/tests/subtask-endings-layout.test.tsx
-            app/tests/tab-back.test.tsx
-            app/tests/table-export-browser.test.tsx
-            app/tests/tasks-list-layout.test.tsx
-            app/tests/teach-a-bot-back-layout.test.tsx
-            app/tests/team-connections-directory-layout.test.tsx
-            app/tests/teams-presses-at-once-browser.test.tsx
-            app/tests/token-usage-screens-layout.test.tsx
-            app/tests/too-many-follow-ups.test.tsx
-            app/tests/tool-card-fails-browser.test.tsx
-            app/tests/transcript-table-end.test.tsx
-            app/tests/trusted-types-build.test.ts
-            app/tests/trusted-types.test.ts
-            app/tests/upload-in-parts-browser.test.tsx
-            app/tests/vault-delete-at-once-browser.test.tsx
-            app/tests/voice-long-call-browser.test.ts
-            app/tests/web-push-browser.test.tsx
-            app/tests/wedged-run-socket-browser.test.tsx
-            app/tests/what-if-handle-browser.test.tsx
-            app/tests/whole-load-copy.test.ts
-            app/tests/window-drag-over-overlays.test.tsx
-            app/tests/work-folded-layout.test.tsx
-            app/tests/workspace-snapshots-layout.test.tsx
-            app/tests/writes-answer-at-once-browser.test.tsx
-          )
+          mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser-webkit"; exit 1; }
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
@@ -1217,15 +920,12 @@ jobs:
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
-      # A list, as in the jobs above, so scripts/ci-changes.ts can tell this job covers the file and a
-      # change to it does not run it a second time in `tests (changed files)`. Paths from desktop/.
-      # Under scripts/flaky-tests.ts, as the lists above.
+      # Found from the tree, as in the jobs above, so scripts/ci-changes.ts can tell this job covers
+      # the file and a change to it does not run it a second time in `tests (changed files)`. Paths
+      # from desktop/. Under scripts/flaky-tests.ts, as the lists above.
       - run: |
-          files=(
-            src/setupLayout.approved.browser.test.ts
-            src/setupLayout.browser.test.ts
-            src/setupLayout.moveToCloud.browser.test.ts
-          )
+          mapfile -t files < <(bun scripts/browser-files.ts app-browser-desktop)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser-desktop"; exit 1; }
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --pull=never --ipc=host \
@@ -1254,8 +954,9 @@ jobs:
   # The renderer's memory over a long turn followed live: one test, a 31-run turn, about four
   # minutes by design, in Chromium (the only engine that reports a page's heap). In a cross-browser
   # shard it set that shard's length on its own, a minute and more past the rest, so it runs here,
-  # beside the shards and never after them. The same list form as the jobs above, so
-  # scripts/ci-changes.ts can tell this job covers the file.
+  # beside the shards and never after them. Found from the tree as the jobs above (every file
+  # scripts/browser-timings.ts names long by design), so scripts/ci-changes.ts can tell this job
+  # covers the file.
   app-browser-soak:
     name: app (real browser, memory soak)
     needs: changes
@@ -1286,9 +987,8 @@ jobs:
           list: ${{ needs.changes.outputs.flaky_tests }}
       # Under scripts/flaky-tests.ts, as the lists above.
       - run: |
-          files=(
-            app/tests/live-turn-memory.test.tsx
-          )
+          mapfile -t files < <(bun scripts/browser-files.ts app-browser-soak)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser-soak"; exit 1; }
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
