@@ -118,7 +118,7 @@
       "automerge": false
     },
     {
-      "description": "The database every Desktop and Compose install runs is a pull request of its own, never grouped with the rest: a new PostgreSQL or pgvector, or a new Debian under them, changes what every person's data lives in. The server's own copy of this reference moves with the openbot pin, and its tests hold the two to one image.",
+      "description": "The database every Desktop and Compose install runs is a pull request of its own, never grouped with the rest: a new PostgreSQL or pgvector, or a new Debian under them, changes what every person's data lives in.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["pgvector/pgvector"],
       "groupName": "PostgreSQL image",
