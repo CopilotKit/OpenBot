@@ -29,7 +29,8 @@ jobs:
   sweep:
     name: run the guards again where main's push changes them
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 5
+    # Seconds, normally; the rest is room to wait out GitHub's rate limit rather than fail.
+    timeout-minutes: 30
     permissions:
       contents: read
       # To start guards.yml on a pull request's branch.
@@ -39,6 +40,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Main's history without its files' contents: what the push changed comes from git, not
+          # the API (scripts/guards-on-tip.ts, changedOnMain).
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:

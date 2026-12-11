@@ -249,6 +249,18 @@ export function sweepTargets(
 }
 
 // --- GitHub ------------------------------------------------------------------------------------
+//
+// The Actions token's REST quota is the scarce thing (1,000 requests an hour for a repository's
+// GITHUB_TOKEN; https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
+// So the sweep reads with GraphQL (its own points budget, and one query for every open pull request
+// and its files), finds what main changed with git (no API at all), and spends REST only on the
+// dispatches it needs, one each. It reads the REST quota first (GET /rate_limit does not count
+// against it) and holds back a reserve for everything else the repository's CI does; below that it
+// waits for the reset. A rate-limit answer is waited on and tried again, never a failure: a
+// dispatch left undone leaves that pull request's last run of the check as it was.
+
+/** Runs gh with these arguments and returns what it printed; throws with gh's own message. */
+export type Gh = (args: string[]) => string;
 
 /**
  * The GitHub CLI: through the repository's own scripts/gh.sh where it has one (it tries a 5xx, a
@@ -258,7 +270,7 @@ const GH_CLI = existsSync(join(import.meta.dir, "gh.sh"))
   ? ["bash", join(import.meta.dir, "gh.sh")]
   : ["gh"];
 
-function gh(args: string[]): string {
+const ghCli: Gh = (args) => {
   for (let attempt = 1; ; attempt++) {
     const result = Bun.spawnSync([...GH_CLI, ...args], {
       stdout: "pipe",
@@ -266,13 +278,18 @@ function gh(args: string[]): string {
     });
     if (result.exitCode === 0) return result.stdout.toString();
     const said = result.stderr.toString().trim();
-    if (attempt >= 3 || !/HTTP 5\d\d|timeout|502|503/i.test(said))
+    if (attempt >= 3 || !/HTTP 5\d\d|timeout/i.test(said))
       throw new Error(`gh ${args[0]} ${args[1] ?? ""} failed: ${said}`);
     Bun.sleepSync(attempt * 2000);
   }
-}
+};
+
+/** GitHub's answers that mean "too many requests, wait": primary and secondary limits alike. */
+export const RATE_LIMITED =
+  /rate limit|HTTP 429|abuse detection|secondary rate|was submitted too quickly/i;
 
 const QUERY = `query($owner: String!, $name: String!, $after: String) {
+  rateLimit { remaining resetAt }
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, baseRefName: "main", first: 50, after: $after) {
       pageInfo { hasNextPage endCursor }
@@ -293,7 +310,13 @@ interface PullNode {
   files: { totalCount: number; nodes: { path: string; changeType: string }[] };
 }
 
-function openPulls(owner: string, name: string, root: string): OpenPull[] {
+/** The open pull requests into main, their files, and the guards they add: GraphQL only. */
+export function openPulls(
+  gh: Gh,
+  owner: string,
+  name: string,
+  root: string,
+): OpenPull[] {
   const nodes: PullNode[] = [];
   let after: string | undefined;
   for (;;) {
@@ -320,18 +343,20 @@ function openPulls(owner: string, name: string, root: string): OpenPull[] {
   const dirs = guardDirs(root);
   // Test files a pull request adds in the guard directories, read at its head in one query.
   const added = nodes.flatMap((pull) =>
-    pull.files.nodes
-      .filter(
-        (file) =>
-          file.changeType === "ADDED" &&
-          TEST.test(file.path) &&
-          dirs.some((dir) => file.path.startsWith(`${dir}/`)),
-      )
-      .map((file) => ({
-        pull: pull.number,
-        oid: pull.headRefOid,
-        path: file.path,
-      })),
+    pull.isDraft || pull.isCrossRepository
+      ? []
+      : pull.files.nodes
+          .filter(
+            (file) =>
+              file.changeType === "ADDED" &&
+              TEST.test(file.path) &&
+              dirs.some((dir) => file.path.startsWith(`${dir}/`)),
+          )
+          .map((file) => ({
+            pull: pull.number,
+            oid: pull.headRefOid,
+            path: file.path,
+          })),
   );
   const adds = new Map<number, string[]>();
   if (added.length) {
@@ -353,12 +378,12 @@ function openPulls(owner: string, name: string, root: string): OpenPull[] {
         `name=${name}`,
       ]),
     ).data.repository as Record<string, { text?: string } | null>;
+    const read = (path: string) =>
+      existsSync(join(root, path))
+        ? readFileSync(join(root, path), "utf8")
+        : undefined;
     added.forEach((file, i) => {
       const text = repository[`f${i}`]?.text;
-      const read = (path: string) =>
-        existsSync(join(root, path))
-          ? readFileSync(join(root, path), "utf8")
-          : undefined;
       if (text && isGuard(file.path, text, read))
         adds.set(file.pull, [...(adds.get(file.pull) ?? []), file.path]);
     });
@@ -374,24 +399,191 @@ function openPulls(owner: string, name: string, root: string): OpenPull[] {
   }));
 }
 
-function changedOnMain(repository: string, before: string, after: string) {
-  // A new branch or a force push has no usable `before`: treat every guard as changed.
+/**
+ * The files a push to main changed, from git (the sweep's checkout has main's history): no API.
+ * Null when `before` is no commit of this history (a new branch, a force push): every guard then
+ * counts as changed.
+ */
+export function changedOnMain(
+  root: string,
+  before: string,
+  after: string,
+): string[] | null {
   if (!/^[0-9a-f]{40}$/.test(before) || /^0+$/.test(before)) return null;
-  const compare = JSON.parse(
-    gh(["api", `repos/${repository}/compare/${before}...${after}`]),
-  ) as { files?: { filename: string }[] };
-  return (compare.files ?? []).map((file) => file.filename);
+  const diff = Bun.spawnSync(
+    ["git", "diff", "--name-only", "--no-renames", before, after],
+    { cwd: root, stdout: "pipe", stderr: "pipe" },
+  );
+  if (diff.exitCode !== 0) return null;
+  return diff.stdout.toString().split("\n").filter(Boolean);
+}
+
+export interface SweepOptions {
+  root: string;
+  repository: string;
+  /** What the push to main changed; null when unknown (every guard counts as changed). */
+  changed: string[] | null;
+  all: boolean;
+  dryRun: boolean;
+  gh: Gh;
+  sleep: (ms: number) => void;
+  now: () => number;
+  log: (line: string) => void;
+  /** REST requests left alone for the rest of the repository's CI (RESERVE, default 200). */
+  reserve?: number;
+  /** The longest the sweep waits for the quota's reset before it leaves the rest (default 10 min). */
+  maxWait?: number;
+}
+
+export interface SweepResult {
+  dispatched: number[];
+  /** Pull requests left undispatched because the quota stayed out of reach. */
+  left: number[];
+  /** The sweep's own requests: GraphQL queries, REST requests, and quota reads (free). */
+  calls: { graphql: number; rest: number; rateLimit: number };
+}
+
+/** The sweep: GraphQL to read, git for main's change, one REST request per dispatch. */
+export function sweep(options: SweepOptions): SweepResult {
+  const { root, repository, gh: run, sleep, now, log } = options;
+  const reserve = options.reserve ?? 200;
+  const maxWait = options.maxWait ?? 10 * 60_000;
+  const calls = { graphql: 0, rest: 0, rateLimit: 0 };
+  const gh: Gh = (args) => {
+    if (args[0] === "api" && args[1] === "graphql") calls.graphql++;
+    else if (args[0] === "api" && args[1] === "rate_limit") calls.rateLimit++;
+    else calls.rest++;
+    return run(args);
+  };
+  // A rate-limit answer: wait (a minute, then two) and try again; then leave it, with a warning.
+  const patiently = (args: string[]): string | undefined => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return gh(args);
+      } catch (error) {
+        const said = error instanceof Error ? error.message : String(error);
+        if (!RATE_LIMITED.test(said)) throw error;
+        if (attempt > 2) {
+          log(
+            `::warning title=Guards sweep::GitHub's rate limit held: ${said}`,
+          );
+          return undefined;
+        }
+        log(`GitHub's rate limit (try ${attempt}): waiting before the next.`);
+        sleep(60_000 * 2 ** (attempt - 1));
+      }
+    }
+  };
+  const [owner, name] = repository.split("/");
+  if (!owner || !name) throw new Error("GITHUB_REPOSITORY must be owner/name.");
+  const { tests, paths, testsOf } = guards(root);
+  const pulls = (() => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return openPulls(gh, owner, name, root);
+      } catch (error) {
+        const said = error instanceof Error ? error.message : String(error);
+        if (!RATE_LIMITED.test(said)) throw error;
+        if (attempt > 2) {
+          log(
+            `::warning title=Guards sweep::GitHub's rate limit held; nothing dispatched: ${said}`,
+          );
+          return undefined;
+        }
+        log(`GitHub's rate limit (try ${attempt}): waiting before the next.`);
+        sleep(60_000 * 2 ** (attempt - 1));
+      }
+    }
+  })();
+  if (pulls === undefined) return { dispatched: [], left: [], calls };
+  const targets = sweepTargets(
+    options.changed ?? [...paths],
+    pulls,
+    testsOf,
+    options.all,
+  );
+  log(
+    `${tests.length} guards; ${options.changed === null ? "no usable before" : `${options.changed.length} files changed on main`}; ${pulls.length} open pull requests; ${targets.length} to check again.`,
+  );
+  const result: SweepResult = { dispatched: [], left: [], calls };
+  if (!targets.length || options.dryRun) {
+    for (const { pull, why } of targets) log(`#${pull.number}: ${why}.`);
+    return result;
+  }
+  // The REST quota, read once (free), then counted down here; re-read only after a wait.
+  let remaining = 0;
+  let reset = 0;
+  const readQuota = () => {
+    const core = (
+      JSON.parse(gh(["api", "rate_limit"])) as {
+        resources: { core: { remaining: number; reset: number } };
+      }
+    ).resources.core;
+    remaining = core.remaining;
+    reset = core.reset * 1000;
+  };
+  readQuota();
+  for (const [i, { pull, why, only }] of targets.entries()) {
+    if (remaining <= reserve) {
+      const wait = reset - now() + 1000;
+      if (wait > maxWait) {
+        result.left = targets.slice(i).map((t) => t.pull.number);
+        log(
+          `::warning title=Guards sweep::${remaining} REST requests left, under the reserve of ${reserve}, until ${new Date(reset).toISOString()}: ${result.left.length} pull requests keep their last run (${result.left.map((n) => `#${n}`).join(", ")}).`,
+        );
+        break;
+      }
+      log(
+        `${remaining} REST requests left, under the reserve of ${reserve}: waiting ${Math.ceil(Math.max(wait, 0) / 1000)} s for the reset.`,
+      );
+      sleep(Math.max(wait, 0));
+      readQuota();
+      if (remaining <= reserve) {
+        result.left = targets.slice(i).map((t) => t.pull.number);
+        log(
+          `::warning title=Guards sweep::Still ${remaining} REST requests left after the reset: ${result.left.length} pull requests keep their last run.`,
+        );
+        break;
+      }
+    }
+    log(
+      `#${pull.number} (${pull.headRefName}): ${why}${only ? `; runs ${only.join(" ")}` : ""}.`,
+    );
+    const done = patiently([
+      "workflow",
+      "run",
+      "guards.yml",
+      "--repo",
+      repository,
+      "--ref",
+      pull.headRefName,
+      "-f",
+      `pull=${pull.number}`,
+      "-f",
+      `only=${(only ?? []).join(" ")}`,
+    ]);
+    remaining--;
+    if (done === undefined) {
+      result.left = targets.slice(i).map((t) => t.pull.number);
+      break;
+    }
+    result.dispatched.push(pull.number);
+  }
+  log(
+    `Requests: ${calls.graphql} GraphQL, ${calls.rest} REST, ${calls.rateLimit} quota reads (free).`,
+  );
+  return result;
 }
 
 async function main() {
   const root = join(import.meta.dir, "..");
   const command = process.argv[2];
-  const { tests, paths, testsOf } = guards(root);
   if (command === "list") {
-    console.log(tests.join("\n"));
+    console.log(guards(root).tests.join("\n"));
     return;
   }
   if (command === "run") {
+    const { tests } = guards(root);
     // ONLY (from the sweep): just the pull request's own guards, each one that is in this tree.
     const only = (process.env.ONLY ?? "").split(/\s+/).filter(Boolean);
     const chosen = only.length
@@ -412,42 +604,21 @@ async function main() {
     throw new Error(
       "Usage: bun scripts/guards-on-tip.ts list | run | sweep [--all] [--dry-run]",
     );
-  const dryRun = process.argv.includes("--dry-run");
   const all = process.argv.includes("--all");
-  const repository = process.env.GITHUB_REPOSITORY ?? "";
-  const [owner, name] = repository.split("/");
-  if (!owner || !name) throw new Error("GITHUB_REPOSITORY must be owner/name.");
-  const changed = all
-    ? []
-    : changedOnMain(
-        repository,
-        process.env.BEFORE ?? "",
-        process.env.AFTER ?? "",
-      );
-  const pulls = openPulls(owner, name, root);
-  const targets = sweepTargets(changed ?? [...paths], pulls, testsOf, all);
-  console.log(
-    `${tests.length} guards; ${changed === null ? "no usable before" : `${changed.length} files changed on main`}; ${pulls.length} open pull requests; ${targets.length} to check again.`,
-  );
-  for (const { pull, why, only } of targets) {
-    console.log(
-      `#${pull.number} (${pull.headRefName}): ${why}${only ? `; runs ${only.join(" ")}` : ""}.`,
-    );
-    if (!dryRun)
-      gh([
-        "workflow",
-        "run",
-        "guards.yml",
-        "--repo",
-        repository,
-        "--ref",
-        pull.headRefName,
-        "-f",
-        `pull=${pull.number}`,
-        "-f",
-        `only=${(only ?? []).join(" ")}`,
-      ]);
-  }
+  sweep({
+    root,
+    repository: process.env.GITHUB_REPOSITORY ?? "",
+    changed: all
+      ? []
+      : changedOnMain(root, process.env.BEFORE ?? "", process.env.AFTER ?? ""),
+    all,
+    dryRun: process.argv.includes("--dry-run"),
+    gh: ghCli,
+    sleep: Bun.sleepSync,
+    now: Date.now,
+    log: (line) => console.log(line),
+    reserve: Number(process.env.RESERVE ?? 200),
+  });
 }
 
 if (import.meta.main) {
