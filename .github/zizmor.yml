@@ -22,3 +22,7 @@ rules:
   dangerous-triggers:
     ignore:
       - supersede.yml
+      # Main red revert acts the moment a push run on main ends red. Each job's `if` admits only a
+      # push run (main's own commit, never a pull request's or a fork's); it checks out main and runs
+      # main's own script, and reads the run only through the API.
+      - main-red-revert.yml
