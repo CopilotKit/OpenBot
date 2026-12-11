@@ -36,8 +36,6 @@
  */
 import {
   appendFileSync,
-  existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   writeFileSync,
@@ -230,7 +228,6 @@ async function completedSince(
   }
   return runs;
 }
-
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run");

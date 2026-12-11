@@ -109,24 +109,27 @@ function watch(
   writeFileSync(event, JSON.stringify({ workflow_run: watched.run }));
   // The run's own .github, as the sweep hands it over: this repository's, unless a test gives one.
   const tree = args.includes("--tree") ? [] : ["--tree", ROOT];
-  const result = Bun.spawnSync(["bun", "scripts/ci-watch.ts", ...args, ...tree], {
-    cwd: ROOT,
-    env: {
-      ...process.env,
-      PATH: `${dir}:${process.env.PATH}`,
-      GITHUB_REPOSITORY: REPOSITORY,
-      GITHUB_EVENT_PATH: event,
-      GITHUB_STEP_SUMMARY: "",
-      GITHUB_OUTPUT: output,
-      FAKE_GH_WORLD: worldFile,
-      FAKE_GH_LOG: log,
-      // The fake answers the same every time, so scripts/gh.sh tries once here; its retries are
-      // held to scripts/ci-downloads.test.ts.
-      GH_ATTEMPTS: "1",
+  const result = Bun.spawnSync(
+    ["bun", "scripts/ci-watch.ts", ...args, ...tree],
+    {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: REPOSITORY,
+        GITHUB_EVENT_PATH: event,
+        GITHUB_STEP_SUMMARY: "",
+        GITHUB_OUTPUT: output,
+        FAKE_GH_WORLD: worldFile,
+        FAKE_GH_LOG: log,
+        // The fake answers the same every time, so scripts/gh.sh tries once here; its retries are
+        // held to scripts/ci-downloads.test.ts.
+        GH_ATTEMPTS: "1",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
     },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  );
   const requests = readFileSync(log, "utf8")
     .split("\n")
     .filter(Boolean)
@@ -247,15 +250,13 @@ describe("the ci budget check, after a run on main", () => {
         {
           ...record,
           body: `The record.\n\n${writeLedger(
-            [...after]
-              .reverse()
-              .reduce<Ledger>(
-                (so, { run, jobs }) => fold(so, run, jobs, current, current),
-                ledgerOf(
-                  older.filter((r) => !after.includes(r)),
-                  before,
-                ),
+            [...after].reverse().reduce<Ledger>(
+              (so, { run, jobs }) => fold(so, run, jobs, current, current),
+              ledgerOf(
+                older.filter((r) => !after.includes(r)),
+                before,
               ),
+            ),
           )}`,
         },
         ...overIssues,

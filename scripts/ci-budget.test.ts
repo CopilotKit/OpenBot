@@ -397,7 +397,12 @@ describe("a budget changed with the job it holds", () => {
   const at = (minute: number) =>
     new Date(Date.UTC(2026, 11, 11, 14, 0) + minute * 60_000).toISOString();
   /** A green run on main: `shards` test shards of `shard` minutes, and the rest of CI beside them. */
-  const runOf = (minute: number, shards: number, shard: number, rest: number) => {
+  const runOf = (
+    minute: number,
+    shards: number,
+    shard: number,
+    rest: number,
+  ) => {
     const run: Recorded["run"] = {
       id: id++,
       name: "CI",
@@ -480,8 +485,12 @@ describe("a budget changed with the job it holds", () => {
   });
 
   test("a run whose commit could not be read is never counted", () => {
-    const measured = measure("CI", [...older, ...newer], budgets, after, () =>
-      undefined,
+    const measured = measure(
+      "CI",
+      [...older, ...newer],
+      budgets,
+      after,
+      () => undefined,
     );
     expect(measured).toEqual([]);
   });
