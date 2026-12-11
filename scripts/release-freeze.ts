@@ -34,6 +34,7 @@
  *                                     run uses another, so it never freezes main)
  */
 import { spawnSync } from "node:child_process";
+import { GH } from "./gh";
 
 export const CHECK_NAME = "release freeze";
 export const CHECK_WORKFLOW = "release-freeze-check.yml";
@@ -173,7 +174,8 @@ function fail(message: string): never {
 function api(path: string, method = "GET", body?: unknown): unknown {
   const call = ["api", "-X", method, path];
   if (body !== undefined) call.push("--input", "-");
-  const run = spawnSync("gh", call, {
+  const [bash, ...gh] = GH as [string, ...string[]];
+  const run = spawnSync(bash, [...gh, ...call], {
     encoding: "utf8",
     input: body === undefined ? undefined : JSON.stringify(body),
     // A page of 100 open pull requests is several megabytes.

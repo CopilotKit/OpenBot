@@ -493,7 +493,7 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
       (step) => step.name === "Open the release PR",
     );
     const freeze = steps.findIndex((step) =>
-      /gh workflow run release-freeze\.yml -R "\$GITHUB_REPOSITORY" --ref main \\\n\s*-f action=on -f version="\$VERSION"/.test(
+      /gh\.sh workflow run release-freeze\.yml -R "\$GITHUB_REPOSITORY" --ref main \\\n\s*-f action=on -f version="\$VERSION"/.test(
         step.run ?? "",
       ),
     );
@@ -517,10 +517,10 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
       "utf8",
     );
     const edit = script.indexOf(
-      'gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest',
+      'gh.sh" release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --latest',
     );
     const sync = script.indexOf(
-      'gh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync',
+      'gh.sh" workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=sync',
     );
     expect(edit).toBeGreaterThan(0);
     expect(sync).toBeGreaterThan(edit);
