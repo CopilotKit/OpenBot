@@ -15,6 +15,7 @@
 import { existsSync, lstatSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BROWSER_TEST_TIMEOUT_MS } from "./browser-test-timeout";
 import { isBunTest, unusualPath } from "./ci-changes";
 import {
   judge,
@@ -234,6 +235,8 @@ if (import.meta.main) {
   // `./` so no file name can read as a flag.
   const own = (paths: string[]) => paths.map((path) => `./${path}`);
   const browserEnv = { OPENBOT_APP_BROWSER: "1" };
+  // A browser test's default time, as ci.yml's real-browser jobs give it (scripts/browser-test-timeout.ts).
+  const browserTimeout = `--timeout=${BROWSER_TEST_TIMEOUT_MS}`;
   const base = process.env.CHANGED_BASE ?? "";
   const results: boolean[] = [];
   if (base) {
@@ -261,13 +264,13 @@ if (import.meta.main) {
   results.push(
     await runGroup(
       "Changed browser tests",
-      ["bun", "run", "test"],
+      ["bun", "run", "test", browserTimeout],
       own(browser.filter((path) => !webkit.has(path))),
       { env: browserEnv, browser: true },
     ),
     await runGroup(
       "Changed browser tests, in Chromium and WebKit",
-      ["bun", "run", "test"],
+      ["bun", "run", "test", browserTimeout],
       own(browser.filter((path) => webkit.has(path))),
       {
         env: { ...browserEnv, OPENBOT_APP_ENGINES: "chromium,webkit" },
@@ -276,14 +279,14 @@ if (import.meta.main) {
     ),
     await runGroup(
       "Changed desktop browser tests",
-      ["bun", "test"],
+      ["bun", "test", browserTimeout],
       desktop.map((path) => `./${path.slice("desktop/".length)}`),
       { cwd: "desktop", env: browserEnv, browser: true },
     ),
     // Match the desktop browser job's WebKit coverage for test-only edits too.
     await runGroup(
       "Changed desktop setup-window test, in WebKit",
-      ["bun", "test", "-t", "the key field and the tab row"],
+      ["bun", "test", browserTimeout, "-t", "the key field and the tab row"],
       desktop
         .filter((path) => path === "desktop/src/setupLayout.browser.test.ts")
         .map((path) => `./${path.slice("desktop/".length)}`),
