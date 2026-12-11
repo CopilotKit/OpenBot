@@ -187,7 +187,18 @@ jobs:
           $toolDirectory = Join-Path $env:RUNNER_TEMP 'azuresigntool-7.0.1'
           New-Item -ItemType Directory -Path $toolDirectory -Force | Out-Null
           $tool = Join-Path $toolDirectory 'AzureSignTool.exe'
-          Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool
+          # -MaximumRetryCount retries a 4xx/5xx answer only, not a failed connection, so the loop
+          # tries that again too: five tries, then this step fails.
+          for ($attempt = 1; ; $attempt++) {
+            try {
+              Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool -MaximumRetryCount 5 -RetryIntervalSec 5
+              break
+            } catch {
+              if ($attempt -ge 5) { throw }
+              Write-Host "Downloading AzureSignTool failed (try $attempt of 5): $_"
+              Start-Sleep -Seconds (2 * $attempt)
+            }
+          }
           if ((Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash -ne 'DC85A3F24BCD5978C63FCFD167A9B41313AF9116722B99B831400F05F387FCBA') {
             throw 'AzureSignTool download hash mismatch.'
           }

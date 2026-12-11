@@ -168,4 +168,4 @@ jobs:
           fi
           text="Model lock failed on main at ${COMMIT:0:9}: a model the lock verifies no longer answers through the client this push changed (${HARNESSES:-harnesses unknown}). $RUN"
           jq -n --arg text "$text" '{text: $text}' |
-            curl --fail --silent --show-error --retry 3 -H 'content-type: application/json' --data-binary @- "$WEBHOOK"
+            curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 --fail --silent --show-error -H 'content-type: application/json' --data-binary @- "$WEBHOOK"

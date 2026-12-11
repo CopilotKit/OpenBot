@@ -8,8 +8,8 @@
  * (startup_failure, no job, no log). Nothing read the called file, so nothing went red. The same
  * holds for the calls made here: the release's call of CI, Desktop's of the app build.
  *
- * For each call, the called file as it is at that ref (this tree, or GitHub's copy of a pinned
- * commit) is held to:
+ * For each call, the called file as it is at that ref (this tree, or a pinned commit read from git,
+ * never over the network) is held to:
  * - it parses, and it is callable (`on: workflow_call`);
  * - every input the call passes is one it declares, and every input it requires is passed;
  * - neither its own `permissions` nor any of its jobs' ask for more than the calling job grants
@@ -21,6 +21,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readFileAt } from "./git-file";
 
 const ROOT = join(import.meta.dir, "..");
 const WORKFLOWS = ".github/workflows";
@@ -75,7 +76,7 @@ function levels(value: Permissions): Record<string, number> | undefined {
 
 const cache = new Map<string, string>();
 
-/** The called file's text at its ref: this tree, this repository's objects, or GitHub's copy. */
+/** The called file's text at its ref: this tree, or this repository's git objects. */
 async function calledText(uses: string): Promise<string> {
   const local = /^(?:\$|\.)\/(\.github\/workflows\/[^@]+)$/.exec(uses);
   if (local?.[1]) return readFileSync(join(ROOT, local[1]), "utf8");
@@ -88,17 +89,10 @@ async function calledText(uses: string): Promise<string> {
   const key = `${sha}:${path}`;
   const known = cache.get(key);
   if (known !== undefined) return known;
-  let text = "";
-  const shown = Bun.spawnSync(["git", "-C", ROOT, "show", key]);
-  if (shown.exitCode === 0) text = shown.stdout.toString();
-  if (!text) {
-    const response = await fetch(
-      `https://raw.githubusercontent.com/${SHARED}/${sha}/${path}`,
-    );
-    if (!response.ok)
-      throw new Error(`${uses}: GitHub answered ${response.status}`);
-    text = await response.text();
-  }
+  // From git only (scripts/git-file.ts), never over raw.githubusercontent.com: a commit the checkout
+  // lacks fails here, saying to fetch it in a CI step before the tests.
+  const text = readFileAt(sha, path);
+  if (text === undefined) throw new Error(`${uses}: ${sha} has no ${path}`);
   cache.set(key, text);
   return text;
 }

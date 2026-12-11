@@ -52,6 +52,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { fetchWithRetry } from "./fetch-retry";
 
 export const LABEL = "flaky-test";
 export const TITLE_PREFIX = "Flaky test: ";
@@ -633,15 +634,15 @@ export async function fetchQuarantine(
   }
   try {
     {
-      const response = await fetch(
+      const response = await fetchWithRetry(
         `${api}/repos/${repository}/issues?labels=${LABEL}&state=open&per_page=100`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
             Accept: "application/vnd.github+json",
           },
-          signal: AbortSignal.timeout(10_000),
         },
+        { timeoutMs: 10_000 },
       );
       if (!response.ok) {
         return {

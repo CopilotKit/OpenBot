@@ -233,7 +233,11 @@ describe("the flaky tests watch, used from another repository, runs its own scri
       join(copy, ".github/actions/flaky-tests-watch"),
       { recursive: true },
     );
-    for (const script of ["flaky-tests.ts", "flaky-tests-watch.ts"])
+    for (const script of [
+      "flaky-tests.ts",
+      "flaky-tests-watch.ts",
+      "fetch-retry.ts",
+    ])
       cpSync(join(ROOT, "scripts", script), join(copy, "scripts", script));
     const workspace = join(work, "caller");
     mkdirSync(workspace);
