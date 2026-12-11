@@ -63,6 +63,7 @@ export function DecisionCard({
   onSubmit,
   submitting = false,
   error,
+  secondary,
 }: {
   title: string;
   /** One line under the title: why this is being asked. */
@@ -79,6 +80,8 @@ export function DecisionCard({
   submitting?: boolean;
   /** Why the last answer didn't go, kept whole so a hold is drawn calmly (lib/load-failure.tsx). */
   error?: Failure | null;
+  /** A second control beside the send button, before it: one that goes somewhere, never an answer. */
+  secondary?: ReactNode;
 }) {
   const id = useId();
   const reduceMotion = useReducedMotion();
@@ -279,7 +282,8 @@ export function DecisionCard({
                 {failureSaid(error)}
               </p>
             ) : null}
-            <div className="flex justify-end px-4 py-2.5">
+            <div className="flex justify-end gap-2 px-4 py-2.5">
+              {secondary}
               <Button disabled={!canSend} onClick={send}>
                 {submitting
                   ? "Sending…"
