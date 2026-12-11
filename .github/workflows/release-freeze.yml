@@ -8,7 +8,8 @@ name: Release freeze
 # - Making the release Latest dispatches `sync` (scripts/release-make-latest.sh), which lifts the
 #   freeze once that version, or a newer one, is Latest. The schedule does the same for a release a
 #   person marks Latest by hand, and runs each pull request's check again where the freeze changed
-#   its answer.
+#   its answer. The release PR's check, and its Desktop upgrade, it runs again once when they failed
+#   waiting for the release's images and those are now published (scripts/release-images.ts).
 # - Run it by hand to force the freeze `on` or `off`: the break-glass.
 on:
   workflow_dispatch:
@@ -17,7 +18,9 @@ on:
         description: on (with version), off, sync, sweep or status
         required: true
         type: choice
-        options: [on, off, sync, sweep, status]
+        # Quoted: GitHub checks a dispatch against these read as YAML 1.1, where a bare on and off
+        # are true and false, and it refused `action=on` (scripts/github-yaml.ts).
+        options: ["on", "off", sync, sweep, status]
       version:
         description: For `on`, the stable release being cut, such as v1.2.17
         required: false
@@ -50,6 +53,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/release-freeze.ts
+            scripts/release-images.ts
+            scripts/fetch-retry.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
