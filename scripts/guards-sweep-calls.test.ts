@@ -32,6 +32,10 @@ function github(options: {
   pulls: { number: number; files: string[] }[];
   remaining?: number;
   limitedDispatches?: number;
+  /** Branches from before guards.yml: no file at their head. */
+  noWorkflow?: number[];
+  /** Branches whose copy reads as dispatchable but whose dispatch GitHub still refuses. */
+  refuses?: number[];
 }) {
   const asked: string[] = [];
   let remaining = options.remaining ?? 900;
@@ -45,6 +49,26 @@ function github(options: {
           core: { limit: 1000, used: 1000 - remaining, remaining, reset },
         },
       });
+    const query = args.find((a) => a.startsWith("query=")) ?? "";
+    if (
+      args[0] === "api" &&
+      args[1] === "graphql" &&
+      query.includes("object(expression")
+    ) {
+      // Each branch's .github/workflows/guards.yml at its head: null where there is none.
+      const repository: Record<string, { text: string } | null> = {};
+      for (const [, alias, oid] of query.matchAll(
+        /(w\d+): object\(expression: "([0-9a-f]+):/g,
+      )) {
+        const number = Number.parseInt(oid ?? "", 16);
+        repository[alias ?? ""] = options.noWorkflow?.includes(number)
+          ? null
+          : {
+              text: "on:\n  pull_request:\n  workflow_dispatch:\n    inputs:\n",
+            };
+      }
+      return JSON.stringify({ data: { repository } });
+    }
     if (args[0] === "api" && args[1] === "graphql") {
       const after = args.find((a) => a.startsWith("after="))?.slice(6);
       const start = after ? Number(after) : 0;
@@ -61,7 +85,7 @@ function github(options: {
               nodes: page.map((pull) => ({
                 number: pull.number,
                 headRefName: `branch-${pull.number}`,
-                headRefOid: "a".repeat(40),
+                headRefOid: pull.number.toString(16).padStart(40, "0"),
                 isCrossRepository: false,
                 isDraft: false,
                 files: {
@@ -77,6 +101,12 @@ function github(options: {
       });
     }
     if (args[0] === "workflow" && args[1] === "run") {
+      const pull = Number(args.find((a) => a.startsWith("pull="))?.slice(5));
+      if (options.refuses?.includes(pull))
+        // gh's message for GitHub's answer on a branch whose guards.yml has no dispatch trigger.
+        throw new Error(
+          "gh workflow run failed: could not create workflow dispatch event: HTTP 422: Workflow does not have 'workflow_dispatch' trigger (https://api.github.com/repos/CopilotKit/OpenBot/actions/workflows/223112840/dispatches)",
+        );
       if (limited > 0) {
         limited--;
         throw new Error(
@@ -136,7 +166,7 @@ describe("the guards sweep's API budget, per run", () => {
     const api = github({ pulls: pulls(30, [3]) });
     const { result } = run(api, PRODUCT);
     expect(result.dispatched).toEqual([1003]);
-    expect(result.calls).toEqual({ graphql: 1, rest: 1, rateLimit: 1 });
+    expect(result.calls).toEqual({ graphql: 2, rest: 1, rateLimit: 1 });
   });
   test("a product push with no guard changes anywhere: one GraphQL query and no REST at all", () => {
     const api = github({ pulls: pulls(30) });
@@ -147,7 +177,7 @@ describe("the guards sweep's API budget, per run", () => {
     const api = github({ pulls: pulls(60) });
     const { result } = run(api, ["scripts/ci-runners.test.ts"]);
     expect(result.dispatched).toHaveLength(60);
-    expect(result.calls).toEqual({ graphql: 2, rest: 60, rateLimit: 1 });
+    expect(result.calls).toEqual({ graphql: 3, rest: 60, rateLimit: 1 });
     // Never the per-pull-request REST reads (files, compare) that ran the quota dry.
     expect(
       api.asked.filter(
@@ -191,5 +221,24 @@ describe("a low quota or a rate limit is waited out, never a failure", () => {
     expect(result.dispatched).toEqual([]);
     expect(result.left).toEqual([1000, 1001]);
     expect(lines.some((l) => l.startsWith("::warning"))).toBe(true);
+  });
+});
+
+describe("old branches and one pull request's failure never end the sweep", () => {
+  test("a branch from before guards.yml is skipped, unasked; the rest are dispatched", () => {
+    const api = github({ pulls: pulls(4), noWorkflow: [1001] });
+    const { result, lines } = run(api, ["scripts/ci-runners.test.ts"]);
+    expect(result.dispatched).toEqual([1000, 1002, 1003]);
+    expect(result.skipped).toEqual([1001]);
+    expect(result.calls.rest).toBe(3);
+    expect(lines.some((l) => l.startsWith("::error"))).toBe(false);
+  });
+  test("GitHub's 422 for one branch is noted, and the sweep goes on to the rest", () => {
+    const api = github({ pulls: pulls(4), refuses: [1000] });
+    const { result, lines } = run(api, ["scripts/ci-runners.test.ts"]);
+    expect(result.skipped).toEqual([1000]);
+    expect(result.dispatched).toEqual([1001, 1002, 1003]);
+    expect(result.failed).toEqual([]);
+    expect(lines.some((l) => l.startsWith("::error"))).toBe(false);
   });
 });
