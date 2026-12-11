@@ -572,6 +572,50 @@ describe.skipIf(!asked)(
       );
     }, 120_000);
 
+    /*
+     * A resolved thread says who resolved it at the end of its actions. Where that can't sit beside
+     * Reply and Reopen, on a phone, it starts on the thread's left under them, as the design draws
+     * it there, rather than being pushed to the right edge of a line of its own.
+     */
+    test("on a phone a resolved thread's status starts on the left, under Reply and Reopen", async () => {
+      const server = withArtifacts(
+        seeded(fakeArtifactServer("page_1", ANA), "page_1"),
+      );
+      const [first, ...rest] = server.threads as Record<string, unknown>[];
+      if (!first) throw new Error("no thread");
+      server.threads = [
+        {
+          ...first,
+          status: "resolved",
+          resolvedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+          resolvedBy: first.createdBy,
+        },
+        ...rest,
+      ];
+      const viewer = await open(
+        await personBrowser(server, ANA, [], { width: 400, theme: "light" }),
+      );
+      await viewer.getByRole("tab", { name: "Comments" }).click();
+      await viewer.getByRole("tab", { name: "Resolved" }).click();
+      const thread = viewer.getByRole("article").first();
+      await thread.getByRole("button", { name: "Reopen" }).waitFor();
+      await style(viewer);
+      const place = await thread.evaluate((article) => {
+        const reply = [...article.querySelectorAll("button")]
+          .find((button) => button.textContent?.trim() === "Reply")
+          ?.getBoundingClientRect();
+        const status = [...article.querySelectorAll("[data-slot=badge]")]
+          .find((badge) => badge.textContent?.startsWith("Resolved by"))
+          ?.getBoundingClientRect();
+        if (!reply || !status) return null;
+        return {
+          ownLine: status.top >= reply.bottom,
+          fromReply: Math.round(status.left - reply.left),
+        };
+      });
+      expect(place).toEqual({ ownLine: true, fromReply: 0 });
+    }, 120_000);
+
     for (const theme of ["light", "dark"] as const)
       for (const width of [400, 1280]) {
         test(`the screens, in ${theme} at ${width}`, async () => {

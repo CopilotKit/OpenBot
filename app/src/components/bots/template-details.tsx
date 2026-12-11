@@ -9,6 +9,7 @@ import {
 } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { ItemMedia } from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import { templateIcon } from "@/lib/bot-templates/library";
 
 /** Where the details' Back goes: the Templates tab. */
@@ -58,41 +59,58 @@ export function TemplateDetails({
       title={template.name}
       titleAside={template.category}
     >
+      {/*
+       * A page to read, as the design draws it: one part under another, a hairline between them and
+       * 16px either side of it, in place of the 36px that parts the sections of a settings page.
+       */}
       <PageSection description={template.description} title="What it does" />
-      <PageSection description={template.needs} title="What it needs" />
+      <Separator className="mt-4" />
+      <PageSection
+        className="mt-4"
+        description={template.needs}
+        title="What it needs"
+      />
+      <Separator className="mt-4" />
       {/*
        * What to ask it, as the design draws it: a list to read, not rows. Nothing here is pressed,
        * so a card per question only made each one look like a choice.
        */}
-      <PageSection title="Try asking">
+      <PageSection className="mt-4" title="Try asking">
         <ul className="mt-3 flex list-disc flex-col gap-1 pl-5 text-muted-foreground text-sm">
           {template.examples.map((example) => (
             <li key={example}>{example}</li>
           ))}
         </ul>
       </PageSection>
+      <Separator className="mt-4" />
       <PageSection
+        className="mt-4"
         count={template.skills.length}
         description="Each one is added to your skills and given to the new Bot."
         title="Skills it brings"
       >
         {/*
          * What the template brings, as the design draws it: lines to read, not cards. Nothing here
-         * opens or changes anything; each skill is named, said in a line, with its command beside it.
+         * opens or changes anything; each skill is named and said in a line, in the size of a
+         * section's own title and sentence, with its command beside it and a hairline above it.
          */}
-        <ul className="mt-3 flex flex-col gap-4">
+        <ul className="flex flex-col">
           {template.skills.map((skill) => (
-            <li
-              className="flex items-start justify-between gap-4"
-              key={skill.slug}
-            >
-              <div className="flex min-w-0 flex-col gap-1">
-                <p className="font-semibold text-sm">{skill.title}</p>
-                <p className="text-muted-foreground text-xs">{skill.summary}</p>
+            <li key={skill.slug}>
+              <Separator className="my-4" />
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <p className="font-semibold text-base text-foreground">
+                    {skill.title}
+                  </p>
+                  <p className="text-pretty text-muted-foreground text-sm leading-relaxed">
+                    {skill.summary}
+                  </p>
+                </div>
+                <span className="shrink-0 text-muted-foreground text-sm">
+                  /{skill.slug}
+                </span>
               </div>
-              <span className="shrink-0 text-muted-foreground text-xs">
-                /{skill.slug}
-              </span>
             </li>
           ))}
         </ul>

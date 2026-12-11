@@ -152,37 +152,41 @@ export function CommentThreadCard({
           submitLabel="Reply"
         />
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => setReplying(true)} size="sm" variant="ghost">
-            <IconMessageCircle data-icon="inline-start" />
-            Reply
-          </Button>
-          {thread.canResolve ? (
-            <Button
-              disabled={busy}
-              onClick={() =>
-                resolve.mutate({
-                  artifactId: thread.artifactId,
-                  threadId: thread.id,
-                  resolved: !resolved,
-                })
-              }
-              size="sm"
-              variant="ghost"
-            >
-              {resolved ? (
-                <IconArrowBackUp data-icon="inline-start" />
-              ) : (
-                <IconCircleCheck data-icon="inline-start" />
-              )}
-              {resolved ? "Reopen" : "Resolve"}
+        /*
+         * The thread's own actions on the left, the status or Send to a Bot at the end. Spread apart
+         * on one line; on a line of its own (a phone, a narrow panel) the end lines up on the left.
+         */
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => setReplying(true)} size="sm" variant="ghost">
+              <IconMessageCircle data-icon="inline-start" />
+              Reply
             </Button>
-          ) : null}
-          {resolvedBadge ? (
-            <div className="ml-auto">{resolvedBadge}</div>
-          ) : null}
+            {thread.canResolve ? (
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  resolve.mutate({
+                    artifactId: thread.artifactId,
+                    threadId: thread.id,
+                    resolved: !resolved,
+                  })
+                }
+                size="sm"
+                variant="ghost"
+              >
+                {resolved ? (
+                  <IconArrowBackUp data-icon="inline-start" />
+                ) : (
+                  <IconCircleCheck data-icon="inline-start" />
+                )}
+                {resolved ? "Reopen" : "Resolve"}
+              </Button>
+            ) : null}
+          </div>
+          {resolvedBadge}
           {resolved ? null : (
-            <div className="ml-auto">
+            <div>
               <SendToBotButton
                 defaultBotId={thread.botRequest?.botId ?? artifactBotId}
                 madeByBot={madeByBot}

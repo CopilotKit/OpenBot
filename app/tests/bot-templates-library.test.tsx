@@ -479,12 +479,6 @@ for (const engine of engines)
     }, 180_000);
 
     /*
-     * From the sidebar to the library is Bots, then Browse templates. And a template's skill whose
-     * slug the organization already uses reaches the Bot under the next free slug, said before and
-     * after Create: on staging, Deep Research came with /check-sources alone where the example
-     * package's /whats-changed was there, while New Bot said both.
-     */
-    /*
      * A template's card is the row's card (`Item`'s `card`), as Browse apps draws an app: the
      * template's mark on the 44px tile, its name 16px semibold over its line at 12px, the cards 8px
      * apart. It is still one link to the template's details, the keyboard reaches it with the solid
@@ -599,6 +593,134 @@ for (const engine of engines)
       }
     }, 60_000);
 
+    /*
+     * A template's page is a page to read, as the design draws it: a hairline between its parts and
+     * above each skill it brings, 16px either side. On a phone its head stands up: the mark, the
+     * category over the name, the summary, then Use template under them, all on the left edge.
+     */
+    test("a template's page parts what it says with hairlines, and on a phone stands its head up with Use template under it", async () => {
+      if (!BI) throw new Error("no template");
+      const wide = await open(
+        browser,
+        `/bots/templates/${BI.id}`,
+        "light",
+        1440,
+      );
+      try {
+        await wide.getByRole("heading", { level: 1, name: BI.name }).waitFor();
+        await style(wide);
+        const parts = await wide.evaluate(() => {
+          const sections = [
+            ...document.querySelectorAll(
+              "section:has([data-slot=page-section-title])",
+            ),
+          ];
+          const around = (line: Element | null | undefined) => {
+            const above = line?.previousElementSibling;
+            const below = line?.nextElementSibling;
+            if (line?.getAttribute("data-slot") !== "separator") return null;
+            const box = line.getBoundingClientRect();
+            return [
+              above
+                ? Math.round(box.top - above.getBoundingClientRect().bottom)
+                : null,
+              below
+                ? Math.round(below.getBoundingClientRect().top - box.bottom)
+                : null,
+            ];
+          };
+          const skills = [...(sections.at(-1)?.querySelectorAll("li") ?? [])];
+          return {
+            sections: sections.length,
+            between: sections
+              .slice(1)
+              .map((section) => around(section.previousElementSibling)),
+            // Above a skill: the line's top 16px under the section's sentence, or under the skill
+            // before it, which the line's own margin gives.
+            aboveSkills: skills.map((skill) => {
+              const line = skill.firstElementChild;
+              if (line?.getAttribute("data-slot") !== "separator") return null;
+              const name = line.nextElementSibling;
+              return name
+                ? Math.round(
+                    name.getBoundingClientRect().top -
+                      line.getBoundingClientRect().bottom,
+                  )
+                : null;
+            }),
+            skillName: skills.map((skill) => {
+              const name = getComputedStyle(
+                skill.querySelector("p") as Element,
+              );
+              return [name.fontSize, name.fontWeight];
+            }),
+          };
+        });
+        expect(parts).toEqual({
+          sections: 4,
+          between: [
+            [16, 16],
+            [16, 16],
+            [16, 16],
+          ],
+          aboveSkills: BI.skills.map(() => 16),
+          skillName: BI.skills.map(() => ["16px", "600"]),
+        });
+      } finally {
+        await wide.close();
+      }
+
+      const phone = await open(
+        browser,
+        `/bots/templates/${BI.id}`,
+        "light",
+        390,
+      );
+      try {
+        await phone.getByRole("heading", { level: 1, name: BI.name }).waitFor();
+        await style(phone);
+        const head = await phone
+          .locator("[data-slot=page-header]")
+          .evaluate((header, category) => {
+            const at = (element: Element | null | undefined) =>
+              element?.getBoundingClientRect() ?? new DOMRect();
+            const tile = at(header.querySelector("[data-slot=item-media]"));
+            const kind = at(
+              [...header.querySelectorAll("span")].find(
+                (span) => span.textContent === category,
+              ),
+            );
+            const name = at(header.querySelector("[data-slot=page-title]"));
+            const summary = at(header.querySelector("p"));
+            const use = at(header.querySelector("a"));
+            return {
+              tileToCategory: Math.round(kind.top - tile.bottom),
+              categoryOverName: kind.bottom <= name.top + 1,
+              summaryUnderName: summary.top >= name.bottom - 1,
+              useUnderSummary: Math.round(use.top - summary.bottom),
+              lefts: [kind, name, summary, use].map((box) =>
+                Math.round(box.left - tile.left),
+              ),
+            };
+          }, BI.category);
+        expect(head).toEqual({
+          tileToCategory: 16,
+          categoryOverName: true,
+          summaryUnderName: true,
+          useUnderSummary: 16,
+          lefts: [0, 0, 0, 0],
+        });
+      } finally {
+        await phone.close();
+      }
+    }, 60_000);
+
+    /*
+     * From the sidebar to the library is Bots, then Browse templates. And a template's skill whose
+     * slug the organization already uses reaches the Bot under the next free slug, said before and
+     * after Create: on staging, Deep Research came with /check-sources alone where the example
+     * package's /whats-changed was there, while New Bot said both.
+     */
     test("Browse templates in the Bots panel opens the library, and Deep Research where /whats-changed is taken makes a Bot with /whats-changed-2 and /check-sources", async () => {
       if (!DEEP_RESEARCH) throw new Error("no template");
       const page = await open(browser, "/bots", "light", 1440, TAKEN);

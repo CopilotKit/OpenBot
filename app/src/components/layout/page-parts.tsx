@@ -161,12 +161,15 @@ export function PageHeader({
   /**
    * The description under the title, beside the mark, at 16px: a page about one thing, as the
    * design draws a template's page. Otherwise it runs under the whole row, at the intro's 14px.
+   * On a phone the header stacks, as the design draws it there: the mark, the word in `titleAside`
+   * over the title, the description, then the action under them, left-aligned.
    */
   introBesideMedia?: boolean;
   title: string;
   /**
    * A word after the title, on its line, in `muted-foreground`: what kind of thing the page is about
-   * (a template's category). Outside the heading, so the page's name stays the title alone.
+   * (a template's category). Outside the heading, so the page's name stays the title alone. On a
+   * phone it sits over the title instead, where a long name leaves it room.
    */
   titleAside?: React.ReactNode;
 }) {
@@ -183,7 +186,7 @@ export function PageHeader({
     </h1>
   );
   const named = titleAside ? (
-    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+    <div className="flex min-w-0 flex-col-reverse items-start sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-2">
       {heading}
       <span className="text-muted-foreground text-sm">{titleAside}</span>
     </div>
@@ -193,14 +196,18 @@ export function PageHeader({
   if (media && introBesideMedia)
     return (
       <header
-        className="flex flex-row items-start justify-between gap-4"
+        className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between"
         data-slot="page-header"
       >
-        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
-          {media}
+        <div className="grid min-w-0 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center sm:gap-x-3">
+          {/* 16px over the words on a phone, where the mark stands on its own line. */}
+          <div className="max-sm:mb-2">{media}</div>
           {named}
           {description ? (
-            <PageIntro className="col-start-2 text-base" learnMore={learnMore}>
+            <PageIntro
+              className="text-base sm:col-start-2"
+              learnMore={learnMore}
+            >
               {description}
             </PageIntro>
           ) : null}
