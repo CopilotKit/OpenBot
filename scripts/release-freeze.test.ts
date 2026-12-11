@@ -963,7 +963,7 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
     ).toContain('bun scripts/release-freeze.ts check "$PULL"');
   });
 
-  // FOUND ON 11 Dec 2026: a backend pull request's check kept failing after the fix was on main,
+  // FOUND ON 11 Dec 2026: a pull request's check kept failing after the fix was on main,
   // reruns included, because each run used the pull request's merge ref, and a re-run replays its
   // event's commit. The check reads its rule from main at run time, so a fix on main reaches every
   // open pull request at its next run, and it never checks out or runs the pull request's code.
