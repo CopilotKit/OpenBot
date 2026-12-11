@@ -4,6 +4,7 @@ import {
   beforeAll,
   describe,
   expect,
+  setDefaultTimeout,
   test,
 } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -19,6 +20,9 @@ import { cleanup, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { PageAddButton } from "@/components/layout/page-shell";
 import { settleReactWork } from "./settle-react-work";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * ONE FILLED ADD BUTTON ON A LIST PAGE, DRAWN ONCE. A list page's main add action is
