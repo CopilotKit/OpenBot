@@ -330,12 +330,6 @@ jobs:
           title: "Release v${{ steps.prepare.outputs.version }}"
           base: ${{ steps.prepare.outputs.base }}
           body-path: /tmp/pr-body.md
-      - name: Start the release PR's required checks
-        if: '!inputs.dry_run && steps.release-pr.outputs.pull-request-url != '''''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ steps.release-pr.outputs.pull-request-url }}
-        run: bun scripts/bot-pr-checks.ts "$PR_URL"
 
       # A stable release's Desktop installers are signed from now, on the release PR's branch, while
       # its images are built and published (release-signing.yml), so the publish only attaches them,
@@ -353,6 +347,15 @@ jobs:
           bash scripts/gh.sh workflow run release-signing.yml -R "$GITHUB_REPOSITORY" \
             --ref "release/publish/$VERSION" -f version="$VERSION"
           echo "Started Release signing for $VERSION on release/publish/$VERSION."
+
+      # Right after signing, the longest wait, has started: the PR's required checks, which its
+      # GITHUB_TOKEN-opened PR would otherwise never get (scripts/bot-pr-checks.ts).
+      - name: Start the release PR's required checks
+        if: '!inputs.dry_run && steps.release-pr.outputs.pull-request-url != '''''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ steps.release-pr.outputs.pull-request-url }}
+        run: bun scripts/bot-pr-checks.ts "$PR_URL"
 
       # A stable release, or the final that finishes a candidate, is cut: from now until it is
       # Latest, main takes only this release's own pull requests, in this repository and in those
