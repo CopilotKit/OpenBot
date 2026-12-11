@@ -146,8 +146,10 @@ describe("changed desktop browser tests", () => {
     // Each run retries a failed test once (scripts/flaky-tests.ts).
     expect(result.calls).toEqual([
       {
+        // A browser test's default time (scripts/browser-test-timeout.ts), not the unit tests' 5 s.
         args: [
           "test",
+          "--timeout=15000",
           "--retry=1",
           "./src/setupLayout.browser.test.ts",
           "./src/other.browser.test.ts",
@@ -159,6 +161,7 @@ describe("changed desktop browser tests", () => {
       {
         args: [
           "test",
+          "--timeout=15000",
           "-t",
           "the key field and the tab row",
           "--retry=1",
