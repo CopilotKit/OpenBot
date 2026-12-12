@@ -18,18 +18,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildLibrary,
+  clockEnv,
   GREEN_TO_CLOSE,
   type Issue,
   type LegResult,
   legResult,
   type Night,
   planIssue,
+  proofVerdict,
   readState,
   realClock,
   TITLE,
 } from "./date-bomb";
+import {
+  CLOCK_VARIABLES,
+  movedClockEnv,
+  sharedMonotonic,
+} from "./date-bomb-time-of-day";
 import { browserFilesAt, discoveryLine } from "./browser-files";
 import { readableBunEnv } from "./flaky-tests";
+import { laneSchedule } from "./test-ci-lanes";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -48,6 +56,20 @@ const ROOT = join(import.meta.dir, "..");
 const SCRIPT = "scripts/date-bomb.ts";
 const FIXTURE = "./scripts/date-bomb.fixtures/due-in-five-days.fixture.ts";
 const DAY = 86_400_000;
+
+/**
+ * This process's environment without what moves a clock: run in a Date bomb leg, this file's own
+ * children would otherwise inherit the leg's moved clock.
+ */
+function unmoved(): Record<string, string | undefined> {
+  const env = readableBunEnv();
+  for (const name of Object.keys(env))
+    if (
+      /^(LD_PRELOAD|FAKETIME|DATE_BOMB_|BUN_OPTIONS$|NO_FAKE_STAT$)/.test(name)
+    )
+      delete env[name];
+  return env;
+}
 
 let scratch = "";
 beforeAll(() => {
@@ -127,6 +149,36 @@ describe.skipIf(!clockReady)("the moved clock", () => {
       },
     ]);
     expect(inAWeek.result.reason).toBeUndefined();
+  }, 60_000);
+
+  test("the proof's own failure passes its step, and shows on the run as no error", () => {
+    // As .github/actions/date-bomb runs it, in GitHub Actions: bun test and this script would each
+    // annotate a failure there, and a deliberate one must not read as a date bomb.
+    const due = new Date(realClock() + 5 * DAY).toISOString();
+    const proof = (days: number) =>
+      runScript(
+        [
+          "run",
+          "--days",
+          String(days),
+          "--label",
+          "proof",
+          "--expect-exit",
+          "1",
+          "--",
+          "bun",
+          "test",
+          FIXTURE,
+        ],
+        { DATE_BOMB_DUE: due, GITHUB_ACTIONS: "true" },
+      );
+    const moved = proof(7);
+    expect(moved.exitCode).toBe(0);
+    expect(`${moved.stdout}${moved.stderr}`).not.toMatch(/^::(error|group)/m);
+    // Unmoved it passes, so the proof fails, and says so where the run shows it.
+    const unmoved = proof(0);
+    expect(unmoved.exitCode).toBe(1);
+    expect(unmoved.stdout).toMatch(/^::error title=Date bomb::/m);
   }, 60_000);
 
   test("a process the tests spawn, and its own child, read the moved clock", () => {
@@ -307,13 +359,14 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
 
   const marks = (text: string) =>
     Object.fromEntries(
-      [...text.matchAll(/^(first|second|child) (\d{13})$/gm)].map((m) => [
+      [...text.matchAll(/^(first|second|child|start) (\d{13})$/gm)].map((m) => [
         m[1],
         Number(m[2]),
       ]),
-    ) as Record<"first" | "second" | "child", number>;
+    ) as Record<"first" | "second" | "child" | "start", number>;
 
-  test("every test starts at that moment of the moved day, and a process it spawns reads it too", () => {
+  test("every test file starts at that moment of the moved day, and its clock runs forward from there, in a process it spawns too", () => {
+    // Two files, run as scripts/test-ci.ts runs the parallel lane in such a leg.
     const run = runScript([
       "run",
       "--days",
@@ -323,7 +376,9 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
       "--",
       "bun",
       "test",
+      laneSchedule({ DATE_BOMB_AT: "23:58:30" }).parallel,
       "./scripts/date-bomb.fixtures/time-of-day.fixture.ts",
+      "./scripts/date-bomb.fixtures/one-second.fixture.ts",
     ]);
     expect(run.exitCode).toBe(0);
     const seen = marks(run.stdout);
@@ -331,10 +386,29 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
       Math.floor(realClock() / DAY) * DAY +
       7 * DAY +
       (23 * 3600 + 58 * 60 + 30) * 1000;
-    // Each within a second or two of the moment: the second test too, after the first took 1.5 s.
-    for (const name of ["first", "second", "child"] as const)
-      expect(Math.abs(seen[name] - moment)).toBeLessThan(1_200);
-    expect(seen.second - seen.first).toBeLessThan(1_000);
+    // Each file within a second of the moment; within a file, never put back: the second test
+    // starts after the first's 1.5 s, and the process it spawns reads that same clock.
+    expect(Math.abs(seen.first - moment)).toBeLessThan(1_200);
+    expect(Math.abs(seen.start - moment)).toBeLessThan(1_200);
+    expect(seen.second - seen.first).toBeGreaterThanOrEqual(1_400);
+    expect(seen.second - seen.first).toBeLessThan(4_000);
+    expect(Math.abs(seen.child - seen.second)).toBeLessThan(1_000);
+  }, 60_000);
+
+  test("a test run that a test starts leaves that test's clock running forward", () => {
+    const run = runScript([
+      "run",
+      "--days",
+      "7",
+      "--at",
+      "23:58:30",
+      "--",
+      "bun",
+      "test",
+      "./scripts/date-bomb.fixtures/nested-run.fixture.ts",
+    ]);
+    expect(`${run.stdout}${run.stderr}`).not.toContain("(fail)");
+    expect(run.exitCode).toBe(0);
   }, 60_000);
 
   test("a test that reads the real clock and assumes a minute later is the same day: green at noon, red at 23:58:30 UTC", () => {
@@ -353,9 +427,46 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
     expect(at("12:00:00")).toBe(0);
     expect(at("23:58:30")).not.toBe(0);
   }, 60_000);
+
+  test("the suite runs one test process at a time there, so a second's wait beside other files' tests still reads as a second", () => {
+    // As scripts/test-ci.ts runs a shard's parallel lane in such a leg. With a worker per file, the
+    // short tests put the shared clock back under the wait, which then read as a few milliseconds.
+    const schedule = laneSchedule({ DATE_BOMB_AT: "23:58:30" });
+    expect(schedule.together).toBe(false);
+    const run = runScript([
+      "run",
+      "--days",
+      "7",
+      "--at",
+      "23:58:30",
+      "--",
+      "bun",
+      "test",
+      schedule.parallel,
+      "./scripts/date-bomb.fixtures/one-second.fixture.ts",
+      "./scripts/date-bomb.fixtures/short-tests.fixture.ts",
+    ]);
+    expect(`${run.stdout}${run.stderr}`).not.toContain("(fail)");
+    expect(run.exitCode).toBe(0);
+  }, 60_000);
 });
 
 describe("what a leg reports", () => {
+  test("a child given a hand-written environment carries every variable that moves the leg's clock, and nothing outside a leg", () => {
+    const realNow = realClock();
+    const set = new Set<string>();
+    for (const timeOfDay of [
+      undefined,
+      { at: "23:58:30", file: "/tmp/offset", preload: "/tmp/preload.ts" },
+    ]) {
+      const leg = clockEnv("/tmp/libfaketime.so.1", 7, realNow, {}, timeOfDay);
+      for (const name of Object.keys(leg)) set.add(name);
+      expect(movedClockEnv({ ...leg, HOME: "/home/runner" })).toEqual(leg);
+    }
+    expect([...set].sort()).toEqual([...CLOCK_VARIABLES].sort());
+    expect(movedClockEnv({ LD_PRELOAD: "/other.so", HOME: "/x" })).toEqual({});
+  });
+
   test("a test that failed on its retry too is a failure; one that passed on its retry is not", () => {
     const stderr = [
       "scripts/a.test.ts:",
@@ -374,6 +485,50 @@ describe("what a leg reports", () => {
       exitCode: 1,
       failures: [{ name: "holds the date", file: "scripts/a.test.ts" }],
     });
+  });
+
+  test.skipIf(!existsSync("/proc/uptime"))(
+    "a process started well after the leg reads the leg's real time, not one behind by its own late start",
+    async () => {
+      // The leg's start, as clockEnv hands it to every process under it.
+      const leg = {
+        // In a leg this process's own Date.now() is moved: the leg's real time is what it hands on.
+        DATE_BOMB_REAL_NOW: String(realClock()),
+        DATE_BOMB_MONOTONIC: String(sharedMonotonic()),
+      };
+      // A test process of a shard starts seconds or minutes into the leg.
+      await Bun.sleep(1_500);
+      const child = Bun.spawnSync(
+        [
+          "bun",
+          "-e",
+          `const { legRealNow } = await import(${JSON.stringify(join(ROOT, "scripts/date-bomb-time-of-day.ts"))}); console.log(JSON.stringify({ leg: legRealNow(), now: Date.now() }));`,
+        ],
+        { env: { ...unmoved(), ...leg }, stdout: "pipe" },
+      );
+      const seen = JSON.parse(child.stdout.toString()) as {
+        leg: number;
+        now: number;
+      };
+      // The child's clock is unmoved, so the leg's real time is its own. /proc/uptime counts in
+      // hundredths of a second.
+      expect(Math.abs(seen.leg - seen.now)).toBeLessThan(250);
+    },
+  );
+
+  test("a proof meant to fail passes only on the exit it expects, never on a pass or a hang", () => {
+    // cargo test's failure is 101, bun test's 1.
+    expect(proofVerdict(101, { exitCode: 101 })).toBeUndefined();
+    expect(proofVerdict(1, { exitCode: 1 })).toBeUndefined();
+    expect(proofVerdict(101, { exitCode: 0 })).toContain("did not move");
+    expect(proofVerdict(101, { exitCode: 139 })).toContain("139");
+    // Stopped at its limit: hung, whatever its exit (a SIGTERM'd cargo can still say 101).
+    expect(
+      proofVerdict(101, {
+        exitCode: 101,
+        hung: { minutes: 5, running: ["rustc"] },
+      }),
+    ).toContain("hung");
   });
 
   test("a leg that stopped before bun's counts is unfinished, not green", () => {
@@ -398,6 +553,43 @@ describe("what a leg reports", () => {
       "FAKETIME_NO_CACHE",
     ])
       expect(names).toContain(name);
+  });
+
+  test("the browser leg prepares and runs the real-browser list as CI's app-browser job does", () => {
+    type Job = {
+      env?: Record<string, string>;
+      steps?: { run?: string }[];
+    };
+    const job = (file: string, name: string) =>
+      (
+        Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as {
+          jobs: Record<string, Job>;
+        }
+      ).jobs[name] as Job;
+    const ci = job(".github/workflows/ci.yml", "app-browser");
+    const bomb = job(".github/workflows/date-bomb.yml", "browser");
+    const runs = (j: Job) => (j.steps ?? []).map((s) => s.run?.trim() ?? "");
+    // Every `bun run` CI does before the list (the app config, the app's build for the print page).
+    const prepared = runs(ci).filter((run) => /^bun run [^\n]+$/.test(run));
+    expect(prepared.length).toBeGreaterThan(0);
+    for (const run of prepared) expect(runs(bomb)).toContain(run);
+    // The list's bun test runs under the same limits.
+    const flags = (j: Job) =>
+      [
+        ...(runs(j)
+          .find((run) => run.includes("bun test --parallel"))
+          ?.match(/--[\w-]+(=\S+)?/g) ?? []),
+      ].filter((flag) => !flag.startsWith("--volume"));
+    const bombFlags = flags(bomb);
+    for (const flag of flags(ci).filter((f) =>
+      /^--(parallel|max-concurrency|timeout|retry)\b/.test(f),
+    ))
+      expect(bombFlags).toContain(flag);
+    expect(bomb.env?.TEST_TIMEOUT_MS).toBe(ci.env?.TEST_TIMEOUT_MS);
+    // CI's own value on a pull request from this repository: the last of its expression's choices.
+    expect(bomb.env?.TEST_CONCURRENCY).toBe(
+      ci.env?.TEST_CONCURRENCY?.match(/'(\d+)' \}\}$/)?.[1],
+    );
   });
 
   test("the issue expects one result from every leg the workflow runs, the times of day included", () => {

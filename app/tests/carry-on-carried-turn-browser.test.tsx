@@ -583,6 +583,39 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
+/**
+ * WHETHER THE NOTICE OR A CARRY ON WAS EVER ON THE PAGE, at any moment from this call on, as the
+ * person could have seen and pressed it. A look now and then misses a flash between two looks: the
+ * two-server kill journey caught one, in WebKit, 50 ms of "stopped" and Carry on between the run's
+ * cut-off and the page's first read that the server held the turn, which every look here missed.
+ * Every change to the page is looked at as it happens.
+ */
+async function watchForNotice(page: Page): Promise<() => Promise<boolean>> {
+  await page.evaluate(() => {
+    const flag = window as unknown as { noticeSeen?: boolean };
+    flag.noticeSeen = false;
+    const look = () => {
+      if (
+        document.querySelector('[data-testid="transcript-stopped"]') ||
+        [...document.querySelectorAll("button")].some(
+          (button) => button.textContent?.trim() === "Carry on",
+        )
+      )
+        flag.noticeSeen = true;
+    };
+    look();
+    new MutationObserver(look).observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+  return () =>
+    page.evaluate(
+      () => (window as unknown as { noticeSeen?: boolean }).noticeSeen === true,
+    );
+}
+
 /** Nothing drawn wider than the window. */
 async function fits(page: Page) {
   expect(
@@ -737,6 +770,7 @@ describe.concurrent.skipIf(!asked)(
               await page.goto(
                 `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
               );
+              const noticeEverShown = await watchForNotice(page);
               const box = page.getByRole("textbox", { name: "Message" });
               await box.click();
               await box.fill(DIED_ASKED);
@@ -796,6 +830,8 @@ describe.concurrent.skipIf(!asked)(
                   .getByRole("button", { name: "Carry on", exact: true })
                   .count(),
               ).toBe(0);
+              // Not for a moment either: not between the cut-off and the page's first read.
+              expect(await noticeEverShown()).toBe(false);
               // The person never sent it again: the one run this page asked for is the only one.
               expect(scene.runs).toHaveLength(1);
               await fits(page);
@@ -856,6 +892,7 @@ describe.concurrent.skipIf(!asked)(
               await page.goto(
                 `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
               );
+              const noticeEverShown = await watchForNotice(page);
               const box = page.getByRole("textbox", { name: "Message" });
               await box.click();
               await box.fill(DIED_ASKED);
@@ -909,6 +946,7 @@ describe.concurrent.skipIf(!asked)(
                   .getByRole("button", { name: "Carry on", exact: true })
                   .count(),
               ).toBe(0);
+              expect(await noticeEverShown()).toBe(false);
               expect(scene.runs).toHaveLength(1);
               await fits(page);
             } finally {
@@ -925,6 +963,7 @@ describe.concurrent.skipIf(!asked)(
               await page.goto(
                 `${origin}/channel/${CONVERSATION}?theme=${theme}`,
               );
+              const noticeEverShown = await watchForNotice(page);
               const box = page.getByRole("textbox", { name: "Message" });
               await box.click();
               await box.fill(DIED_GONE_ASKED);
@@ -956,6 +995,7 @@ describe.concurrent.skipIf(!asked)(
               await expectSettled(() => page.getByText(DIED_PART).count()).toBe(
                 0,
               );
+              expect(await noticeEverShown()).toBe(false);
               expect(scene.runs).toHaveLength(1);
               await fits(page);
             } finally {
