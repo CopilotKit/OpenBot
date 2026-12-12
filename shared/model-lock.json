@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-08",
+  "checkedAt": "2026-12-12",
   "engines": {
     "agent-adk": {
       "clients": {
@@ -82,7 +82,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -174,7 +175,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -267,7 +269,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -425,7 +428,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -442,7 +446,7 @@
       "clients": {
         "ag-ui-langgraph": "0.0.45",
         "anthropic": "2.10.0",
-        "codex-client": "0.167.0",
+        "codex-client": "0.177.3",
         "google-genai": "2.34.0",
         "langchain-anthropic": "1.7.10",
         "langchain-core": "1.8.2",
@@ -484,7 +488,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {}
         },
@@ -540,7 +545,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -638,7 +644,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -732,7 +739,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -825,7 +833,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -919,7 +928,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -1012,7 +1022,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -1106,7 +1117,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -1199,7 +1211,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
@@ -1300,7 +1313,8 @@
             "gpt-6.2-astra",
             "gpt-6.2-astra-healthcare",
             "gpt-6.2-sol",
-            "gpt-6.2-sol-healthcare"
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra"
           ],
           "refused": {
             "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",

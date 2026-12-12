@@ -33,10 +33,11 @@ CODEX_MODELS_URL = "https://chatgpt.com/backend-api/codex/models"
 
 # The Codex backend is asked as a Codex client of this version, the way the CLI asks it
 # (`client_version_to_whole` in codex-rs/models-manager/src/lib.rs). The backend can hold back a
-# model from a client older than the model's `minimal_client_version`, so this follows the latest
-# Codex release (rust-v0.167.0, published 2026-11-06), and a deployment can move it without a
-# rebuild.
-DEFAULT_CLIENT_VERSION = "0.167.0"
+# model from a client older than the model's `minimal_client_version` (GPT-6.3 Astra needs 0.177.0),
+# so this follows the latest Codex release (rust-v0.177.3, published 2026-12-11), and a deployment can
+# move it without a rebuild. scripts/new-models.ts reads this line daily and alerts when a model the
+# plan lists needs a newer one.
+DEFAULT_CLIENT_VERSION = "0.177.3"
 CLIENT_VERSION_VARIABLE = "CHATGPT_CODEX_CLIENT_VERSION"
 
 # How long a listing is trusted, and how long to wait before asking again after a failed read.
