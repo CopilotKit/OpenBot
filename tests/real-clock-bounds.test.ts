@@ -793,6 +793,72 @@ test("fires after a minute", () => {
 while (Date.now() < deadline) await Bun.sleep(10);
 `,
   );
+  // FOUND ON CI (12 Dec 2026): a test of a CI script racing an image's build against its pull, its
+  // clocks all in the processes it started.
+  fixture(
+    "childclock/tests/image-race.test.ts", // Timed on purpose: a shape the guard must see; nothing runs it.
+    `import { expect, setDefaultTimeout, test } from "bun:test";
+setDefaultTimeout(15_000);
+const TEST_SCHEDULE = [1, 2, 4, 8];
+const DOCKER = \`
+sleep "$STAND_IN_DELAY"
+case "$1" in
+  pull)
+    while [ "$PULL_HELD" = 1 ]; do sleep 0.05; done ;;
+  compose)
+    sleep 6 ;;
+  probe)
+    for i in 1 2 3; do curl -fs "$URL" && break; sleep 1; done
+    timeout 3 cat "$FIFO" ;;
+esac
+\`;
+test("the build failed, and the race asks nothing after it", async () => {
+  const proc = Bun.spawn(["bash", "-c", step], {
+    env: {
+      ...process.env,
+      E2E_STOP_GRACE_SECONDS: "1",
+      E2E_PREBUILT_POLL_SCHEDULE: TEST_SCHEDULE.join(" "),
+      CI_IMAGE_WAIT_SECONDS: "120",
+      STAND_IN_DELAY: "0",
+    },
+  });
+  expect(await proc.exited).toBe(0);
+  expect(checksAfterRace()).toBeLessThanOrEqual(1);
+});
+`,
+  );
+  // The same race in the order the test sets: stand-ins held on files, timers of nothing or of longer
+  // than the test, the one timer under test said to be, and words that only look like a wait.
+  fixture(
+    "clean/child-events.test.ts", // Timed on purpose: a shape the guard must pass; nothing runs it.
+    `import { expect, setDefaultTimeout, test } from "bun:test";
+setDefaultTimeout(15_000);
+const NEVER = [600];
+const STAND_IN = \`#!/usr/bin/env bash
+while [ ! -e "$DIR/end-build" ]; do sleep 0.05; done
+until [ -e "$DIR/go" ]; do sleep 0.1; done
+sleep 300
+echo "ssh host timeout 3 getent ahostsv4 example" > "$DIR/said"
+\`;
+test("the race, in the order the test sets", async () => {
+  const proc = Bun.spawn(["bash", "-c", STAND_IN], {
+    env: {
+      ...process.env,
+      E2E_STOP_GRACE_SECONDS: "0",
+      E2E_PREBUILT_POLL_SCHEDULE: NEVER.join(" "),
+      CI_IMAGE_WAIT_SECONDS: "120",
+      // Timed on purpose: the stall window is what this tests; the stand-in stalls until stopped.
+      E2E_STALL_SECONDS: "2",
+    },
+  });
+  expect(await proc.exited).toBe(0);
+});
+test("a setting named for a time, given to no child", () => {
+  const settings = { REQUEST_TIMEOUT_MS: 50 };
+  expect(settings.REQUEST_TIMEOUT_MS).toBe(50);
+});
+`,
+  );
 });
 
 afterAll(() => {
@@ -939,6 +1005,36 @@ test("every wait bounded by a deadline of its own is seen, in each loop shape, i
   expect(hits[1]?.context).toEqual(['"the run finishes"']);
 });
 
+test("a clock in a process the test starts is seen: a time handed to the child, and shell that waits", () => {
+  // A finding's words, put together so that no string here is shell this guard reads as a wait.
+  const wait = (word: string, length: string) => `${word} ${length}`;
+  const hits = scanTree(FIXTURES)
+    .filter((o) => o.file.startsWith("childclock/"))
+    .sort((a, b) => a.line - b.line);
+  expect(hits.map((o) => [o.line, o.role, o.matcher, o.expression])).toEqual([
+    // A stand-in slowed by a length the test cannot read, and one "that takes a while".
+    [5, "shell-timer", "sleep", wait("sleep", '"$STAND_IN_DELAY"')],
+    [10, "shell-timer", "sleep", wait("sleep", "6")],
+    // A counted poll, which is a deadline, and a timeout.
+    [12, "shell-timer", "sleep in a for loop", wait("sleep", "1")],
+    [13, "shell-timer", "timeout", wait("timeout", "3")],
+    // The child's grace and its poll schedule, read through the name it was built from; not the
+    // wait longer than the test (120 s), nor the delay of nothing.
+    [20, "child-timer", "E2E_STOP_GRACE_SECONDS", 'E2E_STOP_GRACE_SECONDS:"1"'],
+    [
+      21,
+      "child-timer",
+      "E2E_PREBUILT_POLL_SCHEDULE",
+      'E2E_PREBUILT_POLL_SCHEDULE:TEST_SCHEDULE.join("")',
+    ],
+  ]);
+  expect(hits[4]?.context).toEqual([
+    '"the build failed, and the race asks nothing after it"',
+  ]);
+  // Each is held both ways like every other shape: listed, it passes; fixed, the listing is stale.
+  expect(unmatched(hits, hits)).toEqual([]);
+});
+
 test("a deadline wait is reported by the same check as every other shape, and its allowance is held both ways", () => {
   const source = `test("t", async () => {
   const deadline = Date.now() + 5_000;
@@ -960,7 +1056,7 @@ test("a deadline wait is reported by the same check as every other shape, and it
   expect(unmatched(found, fixed)).toEqual(found);
 });
 
-test("a lower bound on elapsed, an exact bracket, what a helper hands back beside a time, a count of times, a time an hour back, an order of events, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own and a program the tests start are nothing", () => {
+test("a lower bound on elapsed, an exact bracket, what a helper hands back beside a time, a count of times, a time an hour back, an order of events, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own, a program the tests start, a child's stand-ins held on files and a timer said to be on purpose are nothing", () => {
   expect(
     report(
       scanTree(FIXTURES).filter(
@@ -973,15 +1069,18 @@ test("a lower bound on elapsed, an exact bracket, what a helper hands back besid
           !o.file.startsWith("around/") &&
           !o.file.startsWith("sameday/") &&
           !o.file.startsWith("expiry/") &&
-          !o.file.startsWith("waiting/"),
+          !o.file.startsWith("waiting/") &&
+          !o.file.startsWith("childclock/"),
       ),
     ),
   ).toEqual([]);
   expect(testFiles(FIXTURES).map((f) => f.slice(FIXTURES.length + 1))).toEqual([
     "around/time-text.test.ts",
     "carried/through-helpers.test.ts",
+    "childclock/tests/image-race.test.ts",
     "clean/ca-warning-midday.test.ts",
     "clean/carried.test.ts",
+    "clean/child-events.test.ts",
     "clean/expected-alike.test.ts",
     "clean/fixed-now.test.ts",
     "clean/loops.test.ts",

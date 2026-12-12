@@ -467,7 +467,10 @@ it, so there memory has no screens, routes, tools or sources. Everything below i
   apps people connect most and found by a rule for the rest. An app's settings, accounts, diagnostics and build machinery, and web research
   apps, offer none. The Memory page's Add source and a Bot's own `get_my_memories` and
   `manage_memory` offer the same list, so any Bot, a connected AG-UI one included, can explain a
-  source and add one, with the channel, repository or search it needs.
+  source and add one, with the channel, repository or search it needs. A Bot pauses or resumes a
+  source with `manage_memory`'s `pause_source` and `resume_source`, the Memory page's switch: paused,
+  it reads nothing new and what it already read in stays. Each shows its card, and runs from a
+  routine too.
 - **Only the person's own memories.** Every call names the person and asks for `user` scope with no
   project access, and project-scoped results are dropped, so one person's Bot never sees another
   person's memory.
