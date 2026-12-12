@@ -9,8 +9,9 @@ And the learned Skills catalog is the server's own instruction: the row `openbot
 with a context copy of the same text (`RemoteLearnedSkillsMiddleware` in
 the server). It is in the system prompt once, never also replayed as conversation.
 
-These run the real Claude Code this harness ships, through the harness's own routes, against a
-local stand-in for the Messages API that records what the model is asked.
+These run the real Claude Code this harness ships, through the harness's own routes, against aimock
+(`shared/aimock.py`, from `test_slash_text_reaches_model`), reading what the model is asked from
+its journal.
 """
 
 import json
@@ -31,7 +32,7 @@ CATALOG = (
 
 
 def _asked(asked):
-    found = [body for body in asked if "CONTRACT_ROLE_51d2" in json.dumps(body.get("system"))]
+    found = [body for body in asked() if "CONTRACT_ROLE_51d2" in json.dumps(body.get("system"))]
     assert found, "the model was never asked with the Bot's role"
     return found[-1]
 
