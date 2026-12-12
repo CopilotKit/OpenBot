@@ -391,7 +391,23 @@ function sentMessages(
     return [message];
   });
   if (plan.leftOutSteps === 0) return sending;
-  const ask = latestAsk(sending);
+  /*
+   * After the person's message the first step left out came after: never moved onto a note OpenBot
+   * adds for one step (a run guard's steer, a reminder), which moved it back and forth, a rewrite from
+   * the person's message each time (PX-53's recorded shape, candidate 3).
+   */
+  const first = messages.findIndex((message) => {
+    const calls = (message as AIMessage).tool_calls ?? [];
+    return (
+      message.getType() === "ai" &&
+      calls.length > 0 &&
+      calls.every((call) => call.id && plan.leftOut.has(call.id))
+    );
+  });
+  const anchor =
+    first < 0 ? undefined : messages[latestAsk(messages.slice(0, first))];
+  const ask =
+    anchor === undefined ? latestAsk(sending) : sending.indexOf(anchor);
   const note = new HumanMessage({
     id: LEFT_OUT_ID,
     content: leftOutNote(already + plan.leftOutSteps, recall),
