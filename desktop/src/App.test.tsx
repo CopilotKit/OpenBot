@@ -6674,7 +6674,7 @@ test("relaunch never starts a local stack that is not exactly ready and valid", 
       "unknown",
       "OpenBot started, and hasn't said yet whether it's ready.",
     ],
-    ["ready", "expired", "The evaluation licence has expired."],
+    ["ready", "invalid", "The evaluation licence is not valid."],
     [
       "degraded",
       "valid",
@@ -6694,6 +6694,59 @@ test("relaunch never starts a local stack that is not exactly ready and valid", 
     cleanup();
     invokeCalls = [];
   }
+});
+
+/**
+ * A dogfooding Mac, 30 days after setup, on 1.2.7 and again on 1.2.18: "OpenBot is stopped. Getting
+ * OpenBot ready: Failed. The evaluation licence has expired." Retry read the same licence forever,
+ * and nothing said what to do. The relaunch now renews it, asking the person for the agreement
+ * CopilotKit wants for each renewal, and OpenBot starts.
+ */
+test("relaunch with an ended licence renews it once the person accepts, and starts", async () => {
+  let renewed = false;
+  const renewals: unknown[] = [];
+  setupConnectedLocalStack(
+    "/tmp/local-eval-licence-ended",
+    localStatus("stopped", "expired"),
+  );
+  withLocalCli({
+    local_eval_terms: {
+      status: "required",
+      accepted: false,
+      version: "developer-edition-2026-10-01-web",
+      url: "https://copilotkit.ai/legal/developer-edition",
+      organizationName: "Acme",
+    },
+    renew_local_eval: (args: { acceptedEulaVersion: string | null }) => {
+      renewals.push(args.acceptedEulaVersion);
+      if (args.acceptedEulaVersion === null)
+        return {
+          ...localStatus("unknown", "unknown"),
+          outcome: "blocked",
+          stack: null,
+          reason: "eula-acceptance-required",
+        };
+      renewed = true;
+      return localStatus("unknown", "unknown");
+    },
+    run_local_eval: () =>
+      !renewed
+        ? localStatus("stopped", "expired")
+        : localStatus("ready", "valid"),
+  });
+  const view = await renderApp();
+  const accept = await view.findByRole("button", { name: "Accept and renew" });
+  expect(renewals).toEqual([null]);
+  expect(invokeCalls.some((call) => call.command === "start_stack")).toBe(
+    false,
+  );
+  await userEvent.click(accept);
+  await waitFor(() =>
+    expect(invokeCalls.some((call) => call.command === "start_stack")).toBe(
+      true,
+    ),
+  );
+  expect(renewals).toEqual([null, "developer-edition-2026-10-01-web"]);
 });
 
 /**
