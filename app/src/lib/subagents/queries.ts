@@ -109,8 +109,9 @@ export function subagentStepsQueryOptions(input: {
 async function subagentPageSize(
   client: QueryClient,
 ): Promise<number | undefined> {
+  // Asked once if no screen has yet; a failure is not waited out, the thread is read as before.
   const capabilities = await client
-    .ensureQueryData(deploymentCapabilitiesQueryOptions())
+    .ensureQueryData({ ...deploymentCapabilitiesQueryOptions(), retry: false })
     .catch(() => undefined);
   return capabilities?.runHistoryByReference === true
     ? HISTORY_PAGE

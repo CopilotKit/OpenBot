@@ -43,7 +43,11 @@ function subagentThread(length: number): Record<string, unknown>[] {
     });
   }
   thread.length = length - 1;
-  thread.push({ id: "answer", role: "assistant", content: "Every row is checked." });
+  thread.push({
+    id: "answer",
+    role: "assistant",
+    content: "Every row is checked.",
+  });
   return thread;
 }
 

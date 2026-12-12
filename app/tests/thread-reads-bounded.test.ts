@@ -67,7 +67,12 @@ function* sourceFiles(path: string): Generator<string> {
   }
 }
 
-export type Read = { file: string; line: number; what: string; bounded: boolean };
+export type Read = {
+  file: string;
+  line: number;
+  what: string;
+  bounded: boolean;
+};
 
 /** The text a string or a template holds, with each interpolation as `{}`. */
 function said(node: ts.Node): string | null {

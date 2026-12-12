@@ -272,9 +272,7 @@ export function SubtaskLiveLine({ step }: { step: StepDetails }) {
         {doing ? doing.label : "Starting"}
       </span>
       {steps.length ? (
-        <span className="shrink-0">
-          {stepCount(steps.length, more)}
-        </span>
+        <span className="shrink-0">{stepCount(steps.length, more)}</span>
       ) : null}
     </li>
   );
