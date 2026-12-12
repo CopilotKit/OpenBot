@@ -19,10 +19,10 @@ import { answerPausedRun } from "../src/api/generated/tasks/tasks";
 import { ApiError } from "../src/api/request";
 import {
   type ApprovalChange,
+  actionDetails,
   approvalCaption,
   approvalChange,
   approvalChoices,
-  approvalDetails,
   approvalTitle,
   decisionLabel,
   type PhoneDecision,
@@ -322,7 +322,9 @@ export default function TasksScreen() {
         request.action.target,
         request.action.toolRef,
       );
-      const details = change ? [] : approvalDetails(request.action.args);
+      const details = change
+        ? []
+        : actionDetails(request.action.target, request.action.args);
       const choices = approvalChoices(request.action);
       // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
       // when the server takes them, quieter under them.

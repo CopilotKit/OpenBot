@@ -2,6 +2,7 @@ import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import {
   approvalDetails,
+  approvalItemOf,
   approvalPhrase,
   approvalWords,
 } from "@openbot/shared/tool-name";
@@ -185,7 +186,14 @@ function ApprovalDetails({
         <SettingsChangeRows change={change} state="waiting" />
       </section>
     );
-  const details = approvalDetails(action.args);
+  // What an id names first, as the app described it (who a draft goes to, its subject), then the arguments.
+  const details = [
+    ...approvalDetails(approvalItemOf(action.target)),
+    ...approvalDetails(action.args),
+  ].filter(
+    (detail, index, all) =>
+      all.findIndex((other) => other.label === detail.label) === index,
+  );
   if (details.length === 0) return null;
   return (
     <dl

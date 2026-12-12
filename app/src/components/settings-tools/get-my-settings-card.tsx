@@ -2,6 +2,11 @@ import { IconUserCircle } from "@/components/icons";
 import { ASK_FIRST_TITLE } from "@/components/approvals/ask-first-copy";
 import { HOST_LABELS } from "@/components/approvals/rules";
 import { Badge } from "@/components/gallery/frame";
+import {
+  keyInWords,
+  UPDATE_KIND_TITLES,
+  UPDATE_TRANSPORT_TITLES,
+} from "@/lib/bot-lifecycle/update-words";
 import type { SettingsToolCardProps } from "./registry";
 import {
   NotSet,
@@ -31,21 +36,9 @@ type Output = {
   } | null;
 };
 
-/** Where updates go, by kind, as the Notifications screen names them. */
-const KINDS: Record<string, string> = {
-  progress: "Progress",
-  decision: "Decisions",
-  question: "Questions",
-  attention: "Something needs you",
-};
-
-/** Ways to be reached, as the Notifications screen names them. */
-const TRANSPORTS: Record<string, string> = {
-  push: "Push",
-  slack: "Slack",
-  teams: "Microsoft Teams",
-  sms: "SMS",
-};
+/** Where updates go, by kind, and the ways to be reached, as the Notifications screen names them. */
+const KINDS = UPDATE_KIND_TITLES;
+const TRANSPORTS = UPDATE_TRANSPORT_TITLES;
 const TRANSPORT_ORDER = Object.keys(TRANSPORTS);
 
 const SKINS: Record<string, string> = {
@@ -119,7 +112,7 @@ export function GetMySettingsCard({
           {settings.notifications.map((one) => (
             <SettingsRow
               key={one.kind}
-              label={KINDS[one.kind ?? ""] ?? one.kind ?? ""}
+              label={KINDS[one.kind ?? ""] ?? keyInWords(one.kind ?? "")}
             >
               {one.reaches === "everywhere" || one.reaches === undefined ? (
                 "Every way you can be reached"
@@ -132,7 +125,7 @@ export function GetMySettingsCard({
                     (a, b) =>
                       TRANSPORT_ORDER.indexOf(a) - TRANSPORT_ORDER.indexOf(b),
                   )
-                  .map((way) => TRANSPORTS[way] ?? way)
+                  .map((way) => TRANSPORTS[way] ?? keyInWords(way))
                   .join(", ")
               )}
             </SettingsRow>
