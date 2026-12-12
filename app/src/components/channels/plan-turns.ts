@@ -80,7 +80,11 @@ export function latestPlanPerTurn(
 function allTicked(args: string): string | null {
   const steps = readPlan(args);
   if (!steps || steps.length === 0) return null;
-  if (steps.every((step) => step.status !== "pending" && step.status !== "in_progress"))
+  if (
+    steps.every(
+      (step) => step.status !== "pending" && step.status !== "in_progress",
+    )
+  )
     return null;
   return JSON.stringify({
     steps: steps.map((step) => ({
