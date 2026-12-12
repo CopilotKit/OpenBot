@@ -32,6 +32,10 @@ import {
   type UpdateTransport,
   updateRoutingQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
+import {
+  APP_REQUESTS_TITLE,
+  UPDATE_KIND_WORDS,
+} from "@/lib/bot-lifecycle/update-words";
 import { transportsQueryOptions } from "@/lib/delivery";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
@@ -48,24 +52,9 @@ import { queryClient } from "@/query-client";
 export const CHANNEL_SETUP_DOCS =
   "https://github.com/CopilotKit/openbot/blob/main/docs/configuration.md#slack-and-microsoft-teams-opentag-pairing";
 
-const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
-  progress: {
-    title: "Progress",
-    description: "Replies and results from work you weren't watching.",
-  },
-  decision: {
-    title: "Decisions",
-    description: "Approvals a Bot needs before it acts.",
-  },
-  question: {
-    title: "Questions",
-    description: "Things a Bot asked you and is waiting on.",
-  },
-  attention: {
-    title: "Something needs you",
-    description: "What your Bots' proactivity found, every Bot in one message.",
-  },
-};
+// The words live with the chat cards' (lib/bot-lifecycle/update-words.ts), so both say the same.
+const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> =
+  UPDATE_KIND_WORDS;
 
 const TRANSPORTS: { id: UpdateTransport; label: string }[] = [
   { id: "push", label: "Push" },
@@ -269,7 +258,7 @@ export function AppRequestRoutingSection() {
           ? "Every request for an app also waits in Admin, under Apps."
           : undefined
       }
-      title="Requests for apps"
+      title={APP_REQUESTS_TITLE}
     >
       {routing.isPending ? null : routing.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">

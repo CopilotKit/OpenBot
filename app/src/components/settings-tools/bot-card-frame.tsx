@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import type { BotRef } from "./bot-tool-results";
 import type { SettingsToolCallState } from "./registry";
 import { ScreenLink } from "./screen-link";
+import { STATE_BADGES } from "./settings-change-card";
 
 /**
  * The frame the Bots cards (`manage_bot`, `share_bot`) draw in: the card every settings card is, with
@@ -18,19 +19,9 @@ import { ScreenLink } from "./screen-link";
 /** The badge's words for each state, as one action of the tool says them. */
 export type StateWords = Partial<Record<SettingsToolCallState, string>>;
 
-const TONE: Record<SettingsToolCallState, Tone> = {
-  running: "neutral",
-  done: "positive",
-  refused: "negative",
-  failed: "negative",
-};
-
-const WORDS: Record<SettingsToolCallState, string> = {
-  running: "Changing",
-  done: "Changed",
-  refused: "Not changed",
-  failed: "Didn't work",
-};
+const TONE = (state: SettingsToolCallState): Tone => STATE_BADGES[state].tone;
+const WORDS = (state: SettingsToolCallState): string =>
+  STATE_BADGES[state].label;
 
 /**
  * The Bot a call is about before it has an answer: the Bot named in its arguments, as the person's
@@ -82,8 +73,8 @@ export function BotCardFrame({
   link?: { to: string; label: string };
   children?: ReactNode;
 }) {
-  const label = stateWords?.[state] ?? WORDS[state];
-  const tone = state === "done" ? doneTone : TONE[state];
+  const label = stateWords?.[state] ?? WORDS(state);
+  const tone = state === "done" ? doneTone : TONE(state);
   const body = Boolean(reason || children || (link && state === "done"));
   return (
     // The app's card primitive, at the size and corner every settings card in the chat draws at.

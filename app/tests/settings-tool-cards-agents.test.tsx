@@ -10,7 +10,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
@@ -122,6 +122,14 @@ const cardsOf = (container: HTMLElement) => [
   ...container.querySelectorAll<HTMLElement>("[data-slot=bot-card]"),
 ];
 
+/** The scene's cards once every one is drawn. */
+const waitForCards = (container: HTMLElement, count: number) =>
+  waitFor(() => {
+    const cards = cardsOf(container);
+    if (cards.length !== count) throw new Error(`${cards.length} cards`);
+    return cards;
+  });
+
 const namesIn = (list: HTMLElement) =>
   within(list)
     .getAllByRole("listitem")
@@ -180,9 +188,12 @@ test("removing an agent asks every time with the agent struck through, then draw
       name: APPROVAL_CHOICES.allow_always.label,
     }),
   ).toBeNull();
-  await view.findByText("Bots that handed work to it stopped.");
-  const cards = cardsOf(view.container);
+  // Who it reached, as the server counted it, said once: never a fixed "Bots … stopped." over it.
+  const cards = await waitForCards(view.container, 1);
   expect(cards.map((card) => card.dataset.state)).toEqual(["done"]);
+  const card = within(cards[0] as HTMLElement);
+  expect(card.getAllByText("No Bot works with it.").length).toBe(1);
+  expect(card.queryByText(/stopped/)).toBeNull();
   const removed = cards[0]?.querySelector("[data-agent-id=agent_old]");
   expect(removed).toBeTruthy();
 });
@@ -196,10 +207,13 @@ test("a change draws its before and after; sharing with everyone waits; a member
     waiting.getByText("Share the agent Research desk with everyone's Bots"),
   ).toBeTruthy();
   expect(waiting.getByText("Who can use it")).toBeTruthy();
-  await view.findByText("Bots that work with it use it as changed.");
-  const cards = cardsOf(view.container);
+  const cards = await waitForCards(view.container, 2);
   expect(cards.map((card) => card.dataset.state)).toEqual(["done", "refused"]);
   const [renamed, member] = cards.map((card) => within(card));
+  // Who it reached, as the server counted it.
+  expect(
+    renamed?.getAllByText("1 Bot works with it and uses it as changed.").length,
+  ).toBe(1);
   const rows = renamed?.getAllByTestId("before-after") ?? [];
   expect(rows.length).toBe(1);
   expect(rows[0]?.textContent).toContain("Researcher");

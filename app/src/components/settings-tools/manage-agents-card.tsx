@@ -31,7 +31,8 @@ import {
 } from "./agents-tool-results";
 import { BotCardFrame, type StateWords, useAskedBot } from "./bot-card-frame";
 import { changeLinesOf } from "./bot-tool-results";
-import type { SettingsToolCardProps } from "./registry";
+import { useOutcomeWords } from "./change-tense";
+import { type SettingsToolCardProps, spokenName } from "./registry";
 import { openScreen } from "./screen-link";
 import type { SettingsChange } from "./settings-change-card";
 
@@ -117,6 +118,7 @@ function Reach({ agent }: { agent: AgentView }) {
 
 /** One agent, as a row: its name, what it does, and who can use it. */
 function AgentRow({ agent, removed }: { agent: AgentView; removed?: boolean }) {
+  const removedWords = useOutcomeWords("removed");
   return (
     <Item data-agent-id={agent.id} size="sm">
       <AgentTile struck={removed} />
@@ -137,7 +139,7 @@ function AgentRow({ agent, removed }: { agent: AgentView; removed?: boolean }) {
       </ItemContent>
       <ItemActions>
         {removed ? (
-          <Badge tone="negative">Removed</Badge>
+          <Badge tone="negative">{removedWords}</Badge>
         ) : (
           <Reach agent={agent} />
         )}
@@ -315,15 +317,11 @@ function Done({ result }: { result: ManageAgentsResult }) {
         <ChangeRows changes={result.changes} icon={IconPencil} />
       ) : null;
     case "delete":
+      // Who it reached is the caption (`doneCaption`), said once.
       return result.agent ? (
-        <div className="flex flex-col gap-2">
-          <CardRows>
-            <AgentRow agent={result.agent} removed />
-          </CardRows>
-          {result.affected ? (
-            <p className="text-muted-foreground text-xs">{result.affected}</p>
-          ) : null}
-        </div>
+        <CardRows>
+          <AgentRow agent={result.agent} removed />
+        </CardRows>
       ) : null;
     case "delegation":
     case "set_delegation":
@@ -346,10 +344,20 @@ function doneCaption(result: ManageAgentsResult): string | undefined {
       return result.agent?.kind === "openbot"
         ? "Runs inside OpenBot."
         : "Runs at its own address.";
+    /*
+     * WHO IT REACHED, AS THE SERVER COUNTED IT. FOUND IN THE V4 END-TO-END RUN: a fixed "Bots that
+     * handed work to it stopped." sat over the server's own "No Bot works with it." The server's
+     * sentence is said once, as the caption; the fixed words only where it sent none.
+     */
     case "change":
-      return "Bots that work with it use it as changed.";
+      return result.affected ?? "Bots that work with it use it as changed.";
     case "delete":
-      return "Bots that handed work to it stopped.";
+      return (
+        result.affected ??
+        (result.agent && result.agent.botCount === 0
+          ? "No Bot worked with it."
+          : "Bots that handed work to it stopped.")
+      );
     case "delegation":
       return result.delegation ? MODE_WORDS[result.delegation.mode] : undefined;
     case "set_delegation": {
@@ -359,7 +367,18 @@ function doneCaption(result: ManageAgentsResult): string | undefined {
   }
 }
 
-/** The title before the answer: the agent the call names, or what the action is about. */
+/** What an action on one agent is called, when the call names it only by its id. */
+const UNNAMED: Partial<Record<ManageAgentsAction, string>> = {
+  read: "An agent",
+  change: "Change an agent",
+  delete: "Remove an agent",
+};
+
+/**
+ * The title before the answer: the agent the call names, or what the action is about. Never the
+ * agent's id: FOUND IN THE V4 END-TO-END RUN, a change withdrawn before it ran was titled
+ * "bag_27803cb7a62a7f19eb8b4f29", the id the Bot called it with.
+ */
 function askedTitle(
   action: ManageAgentsAction | undefined,
   args: Record<string, unknown>,
@@ -367,8 +386,7 @@ function askedTitle(
   if (action === "list") return "Agents";
   if (action === "delegation" || action === "set_delegation")
     return "Your Bot's agents";
-  const said = typeof args.agentId === "string" ? args.agentId.trim() : "";
-  return said || "Agent";
+  return spokenName(args.agentId) ?? (action && UNNAMED[action]) ?? "An agent";
 }
 
 export function ManageAgentsCard({
@@ -422,6 +440,7 @@ export function ManageAgentsApproval({
   change: SettingsChange;
 }) {
   const action = manageAgentsActionOf(args.action);
+  const removedWords = useOutcomeWords("removed");
   const lines = changeLinesOf(change.changes);
   const affected = typeof change.affected === "string" ? change.affected : "";
   if (action === "set_delegation") {
@@ -472,7 +491,7 @@ export function ManageAgentsApproval({
                 </ItemTitle>
               </ItemContent>
               <ItemActions>
-                <Badge tone="negative">Removed</Badge>
+                <Badge tone="negative">{removedWords}</Badge>
               </ItemActions>
             </Item>
           </CardRows>

@@ -50,6 +50,7 @@ const ADDING: Record<SettingsChangeState, string> = {
   done: "Added",
   refused: "Not added",
   failed: "Didn't work",
+  stopped: "Stopped",
 };
 
 /**

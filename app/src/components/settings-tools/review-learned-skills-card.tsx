@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/item";
 import { skillTitle } from "@/lib/learning/display";
 import { CardRows, ChangeRows } from "./admin-card-parts";
+import { useOutcomeWords, useProposed } from "./change-tense";
 import { changeViewOf } from "./admin-tool-results";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import {
@@ -261,6 +262,9 @@ function SubjectRow({
   status: string | null;
   value: unknown;
 }) {
+  // Waiting on the person: a run hasn't started and a skill's status isn't its yet.
+  const proposed = useProposed();
+  const learning = useOutcomeWords("learning");
   if (subject.kind === "setting") {
     const on =
       status === "on" ? true : status === "off" ? false : onOf(action, value);
@@ -313,8 +317,7 @@ function SubjectRow({
               {subject.description}
               {status === "started" ? (
                 <span className={subject.description ? "block" : undefined}>
-                  Learning in progress. Proposed skills show up for review when
-                  it finishes.
+                  {learning}
                 </span>
               ) : null}
             </ItemDescription>
@@ -323,7 +326,8 @@ function SubjectRow({
       </CardRows>
     );
   const Media = MEDIA[subject.kind];
-  const pill = status ? STATUS[status] : undefined;
+  // A status the change would give ("Asked to share") is the change's, said by the summary above.
+  const pill = status && !proposed ? STATUS[status] : undefined;
   const whose = personLine(subject);
   return (
     <CardRows>

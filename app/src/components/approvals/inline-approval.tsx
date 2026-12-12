@@ -18,6 +18,7 @@ import {
   SettingsChangeRows,
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
+import { ProposedChange } from "@/components/settings-tools/change-tense";
 import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
 import {
@@ -192,14 +193,17 @@ export function InlineApproval({
               title={heading}
             >
               {change && ownBody ? (
-                <ownBody.Body
-                  args={
-                    (request.action.args as Record<string, unknown> | null) ??
-                    {}
-                  }
-                  change={change}
-                  tool={ownBody.tool}
-                />
+                // Waiting on the person: every part of the body words the change as one to come.
+                <ProposedChange>
+                  <ownBody.Body
+                    args={
+                      (request.action.args as Record<string, unknown> | null) ??
+                      {}
+                    }
+                    change={change}
+                    tool={ownBody.tool}
+                  />
+                </ProposedChange>
               ) : change ? (
                 <div className="flex flex-col gap-2">
                   <p className="text-sm">{change.summary}</p>

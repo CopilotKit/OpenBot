@@ -367,6 +367,7 @@ const CHANGE_STATE: Record<
   done: "done",
   refused: "refused",
   failed: "failed",
+  stopped: "stopped",
 };
 
 /** The item itself, as the Needs you list will show it. */

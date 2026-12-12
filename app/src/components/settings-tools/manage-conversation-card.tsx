@@ -32,7 +32,7 @@ import {
   NothingListed,
   OrgChangeBody,
 } from "./organization-card-parts";
-import type { SettingsToolCardProps } from "./registry";
+import { type SettingsToolCardProps, spokenName } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
 
 /**
@@ -179,7 +179,8 @@ function askedTitle(args: Record<string, unknown>): string {
     ? "a conversation"
     : "this conversation";
   const group = asText(args.conversation) ? "a group" : "this group";
-  const person = asText(args.person);
+  // A person the call names by id is "someone", never the id.
+  const person = spokenName(asText(args.person));
   const title = asText(args.title);
   switch (args.action) {
     case "rename":
