@@ -22,6 +22,7 @@ import {
   timings,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A write on one row holds that row alone, and a list's row says it is done when the server says so.
@@ -263,7 +264,9 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
             !(await disabled(page, "button", "Change role for Sam Ortiz")),
           "Sam's Role menu let go once the server answered",
         );
-        expect(await page.getByText("sam@acme.test · Admin").count()).toBe(1);
+        await expectSettled(() =>
+          page.getByText("sam@acme.test · Admin").count(),
+        ).toBe(1);
         expect(server.unanswered).toEqual([]);
       } finally {
         server.releaseAll();
@@ -288,8 +291,8 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
         // Not approved before the server says so: the request is still waiting on the list.
         const helpdesk = requestRow(page, "Helpdesk");
         const invoices = requestRow(page, "Invoices");
-        expect(await helpdesk.count()).toBe(1);
-        expect({
+        await expectSettled(() => helpdesk.count()).toBe(1);
+        await expectSettled(async () => ({
           helpdeskDecline: await helpdesk
             .getByRole("button", { name: "Decline" })
             .isDisabled(),
@@ -299,7 +302,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
           invoicesDecline: await invoices
             .getByRole("button", { name: "Decline" })
             .isDisabled(),
-        }).toEqual({
+        })).toEqual({
           helpdeskDecline: true,
           invoicesApprove: false,
           invoicesDecline: false,
@@ -310,7 +313,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
           async () => (await helpdesk.count()) === 0,
           "the approved request off the list before anything is read again",
         );
-        expect(await invoices.count()).toBe(1);
+        await expectSettled(() => invoices.count()).toBe(1);
         server.reads.release();
         server.reads = null;
         await still(page);
@@ -337,9 +340,9 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
           "the server's sentence",
         );
         const helpdesk = requestRow(page, "Helpdesk");
-        expect(await helpdesk.count()).toBe(1);
-        expect(
-          await helpdesk.getByRole("button", { name: "Approve" }).isDisabled(),
+        await expectSettled(() => helpdesk.count()).toBe(1);
+        await expectSettled(() =>
+          helpdesk.getByRole("button", { name: "Approve" }).isDisabled(),
         ).toBe(false);
       } finally {
         server.releaseAll();
@@ -373,11 +376,15 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
             (await row.getByText("Added", { exact: true }).count()) === 1,
           "the row saying Added before anything is read again",
         );
-        expect(await page.getByText("Connecting…").count()).toBe(0);
+        await expectSettled(() => page.getByText("Connecting…").count()).toBe(
+          0,
+        );
         server.reads.release();
         server.reads = null;
         await still(page);
-        expect(await row.getByText("Added", { exact: true }).count()).toBe(1);
+        await expectSettled(() =>
+          row.getByText("Added", { exact: true }).count(),
+        ).toBe(1);
         expect(await alerts(page)).toEqual([]);
       } finally {
         server.releaseAll();

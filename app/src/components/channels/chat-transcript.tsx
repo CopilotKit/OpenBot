@@ -92,7 +92,11 @@ import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
-import { actionsAfterSteps, foldTurnWork } from "@/components/tasks/turn-work";
+import {
+  actionsAfterCards,
+  actionsAfterSteps,
+  foldTurnWork,
+} from "@/components/tasks/turn-work";
 import {
   isTaskThread,
   useWaitingToolCalls,
@@ -177,7 +181,9 @@ import {
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
+import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
+import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -234,8 +240,10 @@ import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
 import {
+  firstUnreadAfter,
   newestAnswerStart,
   openOnRow,
+  readThroughOf,
   untilThePersonMoves,
 } from "./opening-place";
 import { usePacedReveal } from "./paced-reveal";
@@ -325,6 +333,18 @@ type ChatTranscriptProps = {
    * starts rather than at its end (`opening-place.ts`). Absent, it opens at its end.
    */
   unreadOnOpen?: () => boolean;
+  /**
+   * The newest message the person had on screen when they last read the conversation (the list's
+   * `lastReadMessageId`), asked with `unreadOnOpen`. With something unread it opens on the first
+   * thing a Bot said after it, the oldest unread (`firstUnreadAfter`). Null or absent, or not among
+   * the rows, it opens where the newest answer starts, as before.
+   */
+  readThroughOnOpen?: () => string | null;
+  /**
+   * Told the newest message on screen (`readThroughOf`) once history is drawn and no turn is going,
+   * and again whenever that changes: what the conversation is marked read through (`mark-read.ts`).
+   */
+  onReadThrough?: (messageId: string) => void;
   /**
    * The message rows are for reading only: a press on anything in them, by pointer, key or form,
    * goes nowhere, whatever drew it. Only the rows: queued messages, notices and the working rows
@@ -877,8 +897,14 @@ function RunGuardNotice({ text }: { text: string }) {
  *
  * The app's notice, as `RunGuardNotice` draws it: one outlined row, its icon in the media tile, the
  * sentence in the foreground. Muted ink, not a warning: nothing failed, and the answer is below it.
+ *
+ * A model its provider retired is said as retired: "OpenAI retired GPT-5 Mini, so GPT-6.1 Terra
+ * answered instead." Both models are named as the model picker names them, from the same catalogue
+ * (already read for the picker, so no new request), and by the catalogue's own rule for a model it
+ * no longer offers.
  */
 function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
+  const { data: catalogue } = useQuery(modelCatalogueQueryOptions());
   return (
     <Item
       aria-label="Note from OpenBot"
@@ -894,7 +920,7 @@ function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemDescription className="line-clamp-none text-foreground text-sm">
-          {modelFallbackLine(fallback)}
+          {modelFallbackLine(fallback, catalogue)}
         </ItemDescription>
       </ItemContent>
     </Item>
@@ -3033,8 +3059,9 @@ export function ServerToolLine({
                 name === SEARCH_TOOLS
                 ? foundToolsInWords(answer)
                 : undefined
-              : // A folder step's answer for the model (JSON, grant ids) is said in words or left out.
-                folderStepBody(name, body);
+              : // A folder step's answer for the model (JSON, grant ids) is said in words or left out,
+                // and so is any of OpenBot's own steps' (`ownStepBody`): never a JSON block.
+                ownStepBody(name, folderStepBody(name, body));
   /*
    * A web search or a page read opens to the pages it found, not to the provider's JSON. The list
    * bounds itself (a few results, each cut to a few lines), so the line does not scroll around it.
@@ -3483,6 +3510,8 @@ export function ChatTranscript({
   queued = EMPTY_QUEUE,
   restoring = false,
   unreadOnOpen,
+  readThroughOnOpen,
+  onReadThrough,
   readOnly = false,
   kept = false,
   older,
@@ -3598,7 +3627,16 @@ export function ChatTranscript({
   const newestReply = [...replies.keys()].at(-1);
   // A reply whose turn ends on a line of steps has its actions under that line, not its words.
   const actionsAfter = actionsAfterSteps(items, replies, folds);
-  const actionsMoved = new Set(actionsAfter.values());
+  // And one whose turn ends on a card after its words has them under the card (`actionsAfterCards`).
+  const actionsUnderCard = new Map(
+    [...actionsAfterCards(items, replies, folds)].filter(
+      ([, reply]) => ![...actionsAfter.values()].includes(reply),
+    ),
+  );
+  const actionsMoved = new Set([
+    ...actionsAfter.values(),
+    ...actionsUnderCard.values(),
+  ]);
   /*
    * What "Make this an artifact" asks for each answer the Bot drew, by its row. The newest one's
    * stays shown, as the newest reply's Copy does; earlier ones show on hover.
@@ -3766,6 +3804,8 @@ export function ChatTranscript({
    */
   const openPlaceRef = useRef<{
     unread: boolean;
+    /** The message the person last read through, when the list said and it opened unread. */
+    readThrough: string | null;
     untouched: boolean;
     landed: boolean;
     id: string | null;
@@ -4054,12 +4094,19 @@ export function ChatTranscript({
    * they came for below. Not while a turn goes: what arrives then is that turn, written below the
    * place it opened on. Only a row drawn: an answer longer than the opening page opens on the first
    * of its rows that is.
+   *
+   * SEVERAL ANSWERS UNREAD OPEN ON THE OLDEST OF THEM. Where the list says which message the person
+   * last had on screen (`readThroughOnOpen`), it opens on the first thing a Bot said after that, as
+   * Slack and Teams open where you left off (`firstUnreadAfter`). Where it doesn't (a server from
+   * before it, a read that named no message, a message not among the rows), on the newest answer.
    */
   if (restoring) {
     openPlaceRef.current = null;
   } else if (openPlaceRef.current === null) {
+    const unseen = unreadOnOpen?.() === true;
     openPlaceRef.current = {
-      unread: landing === null && (busy || unreadOnOpen?.() === true),
+      unread: landing === null && (busy || unseen),
+      readThrough: unseen ? (readThroughOnOpen?.() ?? null) : null,
       untouched: true,
       landed: false,
       id: null,
@@ -4071,7 +4118,11 @@ export function ChatTranscript({
     openPlace.untouched &&
     (openPlace.id === null || !busy)
   ) {
-    const start = newestAnswerStart(items);
+    const left =
+      openPlace.readThrough === null
+        ? undefined
+        : firstUnreadAfter(items, openPlace.readThrough);
+    const start = left === undefined ? newestAnswerStart(items) : left;
     const index =
       start === null ? -1 : items.findIndex((item) => item.id === start);
     openPlace.id =
@@ -4089,6 +4140,16 @@ export function ChatTranscript({
     if (openPlaceRef.current) openPlaceRef.current.landed = false;
     dispatchFollow({ type: "opened-at-end" });
   }, [dispatchFollow]);
+
+  /*
+   * WHAT THE CONVERSATION IS READ THROUGH: the newest message on screen, said once history is drawn
+   * and again when a turn ends with something newer. Not while a turn goes, so a reply being written
+   * isn't marked a step at a time (Slack asks the same of its read cursor: not too often).
+   */
+  const shownThrough = restoring || busy ? null : readThroughOf(items);
+  useEffect(() => {
+    if (shownThrough !== null) onReadThrough?.(shownThrough);
+  }, [shownThrough, onReadThrough]);
 
   /*
    * NOTHING BUT THE PLACEHOLDER UNTIL HISTORY IS COMPLETE, AND THE SCROLLER MOUNTED FRESH AFTER IT.
@@ -4376,6 +4437,10 @@ export function ChatTranscript({
     const ask = artifactAsks.get(item.id);
     const offersArtifact =
       ask !== undefined && onMakeArtifact !== undefined && !readOnly;
+    // The reply this card ends, when its turn ends on it: its actions go under the card.
+    const cardEnded = actionsUnderCard.get(item.id);
+    const cardCopy =
+      cardEnded === undefined ? undefined : replies.get(cardEnded);
     return (
       <MessageScrollerItem
         key={item.id}
@@ -4387,7 +4452,7 @@ export function ChatTranscript({
         }
         {...openingProps(item.id)}
         // The row is the hover that brings out an earlier drawn answer's action.
-        {...(offersArtifact
+        {...(offersArtifact || cardCopy !== undefined
           ? {
               className: cn(openingProps(item.id).className, "group/message"),
             }
@@ -4395,6 +4460,26 @@ export function ChatTranscript({
         {...rowGuard}
       >
         {rowContent(subtaskLists.get(item.id) ?? item, index)}
+        {cardEnded !== undefined && cardCopy !== undefined ? (
+          // Lined up with the card, under the face of the Bot that drew it where it has one.
+          <SpeakerIndent
+            speaker={
+              item.kind === "tool"
+                ? item.speaker
+                : item.kind === "tools"
+                  ? item.steps[0]?.speaker
+                  : undefined
+            }
+          >
+            <ReplyActions
+              copy={cardCopy}
+              messageId={cardEnded}
+              newestReply={cardEnded === newestReply}
+              settled={!busy || index < turnStart}
+              threadId={threadId}
+            />
+          </SpeakerIndent>
+        ) : null}
         {/*
          * Beside the drawn answer, never around it: wrapping the row once its turn ended would mount
          * the interface again, and an interface drawn in a frame would load again.

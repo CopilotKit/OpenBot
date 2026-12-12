@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The lines above the composer that say what a conversation allows, in a real browser.
@@ -321,13 +322,13 @@ describe.skipIf(!asked)("Hiding an allowed action's line", () => {
             expect(after.lines[1]?.whole).toBe(true);
 
             await reload();
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("button", { name: "Show the 2 hidden actions" })
                 .isVisible(),
             ).toBe(true);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("button", {
                   name: "Turn off: Send message on Slack",
                 })

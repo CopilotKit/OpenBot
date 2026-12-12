@@ -12,21 +12,36 @@ migration never breaks a running server. CI enforces most of it; the page says w
 
 ## Changes the server must serve
 
-`main` never gets ahead of what the OpenBot server serves. A pull request that changes what the
-server is built from or tested against (the API spec in `api/`, the shared packages, the app's
-screens, the design tokens and fonts, the package list and lockfile) merges only once the server
-serves it.
+`main`'s apps never call what the OpenBot server doesn't serve. A change that needs the server lands
+**server first**, in three pull requests, in this order:
+
+1. **(a) The API description.** The spec change under `api/` and the clients `bun run api:generate`
+   makes from it, and no app code that calls it. It keeps every released app working (the `API spec`
+   job). Nothing calls it yet, so it merges first.
+2. **(b) The server change that serves it.** It builds on (a) once (a) is on `main`.
+3. **(c) The app code that calls it.** Once the server serves it.
+
+This is how the leaders change an API that more than one side depends on: Martin Fowler's
+[parallel change](https://www.martinfowler.com/bliki/ParallelChange.html), Thoughtworks'
+[API expand/contract](https://www.thoughtworks.com/en-au/radar/techniques/api-expand-contract), and
+GitLab's [multi-version compatibility](https://docs.gitlab.com/development/multi_version_compatibility/)
+and [merge request dependencies](https://docs.gitlab.com/user/project/merge_requests/dependencies).
+The same holds for anything else the server is built from or tested against (the shared packages,
+the app's screens and the words and roles its tests find them by, the design tokens and fonts, the
+package list and lockfile): the server's side changes first, in a way that works with both the old
+and the new, and this repository's change follows.
 
 - **The check.** `server compatibility` is required on every pull request. Within a few minutes of
   each push, the server's own checks run against the pull request's merge with `main`, which is what
-  merges, and the answer appears as this status on the head. A pull request that changes nothing the
-  server reads passes in seconds. A newer push is checked again.
+  merges, and the answer appears as this status on the head. It holds what the apps call to what the
+  server serves, not every path the description has: a description-only change (a) passes in seconds,
+  as does one that changes nothing the server reads. A newer push is checked again.
 - **When it fails,** it names the first failing test and says to land the server half first: the
-  server needs a change to serve yours. A maintainer opens that change, paired with your pull request.
-  The next check runs the two together, and goes green when they pass. The server change lands right
-  after yours.
+  server needs a change to serve yours. That change lands first. While it is open and your change
+  passes only with it, the check stays pending, and it goes green by itself once the server change
+  has landed.
 - **From a fork,** the check is red until a maintainer has read the change and runs it.
-- **Never get around it** with an admin merge. A change the server doesn't serve breaks every server
+- **Never get around it** with an admin merge. App code the server doesn't serve breaks every server
   change that follows until the server catches up.
 
 ## The release note goes in the description, not in CHANGELOG.md
@@ -122,8 +137,9 @@ adding that file to its fetch in the same pull request.
 
 A CI-only change (workflows, CI scripts and their tests) never merges without CI's own tests: right
 before merging, rebase it on the current `main` and run `bun scripts/ci-of-ci.ts run` (tests, format,
-lint, typecheck): every test that reads CI, then biome and the types of the files the change touched,
-which an admin merge would otherwise skip. The test set is derived, in every folder (`app/` and `desktop/` too), from what each test
+lint, typecheck): every test that reads CI and every test in `tests/` or `scripts/` that scans the
+repository, then biome and the types of the files the change touched, and, once the branch has a pull
+request, the public-text check on its title and description, which an admin merge would otherwise skip. The test set is derived, in every folder (`app/` and `desktop/` too), from what each test
 reads itself or through a helper; `bun scripts/ci-of-ci.ts` lists it. Merge only if it passes.
 
 Locally, `bun install` and then `bun test` runs the suite, `bun run lint` and `bun run format:check`

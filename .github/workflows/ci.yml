@@ -118,24 +118,23 @@ jobs:
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
           filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
-      # A run that starts after the pull request's head already failed elsewhere stops here
-      # (.github/actions/stop-on-failure).
+      # A run that starts after the pull request's head already failed elsewhere stops here, and
+      # the pull request's runs of older heads are cancelled, in every workflow
+      # (.github/actions/stop-on-failure). CI alone, since it starts on every head: one listing.
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
-      # The run API names the PR head, while these jobs test its merge with main. Keep the actual
-      # checkout commit so a later run compares against the tree the jobs really tested.
-      - name: Record the tested checkout
-        if: github.event_name == 'pull_request'
-        run: git rev-parse HEAD > "$RUNNER_TEMP/ci-tested-tree.txt"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'pull_request'
-        with:
-          # Re-running only a failed check retains changes' original proof artifact.
-          name: ci-tested-tree-${{ github.run_id }}
-          path: ${{ runner.temp }}/ci-tested-tree.txt
-          retention-days: 14
-          overwrite: true
+          cancel-older-heads: "true"
+      # The run API names the PR head, while these jobs test its merge with main. This step's name
+      # records the commit checked out, so a later run compares against the tree the jobs really
+      # tested: it reads the name from this run's job list, which it reads for the results anyway, at
+      # no request of its own (scripts/ci-changes.ts, checkoutProof). A re-run of only a failed
+      # check keeps this job's attempt, and its name, in the list. It fails if the checkout is not
+      # github.sha, so the name never records a commit the jobs did not test.
+      - name: Tested checkout ${{ github.sha }}
+        env:
+          TESTED: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$TESTED"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
@@ -147,6 +146,9 @@ jobs:
         name: Decide what runs
         env:
           GH_TOKEN: ${{ github.token }}
+          # Its reads of earlier runs are best effort within this job's few minutes: at a rate
+          # limit scripts/gh.sh gives up at once rather than waiting for the hour's reset.
+          GH_RATE_LIMIT_MAX_WAIT: "0"
           # The caller's name in the release's call of these checks, so that call is told from
           # main's own run of the same push.
           WORKFLOW_NAME: ${{ github.workflow }}
@@ -449,18 +451,15 @@ jobs:
             rm -rf "$RUNNER_TEMP/release-files"
             echo "::warning title=Release policy::The OpenBot images of $version have published no release files yet, so its database and downtime are checked when it is published."
           fi
+      # One API request for all of them (scripts/release-manifests.sh): a `gh release download` each
+      # was three, 76 REST and 38 GraphQL for 38 releases.
       - name: Fetch the release manifests of the releases this one upgrades from
         if: needs.changes.outputs.release_policy == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/release-manifests"
-          while IFS= read -r version; do
-            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
-              --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
-              || echo "$version attached no release manifest."
-          done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
+          jq -r '.upgrade.fromVersions[]' release-policy.json | bash scripts/release-manifests.sh "$GITHUB_REPOSITORY" "$RUNNER_TEMP/release-manifests"
       - name: The release policy matches the databases its releases left
         if: needs.changes.outputs.release_policy == 'true'
         env:
@@ -555,7 +554,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
       # In a file that marks its groups `describe.concurrent` (its tests each open their own page
@@ -624,6 +623,13 @@ jobs:
       # onboarding frame reads the generated app config, which `bun test` alone doesn't write (the
       # test script's pretest does).
       - run: bun run generate:app-config
+      # The app as `vite build` ships it, for the print page's test (app/tests/artifact-print-browser.test.ts),
+      # which loads the built print page exactly as the server's export worker does. It used to run
+      # only when its own file changed, so OpenBot PR 3603 (Vite 8) changed how the build splits its
+      # chunks, the print page started running the app page's entry, and every PDF of a document came
+      # out on Letter with its figures missing, with this test never run. A change to the build runs
+      # this job whole (.github/ci-run-everything.json), so the test now runs on every such change.
+      - run: bun run --cwd app build
       # Under scripts/flaky-tests.ts, like every real-browser list and the suite's shards: a test
       # that fails runs once more, one that then passes is flaky and named in the run's notes, and a
       # test set aside (an open flaky-test issue) still runs but does not fail the job.
@@ -814,7 +820,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
       TEST_CONCURRENCY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '1' || '4' }}
       # A browser test's default time, on every runner (scripts/browser-test-timeout.ts).
@@ -878,6 +884,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 8)
           runner: depot-ubuntu-24.04-4
 
   # The desktop setup window's, for the same reason as the list above: the AI step's form holding
@@ -896,7 +904,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
       # Three files, each with a hundred tests or so, their groups marked `describe.concurrent`:
@@ -968,7 +976,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
     steps:
@@ -1074,6 +1082,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
           runner: depot-ubuntu-24.04-4
 
   # One result for the suite, under the name the unsharded job had. A passing job must include the
@@ -1096,6 +1106,10 @@ jobs:
     # required check would read as a pass. Not when the suite was not needed: then no shard ran.
     if: always() && needs.changes.outputs.suite == 'true'
     needs: [changes, test]
+    outputs:
+      # What cancelled the shards, when it names it: `verify` says it without reading the commit's
+      # checks again (scripts/cancelled-by.ts, CANCELLED_BY).
+      cancelled_by: ${{ steps.total.outputs.cancelled_by }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1109,6 +1123,7 @@ jobs:
           path: ${{ runner.temp }}/test-counts
           merge-multiple: true
       - name: The shards passed and add up to the floor
+        id: total
         env:
           SHARDS_RESULT: ${{ needs.test.result }}
           GH_TOKEN: ${{ github.token }}
@@ -1174,7 +1189,7 @@ jobs:
       # before a test ran (scripts/playwright-apt.test.ts).
       - name: Run the changed tests
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
           TESTS: ${{ needs.changes.outputs.tests }}
           BROWSER_TESTS: ${{ needs.changes.outputs.browser_tests }}
           WEBKIT_TESTS: ${{ needs.changes.outputs.webkit_tests }}
@@ -1235,6 +1250,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: startup (${{ matrix.os }})
           runner: depot-ubuntu-24.04-4
 
   # The TypeScript LangGraph engine, the default Bot engine: its type check and its own tests, on the
@@ -1343,6 +1360,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: python harness (${{ matrix.harness }})
           runner: depot-ubuntu-24.04-4
 
   # The Compose file the harnesses are picked through, checked once rather than per harness.
@@ -1529,6 +1548,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: component dockerfile (${{ matrix.image }})
           runner: depot-ubuntu-24.04-4
 
   # The OpenBot server serves this commit: the API spec it would merge, and the screens' routes and
@@ -1541,7 +1562,7 @@ jobs:
   #
   # Only on pull requests from this repository: a fork's run gets no secrets, so a maintainer
   # re-opens a fork's change from a branch here before it merges. A few API requests a run: one to
-  # start the server's check, and one each 20 seconds while it runs.
+  # start the server's check, and one a minute while it runs.
   #
   # Off by decision: no GitHub App is set up for it, so SERVER_CHECK_APP_CLIENT_ID stays unset and this
   # job says so and passes. The same ground is covered from the server's side instead: the server's
@@ -1620,9 +1641,10 @@ jobs:
           echo "run=$run_id" >> "$GITHUB_OUTPUT"
           echo "The server's check for $CANDIDATE is run $run_id."
           while :; do
-            sleep 20
-            # retried: this loop reads the run again 20 s later
-            state="$(gh api "repos/$SERVER_REPOSITORY/actions/runs/$run_id" --jq '"\(.status) \(.conclusion // "")"')" \
+            # A look a minute: each is a request of the token's hour (scripts/api-polls.ts).
+            sleep 60
+            # retried: this loop reads the run again a minute later
+            state="$(bash scripts/gh.sh api "repos/$SERVER_REPOSITORY/actions/runs/$run_id" --jq '"\(.status) \(.conclusion // "")"')" \
               || { echo "Could not read the run; trying again."; continue; }
             [ "${state%% *}" = completed ] && break
           done
@@ -1719,11 +1741,26 @@ jobs:
       # To read the release PR a pull request sits behind (the wait for its tag, below).
       pull-requests: read
     steps:
+      # The rate-limit policy (scripts/gh.sh) and the release wait's script; git, not the API.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/gh.sh
+            scripts/gh.ts
+            scripts/retry.sh
+            scripts/release-refs.ts
+          sparse-checkout-cone-mode: false
+      # Every job's result from `needs`, which costs no API request
+      # (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context):
+      # a green run reads nothing. Only a red one reads its jobs, once, to name what failed; a rate
+      # limit there is a warning and never holds the answer (GH_RATE_LIMIT_MAX_WAIT 0).
       - name: Require every check
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHANGES: ${{ needs.changes.result }}
           GH_TOKEN: ${{ github.token }}
+          GH_RATE_LIMIT_MAX_WAIT: "0"
           REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -1761,34 +1798,11 @@ jobs:
           set -euo pipefail
           echo "$RESULTS"
           # What failed, named before every red exit (NAME_FAILURES above says how), on the job and
-          # at the top of the run's summary.
-          # gh, tried again as scripts/gh.sh tries it (this step runs before the job's checkout, so the script is not
-          # here; scripts/ci-downloads.test.ts holds this copy to its words): a 5xx, a rate limit or a
-          # dropped connection is tried again, GH_ATTEMPTS times in all (4), GH_FIRST_DELAY seconds later (5),
-          # doubling, a rate limit at least GH_RATE_LIMIT_DELAY (60); anything else fails at once, as gh's own.
-          retry() {
-            local out err status attempt wait attempts="${GH_ATTEMPTS:-4}" delay="${GH_FIRST_DELAY:-5}" limited="${GH_RATE_LIMIT_DELAY:-60}"
-            out=$(mktemp)
-            err=$(mktemp)
-            for ((attempt = 1; attempt <= attempts; attempt++)); do
-              "$@" >"$out" 2>"$err" && status=0 || status=$?
-              if [ "$status" = 0 ] || [ "$attempt" -ge "$attempts" ] || ! grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error' "$err"; then
-                break
-              fi
-              wait="$delay"
-              if grep -qi 'rate limit' "$err" && [ "$wait" -lt "$limited" ]; then wait="$limited"; fi
-              echo "$1 $2 failed for a moment (try $attempt of $attempts): $(head -c 300 "$err" | tr '\n' ' '). Trying again in ${wait}s." >&2
-              sleep "$wait"
-              delay=$((delay * 2))
-            done
-            cat "$out"
-            cat "$err" >&2
-            rm -f "$out" "$err"
-            return "$status"
-          }
+          # at the top of the run's summary. Through scripts/gh.sh (checked out at the top of this
+          # job): a blip is tried again, and a rate limit gives up at once as a warning.
           name_failures() {
             local named line
-            if ! named=$(retry gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            if ! named=$(bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
               | jq -rs "$NAME_FAILURES"); then
               echo "::warning::Could not read this run's jobs to name the ones that failed."
               return 0
@@ -1837,6 +1851,8 @@ jobs:
           # A red run waits on this only briefly: GitHub's answer, tried again twice.
           GH_ATTEMPTS: 3
           GH_RATE_LIMIT_DELAY: 10
+          # What `tests` read already when its shards were cancelled, so it is not read twice.
+          CANCELLED_BY: ${{ needs.test-total.outputs.cancelled_by }}
         run: bun scripts/cancelled-by.ts
       # The wait for a release's tag. Not the release freeze, which holds main from a release's cut
       # until it is Latest (.github/workflows/release-freeze.yml); this covers what may still merge
@@ -1845,16 +1861,8 @@ jobs:
       # them to the workflow's token once main's .github/workflows differ from the release
       # commit's. So a pull request that changes a workflow, while main's tip is a release not yet
       # tagged, waits here until it is; any other passes at once (scripts/release-refs.ts freeze). Read against main's tip now, not the pull
-      # request's base commit, so a release that merged after the push still counts.
-      - if: github.event_name == 'pull_request'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            scripts/release-refs.ts
-            scripts/gh.ts
-            scripts/gh.sh
-          sparse-checkout-cone-mode: false
+      # request's base commit, so a release that merged after the push still counts. (The checkout
+      # at the top of this job has the script.)
       - if: github.event_name == 'pull_request'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -1863,10 +1871,14 @@ jobs:
       - name: The base branch's tip now
         id: main-tip
         if: github.event_name == 'pull_request'
+        # Over git, which spends none of the token's API requests.
         env:
-          GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
-        run: echo "sha=$(bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/commits/$BASE_REF" --jq .sha)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          sha="$(bash scripts/retry.sh git ls-remote origin "refs/heads/$BASE_REF" | cut -f1)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::No tip for $BASE_REF."; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Wait for the release ahead to be tagged
         if: github.event_name == 'pull_request'
         env:
@@ -1874,4 +1886,6 @@ jobs:
           BASE_SHA: ${{ steps.main-tip.outputs.sha }}
           # The pull request's merge with main, which is what merges.
           HEAD_SHA: ${{ github.sha }}
+          # The base commit's title over git, not the API (scripts/release-refs.ts).
+          RELEASE_REFS_GIT: "1"
         run: bun scripts/release-refs.ts freeze "$BASE_SHA" "$HEAD_SHA"

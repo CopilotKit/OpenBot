@@ -203,7 +203,7 @@ describe("Stop a run, called by another repository, cancels the caller's run the
   afterAll(fake.cleanup);
   const workflow = yaml<Workflow>(workflowPath("stop-run.yml"));
   const step = workflow.jobs.stop?.steps?.find((one) =>
-    one.run?.includes("gh run cancel"),
+    one.run?.includes("/actions/runs/$RUN_ID/cancel"),
   );
 
   test("the caller's context names the caller's run and repository", () => {
@@ -239,6 +239,7 @@ describe("the flaky tests watch, used from another repository, runs its own scri
     for (const script of [
       "flaky-tests.ts",
       "flaky-tests-watch.ts",
+      "ci-tick.ts",
       "fetch-retry.ts",
     ])
       cpSync(join(ROOT, "scripts", script), join(copy, "scripts", script));

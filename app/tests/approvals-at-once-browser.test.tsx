@@ -28,6 +28,7 @@ import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { answerScheduleLists } from "./schedules-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A press on an approval answers in the frame it was made in, as Claude's and ChatGPT's do, and the
@@ -362,7 +363,7 @@ async function open(
   await page
     .getByText(ready)
     .first()
-    .waitFor({ timeout: 10_000 })
+    .waitFor()
     .catch(async (error) => {
       // What the page drew instead, to say why.
       console.error(await page.evaluate(() => document.body.innerText));
@@ -652,7 +653,9 @@ describe.skipIf(!asked)("a press on an approval answers at once", () => {
           );
           expect(ms).toBeLessThan(AT_ONCE_MS);
           // Never shown as allowed before the server says so: the row is still there, waiting.
-          expect(await page.getByText(ORDER).count()).toBeGreaterThan(0);
+          await expectSettled(() =>
+            page.getByText(ORDER).count(),
+          ).toBeGreaterThan(0);
           await shoot(page, "allow-pending", engine, theme);
           // The server decides; every read after it is held, and the row goes all the same.
           server.reads = deferred();
@@ -683,7 +686,9 @@ describe.skipIf(!asked)("a press on an approval answers at once", () => {
           expect(await shows(page, { button: "Allow", disabled: false })).toBe(
             true,
           );
-          expect(await page.getByText(ORDER).count()).toBeGreaterThan(0);
+          await expectSettled(() =>
+            page.getByText(ORDER).count(),
+          ).toBeGreaterThan(0);
           expect(await alerts(page)).toContain(REFUSED);
           await shoot(page, "allow-refused", engine, theme);
         } finally {

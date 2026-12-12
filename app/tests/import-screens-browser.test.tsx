@@ -39,6 +39,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Importing a ChatGPT export, on the app's real route tree in a real browser.
@@ -966,8 +967,8 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
         await page.getByRole("link", { name: /^ChatGPT/ }).click();
         await heading(page, "Import from ChatGPT");
         expect(path(page)).toBe("/settings/import/chatgpt");
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .getByRole("link", { name: "Open ChatGPT's data controls" })
             .getAttribute("href"),
         ).toBe("https://chatgpt.com/#settings/DataControls");
@@ -978,13 +979,15 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
         await page.locator("input[type=file]").setInputFiles(EXPORT);
         const uploading = page.locator("[data-slot=export-upload]");
         await uploading.waitFor();
-        expect(await uploading.textContent()).toContain("chatgpt-export.zip");
-        expect(await uploading.textContent()).toContain(
+        await expectSettled(() => uploading.textContent()).toContain(
+          "chatgpt-export.zip",
+        );
+        await expectSettled(() => uploading.textContent()).toContain(
           "Keep this page open until it's done.",
         );
         // Back is held while the file goes: leaving would stop it.
-        expect(
-          await page.getByRole("link", { name: "Import" }).count(),
+        await expectSettled(() =>
+          page.getByRole("link", { name: "Import" }).count(),
         ).toBeLessThanOrEqual(1);
         await shoot(page, "uploading", engine);
         release();
@@ -1012,7 +1015,7 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
         await page
           .getByText("Bringing in conversations, 412 of 1,280")
           .waitFor();
-        expect(await page.textContent("body")).toContain(
+        await expectSettled(() => page.textContent("body")).toContain(
           "You can leave this page.",
         );
         await shoot(page, "importing", engine);
@@ -1023,13 +1026,15 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
           .getByRole("heading", { level: 2, name: "What came in" })
           .waitFor();
         const conversations = page.locator("[data-summary-kind=conversations]");
-        expect(await conversations.textContent()).toContain(
+        await expectSettled(() => conversations.textContent()).toContain(
           "12 new, 3 updated, 1,265 unchanged",
         );
-        expect(
-          await page.locator("[data-summary-kind=instructions]").textContent(),
+        await expectSettled(() =>
+          page.locator("[data-summary-kind=instructions]").textContent(),
         ).toContain("Added to your standing instructions.");
-        expect(await page.locator("[data-note-code]").count()).toBe(2);
+        await expectSettled(() =>
+          page.locator("[data-note-code]").count(),
+        ).toBe(2);
         await shoot(page, "summary", engine);
 
         // Back on Import, the list says what it brought.
@@ -1037,7 +1042,7 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
         await heading(page, "Import");
         const row = page.locator("[data-import-status=imported]");
         await row.waitFor();
-        expect(await row.textContent()).toContain(
+        await expectSettled(() => row.textContent()).toContain(
           "12 new conversations, 3 updated, your custom instructions.",
         );
         await shoot(page, "list", engine);
@@ -1061,7 +1066,7 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
         await page.locator("input[type=file]").setInputFiles(EXPORT);
         const said = page.getByRole("alert");
         await said.waitFor();
-        expect(await said.textContent()).toBe(
+        await expectSettled(() => said.textContent()).toBe(
           "Part 2 didn't arrive whole. Add the file again.",
         );
         /*
@@ -1073,8 +1078,10 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
         // The held parts are answered (the server has them), and whatever they set off has drawn.
         await until(() => server.parts.length >= 2);
         await still(page);
-        expect(await page.locator("[data-slot=export-upload]").count()).toBe(0);
-        expect(await said.textContent()).toBe(
+        await expectSettled(() =>
+          page.locator("[data-slot=export-upload]").count(),
+        ).toBe(0);
+        await expectSettled(() => said.textContent()).toBe(
           "Part 2 didn't arrive whole. Add the file again.",
         );
         await shoot(page, "stopped", engine);
@@ -1121,7 +1128,9 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
           await page.locator("input[type=file]").setInputFiles(PARTS);
           const uploading = page.locator("[data-slot=export-upload]");
           await uploading.waitFor();
-          expect(await uploading.textContent()).toContain("2 files");
+          await expectSettled(() => uploading.textContent()).toContain(
+            "2 files",
+          );
           await shoot(page, "uploading-several", engine);
           release();
 
@@ -1198,7 +1207,7 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
           name: "Import reminder",
         });
         await bar.waitFor();
-        expect(await bar.textContent()).toMatch(
+        await expectSettled(() => bar.textContent()).toMatch(
           /^It's been \d+ days since you imported from ChatGPT\./,
         );
         // The list marks the imported one only.
@@ -1206,7 +1215,7 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
           "[data-slot=imported-from][title='Imported from ChatGPT']",
         );
         await marks.first().waitFor();
-        expect(await marks.count()).toBeGreaterThanOrEqual(1);
+        await expectSettled(() => marks.count()).toBeGreaterThanOrEqual(1);
         // Its own page says it too, beside its name.
         await page
           .getByText("Imported from ChatGPT", { exact: true })
@@ -1221,7 +1230,7 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
         await bar.getByRole("button", { name: "Import again" }).click();
         await heading(page, "Import from ChatGPT");
         // The bar isn't on the screens it leads to.
-        expect(await bar.count()).toBe(0);
+        await expectSettled(() => bar.count()).toBe(0);
 
         await page.getByRole("link", { name: "Import" }).first().click();
         await heading(page, "Import");
@@ -1248,7 +1257,7 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
         expect(server.reminderChanges).toEqual([{ enabled: false }]);
         await page.goto(`${ORIGIN}/`);
         await page.locator("[data-slot=imported-from]").first().waitFor();
-        expect(await bar.count()).toBe(0);
+        await expectSettled(() => bar.count()).toBe(0);
       } finally {
         await page.close();
       }
@@ -1342,19 +1351,19 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
         await heading(page, "From ChatGPT");
         const missing = page.locator("[data-project-instructions=missing]");
         await missing.waitFor();
-        expect(await missing.textContent()).toContain(
+        await expectSettled(() => missing.textContent()).toContain(
           "ChatGPT project: Cabinet quotes",
         );
-        expect(await missing.textContent()).toContain(
+        await expectSettled(() => missing.textContent()).toContain(
           "Add its name and instructions",
         );
         await shoot(page, "projects", engine);
 
         await missing.click();
         await heading(page, "ChatGPT project: Cabinet quotes");
-        expect(await page.getByLabel("The project prompt").textContent()).toBe(
-          PROJECT_PROMPT,
-        );
+        await expectSettled(() =>
+          page.getByLabel("The project prompt").textContent(),
+        ).toBe(PROJECT_PROMPT);
         await shoot(page, "project", engine);
 
         // Something that isn't the project's answer: the server's reason, and the Bot unchanged.
@@ -1366,7 +1375,7 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
         await add.click();
         const said = page.getByRole("alert");
         await said.waitFor();
-        expect(await said.textContent()).toBe(
+        await expectSettled(() => said.textContent()).toBe(
           "That answer doesn't have the project's instructions in it. Paste the prompt into a chat in the project, then paste its whole answer here.",
         );
         expect(
@@ -1389,8 +1398,8 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
           hasText: "Kitchen remodel",
         });
         await added.waitFor();
-        expect(
-          await page.locator("[data-project-instructions=missing]").count(),
+        await expectSettled(() =>
+          page.locator("[data-project-instructions=missing]").count(),
         ).toBe(0);
         expect(
           server.unanswered.filter((one) => one.includes("import")),
@@ -1460,9 +1469,9 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
       try {
         await heading(page, "From Claude Code");
         await page.getByText("OpenBot Desktop kept Claude Code").waitFor();
-        expect(await page.getByText(SECRETS_KEPT).count()).toBe(0);
-        expect(
-          await page.locator("[data-note-code=secret-dropped]").count(),
+        await expectSettled(() => page.getByText(SECRETS_KEPT).count()).toBe(0);
+        await expectSettled(() =>
+          page.locator("[data-note-code=secret-dropped]").count(),
         ).toBe(0);
 
         await page.goto(`${ORIGIN}/settings/imports/${DESKTOP_SYNC_WITH_APPS}`);
@@ -1471,13 +1480,13 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
           has: page.getByRole("heading", { name: "Apps to connect again" }),
         });
         await apps.getByText(SECRETS_KEPT).waitFor();
-        expect(await apps.getByText("Reconnect", { exact: true }).count()).toBe(
-          1,
-        );
-        expect(
-          await page.locator("[data-note-code=secret-dropped]").count(),
+        await expectSettled(() =>
+          apps.getByText("Reconnect", { exact: true }).count(),
+        ).toBe(1);
+        await expectSettled(() =>
+          page.locator("[data-note-code=secret-dropped]").count(),
         ).toBe(0);
-        expect(await page.getByText(SECRETS_KEPT).count()).toBe(1);
+        await expectSettled(() => page.getByText(SECRETS_KEPT).count()).toBe(1);
         await shoot(page, "desktop-sync-apps", engine);
       } finally {
         await page.close();

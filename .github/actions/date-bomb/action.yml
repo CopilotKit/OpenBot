@@ -42,8 +42,10 @@ runs:
       env:
         DAYS: ${{ inputs.days }}
         FIXTURE: ${{ github.action_path }}/../../../scripts/date-bomb.fixtures/due-in-five-days.fixture.ts
+      # The failure at +DAYS is the proof's own: --expect-exit turns it into this step's pass, and
+      # keeps it out of the run's annotations, so nobody reads it as a date bomb.
       run: |
-        set -uo pipefail
+        set -euo pipefail
         # Outside the checkout, so no project's test preload is loaded with it.
         proof="$RUNNER_TEMP/date-bomb-proof"
         mkdir -p "$proof"
@@ -55,10 +57,7 @@ runs:
           echo "::error title=Date bomb::The proof failed with the clock unmoved."
           exit 1
         fi
-        if bun "$DATE_BOMB" run --days "$DAYS" --label proof -- bun test ./due-in-five-days.fixture.ts; then
-          echo "::error title=Date bomb::The proof passed with the clock moved $DAYS days: the clock did not move."
-          exit 1
-        fi
+        bun "$DATE_BOMB" run --days "$DAYS" --label proof --expect-exit 1 -- bun test ./due-in-five-days.fixture.ts
         echo "The proof passed unmoved and failed at +$DAYS days, as it should."
     - name: A spawned process and its child read the moved clock
       shell: bash
@@ -73,8 +72,11 @@ runs:
       env:
         DAYS: ${{ inputs.days }}
         CRATE: ${{ github.action_path }}/../../../scripts/date-bomb.fixtures/rust
+      # Its failure at +DAYS must be cargo test's own (exit 101), not a hang: --expect-exit says so
+      # in this script's exit. The runner's `bash -e` ends a step at a bare failing command, so the
+      # step never reads `$?` itself (scripts/shell-parse.test.ts holds every step to that).
       run: |
-        set -uo pipefail
+        set -euo pipefail
         if ! command -v cargo >/dev/null; then
           echo "No cargo on this runner: the Rust proof is skipped."
           exit 0
@@ -84,15 +86,10 @@ runs:
         cp "$CRATE/Cargo.toml" "$CRATE/lib.rs" "$crate/"
         export DATE_BOMB_DUE_MS CARGO_TARGET_DIR="$crate/target"
         DATE_BOMB_DUE_MS=$(bun -e 'console.log(Date.now() + 5 * 86_400_000)')
-        rust() { bun "$DATE_BOMB" run --days "$1" --label rust-proof --limit 5 -- cargo test --offline --manifest-path "$crate/Cargo.toml"; }
+        rust() { bun "$DATE_BOMB" run --days "$1" --label rust-proof --limit 5 "${@:2}" -- cargo test --offline --manifest-path "$crate/Cargo.toml"; }
         if ! rust 0; then
           echo "::error title=Date bomb::The Rust proof failed with the clock unmoved."
           exit 1
         fi
-        rust "$DAYS"
-        status=$?
-        if [ "$status" -ne 101 ]; then
-          echo "::error title=Date bomb::The Rust proof at +$DAYS days exited $status, not cargo test's failure (101): the clock did not move, or a toolchain hung."
-          exit 1
-        fi
+        rust "$DAYS" --expect-exit 101
         echo "The Rust proof built on the real clock, passed unmoved and failed at +$DAYS days, as it should."

@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Who can use a Bot, as a colleague reads it in a real browser: the conversation's header, the Bot's
@@ -244,10 +245,14 @@ describe.skipIf(!asked)("who can use a Bot, on every screen that says", () => {
                 await tag.waitFor({ timeout: 15_000 });
                 await style(page);
                 await shoot(page, `${screen}-${audience}`, name);
-                expect(await tag.getAttribute("data-sharing")).toBe(sharing);
+                await expectSettled(() =>
+                  tag.getAttribute("data-sharing"),
+                ).toBe(sharing);
                 // A published Bot is never called private, anywhere on the screen.
                 if (sharing !== "private")
-                  expect(await page.getByText("Private").count()).toBe(0);
+                  await expectSettled(() =>
+                    page.getByText("Private").count(),
+                  ).toBe(0);
                 // The tag stays inside its screen's box, and nothing scrolls sideways.
                 const box =
                   screen === "header"

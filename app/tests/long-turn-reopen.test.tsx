@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
   Browser,
   BrowserServer,
   BrowserType,
+  CDPSession,
   Page,
 } from "playwright-core";
 import { compile } from "tailwindcss";
@@ -15,6 +15,8 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { type MeasuredPage, measuredPage } from "./renderer-memory";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A CONVERSATION WITH ONE VERY LONG TURN OPENS AGAIN, IN A REAL BROWSER, WITHOUT THE TAB RUNNING OUT
@@ -85,7 +87,12 @@ const ANSWER_MS = 15_000;
  * 2 GiB.
  *
  * Read from the operating system (the renderer's resident memory: Chromium's `--type=renderer`,
- * WebKit's web process), so it counts what the page costs the machine, the DOM and layout as well
+ * WebKit's web process), in a browser opened for the page alone (renderer-memory.ts): these tests
+ * run side by side, and in a shared browser each was measured at the largest of their pages. On
+ * CI's Linux runners, measured alone (run 48940255456, 48 of each): Chromium 0.6 to 0.7 GiB cold
+ * and 0.9 to 1.1 reloaded; WebKit 1.2 to 1.4 cold and 1.5 to 1.6 reloaded. Before each long
+ * result was read once (`OPEN_MOST_ALLOCATED`), WebKit reloaded took 1.7 to 2.1 GiB, over this
+ * bound one time in twelve (run 48940249339). So it counts what the page costs the machine, the DOM and layout as well
  * as JavaScript, the same way in both engines, from the address being opened until the replay is
  * over and the answer has been found by its words. The thread itself is 40 MB of events and a 31 MB
  * read, and the page keeps all of it (the runtime needs it to run the next turn), which with the
@@ -95,6 +102,22 @@ const ANSWER_MS = 15_000;
  * 2 GiB is the fixed peak and over a quarter again, and under the least the page took before.
  */
 const PEAK_BYTES = 2 * 1024 ** 3;
+
+/**
+ * THE MOST JAVASCRIPT THE PAGE MAY ALLOCATE TO OPEN THE CONVERSATION, garbage and all: 1 GiB.
+ *
+ * Counted by V8's sampling heap profiler (Chromium's DevTools protocol, every object sampled whether
+ * it was collected or not), from the address being opened until the replay is over. The renderer's
+ * peak above is mostly this garbage, waiting to be collected. The transcript reads each step's
+ * result several times at every draw, and a long one is decoded once and kept (`asText` in
+ * tool-result.ts). Before the fix the store held 256 results, so a turn of 1,712 emptied it on every
+ * draw and decoded every result again: 1.8 GiB opened cold, 2.1 GiB reloaded, 1.6 GiB of it
+ * decoding (CI run 48938262819), which put WebKit's reloaded renderer over its 2 GiB. Read once,
+ * it allocates 0.26 to 0.48 GiB, cold or reloaded (run 48940255456, 48 of each). Unlike the
+ * renderer's resident memory, what is allocated hardly varies from run to run, so this fails the
+ * moment any reader of the transcript starts copying the whole turn again at each draw.
+ */
+const OPEN_MOST_ALLOCATED = 1024 ** 3;
 
 /**
  * WHAT THE OPENED PAGE MAY HOLD: under 5,000 elements and 200,000 characters of text.
@@ -1000,10 +1023,13 @@ beforeAll(async () => {
   port = server.port ?? 0;
   script = await bundle();
   const playwright = await import("playwright-core");
-  webkitExecutable = playwright.webkit.executablePath();
   for (const engine of engines) {
     const type: BrowserType = playwright[engine];
-    // Launched as a server, so the browser's own processes can be found and their memory read.
+    /*
+     * The browser the stylesheet's first look and the ordinary conversation share. A test that
+     * bounds its renderer's memory opens its page in a browser of its own (renderer-memory.ts):
+     * these tests run side by side, and a shared browser's largest renderer is any of their pages.
+     */
     const launched = await type.launchServer({
       host: "127.0.0.1",
       // The CI job installs full Chromium without the headless shell.
@@ -1040,7 +1066,7 @@ beforeAll(async () => {
       await folded.first().click();
       await Bun.sleep(100);
     }
-    expect(await folded.count()).toBe(0);
+    await expectSettled(() => folded.count()).toBe(0);
     await gathered();
     await page.goto(`${origin()}/channel/long-turn`);
     await answerShown(page, LONG_NEWEST, 120_000);
@@ -1056,91 +1082,6 @@ afterAll(async () => {
   for (const launched of servers.values()) await launched.close();
   server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
-
-/**
- * The resident memory of the largest renderer under a browser, in bytes, read from the operating
- * system: Chromium's renderers (`--type=renderer`) and WebKit's web processes, under the launched
- * browser.
- */
-function rendererBytes(engine: string): number {
-  const root = servers.get(engine)?.process().pid;
-  if (!root) return 0;
-  const ps = spawnSync("ps", ["-e", "-o", "pid=,ppid=,rss=,args="], {
-    encoding: "utf8",
-  });
-  const rows = ps.stdout.split("\n").flatMap((line) => {
-    const row = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
-    return row
-      ? [
-          {
-            pid: Number(row[1]),
-            ppid: Number(row[2]),
-            bytes: Number(row[3]) * 1024,
-            args: row[4] ?? "",
-          },
-        ]
-      : [];
-  });
-  const under = new Set([root]);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const row of rows)
-      if (!under.has(row.pid) && under.has(row.ppid)) {
-        under.add(row.pid);
-        grew = true;
-      }
-  }
-  /*
-   * On macOS WebKit's web content runs as an XPC service, started by launchd rather than by the
-   * browser, so it is found by the build it runs from instead. On Linux, as on CI, it is the
-   * browser's own child.
-   */
-  const build = webkitBuild();
-  /*
-   * THE LARGEST, NOT THE SUM: the page's renderer is the one process a browser ends when it has
-   * taken too much, and a reload can start the page in a new one while the one it leaves, a spare
-   * one or another page's lingers beside it.
-   */
-  return rows
-    .filter(
-      (row) =>
-        (under.has(row.pid) &&
-          /--type=renderer|WebContent|WebProcess/.test(row.args)) ||
-        (engine === "webkit" &&
-          build !== null &&
-          row.args.startsWith(build) &&
-          row.args.includes("WebContent")),
-    )
-    .reduce((most, row) => Math.max(most, row.bytes), 0);
-}
-
-/** Where the launched WebKit's own processes run from on macOS, or null elsewhere. */
-let webkitBuildDir: string | null | undefined;
-function webkitBuild(): string | null {
-  if (webkitBuildDir !== undefined) return webkitBuildDir;
-  webkitBuildDir =
-    process.platform === "darwin" && webkitExecutable
-      ? dirname(webkitExecutable)
-      : null;
-  return webkitBuildDir;
-}
-let webkitExecutable = "";
-
-/** The page's renderer's memory, read every 250 ms until stopped, and its peak. */
-function watchMemory(engine: string) {
-  let peak = rendererBytes(engine);
-  const timer = setInterval(() => {
-    peak = Math.max(peak, rendererBytes(engine));
-  }, 250);
-  return {
-    peak: () => peak,
-    stop: () => {
-      clearInterval(timer);
-      peak = Math.max(peak, rendererBytes(engine));
-      return peak;
-    },
-  };
-}
 
 /**
  * Until the conversation's newest rows say `words`. NOT `getByText`, which reads every element's
@@ -1193,11 +1134,12 @@ const FIND_MS = 15_000;
  */
 async function measuredOpening(
   engine: string,
-  page: Page,
+  measured: MeasuredPage,
   open: () => Promise<unknown>,
   /** The name the opening is photographed under once it has settled (`OPENBOT_APP_SHOTS`). */
   shot: string,
 ): Promise<Opening> {
+  const { page } = measured;
   /** Set when the page crashes, so a plain pause can be followed by a look at whether it did. */
   let crash: Error | null = null;
   const crashed = new Promise<never>((_, reject) =>
@@ -1210,7 +1152,7 @@ async function measuredOpening(
   const unlessCrashed = () => {
     if (crash) throw crash;
   };
-  const memory = watchMemory(engine);
+  const memory = measured.watch();
   const started = Date.now();
   const of = replaysOf(LONG_THREAD);
   try {
@@ -1284,12 +1226,29 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `long-turn-reopen-${name}.png`) });
 }
 
+const VIEWPORT = { width: 1280, height: 800 };
+
+/** A page in the engine's shared browser, its errors logged. */
 async function newPage(engine: string): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
-  const page = await browser.newPage({
-    viewport: { width: 1280, height: 800 },
-  });
+  return logged(engine, await browser.newPage({ viewport: VIEWPORT }));
+}
+
+/**
+ * A page whose renderer's memory is measured: in a browser of its own (renderer-memory.ts), as
+ * these tests run side by side and a shared browser's largest renderer is whichever of their pages
+ * is largest. Its errors logged.
+ */
+async function newMeasuredPage(
+  engine: "chromium" | "webkit",
+): Promise<MeasuredPage> {
+  const measured = await measuredPage(engine, { viewport: VIEWPORT });
+  logged(engine, measured.page);
+  return measured;
+}
+
+function logged(engine: string, page: Page): Page {
   page.on("pageerror", (error) =>
     console.error(`${engine}: ${String(error).slice(0, 400)}`),
   );
@@ -1301,42 +1260,119 @@ describe.concurrent.skipIf(!asked)(
   () => {
     for (const engine of engines) {
       test(`opened cold in a new tab, it shows its answer soon with its renderer's memory bounded, in ${engine}`, async () => {
-        const page = await newPage(engine);
+        const measured = await newMeasuredPage(engine);
+        const { page } = measured;
         try {
           const opening = await measuredOpening(
             engine,
-            page,
+            measured,
             () => page.goto(`${origin()}/channel/long-turn`),
             "new-tab",
           );
           report(engine, "new tab", opening);
           expectBounded(opening);
         } finally {
-          // A page that crashed is closed all the same.
-          await page.close().catch(() => {});
+          // A page that crashed is closed all the same, with its browser.
+          await measured.close();
         }
       }, 300_000);
 
       test(`reloaded, it shows its answer soon with its renderer's memory bounded, in ${engine}`, async () => {
-        const page = await newPage(engine);
+        const measured = await newMeasuredPage(engine);
+        const { page } = measured;
         try {
           await page.goto(`${origin()}/channel/long-turn`);
           await answerShown(page, LONG_NEWEST, 120_000);
           const opening = await measuredOpening(
             engine,
-            page,
+            measured,
             () => page.reload(),
             "reloaded",
           );
           report(engine, "reloaded", opening);
           expectBounded(opening);
         } finally {
-          await page.close().catch(() => {});
+          await measured.close();
         }
       }, 300_000);
     }
+
+    test.skipIf(!engines.includes("chromium"))(
+      "opened cold and reloaded, it reads each step's result once, not at every draw, in chromium",
+      async () => {
+        const measured = await newMeasuredPage("chromium");
+        const { page } = measured;
+        try {
+          const devtools = await page.context().newCDPSession(page);
+          for (const how of ["cold", "reloaded"] as const) {
+            const allocated = await allocatedOpening(page, devtools, () =>
+              how === "cold"
+                ? page.goto(`${origin()}/channel/long-turn`)
+                : page.reload(),
+            );
+            console.log(
+              `chromium, ${how}: ${Math.round(allocated.bytes / 1024 ** 2)} MiB of JavaScript allocated opening it; the most:\n${allocated.most}`,
+            );
+            expect(allocated.bytes).toBeLessThan(OPEN_MOST_ALLOCATED);
+          }
+          await devtools.detach();
+        } finally {
+          await measured.close();
+        }
+      },
+      300_000,
+    );
   },
 );
+
+/** A node of V8's sampling heap profile: a function, what it allocated itself, what it called. */
+type AllocationNode = {
+  callFrame: { functionName: string; url: string; lineNumber: number };
+  selfSize: number;
+  children: AllocationNode[];
+};
+
+/**
+ * What the page's JavaScript allocates while `open` opens the long conversation, until its answer
+ * is shown and the replay is over: in all, collected or not (V8's sampling heap profiler), and the
+ * functions that allocated most of it, to say where when it is too much.
+ */
+async function allocatedOpening(
+  page: Page,
+  devtools: CDPSession,
+  open: () => Promise<unknown>,
+): Promise<{ bytes: number; most: string }> {
+  await devtools.send("HeapProfiler.startSampling", {
+    samplingInterval: 64 * 1024,
+    includeObjectsCollectedByMajorGC: true,
+    includeObjectsCollectedByMinorGC: true,
+  });
+  const started = Date.now();
+  const of = replaysOf(LONG_THREAD);
+  await open();
+  await answerShown(page, LONG_NEWEST, 60_000);
+  const deadline = Date.now() + SETTLE_MS;
+  while ((of.lastStarted < started || of.going > 0) && Date.now() < deadline)
+    await Bun.sleep(100);
+  const { profile } = (await devtools.send(
+    "HeapProfiler.stopSampling",
+  )) as unknown as { profile: { head: AllocationNode } };
+  const byFunction = new Map<string, number>();
+  let bytes = 0;
+  const walk = (node: AllocationNode) => {
+    const where = `${node.callFrame.functionName || "(anonymous)"} ${node.callFrame.url.split("/").pop()}:${node.callFrame.lineNumber}`;
+    bytes += node.selfSize;
+    byFunction.set(where, (byFunction.get(where) ?? 0) + node.selfSize);
+    for (const child of node.children) walk(child);
+  };
+  walk(profile.head);
+  const most = [...byFunction.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([where, size]) => `  ${Math.round(size / 1024 ** 2)} MiB ${where}`)
+    .join("\n");
+  return { bytes, most };
+}
 
 /**
  * A LONG TURN FOLLOWED WHILE IT RUNS KEEPS ITS TAB.
@@ -1363,12 +1399,13 @@ describe.concurrent.skipIf(!asked)(
     for (const engine of engines) {
       test(`keeps its page the same size however many steps it takes, and shows its answer, in ${engine}`, async () => {
         startRunning();
-        const page = await newPage(engine);
+        const measured = await newMeasuredPage(engine);
+        const { page } = measured;
         let crashed = "";
         page.on("crash", () => {
           crashed = "The page crashed following the turn.";
         });
-        const memory = watchMemory(engine);
+        const memory = measured.watch();
         let most = 0;
         let heldBytes: number | null = null;
         const sizes: { at: string; elements: number; peakMiB: number }[] = [];
@@ -1447,7 +1484,7 @@ describe.concurrent.skipIf(!asked)(
           memory.stop();
           running.finished = true;
           running.open.clear();
-          await page.close().catch(() => {});
+          await measured.close();
         }
       }, 300_000);
     }
@@ -1464,20 +1501,20 @@ describe.concurrent.skipIf(!asked)(
           await page.goto(`${origin()}/channel/short-turn`);
           await answerShown(page, SHORT_NEWEST, 30_000);
           const messages = page.getByRole("region", { name: "Messages" });
-          await expect(
+          await expectSettled(() =>
             messages.getByText(SHORT_NEWEST).isVisible(),
-          ).resolves.toBe(true);
+          ).toBe(true);
           // The turn's work, folded, as it always was: one line, its steps not shown.
           const steps = messages.getByRole("list", { name: "Tool steps" });
           const result = messages.getByText(SHORT_RESULT_WORDS).first();
           await shoot(page, `ordinary-folded-${engine}`);
-          await expect(steps.isVisible()).resolves.toBe(false);
+          await expectSettled(() => steps.isVisible()).toBe(false);
           await messages.getByText("Worked through 2 steps").click();
           // Opened, each step's line, and nothing a step got back until it is opened.
-          await steps.waitFor({ timeout: 5_000 });
+          await steps.waitFor();
           // Drawn at rest, as history: not faded or slid in as a row arriving live does.
-          await expect(
-            page.evaluate(() => {
+          expect(
+            await page.evaluate(() => {
               const rows = [
                 ...document.querySelectorAll(
                   "[data-slot=worked-for] [data-slot=message-arriving]",
@@ -1495,15 +1532,17 @@ describe.concurrent.skipIf(!asked)(
                 })
               );
             }),
-          ).resolves.toBe(true);
-          await expect(steps.locator(":scope > li").count()).resolves.toBe(2);
-          await expect(result.isVisible()).resolves.toBe(false);
+          ).toBe(true);
+          await expectSettled(() => steps.locator(":scope > li").count()).toBe(
+            2,
+          );
+          await expectSettled(() => result.isVisible()).toBe(false);
           await shoot(page, `ordinary-opened-${engine}`);
           // A step opened: what it got back, cut short with Show all under it.
           const first = steps.locator(":scope > li").first();
           const line = first.locator("summary").getByText("Get transcript");
           await line.click();
-          await result.waitFor({ timeout: 5_000 });
+          await result.waitFor();
           // Cut to its box (`max-h-40`, 160 px), all of it once Show all is pressed.
           const box = async () =>
             (await result.evaluate((said) => {
@@ -1512,23 +1551,20 @@ describe.concurrent.skipIf(!asked)(
             })) ?? 0;
           expect(await box()).toBeLessThanOrEqual(161);
           await shoot(page, `ordinary-step-cut-${engine}`);
-          await first
-            .getByRole("button", { name: "Show all" })
-            .click({ timeout: 5_000 });
+          await first.getByRole("button", { name: "Show all" }).click();
           await page.waitForFunction(
             (words) =>
               [...document.querySelectorAll("p")]
                 .filter((p) => p.textContent === words)
                 .some((p) => (p.closest(".relative")?.clientHeight ?? 0) > 400),
             SHORT_RESULT_WORDS,
-            { timeout: 5_000 },
           );
           await shoot(page, `ordinary-step-open-${engine}`);
           // Folded and opened again, the step keeps what the person opened in it: all of it.
           await line.click();
-          await expect(result.isVisible()).resolves.toBe(false);
+          await expectSettled(() => result.isVisible()).toBe(false);
           await line.click();
-          await result.waitFor({ timeout: 5_000 });
+          await result.waitFor();
           expect(await box()).toBeGreaterThan(400);
         } finally {
           await page.close();

@@ -1449,6 +1449,14 @@ components:
             Absent from a server older than it, which needs name, title,
             roleDescription and visibility on every change: an app there sends
             those four as it last read them.
+        partialAppChanges:
+          type: boolean
+          description: >-
+            Whether replaceApp takes only the fields that change on a server
+            already at the id, keeping its title and url when they are absent,
+            so an app sends just what the person changed. Absent from a server
+            older than it, which needs title and url on every replaceApp: an
+            app there sends them as it last read them.
         conversationSearchWords:
           type: boolean
           description: >-
@@ -1528,6 +1536,15 @@ components:
             Whether this OpenBot keeps how many tokens its model calls used,
             and answers getTokenUsage and exportTokenUsage. Absent or false,
             it keeps no token counts.
+        learning:
+          type: boolean
+          description: >-
+            Whether this organization has Learning: automatic learning, its
+            review, skill sharing and recording a task for it, and the Bots'
+            Learning tools. False, an app shows none of Learning's screens,
+            rows or links. Skills learned before keep reaching Bots either
+            way. Absent from a server older than it, where Learning is
+            offered.
         hostedSignIn:
           type: boolean
           description: >-
@@ -1574,6 +1591,13 @@ components:
             browser in to, and signs it out of one
             (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a
             server older than it, where neither is offered.
+        botBrowserLogs:
+          type: boolean
+          description: >-
+            Whether this OpenBot keeps the console and network log of a Bot's
+            browser and answers listBotBrowserConsoleMessages,
+            listBotBrowserNetworkRequests and getBotBrowserNetworkRequest.
+            Absent from a server older than it, where none is offered.
         signInBackToForm:
           type: boolean
           description: >-
@@ -3131,6 +3155,7 @@ components:
         bugReports: true
         durableHistory: true
         authProviders: [google, microsoft]
+        learning: true
         ssoConfigured: true
         ssoRequired: false
         builtInBots: true
