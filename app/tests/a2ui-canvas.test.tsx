@@ -596,13 +596,13 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         await page.getByText("EMEA led the rise.").waitFor();
         await canvas(page).locator(".recharts-surface").first().waitFor();
         expect(await canvas(page).getAttribute("data-state")).toBe("ready");
-        await expect(
-          canvas(page).getByText("North America").count(),
-        ).resolves.toBeGreaterThan(0);
+        expect(
+          await canvas(page).getByText("North America").count(),
+        ).toBeGreaterThan(0);
         // The transcript keeps one card for it, named by its heading, that opens it.
         expect(await cards(page).count()).toBe(1);
         expect(await cards(page).getAttribute("data-state")).toBe("ready");
-        await expect(cards(page).innerText()).resolves.toContain(
+        expect(await cards(page).innerText()).toContain(
           "Bookings by region, Q3 2026",
         );
         await shoot(page, `${engine}-answer`);
@@ -619,7 +619,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         ).toBe(0);
         expect(await canvas(page).getByText("Sep").count()).toBeGreaterThan(0);
         expect(await cards(page).count()).toBe(1);
-        await expect(cards(page).innerText()).resolves.toContain(
+        expect(await cards(page).innerText()).toContain(
           "Bookings by month, Q3 2026",
         );
         // The follow-up run told the agent the surface exists, on the canvas, with nothing rejected.

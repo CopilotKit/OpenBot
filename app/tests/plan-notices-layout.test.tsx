@@ -29,76 +29,78 @@ import { test } from "./renderer-crash";
  */
 // Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
 const asked = ownBrowsersAsked();
-const { open } = withPlanBrowser(asked, "plan-notices-layout.fixture.tsx");
+const { open } = await withPlanBrowser(
+  asked,
+  "plan-notices-layout.fixture.tsx",
+);
 
-// One test at a time, not side by side (scripts/browser-timings.ts, ONE_TEST_AT_A_TIME says why).
-describe.skipIf(!asked)("an organization's plan, where people see it", () => {
-  for (const scene of SCENES)
-    for (const state of STATES)
-      test(`${scene}, ${state.name}`, async () => {
-        const page = await open(scene, state);
-        try {
-          await shot(page, `${scene}-${state.name}`);
-          const bar = page.getByRole("complementary", { name: "Plan" });
-          const blocked = state.plan === "none" || state.plan === "past_due";
-          if (scene === "shell") {
-            // Nothing over the page while Bots run: on the free trial, on the plan, or no plan needed.
-            if (!blocked) {
-              await expect(bar.count()).resolves.toBe(0);
-              return;
+// Side by side: each test opens and closes its own page (renderer-crash.ts, `test`).
+describe.concurrent.skipIf(!asked)(
+  "an organization's plan, where people see it",
+  () => {
+    for (const scene of SCENES)
+      for (const state of STATES)
+        test(`${scene}, ${state.name}`, async () => {
+          const page = await open(scene, state);
+          try {
+            await shot(page, `${scene}-${state.name}`);
+            const bar = page.getByRole("complementary", { name: "Plan" });
+            const blocked = state.plan === "none" || state.plan === "past_due";
+            if (scene === "shell") {
+              // Nothing over the page while Bots run: on the free trial, on the plan, or no plan needed.
+              if (!blocked) {
+                expect(await bar.count()).toBe(0);
+                return;
+              }
+              const box = await bar.boundingBox();
+              // One line, as tall as its button, at the default window.
+              expect(box?.height ?? 0).toBeLessThanOrEqual(42);
+              const link = bar.getByRole("link");
+              if (state.admin)
+                expect(await link.getAttribute("href")).toBe(ADD_CARD);
+              else expect(await link.count()).toBe(0);
             }
-            const box = await bar.boundingBox();
-            // One line, as tall as its button, at the default window.
-            expect(box?.height ?? 0).toBeLessThanOrEqual(42);
-            const link = bar.getByRole("link");
-            if (state.admin)
-              await expect(link.getAttribute("href")).resolves.toBe(ADD_CARD);
-            else await expect(link.count()).resolves.toBe(0);
-          }
-          if (scene === "settings") {
-            const row = page.getByText("Plan", { exact: true });
-            await expect(row.count()).resolves.toBe(
-              state.plan === "not_required" ? 0 : 1,
-            );
-            const progress = page.getByRole("progressbar");
-            if (state.plan === "free") {
-              await expect(
-                progress.getAttribute("aria-valuenow"),
-              ).resolves.toBe("42");
-              await expect(progress.textContent()).resolves.toContain(
-                "42% used",
+            if (scene === "settings") {
+              const row = page.getByText("Plan", { exact: true });
+              expect(await row.count()).toBe(
+                state.plan === "not_required" ? 0 : 1,
               );
-            } else await expect(progress.count()).resolves.toBe(0);
+              const progress = page.getByRole("progressbar");
+              if (state.plan === "free") {
+                expect(await progress.getAttribute("aria-valuenow")).toBe("42");
+                expect(await progress.textContent()).toContain("42% used");
+              } else expect(await progress.count()).toBe(0);
+            }
+            if (scene === "chat") {
+              const stopped = page.getByTestId("transcript-stopped");
+              const link = stopped.getByRole("link");
+              if (blocked && state.admin)
+                expect(await link.getAttribute("href")).toBe(ADD_CARD);
+              else expect(await link.count()).toBe(0);
+            }
+          } finally {
+            await page.close();
           }
-          if (scene === "chat") {
-            const stopped = page.getByTestId("transcript-stopped");
-            const link = stopped.getByRole("link");
-            if (blocked && state.admin)
-              await expect(link.getAttribute("href")).resolves.toBe(ADD_CARD);
-            else await expect(link.count()).resolves.toBe(0);
-          }
-        } finally {
-          await page.close();
-        }
-      }, 60_000);
+        }, 60_000);
 
-  test("the bar fits the narrowest window without running off it", async () => {
-    const page = await open("shell", STATES[1], { width: NARROWEST_WIDTH });
-    try {
-      await shot(page, "shell-none-admin-narrow");
-      const overflow = await page.evaluate(() => {
-        const bar = document.querySelector('[aria-label="Plan"]');
-        return bar ? bar.scrollWidth - bar.clientWidth : -1;
-      });
-      expect(overflow).toBe(0);
-    } finally {
-      await page.close();
-    }
-  }, 60_000);
-});
+    test("the bar fits the narrowest window without running off it", async () => {
+      const page = await open("shell", STATES[1], { width: NARROWEST_WIDTH });
+      try {
+        await shot(page, "shell-none-admin-narrow");
+        const overflow = await page.evaluate(() => {
+          const bar = document.querySelector('[aria-label="Plan"]');
+          return bar ? bar.scrollWidth - bar.clientWidth : -1;
+        });
+        expect(overflow).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  },
+);
 
-// One test at a time, not side by side (scripts/browser-timings.ts, ONE_TEST_AT_A_TIME says why).
-describe.skipIf(!asked)(
+// Side by side: each test opens and closes its own page (renderer-crash.ts, `test`).
+describe.concurrent.skipIf(!asked)(
   "OpenBot Cloud's sign-in, wide and on a phone, light and dark",
   () => {
     for (const theme of THEMES)

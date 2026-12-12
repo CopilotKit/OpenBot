@@ -113,12 +113,8 @@ describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
     try {
       // Each card is pinned to the version its turn made, and says when the artifact moved on.
       const cards = page.locator("[data-slot=artifact-card]");
-      await expect(cards.nth(0).textContent()).resolves.toContain(
-        "Document · v1",
-      );
-      await expect(cards.nth(1).textContent()).resolves.toContain(
-        "Document · v2",
-      );
+      expect(await cards.nth(0).textContent()).toContain("Document · v1");
+      expect(await cards.nth(1).textContent()).toContain("Document · v2");
       // What changed, in full, on its own line.
       await cards
         .nth(1)

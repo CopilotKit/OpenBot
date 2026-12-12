@@ -606,9 +606,9 @@ describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
       const opened = await open(engine, `/${DOCUMENT_ID}`);
       try {
         await drawn(opened, "Questions go to", "document", engine);
-        await expect(
-          opened.page.locator(`a[href="mailto:${EMAIL}"]`).count(),
-        ).resolves.toBe(1);
+        expect(
+          await opened.page.locator(`a[href="mailto:${EMAIL}"]`).count(),
+        ).toBe(1);
         await opened.page
           .locator(".katex")
           .first()

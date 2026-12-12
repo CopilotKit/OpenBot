@@ -1,0 +1,48 @@
+{
+  "$comment": "The most GitHub API requests each CI script may make for one unit of its work, against the repository token's REST hour (GitHub's rate_limit reports it; GraphQL is a separate bucket). Each script's own test runs it against a stand-in that answers as GitHub does and fails past these: ci-watch-requests, ci-sweep, release-freeze, release-refs, stop-run and stop-on-failure-runs. Raise one only with the reason in the pull request.",
+  "ci-watch per run": { "rest": 4, "graphql": 0 },
+  "ci-watch per run, from the sweep": { "rest": 3, "graphql": 0 },
+  "ci-sweep per tick, finding its window": { "rest": 3, "graphql": 0 },
+  "ci-sweep per tick, per workflow listed": { "rest": 1, "graphql": 0 },
+  "ci-sweep per tick, the spend report, per 100 runs created": {
+    "rest": 1,
+    "graphql": 0
+  },
+  "release-freeze sweep, nothing to change": { "rest": 3, "graphql": 0 },
+  "release-refs freeze, not behind a release": { "rest": 0, "graphql": 0 },
+  "stop-run per stop, looks at most": { "rest": 15, "graphql": 0 },
+  "stop-on-failure start, outside CI": { "rest": 0, "graphql": 0 },
+  "stop-on-failure start in CI, before its cancels": {
+    "rest": 1,
+    "graphql": 0
+  },
+  "stop-on-failure stop, before its cancels": { "rest": 4, "graphql": 0 },
+  "per run": {
+    "$comment": "What one run of each workflow that calls GitHub's API with the Actions token spends of its REST hour, typically: a green pull request's run, plus a failure's stop where that is common. The CI sweep multiplies these by the runs each tick saw and sets the total beside the token's measured count (scripts/api-spend.ts), so the next overspend names the workflow that grew. scripts/api-spend.test.ts fails when a workflow that uses the token has no line here. Measured from each workflow's steps and the budgets above, 12 Dec 2026.",
+    "bot-pr-canary.yml": { "rest": 10, "graphql": 2 },
+    "ci-sweep.yml": { "rest": 25, "graphql": 2 },
+    "ci.yml": { "rest": 6, "graphql": 2 },
+    "desktop-build.yml": { "rest": 1, "graphql": 0 },
+    "desktop-macos-signing.yml": { "rest": 3, "graphql": 0 },
+    "desktop-shell-updates.yml": { "rest": 2, "graphql": 0 },
+    "desktop-signing.yml": { "rest": 3, "graphql": 0 },
+    "desktop-upgrade.yml": { "rest": 3, "graphql": 0 },
+    "desktop.yml": { "rest": 3, "graphql": 0 },
+    "downloads-sync.yml": { "rest": 5, "graphql": 0 },
+    "guards-sweep.yml": { "rest": 20, "graphql": 3 },
+    "images.yml": { "rest": 1, "graphql": 0 },
+    "internal-build.yml": { "rest": 1, "graphql": 0 },
+    "main-red-revert.yml": { "rest": 2, "graphql": 1 },
+    "model-compat.yml": { "rest": 1, "graphql": 0 },
+    "publish-release.yml": { "rest": 40, "graphql": 5 },
+    "release-freeze-check.yml": { "rest": 1, "graphql": 0 },
+    "release-freeze.yml": { "rest": 3, "graphql": 0 },
+    "release-note.yml": { "rest": 1, "graphql": 1 },
+    "release.yml": { "rest": 10, "graphql": 2 },
+    "runner-image-smoke.yml": { "rest": 1, "graphql": 0 },
+    "security-floor.yml": { "rest": 3, "graphql": 0 },
+    "security_zizmor.yml": { "rest": 21, "graphql": 0 },
+    "stop-run.yml": { "rest": 5, "graphql": 0 },
+    "supersede.yml": { "rest": 2, "graphql": 0 }
+  }
+}
