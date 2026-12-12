@@ -2,7 +2,7 @@ import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
 import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
 import { ClientError } from "@/lib/client";
-import { startedRunId } from "@/lib/copilot/quiet-run";
+import { startedRunId, TURN_STOPPED } from "@/lib/copilot/quiet-run";
 import { problemRequestId, recordProblem } from "@/lib/desktop/problems";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import {
@@ -812,14 +812,8 @@ export type EndingKind = "failed" | "declined" | "stopped";
  */
 export type TurnEnding = RunFailure & { readonly ending?: EndingKind };
 
-/**
- * Said under a turn that was stopped before the Bot finished: by the person's Stop, or on the
- * server. A stop is not a failure, so it is said quietly, as AI Studio says "You stopped this
- * response" and Claude Code "Interrupted by user". Its work stands, and the person carries on by
- * typing.
- */
-export const TURN_STOPPED =
-  "The Bot was stopped before it finished. What it saved is shown here.";
+// Said under a turn stopped before the Bot finished (`quiet-run.ts`, which asks the server too).
+export { TURN_STOPPED };
 
 /**
  * What kind of ending a RUN_ERROR is. The model declining to answer (its provider's safety checks

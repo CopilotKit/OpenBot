@@ -81,6 +81,15 @@ export type QuietEnding = Exclude<RunLiveness, "live"> | "silent";
  */
 export const SILENT_AFTER_ASKS = 1;
 
+/**
+ * Said under a turn that was stopped before the Bot finished: by the person's Stop, or on the
+ * server. A stop is not a failure, so it is said quietly, as AI Studio says "You stopped this
+ * response" and Claude Code "Interrupted by user". Its work stands, and the person carries on by
+ * typing.
+ */
+export const TURN_STOPPED =
+  "The Bot was stopped before it finished. What it saved is shown here.";
+
 /** Said under a turn whose run ended without telling this browser. */
 export const RUN_ENDED_UNHEARD =
   "The Bot stopped before it finished. What it saved is shown here.";
@@ -425,8 +434,10 @@ const REFUSED_WITH_RUN_MS = 120_000;
 /**
  * Why the thread's last run ended without finishing, for a conversation opened without hearing its
  * end: the join that would have replayed it ran past its deadline (a reload on a slow link, a phone
- * coming back to a conversation). Null when the last run finished, stopped to ask somebody, was
- * stopped, or is still going, or when nothing can say.
+ * coming back to a conversation). Null when the last run finished, stopped to ask somebody, or is
+ * still going, or when nothing can say. A run that was stopped is said as stopped
+ * (`TURN_STOPPED`), quietly: found in Chromium CI, a stopped turn said so live and said nothing
+ * once a slow reload left the join's replay unheard, so the same turn read two ways.
  *
  * Read from the server (`lastRun` on the join token: the thread's last run and how it ended, as a
  * thread's status in LangGraph's threads API says whether its last run failed). A failed run is
@@ -455,7 +466,12 @@ export async function lastRunFailure({
   refusedAt: () => Promise<string[]>;
   ask?: typeof askRunGoing;
   ending?: (conversationId: string, runId: string) => Promise<RunEnding>;
-}): Promise<{ message: string; code?: string } | null> {
+}): Promise<{
+  message: string;
+  code?: string;
+  ending?: "stopped";
+} | null> {
+  const stopped = { message: TURN_STOPPED, ending: "stopped" as const };
   const heard =
     heardFailure === null
       ? null
@@ -464,11 +480,12 @@ export async function lastRunFailure({
   if (going.liveness !== "over") return null;
   const last = going.lastRun;
   if (last === undefined) {
-    if (!heardByKeptAgent || heard === null || heardRun === null) return null;
-    return (await ending(conversationId, heardRun)) === "stopped"
-      ? heard
-      : null;
+    if (!heardByKeptAgent || heardRun === null) return null;
+    const ended = await ending(conversationId, heardRun);
+    if (ended === "cancelled") return stopped;
+    return ended === "stopped" ? heard : null;
   }
+  if (last?.outcome === "cancelled") return stopped;
   if (last === null || last.outcome !== "failed") return null;
   if (last.id === heardRun && heard !== null) return heard;
   const ended = last.endedAt === null ? Number.NaN : Date.parse(last.endedAt);
