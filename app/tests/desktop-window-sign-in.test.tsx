@@ -7,6 +7,7 @@ import { parse } from "yaml";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { GetServiceTermsResponse } from "@/lib/api/generated/people/people.zod";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import handOff from "./fixtures/desktop-window-signed-in-address.json";
@@ -407,6 +408,8 @@ async function inWindow(
     colorScheme: "light",
     reducedMotion: "reduce",
   });
+  // Closed when the test ends, however it ends: a wait that never ends never reaches the `finally`.
+  atTestEnd(() => context.close());
   const calls: DesktopCall[] = [];
   await context.exposeBinding(
     "__openbotDesktop",
@@ -524,14 +527,6 @@ const historyAdded = (page: Page) =>
   page.evaluate(
     () => history.length - Number(sessionStorage.getItem("test-history-start")),
   );
-/** Until `done` is true, checked every 50ms, failing after 10 seconds. */
-async function until(done: () => boolean, timeout = 10_000) {
-  const end = Date.now() + timeout;
-  while (!done()) {
-    if (Date.now() > end) throw new Error("timed out waiting");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
 const named = (calls: DesktopCall[], name: string) =>
   calls.filter((call) => call.name === name);
 const conversation = (page: Page) =>
@@ -752,7 +747,10 @@ describe.concurrent.skipIf(!asked)(
             await button.waitFor();
             await shoot(page, `desktop-window-sign-screen-hosted-${engine}`);
             await button.click();
-            await until(() => named(calls, "sign_in_with_browser").length > 0);
+            await waitUntil(
+              () => named(calls, "sign_in_with_browser").length > 0,
+              "Desktop to be asked to sign in with the browser",
+            );
             expect(named(calls, "sign_in_with_browser")).toEqual([
               { name: "sign_in_with_browser", args: { next: "/channel/c_1" } },
             ]);
@@ -773,7 +771,10 @@ describe.concurrent.skipIf(!asked)(
             await page
               .getByRole("button", { name: "Continue with Google" })
               .click();
-            await until(() => named(calls, "sign_in_with_browser").length > 0);
+            await waitUntil(
+              () => named(calls, "sign_in_with_browser").length > 0,
+              "Desktop to be asked to sign in with the browser",
+            );
             expect(named(calls, "sign_in_with_browser")).toEqual([
               { name: "sign_in_with_browser", args: {} },
             ]);
@@ -812,8 +813,9 @@ describe.concurrent.skipIf(!asked)(
             await page
               .getByRole("button", { name: "Continue with Google" })
               .click();
-            await until(
+            await waitUntil(
               () => openbot.asked("/api/auth/sign-in/social").length > 0,
+              "the window to ask OpenBot to sign in",
             );
             expect(openbot.asked("/api/auth/sign-in/social")).toHaveLength(1);
           },
@@ -951,7 +953,10 @@ describe.concurrent.skipIf(!asked)(
           { engine, path: "/settings", signedIn: true },
           async (page, openbot, calls) => {
             await page.getByRole("button", { name: "Sign out" }).click();
-            await until(() => named(calls, "sign_out").length > 0);
+            await waitUntil(
+              () => named(calls, "sign_out").length > 0,
+              "Desktop to be asked to sign out",
+            );
             expect(named(calls, "sign_out")).toHaveLength(1);
             expect(openbot.asked("/api/auth/sign-out")).toHaveLength(1);
             // Signed out here first, then Desktop forgets the address.
@@ -1008,8 +1013,9 @@ describe.concurrent.skipIf(!asked)(
             await page
               .getByRole("button", { name: "Continue with Google" })
               .click();
-            await until(
+            await waitUntil(
               () => openbot.asked("/api/auth/sign-in/social").length > 0,
+              "the window to ask OpenBot to sign in",
             );
             expect(openbot.asked("/api/auth/sign-in/social")[0]?.body).toEqual(
               expect.objectContaining({
@@ -1082,7 +1088,10 @@ describe.concurrent.skipIf(!asked)(
             await page.getByRole("button", { name: "Save name" }).click();
             await offer(page).waitFor();
             await tryAgain(page).click();
-            await until(() => openbot.writes.length === 2);
+            await waitUntil(
+              () => openbot.writes.length === 2,
+              () => `two writes to OpenBot (so far ${openbot.writes.length})`,
+            );
             await offer(page).waitFor();
             // Not opened in the browser a second time so soon after the first.
             expect(named(calls, "open_in_browser")).toHaveLength(1);
