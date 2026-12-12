@@ -36,15 +36,6 @@ TOOL = {
 }
 ARGUMENTS = {"order": "A-1001"}
 CALL_ID = "call_order_1"
-# The usage OpenAI reports on every response, details included: AG2 reads them on the Responses API
-# (`input_tokens_details` and `output_tokens_details` are required in OpenAI's own `ResponseUsage`).
-USAGE = {
-    "input_tokens": 12,
-    "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
-    "output_tokens": 5,
-    "output_tokens_details": {"reasoning_tokens": 0},
-    "total_tokens": 17,
-}
 
 # What the picker lists that OpenAI serves function tools for only on /v1/responses, or, for the
 # 5.4 and 5.5 families, only there once a run carries a reasoning effort (OpenAI, 2026-11-17).
@@ -73,13 +64,12 @@ def provider():
             {
                 "match": {"toolName": TOOL["name"], "sequenceIndex": 0},
                 "response": {
-                    "toolCalls": [{"id": CALL_ID, "name": TOOL["name"], "arguments": json.dumps(ARGUMENTS)}],
-                    "usage": USAGE,
+                    "toolCalls": [{"id": CALL_ID, "name": TOOL["name"], "arguments": json.dumps(ARGUMENTS)}]
                 },
             },
             {
                 "match": {"toolName": TOOL["name"], "sequenceIndex": 1},
-                "response": {"content": "Observed: " + result, "usage": USAGE},
+                "response": {"content": "Observed: " + result},
             },
         ]
     ) as mock:

@@ -108,7 +108,6 @@ export function handMadeServers(): string[] {
  */
 const BACKLOG = new Set<string>([
   "agent-adk/tests/test_progress_reminder.py",
-  "agent-antigravity/tests/test_conversation_contract.py",
   "agent-agno/tests/test_main.py",
   "agent-agno/tests/test_progress_reminder.py",
   "agent-claude-sdk/tests/test_no_claude_left_after_a_run.py",
