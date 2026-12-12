@@ -293,4 +293,20 @@ describe("the release system's own pull requests", () => {
       ),
     ).toBe(false);
   });
+
+  test("opened by the CI App are the release's own too, as v1.2.19's release PR was", () => {
+    for (const ref of [
+      "release/publish/v1.2.19",
+      "merge-back/v1.3.0",
+      "main-images/v1.2.19",
+    ]) {
+      expect(
+        isReleaseSystemPull(pull("copilotkit-ci[bot]", ref), REPOSITORY),
+      ).toBe(true);
+    }
+    // The CI App on any other branch is not the release.
+    expect(
+      isReleaseSystemPull(pull("copilotkit-ci[bot]", "fix/thing"), REPOSITORY),
+    ).toBe(false);
+  });
 });
