@@ -84,7 +84,7 @@ jobs:
       # job rather than one of its own, so a push starts no extra job.
       - name: Read each step in another product's screens against that product's docs
         id: outside
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles('scripts/outside-steps.ts') != '' }}
         run: |
           set +e
           bun scripts/outside-steps.ts --alert "$RUNNER_TEMP/outside.txt"
