@@ -46,7 +46,7 @@ const DIALLED_ON_THIS_MACHINE = [
 /** A loopback URL as the server's container reaches it. Anything else is returned as it is. */
 export function onThisMachine(value: string): string {
   return value.replace(
-    /^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/,
+    /^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(localhost|127\.0\.0\.1|\[::1\])(?=[:/?#]|$)/i,
     "$1host.docker.internal",
   );
 }
