@@ -188,6 +188,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.",
       ),
+    botBrowserLogs: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot keeps the console and network log of a Bot's browser and answers listBotBrowserConsoleMessages, listBotBrowserNetworkRequests and getBotBrowserNetworkRequest. Absent from a server older than it, where none is offered.",
+      ),
     signInBackToForm: zod
       .boolean()
       .optional()
