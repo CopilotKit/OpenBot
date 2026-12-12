@@ -211,6 +211,48 @@ test("a run cancelled with nothing on its commit to blame says a newer push or a
   expect(stdout).toContain("a newer push to the pull request, or a person");
 });
 
+test("run 48799773761: a cancelled run reads the commit's checks once: `tests` hands its answer to `verify`", async () => {
+  // 12 Dec 2026: `tests` and `verify` each read the commit's checks, their annotations and run names
+  // for the same answer (6 requests each for this run).
+  const gh = fakeGh(RECORDED);
+  const counts = join(gh.dir, "test-counts");
+  mkdirSync(counts);
+  const output = join(gh.dir, "tests-output");
+  writeFileSync(output, "");
+  await run(["bun", "scripts/test-ci-aggregate.ts", counts], {
+    ...gh.env,
+    SHARDS_RESULT: "cancelled",
+    GITHUB_OUTPUT: output,
+  });
+  const read = gh.calls().length;
+  expect(read).toBeGreaterThan(0);
+  expect(readFileSync(output, "utf8")).toBe(`cancelled_by=${REPLACED}\n`);
+  // `verify`'s step, with the job output as ci.yml passes it.
+  const named = step("What cancelled this run");
+  expect(named.env?.CANCELLED_BY).toBe(
+    ["$", "{{ needs.test-total.outputs.cancelled_by }}"].join(""),
+  );
+  const cause = await run(["bash", "-e", "-c", named.run], {
+    ...gh.env,
+    CANCELLED_BY: REPLACED,
+  });
+  expect(cause.stdout.trim()).toBe(
+    `::error title=What cancelled this run::${REPLACED}`,
+  );
+  expect(gh.calls()).toHaveLength(read);
+  // An answer that names nothing is not handed on: `verify` reads again, as a newer run's checks
+  // may be listed only by then.
+  const again = await run(["bash", "-e", "-c", named.run], {
+    ...gh.env,
+    CANCELLED_BY:
+      "No check on this commit failed before this run was cancelled.",
+  });
+  expect(again.stdout.trim()).toBe(
+    `::error title=What cancelled this run::${REPLACED}`,
+  );
+  expect(gh.calls().length).toBeGreaterThan(read);
+});
+
 test("a read GitHub refuses is a warning, never a failure of its own", async () => {
   const gh = fakeGh(RECORDED);
   const { stdout, code } = await run(["bun", "scripts/cancelled-by.ts"], {
