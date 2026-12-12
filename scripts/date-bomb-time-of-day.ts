@@ -15,7 +15,7 @@
  * database keeps every row an earlier file wrote, and PostgreSQL reads this same clock. Put back to
  * the same moment before each file, earlier files' rows were newer than "now" (a test that takes the
  * newest five rows found seven), sign-ins an earlier file made were not yet valid or already ended,
- * and schedules worked out from earlier rows were off (backend run 48954652910). Put back before each
+ * and schedules worked out from earlier rows were off (12 Dec 2026). Put back before each
  * test, it went back under what the file itself had made: a TLS certificate issued a second earlier
  * was "not yet valid" (run 48947279459). A real clock does not go back, so this one never does: each
  * file starts at the next moment at or after the clock's own reading, a day or so after the last.

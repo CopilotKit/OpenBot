@@ -6,8 +6,7 @@ import { appendFileSync, readFileSync } from "node:fs";
  * (`run --at`): each file reads the times the files before it wrote down (DATE_BOMB_LEDGER, as a
  * database keeps an earlier file's rows), finds every one in its own past, and then writes its own.
  * When each file put the clock back to the same moment, the second file found the first's time
- * ahead of its clock, as a backend test found an earlier file's rows newer than "now" (backend run
- * 48954652910).
+ * ahead of its clock, as a test that reads a database found an earlier file's rows newer than "now".
  */
 export function neverBack(name: string): void {
   test(`${name}: what earlier files wrote down is in this file's past`, async () => {

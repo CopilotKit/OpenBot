@@ -598,21 +598,21 @@ describe("what a leg reports", () => {
     const realNow = Date.UTC(2026, 11, 12, 9, 0, 0);
     const failures = withStarts(
       [
-        { name: "is said once a day", file: "server/tests/a.test.ts" },
-        { name: "keeps its place", file: "server/tests/serial.test.ts" },
+        { name: "is said once a day", file: "app/tests/a.test.ts" },
+        { name: "keeps its place", file: "app/tests/serial.test.ts" },
       ],
       [
         {
-          file: "/repo/server/tests/a.test.ts",
+          file: "/repo/app/tests/a.test.ts",
           at: "2026-12-19T23:58:30.000Z",
         },
         {
-          file: "/repo/server/tests/b.test.ts",
+          file: "/repo/app/tests/b.test.ts",
           at: "2026-12-20T23:58:30.000Z",
         },
         // Its retry, later.
         {
-          file: "/repo/server/tests/a.test.ts",
+          file: "/repo/app/tests/a.test.ts",
           at: "2026-12-21T23:58:30.000Z",
         },
       ],
@@ -644,7 +644,7 @@ describe("what a leg reports", () => {
     });
     if (action.kind !== "open") throw new Error("expected an open");
     expect(action.body).toContain(
-      "| is said once a day | `server/tests/a.test.ts` | +9 days at 23:58:30 UTC, 2026-12-21 |",
+      "| is said once a day | `app/tests/a.test.ts` | +9 days at 23:58:30 UTC, 2026-12-21 |",
     );
   });
 

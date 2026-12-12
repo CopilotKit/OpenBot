@@ -23,6 +23,11 @@ const LEFT = "OPENBOT_TEST_LEFT_BEHIND";
 const CHANGED = "OPENBOT_TEST_CHANGED";
 const FILE_WIDE = "OPENBOT_TEST_FILE_WIDE";
 const clock = { read: () => "real" };
+// The wall clock's distance from the process's own as the file starts (a Date bomb time-of-day leg
+// steps it a day forward before each file): only a time a test set moves it from here.
+const step = process.env.DATE_BOMB_AT
+  ? Date.now() - (performance.timeOrigin + performance.now())
+  : 0;
 
 beforeAll(() => {
   process.env[CHANGED] = "as the file set it";
@@ -41,7 +46,7 @@ function findsCleanThenLeavesEverythingChanged() {
   expect(clock.read()).toBe("real");
   expect(jest.isFakeTimers()).toBe(false);
   expect(
-    Math.abs(Date.now() - (performance.timeOrigin + performance.now())),
+    Math.abs(Date.now() - (performance.timeOrigin + performance.now()) - step),
   ).toBeLessThan(1_000);
 
   // Left changed, and never put back here.

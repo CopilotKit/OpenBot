@@ -39,7 +39,7 @@ int main(void)
   timer.it_value.tv_usec = 100000;
   if (setitimer(ITIMER_REAL, &timer, NULL) != 0)
     return 2;
-  /* Waits until the alarm interrupts the wait, as a backend waits for its client. */
+  /* Waits until the alarm interrupts the wait, as a PostgreSQL server process waits for its client. */
   poll(NULL, 0, 5000);
   if (!alarmed)
   {

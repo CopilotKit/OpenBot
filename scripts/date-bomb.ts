@@ -126,10 +126,10 @@ const WAIT_CALLS = 29;
  * select, nanosleep and the like: DONT_FAKE_TIME, a per-thread flag), so the wait's own clock reads
  * are not faked twice. A signal handler that runs during the wait runs on that thread, sees the flag
  * and reads the REAL clock. PostgreSQL's timeouts are such a handler (SIGALRM, src/backend/utils/
- * misc/timeout.c): a backend waiting for its client, or in pg_sleep's latch wait, compares the real
- * time with a deadline it set on the moved clock, finds it days away, and never fires. So
- * statement_timeout and idle_in_transaction_session_timeout never fired under a moved clock (backend
- * run 48954652910, every leg). Nothing published covers it (libfaketime's README and issues, 12 Dec
+ * misc/timeout.c): a server process waiting for its client, or in pg_sleep's latch wait, compares
+ * the real time with a deadline it set on the moved clock, finds it days away, and never fires. So
+ * statement_timeout and idle_in_transaction_session_timeout never fired under a moved clock, on
+ * every leg (12 Dec 2026). Nothing published covers it (libfaketime's README and issues, 12 Dec
  * 2026).
  *
  * The flag only matters when the clock runs at a rate (a wait inside a wait would be scaled twice);

@@ -24,12 +24,33 @@
  * tests/support/each-test-starts-clean.test.ts holds this to it, and tests/bunfig-preload.test.ts
  * keeps it in every bunfig.toml's list.
  */
-import { afterEach, beforeEach, jest, mock, setSystemTime } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  jest,
+  mock,
+  setSystemTime,
+} from "bun:test";
 
 /** How far the clock may be from the real one before it is taken for a time a test set. */
 const CLOCK_SLACK_MS = 1_000;
 
-const realNow = () => performance.timeOrigin + performance.now();
+/**
+ * The wall clock's distance from the process's own (its start, and the monotonic clock since), as
+ * the file starts: a step of the wall clock between files is not a time a test set. A Date bomb
+ * time-of-day leg steps it a day forward before each file (scripts/date-bomb-time-of-day.ts), as
+ * NTP or a machine waking from sleep steps it in life. Read in a hook, so after every preload has
+ * run, that leg's included; and only on such a leg, so a time a file set at its top is never taken
+ * for the real clock anywhere else.
+ */
+let step = 0;
+beforeAll(() => {
+  if (process.env.DATE_BOMB_AT)
+    step = Date.now() - (performance.timeOrigin + performance.now());
+});
+
+const realNow = () => performance.timeOrigin + performance.now() + step;
 const clockWasSet = () => Math.abs(Date.now() - realNow()) > CLOCK_SLACK_MS;
 
 let environment: Record<string, string | undefined> = {};
