@@ -87,7 +87,10 @@ instead; see [When a run nobody is watching pauses](#when-a-run-nobody-is-watchi
 
 ## When a run nobody is watching pauses
 
-A routine, a task, a check-in or a Bot asked by another Bot runs with nobody watching. When such a
+A routine, a task, a check-in or a Bot asked by another Bot runs with nobody watching. So does a
+request you made in an OpenBot app once you have closed every OpenBot app while the Bot works (the
+phone put away, the last tab closed); a minute away, or coming back before its limit, changes
+nothing. A request you made in Slack or Teams never does: you follow it in that chat. When such a
 run reaches its step limit, or its spending limit, OpenBot pauses it rather than ending it. Nothing is
 lost: the conversation keeps every step, and the run can carry on from where it stopped.
 
@@ -96,7 +99,9 @@ conversation says what it found:
 
 - **Keep going?** The run was making progress. The card says in one line what it has done so far.
 - **Here's what I found.** The run has results you can use now. The card shows them.
-- **Something's wrong.** The run was going round in circles. The card says what it kept doing.
+- **Something's wrong.** The run was going round in circles. On a computer, that includes clicking
+  away while the page or window stays as it was, whatever each click said back. The card says what
+  it kept doing.
 
 Under the heading the card says how far the run got, in steps, and whether it paused at its spending
 limit. Each card has two answers:

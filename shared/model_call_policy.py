@@ -45,6 +45,8 @@ ON_DEMAND_TOOLS: tuple[str, ...] = (
     "additional_tools_item",
     "call_found_tool",
 )
+# How a step with tools off is sent: see OFF_STEPS in model-call-policy.ts.
+OFF_STEPS: tuple[str, ...] = ("tool_choice_none", "keep_and_refuse")
 ROUTE_IDS: tuple[str, ...] = (
     "openai-api",
     "chatgpt-plan",
@@ -190,6 +192,7 @@ def _load() -> tuple[
         _require_one_of(row, "cache.mode", where, CACHE_MODES)
         _require_one_of(row, "reasoning.carry", where, REASONING_CARRIES)
         _require_one_of(row, "tools.on_demand", where, ON_DEMAND_TOOLS)
+        _require_one_of(row, "tools.off_step", where, OFF_STEPS)
         cache = row.get("cache")
         if (
             isinstance(cache, dict)
