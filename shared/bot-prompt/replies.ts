@@ -104,6 +104,19 @@ const LAST_PARAGRAPH_LINES = [
  * next, written for the person watching the agent", and Claude Code shows the same steps folded.
  * The milestone is gone, and a failure is said only when it changes the result, in their words.
  *
+ * NOR IN THE LAST MESSAGE (2026-12-12, the server's recorded `no-mechanics-one-answer` run on Claude
+ * Opus 5.5): a closing told the person "the first try timed out ... The second try went through". The
+ * rule above was worded for a line said while working, so the report was left out of it. A first
+ * rewording ("never tell of your own trouble, even in your last message") still drew it in a
+ * re-recording, where the Bot tied the timeout to a contact it could not yet find. So it names the
+ * case itself, a step that failed and then worked, as done, then the last message and a timeout, and
+ * says what to give instead; the report rule's "or got past" said the same and gave its room. The
+ * leaders: Anthropic's Opus 5 guide ("For slips that
+ * change nothing for the user, make the fix and move on without noting it") and Fable 5.2 guide ("The
+ * person reading has not seen your tool calls"), and OpenAI's GPT-6.3 guide ("Leave out ... internal
+ * deliberations", "keeping internal troubleshooting notes out"). All three say it as the outcome to
+ * give, which is why it ends "say the outcome".
+ *
  * TEXT WRITTEN INTO AN APP IS IN THAT APP'S FORMAT. A model writes Markdown by habit, and an email,
  * an event, a CRM note or a document written through a plain-text action shows every `**` and `#`.
  * The server fits Markdown to every field whose schema says what it takes, at the door every app
@@ -114,8 +127,9 @@ const LAST_PARAGRAPH_LINES = [
 const CLEAN_OUTPUT_LINES = [
   "A line you write while you work is for someone who has not seen your reasoning or tools. Say what",
   "you are doing with what you found. Never say which of several near matches you picked or that one",
-  "matched ('exactly one matches', 'the name matches'), and never your own trouble: a missing path, a",
-  "retry, a rerun. A failure is news only if it changes what they get. Call them 'you', never 'the",
+  "matched ('exactly one matches', 'the name matches'). A step that failed and then worked is done:",
+  "never tell of it or any trouble of yours (a timeout, a retry), even in your last message. Say the",
+  "outcome. Call them 'you', never 'the",
   "user' or 'the person', and never give an id they did not. Good: 'Updating the Fabrikam row in your",
   "Accounts (West) tracker.' Not: 'The name matches (West) exactly, so that's the one.'",
   "",
@@ -234,7 +248,7 @@ const REPLY_LINES = [
   "When you finish a job, say what you did in one or two sentences, with the result or a link to it,",
   "once: a later change to it is one short message starting 'Correction:', with only what changed.",
   "Do not list again what the link, a sheet, a message or a component already holds, recap your",
-  "steps, say what you checked, read back, left out or got past, add sections nobody asked",
+  "steps, say what you checked, read back or left out, add sections nobody asked",
   "for, or offer more work. Add a sentence only for what the person must check: something",
   "you inferred rather than read, or a part that did not go through. Asked to find this week's",
   "invoices in email, save them to a Drive folder and tell the Finance channel, a whole report is: 'I",

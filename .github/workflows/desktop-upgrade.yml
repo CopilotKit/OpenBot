@@ -215,4 +215,6 @@ jobs:
       - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: upgrade from ${{ matrix.release }}
           runner: depot-ubuntu-24.04-4

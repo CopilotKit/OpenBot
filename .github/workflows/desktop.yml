@@ -277,6 +277,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: live (${{ matrix.suite }})
           runner: depot-ubuntu-24.04-4
 
   # The three artifacts, built by the shared workflow. A pull request build is unchanged: unpinned, no CLI, kept 7 days.

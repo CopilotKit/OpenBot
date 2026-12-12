@@ -890,6 +890,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 8)
           runner: depot-ubuntu-24.04-4
 
   # The desktop setup window's, for the same reason as the list above: the AI step's form holding
@@ -1086,6 +1088,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
           runner: depot-ubuntu-24.04-4
 
   # One result for the suite, under the name the unsharded job had. A passing job must include the
@@ -1247,6 +1251,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: startup (${{ matrix.os }})
           runner: depot-ubuntu-24.04-4
 
   # The TypeScript LangGraph engine, the default Bot engine: its type check and its own tests, on the
@@ -1355,6 +1361,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: python harness (${{ matrix.harness }})
           runner: depot-ubuntu-24.04-4
 
   # The Compose file the harnesses are picked through, checked once rather than per harness.
@@ -1541,6 +1549,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: component dockerfile (${{ matrix.image }})
           runner: depot-ubuntu-24.04-4
 
   # The OpenBot server serves this commit: the API spec it would merge, and the screens' routes and
