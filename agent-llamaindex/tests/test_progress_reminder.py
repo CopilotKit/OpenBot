@@ -17,6 +17,7 @@ from progress_reminder import REMINDER, REMINDER_IN_TURN
 from progress_reminder_contract import (
     HEARD,
     LINE,
+    check_each_request_extends_the_one_before,
     check_never_shown,
     check_reminder_follows,
     prefix_through_reminders,
@@ -42,6 +43,8 @@ def test_a_30_step_job_that_stays_silent_is_reminded_once_after_the_fifth_step_a
     for body in bodies[6:]:
         assert reminders_in(body) == [5]
         assert prefix_through_reminders(body) == first, "an unchanged prefix, so the cache holds"
+    # And nothing the model was sent before changes: Claude 5.5 binds its thinking to all of it.
+    check_each_request_extends_the_one_before(bodies)
     check_never_shown(streamed)
     assert HEARD not in json.dumps(thread)
 
