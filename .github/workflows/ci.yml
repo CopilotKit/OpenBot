@@ -6,7 +6,8 @@ on:
     # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
     types: [opened, synchronize, reopened, labeled, ready_for_review]
   # No merge queue: a pull request merges once its own run's `verify` passes, and every push to main
-  # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet.
+  # runs everything (scripts/ci-changes.ts), but a job its pull request already passed on a checkout
+  # with this push's very tree (decideMainPush): that tree is one a run has checked.
   # A red main is fixed forward at once; nothing is released from a commit whose CI is not green
   # (scripts/release-ci-gate.ts, .github/actions/main-green).
   push:
@@ -168,6 +169,12 @@ jobs:
           # main's own run of the same push.
           WORKFLOW_NAME: ${{ github.workflow }}
         run: bun scripts/ci-changes.ts ci
+      # main's run of a push that skipped jobs its pull request already passed on this very tree
+      # (scripts/ci-changes.ts, decideMainPush) names that tested checkout here, so a later pull
+      # request reads those skipped jobs as passes on this commit (REUSED_CHECKOUT_STEP).
+      - name: Reused tested checkout ${{ steps.decide.outputs.reused }}
+        if: steps.decide.outputs.reused != ''
+        run: "true"
       # The tests set aside, read here once for the run with one request, and handed to each test
       # job, whose steps hold no token (scripts/flaky-tests.ts). A read that fails, a rate limit
       # included, sets nothing aside with a warning and never fails this job.

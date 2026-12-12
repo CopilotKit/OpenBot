@@ -34,6 +34,7 @@ import {
   PUBLISHED_IMAGES,
   type PullRequest,
   PYTHON_HARNESSES,
+  REUSED_CHECKOUT_STEP,
   rulesOf,
   SHARDS,
   SUITE_RULE,
@@ -2456,6 +2457,149 @@ describe("main's run of a push", () => {
         .sort(),
     ).toEqual(everyJob);
     expect(result.queue_run).toBeUndefined();
+  });
+
+  /**
+   * main's push of a pull request whose run tested GitHub's merge of its head into main: when main
+   * had not moved since, that merge has this push's tree, and main skips what it passed there
+   * (decideMainPush). The pull request's head is `commits[0]`; its run, 5, passed every job.
+   */
+  const PULL_HEAD = "f".repeat(40);
+  const mergedAs = (
+    sha: string,
+    jobs: { name: string; conclusion: string }[] = API_BASELINE_JOBS,
+  ) => ({
+    // An array response is its pages: one page, the list of pull requests.
+    [`repos/CopilotKit/OpenBot/commits/${sha}/pulls`]: [
+      [
+        {
+          merged_at: "2026-12-12T20:00:00Z",
+          merge_commit_sha: sha,
+          head: { sha: PULL_HEAD, repo: { full_name: "CopilotKit/OpenBot" } },
+        },
+      ],
+    ],
+    [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${PULL_HEAD}&per_page=100`]:
+      {
+        workflow_runs: [
+          {
+            ...prRun(1),
+            id: 5,
+            head_branch: "fix",
+            conclusion: "success",
+          },
+        ],
+      },
+    "repos/CopilotKit/OpenBot/actions/runs/5/jobs?filter=all&per_page=100": {
+      jobs,
+    },
+  });
+  const marks = (text: string) => ({ "app/src/lib/marks.ts": text });
+
+  test("skips every job its pull request passed on a checkout with this very tree, and still builds the images", async () => {
+    const result = await actionsDecision({
+      event: "push",
+      // The tested merge: a commit of its own, commits[1], with this push's tree.
+      commits: [marks("a\n"), marks("b\n"), marks("a\n")],
+      proofs: (commits) => ({ "ci-tested-tree-5": commits[1] as string }),
+      responses: (sha) => mergedAs(sha),
+    });
+    const ran = Object.entries(result)
+      .filter(
+        ([output, value]) => everyJob.includes(output) && value === "true",
+      )
+      .map(([output]) => output);
+    expect(ran).toEqual(["components"]);
+    expect(result.reused).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  test("one file different from the tested checkout runs everything", async () => {
+    const result = await actionsDecision({
+      event: "push",
+      commits: [marks("a\n"), marks("b\n")],
+      // The pull request's run tested the commit before: its tree has the old marks.ts.
+      proofs: (commits) => ({ "ci-tested-tree-5": commits[1] as string }),
+      responses: (sha) => mergedAs(sha),
+    });
+    expect(everyJob.filter((output) => result[output] !== "true")).toEqual([]);
+    expect(result.reused).toBe("");
+  });
+
+  test("a job its pull request did not pass on this tree runs; the rest are skipped", async () => {
+    const result = await actionsDecision({
+      event: "push",
+      commits: [marks("a\n")],
+      proofs: (commits) => ({ "ci-tested-tree-5": commits.at(-1) as string }),
+      responses: (sha) =>
+        mergedAs(
+          sha,
+          API_BASELINE_JOBS.map((job) =>
+            job.name === "build" ? { ...job, conclusion: "failure" } : job,
+          ),
+        ),
+    });
+    expect(result.build).toBe("true");
+    expect(result.suite).toBe("false");
+    expect(result.static).toBe("false");
+  });
+
+  test("no pull request merged as this push runs everything", async () => {
+    const result = await actionsDecision({
+      event: "push",
+      commits: [marks("a\n")],
+      proofs: (commits) => ({ "ci-tested-tree-5": commits.at(-1) as string }),
+      responses: (sha) => {
+        const responses: Record<string, unknown> = mergedAs(sha);
+        responses[`repos/CopilotKit/OpenBot/commits/${sha}/pulls`] = [[]];
+        return responses;
+      },
+    });
+    expect(everyJob.filter((output) => result[output] !== "true")).toEqual([]);
+  });
+
+  test("a later pull request reads the jobs main's run reused as passes on main's commit", async () => {
+    const result = await actionsDecision({
+      event: "pull_request",
+      // commits[1] is main's push, whose run reused its pull request's passes; the pull request
+      // pushes a document on top of it.
+      commits: [marks("a\n"), { "docs/notes.md": "notes\n" }],
+      baseIndex: 1,
+      responses: (sha, commits) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          {
+            workflow_runs: [],
+          },
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[1]}&per_page=100`]:
+          {
+            workflow_runs: [
+              {
+                id: 9,
+                event: "push",
+                head_branch: "main",
+                path: ".github/workflows/ci.yml",
+                run_attempt: 1,
+                conclusion: "success",
+                head_repository: { full_name: "CopilotKit/OpenBot" },
+              },
+            ],
+          },
+        "repos/CopilotKit/OpenBot/actions/runs/9/jobs?filter=all&per_page=100":
+          {
+            jobs: [
+              ...ALL_CI.map((name) => ({ name, conclusion: "skipped" })),
+              { name: "tests (changed files)", conclusion: "skipped" },
+              {
+                name: "changes",
+                conclusion: "success",
+                steps: [{ name: `${REUSED_CHECKOUT_STEP} ${"e".repeat(40)}` }],
+              },
+            ],
+          },
+      }),
+    });
+    expect(result.suite).toBe("false");
+    expect(result.build).toBe("false");
+    expect(result.app_browser).toBe("false");
   });
 
   test("ci.yml: the image builds follow a pull request's `components` decision, and always run on main", () => {

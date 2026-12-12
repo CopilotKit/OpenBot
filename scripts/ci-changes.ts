@@ -22,8 +22,12 @@
  * change lands.
  *
  * A pull request merges once its own checks pass, with no merge queue, so main's own run of each push
- * is the first run of the merged tree and runs everything, and a red one is reverted
- * (main-red-revert.yml). So does every other event (the release's own call of CI, a schedule), a pull
+ * runs everything, and a red one is reverted (main-red-revert.yml). Except what was already tested:
+ * when the pull request merged as this push passed a job on a checkout whose tree is this push's
+ * tree, byte for byte, main skips that job (decideMainPush). Its pull request's run tested GitHub's
+ * merge of its head into main, and when main has not moved since, that merge is the commit main
+ * gets. Of 60 merges up to 12 December 2026, 57 were. So does every other event (the release's own
+ * call of CI, a schedule), a pull
  * request labelled `full-ci` or `release` (the release PR and the pins), and one whose own diff
  * changes a file on .github/ci-run-everything.json. Desktop's run of a release PR, and of a release
  * commit on main (decideDesktopMainPush), builds nothing: the signing runs build it.
@@ -476,6 +480,13 @@ export type Deps = {
    */
   graph?: () => TestGraph | undefined;
   /**
+   * For main's own run of a push: the head of the pull request, from this repository, that merged
+   * as this commit. Undefined when there is none or it cannot be read.
+   */
+  mergedPullHead?: (sha: string) => string | undefined;
+  /** A commit's tree, or undefined when the commit cannot be read. */
+  treeOf?: (sha: string) => string | undefined;
+  /**
    * The test harness (scripts/ci-affected.ts, testHarness): the preloads and the scripts that run
    * and select the tests, with every module they import. A pull request changing one runs
    * everything, as for a file on .github/ci-run-everything.json.
@@ -550,6 +561,12 @@ export type Decision = {
    * --changed=<it>` for Bun's import graph before the files only the additions reach.
    */
   changedBase?: string;
+  /**
+   * main's own run of a push: the pull request's tested checkout, with this push's tree, whose
+   * passes it reused (decideMainPush). ci.yml names it in a step of `changes`
+   * (REUSED_CHECKOUT_STEP), so a later run reads this run's reused jobs as passes here.
+   */
+  reused?: string;
 };
 
 const RELEASE_BRANCH =
@@ -621,6 +638,69 @@ function everything(rules: Rule[], why: string): Decision {
     desktopBrowserTests: [],
     reasons: [why],
   };
+}
+
+/** The step of `changes` that names the tested checkout main's run reused (ci.yml). */
+export const REUSED_CHECKOUT_STEP = "Reused tested checkout";
+
+/**
+ * What main's run of a push always runs, whatever a pull request proved: the image builds, which
+ * write the build cache the release's builds read (ci.yml, `component-list`).
+ */
+export const MAIN_ALWAYS = new Set(["components"]);
+
+/**
+ * Decides CI's jobs for main's own run of a push. Each job runs, as it always has, unless the pull
+ * request merged as this push passed it on a checkout whose tree is this push's tree: the same
+ * files, every one, so the job's result on them is already known. Nothing is compared by what a job
+ * reads: one changed file anywhere and every job runs. No pull request, no tree, or no passing run
+ * with this tree, and everything runs.
+ */
+export function decideMainPush(
+  head: string,
+  deps: Pick<Deps, "testedTrees" | "mergedPullHead" | "treeOf">,
+): Decision {
+  const rules = rulesOf("ci");
+  const decision = everything(
+    rules,
+    "main's run of a push: a job runs unless its pull request passed it on this very tree.",
+  );
+  const pullHead = deps.mergedPullHead?.(head);
+  const tree = deps.treeOf?.(head);
+  if (!pullHead || !tree || !deps.testedTrees) {
+    decision.reasons.push(
+      pullHead
+        ? "This push's tree could not be read: everything runs."
+        : "No pull request of this repository merged as this push: everything runs.",
+    );
+    return decision;
+  }
+  const trees = new Map<string, string | undefined>();
+  const treeOf = (sha: string) => {
+    if (!trees.has(sha)) trees.set(sha, deps.treeOf?.(sha));
+    return trees.get(sha);
+  };
+  for (const rule of rules) {
+    if (MAIN_ALWAYS.has(rule.output)) {
+      decision.reasons.push(`${rule.output}: runs, as on every push to main.`);
+      continue;
+    }
+    const same = deps
+      .testedTrees(pullHead, rule.checks)
+      .find((tested) => treeOf(tested) === tree);
+    if (same) {
+      decision.run[rule.output] = false;
+      decision.reused = same;
+      decision.reasons.push(
+        `${rule.output}: skipped, its pull request passed it on ${same}, whose tree is this push's.`,
+      );
+    } else {
+      decision.reasons.push(
+        `${rule.output}: runs, its pull request passed it on no checkout with this push's tree.`,
+      );
+    }
+  }
+  return decision;
 }
 
 /** The rules a workflow decides, the suite included for CI. */
@@ -1686,6 +1766,7 @@ type ApiRun = {
   event: string;
   head_branch: string | null;
   run_attempt: number;
+  conclusion?: string | null;
   head_repository?: { full_name?: string } | null;
 };
 type ApiJob = {
@@ -1707,8 +1788,11 @@ type ApiJob = {
 export const TESTED_CHECKOUT_STEP = "Tested checkout";
 
 /** The commit a run's `changes` job names as tested, from the run's job list; none when absent. */
-export function checkoutProof(jobs: ApiJob[]): string | undefined {
-  const prefix = `${TESTED_CHECKOUT_STEP} `;
+export function checkoutProof(
+  jobs: ApiJob[],
+  step = TESTED_CHECKOUT_STEP,
+): string | undefined {
+  const prefix = `${step} `;
   for (const job of jobs) {
     if (job.name !== "changes") continue;
     const step = job.steps?.find((step) => step.name?.startsWith(prefix));
@@ -1802,6 +1886,19 @@ function liveDeps(
     ).flatMap((rule) => rule.checks),
   );
   let harness: Set<string> | undefined;
+  let isShallow: boolean | undefined;
+  const shallow = () => {
+    if (isShallow === undefined) {
+      try {
+        isShallow =
+          exec(["git", "rev-parse", "--is-shallow-repository"]).trim() ===
+          "true";
+      } catch {
+        isShallow = false;
+      }
+    }
+    return isShallow;
+  };
   const records = new Map<string, Map<string, Set<string>>>();
   const recordsAt = (sha: string): Map<string, Set<string>> => {
     const cached = records.get(sha);
@@ -1856,6 +1953,8 @@ function liveDeps(
               "git",
               "fetch",
               "--no-tags",
+              // main's push checks out one commit: the tested merge alone, not the history behind it.
+              ...(shallow() ? ["--depth=1"] : []),
               "--filter=blob:none",
               "origin",
               tree,
@@ -1886,9 +1985,18 @@ function liveDeps(
             (run.event === "push" && run.head_branch === "main")) &&
             (partial?.conclusion === "success" ||
               partial?.conclusion === "skipped"));
+        // main's passing run of a push that reused its pull request's passes on the same tree
+        // (decideMainPush) skipped those jobs: each passed on these very files, so it counts here.
+        const reusedPasses =
+          workflow === "ci" &&
+          run.event === "push" &&
+          run.head_branch === "main" &&
+          run.conclusion === "success" &&
+          checkoutProof(jobs, REUSED_CHECKOUT_STEP) !== undefined;
         for (const job of jobs)
           if (
-            job.conclusion === "success" &&
+            (job.conclusion === "success" ||
+              (reusedPasses && job.conclusion === "skipped")) &&
             (browserCovered || !browserChecks.has(job.name))
           )
             names.add(job.name);
@@ -1898,6 +2006,14 @@ function liveDeps(
       }
     }
     return trees;
+  };
+  const present = (sha: string) => {
+    try {
+      exec(["git", "cat-file", "-e", `${sha}^{commit}`]);
+      return true;
+    } catch {
+      return false;
+    }
   };
   return {
     mainRed: () => {
@@ -1930,6 +2046,51 @@ function liveDeps(
             job.conclusion === "failure" || job.conclusion === "timed_out",
         )
         .map((job) => job.name);
+    },
+    mergedPullHead: (sha) => {
+      if (remaining() <= 0) return undefined;
+      try {
+        const pulls = JSON.parse(
+          historyCommand([
+            ...GH,
+            "api",
+            `repos/${repository}/commits/${sha}/pulls`,
+          ]),
+        ) as {
+          merged_at?: string | null;
+          merge_commit_sha?: string | null;
+          head?: { sha?: string; repo?: { full_name?: string } | null };
+        }[];
+        const pull = pulls.find(
+          (pull) =>
+            pull.merged_at &&
+            pull.merge_commit_sha === sha &&
+            pull.head?.repo?.full_name?.toLowerCase() ===
+              repository.toLowerCase(),
+        );
+        return pull?.head?.sha;
+      } catch {
+        return undefined;
+      }
+    },
+    treeOf: (sha) => {
+      try {
+        if (!present(sha)) {
+          if (remaining() <= 0) return undefined;
+          historyCommand([
+            "git",
+            "fetch",
+            "--no-tags",
+            "--depth=1",
+            "--filter=blob:none",
+            "origin",
+            sha,
+          ]);
+        }
+        return exec(["git", "rev-parse", `${sha}^{tree}`]).trim() || undefined;
+      } catch {
+        return undefined;
+      }
     },
     testedTrees: (sha, checks) =>
       [...recordsAt(sha)]
@@ -2162,7 +2323,20 @@ if (import.meta.main) {
       eventName === "push" &&
       process.env.GITHUB_REF === "refs/heads/main" &&
       process.env.WORKFLOW_NAME === "Desktop";
-    if (desktopMainPush) {
+    // CI's own run of a push to main, not the release's call of these checks, which runs everything.
+    const ciMainPush =
+      workflow === "ci" &&
+      eventName === "push" &&
+      process.env.GITHUB_REF === "refs/heads/main" &&
+      process.env.WORKFLOW_NAME === "CI";
+    if (ciMainPush) {
+      decision = decideMainPush(
+        process.env.GITHUB_SHA ?? "",
+        liveDeps(workflow, repository, Number(process.env.GITHUB_RUN_ID ?? 0), [
+          repository,
+        ]),
+      );
+    } else if (desktopMainPush) {
       decision = decideDesktopMainPush(
         releasePushViolations(event.before, process.env.GITHUB_SHA ?? ""),
       );
@@ -2207,6 +2381,7 @@ if (import.meta.main) {
   }
   writeOutput("draft", String(liveDraft(eventName, event, repository)));
   writeOutput("changed_base", decision.changedBase ?? "");
+  writeOutput("reused", decision.reused ?? "");
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));
   writeOutput("webkit_tests", JSON.stringify(decision.webkitTests));
