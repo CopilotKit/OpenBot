@@ -14,7 +14,8 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+from model_call_policy import route_for
+from model_providers import bot_settings, responses_by_route, stateless_fields
 from run_model_key import RunModelKey, run_prompt_cache_key
 
 from ag_ui_langgraph import add_langgraph_fastapi_endpoint
@@ -24,7 +25,14 @@ from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
 
-from . import chatgpt_images, chatgpt_models, model_retries, progress_updates, prompt_cache
+from . import (
+    chatgpt_images,
+    chatgpt_models,
+    model_retries,
+    progress_updates,
+    prompt_cache,
+    reasoning,
+)
 from .thought_signatures import SignedChatOpenAI, is_gemini, signed
 from .tool_runtime import (
     ToolAwareAgent,
@@ -154,9 +162,27 @@ def _provider_kwargs(provider: str, model: str, effort: str):
     """
     if provider == "openai":
         chat_only = (os.environ.get("COPILOTKIT_OPENAI_API") or "").strip() == "chat"
-        if requires_responses_api(model) and not chat_only:
+        # A provider whose own row in shared/model-call-policy.json moved to the Responses API, at
+        # the address that row names (xAI): stateless as the row says, its reasoning asked back so
+        # the next step can give it back (`openAIApiOn` in shared/openai-api.ts, the same rule).
+        route = route_for(
+            base_url=(os.environ.get("OPENAI_BASE_URL") or "").strip() or None,
+            provider="openai",
+            model=model,
+        )
+        if responses_by_route(route) and not requires_responses_api(model) and not chat_only:
             return {
                 "use_responses_api": True,
+                **stateless_fields(route),
+                **({"reasoning": {"effort": effort}} if effort else {}),
+            }
+        if requires_responses_api(model) and not chat_only:
+            # Stateless, each step's reasoning items given back with their encrypted content, where
+            # the route carries reasoning so (reasoning.py): the next step and the next run send
+            # them back, as Codex does.
+            return {
+                "use_responses_api": True,
+                **reasoning.responses_kwargs(reasoning.openai_route(model)),
                 **({"reasoning": {"effort": effort}} if effort else {}),
             }
         return {"reasoning_effort": effort} if effort else {}
@@ -292,6 +318,13 @@ def _model(plan_models=None):
             # The Codex backend is the Responses API, so `reasoning.effort`; `_ChatOpenAICodex`
             # inherits `ChatOpenAI.reasoning` and sends it as it is.
             **({"reasoning": {"effort": run.effort}} if run.effort else {}),
+            # Stateless already (the backend refuses `store`); each reasoning item's encrypted
+            # content asked for, so the next step and run hand it back (reasoning.py), as Codex does.
+            **(
+                {"include": include}
+                if (include := reasoning.responses_include(reasoning.route_policy("chatgpt-plan")))
+                else {}
+            ),
             **_retries("openai", headers=False),
         )
 
@@ -393,6 +426,8 @@ async def answer(state: MessagesState):
         model = await _plan_model()
         if progress_updates.asks_for_updates(model):
             current_tools().progress.asked = True
+        # Whose reasoning this step's model writes and reads back (reasoning.py).
+        reasoning.for_model(current_tools().reasoning, model)
         # Read from the graph's own thread: where a silent stretch ends, the model is reminded to
         # say a line (progress_reminder.py).
         places = progress_reminder.reminder_places(
@@ -400,6 +435,9 @@ async def answer(state: MessagesState):
         )
         form = progress_reminder.reminder_form(model)
         messages = model_messages(state["messages"])
+        # Each earlier step the thread brought, with the reasoning its model wrote, when that is
+        # this model's provider's: never another provider's (reasoning.py).
+        messages = reasoning.with_reasoning(messages, current_tools().reasoning)
         if is_gemini(model):
             # Only Gemini can read one: no other provider is sent a call's sealed value.
             messages = signed(messages, current_tools().signatures)
@@ -462,6 +500,11 @@ builder.add_edge("tools", "answer")
 # lives, and two stores remembering the same thread is how they come to disagree. So this one is
 # never used across runs either: `WholeThreadAgent` gives every run its own, empty.
 graph = builder.compile(checkpointer=MemorySaver())
+
+# On a Claude model with preserved thinking, a thinking block sent back whose prefix changed is
+# dropped, never the request refused (reasoning.py, shared/reasoning_carry.py). At import, so it
+# sits under anything a test later puts in front of the HTTP client.
+reasoning.install(current_tools)
 
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.

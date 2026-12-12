@@ -24,6 +24,7 @@ import {
   channelOf,
 } from "@/lib/channels/queries";
 import type { SentFile } from "@/lib/computers/sent-file";
+import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { inBackground } from "@/lib/in-background";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
@@ -398,7 +399,11 @@ export function sendGroupMessageMutationOptions(
         channelId,
         { id: input.id, text: input.text, botId: input.agentId },
         once(),
-        { fallback: "Your message could not be sent to the group." },
+        {
+          fallback: "Your message could not be sent to the group.",
+          // The cards this app draws, for the turns the server starts (lib/copilot/drawn-cards.ts).
+          headers: drawnCardsHeaders(),
+        },
       );
     },
     /*

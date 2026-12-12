@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NO_STAND_IN_CLAUSE } from "./asking-rule";
+import { readGuide } from "./bot-guides";
 import {
   ASKING_GUIDANCE,
   BROUGHT_BOT_ASKING_GUIDANCE,
@@ -21,6 +22,11 @@ import {
 
 const WITH_SEARCH = computerGuidance({ search: true });
 const WITHOUT_SEARCH = computerGuidance({ search: false });
+/**
+ * How to act on a page, which a Bot reads with `read_guide` before it does (bot-guides.ts): the rules
+ * that used to ride in every call's computer section, word for word.
+ */
+const COMPUTER_GUIDE = readGuide("computer", { computer: true }).text;
 
 /** One sentence can span a source line break, which is not a fact about what the Bot is told. */
 const flat = (text: string) => text.toLowerCase().replace(/\s+/g, " ");
@@ -199,13 +205,22 @@ describe("computerGuidance", () => {
   test("says what it is doing with its first computer action, in the same reply", () => {
     // A first action can sit through a cold start; a sentence beside it means the wait has a reason.
     // Beside the call, never instead of it: a sentence that promises the action is not the action.
-    for (const search of [true, false]) {
-      const guidance = flat(computerGuidance({ search }));
-      expect(guidance).toContain(
-        "in the same reply as your first computer action in a turn, say in one sentence what you are doing and where",
-      );
-      expect(guidance).not.toContain("before your first computer action");
+    const guide = flat(COMPUTER_GUIDE);
+    expect(guide).toContain(
+      "in the same reply as your first computer action in a turn, say in one sentence what you are doing and where",
+    );
+    expect(guide).not.toContain("before your first computer action");
+  });
+
+  test("how to act on a page is read when it is needed, and every call says where", () => {
+    // The prefix budget: the acting rules are a guide, and the run carries one line pointing at it.
+    for (const guidance of [WITH_SEARCH, WITHOUT_SEARCH]) {
+      expect(flat(guidance)).toContain("read_guide('computer')");
+      expect(flat(guidance)).not.toContain("call computer_snapshot");
     }
+    expect(flat(COMPUTER_GUIDE)).toContain(
+      "first call computer_snapshot, which lists every field and button on the page",
+    );
   });
 
   test.each([
@@ -241,7 +256,7 @@ describe("computerGuidance", () => {
 
   test("a policy refusal leaves that action undone and the rest of the task going", () => {
     // It used to say "and stop", which a Bot read as stopping the whole task.
-    const guidance = flat(WITH_SEARCH);
+    const guidance = flat(COMPUTER_GUIDE);
     expect(guidance).toContain(
       "leave that action undone, and carry on with the rest of the task",
     );
@@ -256,10 +271,7 @@ describe("a sign-in goes to the private form", () => {
    * password into the page. The private form (`computer_request_sign_in`) offers a saved login,
    * typing one in once, or taking over, and the prompt never named it.
    */
-  test.each([
-    ["with a search tool", WITH_SEARCH],
-    ["without one", WITHOUT_SEARCH],
-  ])(
+  test.each([["in the computer guide", COMPUTER_GUIDE]])(
     "a sign-in page calls computer_request_sign_in, and a take-over is for the rest, %s",
     (_, guidance) => {
       const text = flat(guidance);
@@ -295,10 +307,7 @@ describe("a sign-in goes to the private form", () => {
    * the guidance said a single value never hands over the whole browser and said nothing about a
    * person who asked to. The explicit request comes first, and the masked box is the otherwise.
    */
-  test.each([
-    ["with a search tool", WITH_SEARCH],
-    ["without one", WITHOUT_SEARCH],
-  ])(
+  test.each([["in the computer guide", COMPUTER_GUIDE]])(
     "an explicit request to take over comes before the masked box, %s",
     (_, guidance) => {
       const text = flat(guidance);
@@ -574,7 +583,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       );
     }
     // The policy refusal a Bot meets in its browser is still not to be got around.
-    expect(flat(WITH_SEARCH)).toContain(
+    expect(flat(COMPUTER_GUIDE)).toContain(
       "trying that action again or another way would only get around the rule",
     );
   });
@@ -900,7 +909,9 @@ describe("how a Bot asks, and how an unattended run ends", () => {
   });
 
   test("a spreadsheet gets live formulas, labelled inputs, units, formats, one tab and a read-back", () => {
-    const said = flat(DOCUMENT_GUIDANCE);
+    // Read before a document, deck or sheet is built; every call says where.
+    expect(flat(DOCUMENT_GUIDANCE)).toContain("read_guide('documents')");
+    const said = flat(readGuide("documents", { computer: false }).text);
     expect(said).toContain("live formulas");
     expect(said).toContain("own labelled cell");
     expect(said).toContain(
@@ -972,12 +983,14 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(said).toContain(
         "if they said to ask first, or to decide yourself, do that, unless a step can't be undone",
       );
-      // Material before the file, long files in stages.
-      expect(said).toContain(
-        "gather what a document, deck or sheet needs before you start building it",
-      );
-      expect(said).toContain("an outline first, then each section");
+      // Material before the file, long files in stages: in the documents guide, read before building.
+      expect(said).toContain("read_guide('documents')");
     }
+    const documents = flat(readGuide("documents", { computer: false }).text);
+    expect(documents).toContain(
+      "gather what a document, deck or sheet needs before you start building it",
+    );
+    expect(documents).toContain("an outline first, then each section");
   });
 
   /*
@@ -1008,23 +1021,23 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(subagentsGuidance([])).toEqual([]);
   });
 
-  test("how to work: reuse, batch a few reads, act instead of announcing, change approach, deliver", () => {
+  test("how to work: reuse, everything independent in one step, act instead of announcing, change approach, deliver", () => {
     const said = flat(HOW_TO_WORK_GUIDANCE);
     expect(said).toContain("use what you already have first");
     expect(said).toContain(
       "look it up directly instead of searching for it again",
     );
-    expect(said).toContain("a few at a time");
-    expect(said).toContain("read every result before the next batch");
-    // Independent reads together, dependent ones in order, and a component drawn only from what was
-    // read. Said once: the second batching sentence gave its room to the every-source rule.
+    // Every independent call in one step, changes too, with no cap (parity runs, 11 Dec 2026): the
+    // per-app limit on calls at once holds a burst, not the prompt. Said once, in one sentence.
     expect(said).toContain(
-      "run reads that do not depend on each other together",
+      "make every call that does not need another's result in the same step, reads and changes alike",
     );
-    expect(said).toContain(
-      "keep anything that depends on another result, and every change, one after another",
-    );
+    expect(said).toContain("only one that needs another's result waits for it");
+    expect(said).not.toContain("about five");
+    expect(said).not.toContain("every change, one after another");
     expect(said).not.toContain("only batch tool calls");
+    expect(said).toContain("read every result before answering");
+    // A component is still drawn only from what was read.
     expect(said).toContain(
       "draw a component only from results you have already read",
     );
@@ -1217,31 +1230,68 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    * because this said "in batches across several steps if that is easier" and nothing said the next
    * step waits for all of them. Seven groups in turn took seven to eight minutes.
    */
-  test("subagents: every independent part starts in one step, and the next step waits for them all", () => {
+  test("subagents: every part starts in one step, and the next step waits for them all", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
-    expect(said).toContain("start every independent part in one step");
-    expect(said).toContain("all in the same reply, however long the list");
+    expect(said).toContain("start every part in one step");
+    expect(said).toContain("all in the same reply. that is one round");
     expect(said).toContain(
-      "the rest queue and start by themselves as places free",
+      "your next step waits until every subagent in it has finished",
     );
-    expect(said).toContain(
-      "your next step waits until every subagent you started has finished",
-    );
-    expect(said).toContain(
-      "spreading the parts over several steps only makes the person wait",
-    );
-    // It still keeps going through a long list, and approvals still come back to the Bot.
-    expect(said).toContain("not a reason to stop partway");
+    // Approvals still come back to the Bot.
     expect(said).toContain("hands it back to you");
     // Nothing invites giving the list out across steps any more.
     expect(said).not.toContain("in batches across several steps");
     expect(said).not.toContain("if that is easier");
-    // The "a few at a time" rule is about reads, and no longer names subagents: a run without the
+    // How to work's one-step rule is about calls, and never names subagents: a run without the
     // subagent tool is told nothing of them (parity round 4), and one with it is told this.
     expect(flat(HOW_TO_WORK_GUIDANCE)).toContain(
-      "run reads that do not depend on each other together, a few at a time",
+      "make every call that does not need another's result in the same step",
     );
     expect(flat(HOW_TO_WORK_GUIDANCE)).not.toContain("subagent");
+  });
+
+  /*
+   * Measured on staging (11 Dec 2026): helpers took 83 of 207 minutes; follow-up batches, often
+   * re-checking the first, cost 34. Anthropic's research system scales effort to the request, its
+   * Opus 5 guide says never to use subagents to verify, and every leader caps a helper and hands back
+   * a capped one's output marked partial.
+   */
+  test("subagents: sized to the request, never to check, a second round only when it needs the first, and a partial answer used", () => {
+    const said = flat(ORCHESTRATION_GUIDANCE);
+    expect(said).toContain("two to four subagents");
+    expect(said).toContain("never start one to check, verify or redo work");
+    expect(said).toContain(
+      "start a second round only for a part that needs the answers of the first, and say in its needs what it needs from them",
+    );
+    expect(said).toContain("name the apps it needs");
+    expect(said).toContain("about 300 words or a table");
+    expect(said).toContain("marked partial");
+    // How many run at once is the connection's, no longer a set number.
+    expect(said).not.toContain("a set number");
+  });
+
+  /*
+   * Measured in the fused candidate against ChatGPT (12 Dec 2026): helper rounds were about half of
+   * OpenBot's extra time, and ChatGPT used none; one task asked for a helper per row of a 101-row
+   * list. Anthropic runs 3-5 subagents in parallel, Codex at most 6 threads by default, and Claude
+   * Code stays in the main conversation when latency matters. The server enforces the numbers; this
+   * is what the Bot is told about them.
+   */
+  test("subagents: few, short and once: at most six, never one per row, a short brief, the answer cut, large only with a reason", () => {
+    const said = flat(ORCHESTRATION_GUIDANCE);
+    expect(said).toContain(
+      "when the person is waiting, doing the work yourself is usually faster",
+    );
+    expect(said).toContain("a task has at most six");
+    expect(said).toContain("is never one subagent per item");
+    expect(said).toContain("in one pass");
+    expect(said).toContain("not a retelling of this conversation");
+    expect(said).toContain("with the ids, links and quotes you need first");
+    expect(said).toContain("its answer is cut at its limit");
+    expect(said).toContain("say why in its large");
+    // Nothing invites a whole long list out to subagents any more.
+    expect(said).not.toContain("however long the list");
+    expect(said).not.toContain("not a reason to stop partway");
   });
 
   /*

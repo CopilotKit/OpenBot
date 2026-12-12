@@ -325,10 +325,15 @@ beforeAll(() => {
             )
           : NativeResponse.json({ stopped: true });
       }
-      if (url.pathname.match(/\/threads\/[^/]+\/messages$/)) {
+      const thread = url.pathname.match(/\/threads\/([^/]+)\/messages$/);
+      if (thread) {
         // As slow as every other answer of a slow server, and read as it stands when it answers.
         await after(slowAnswers(), request.signal);
-        return NativeResponse.json({ messages: stored });
+        // Only the conversation's own thread is kept here. A subagent's thread is its own, as the
+        // store keeps it, never the conversation's messages again: none is kept, so none is found.
+        return decodeURIComponent(thread[1] ?? "") === channel.threadId
+          ? NativeResponse.json({ messages: stored })
+          : NativeResponse.json({ error: "Not found" }, { status: 404 });
       }
       // Which run is going in the conversation, as a join token names it.
       const ran = url.pathname.match(
@@ -1394,7 +1399,11 @@ test("Stop between two runs of a turn the server carries stops the turn, and the
     { timeout: 5_000 },
   );
   expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull();
-  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  // Said once as stopped, quietly: a status, never an alert (turn-ending-notice.test.tsx).
+  const said = await view.findByRole("group", { name: "How the turn ended" });
+  expect(said.getAttribute("data-ending")).toBe("stopped");
+  expect(within(said).queryByRole("alert")).toBeNull();
+  expect(view.getAllByTestId("transcript-stopped")).toHaveLength(1);
   expect(runs).toHaveLength(1);
 }, 30_000);
 

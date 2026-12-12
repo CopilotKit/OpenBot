@@ -34,6 +34,7 @@ import {
 } from "./orchestration";
 import { UPDATE_PLAN_TOOL } from "./plan";
 import { READ_ATTACHMENT_TOOL } from "./read-attachment";
+import { READ_GUIDE_TOOL } from "./read-guide";
 import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
@@ -1390,6 +1391,24 @@ export function isAppToolAction(action: {
   );
 }
 
+/**
+ * What the thing an action names by its id is, as the app described it when the card was raised:
+ * who a draft goes to, its subject and a preview, a file's name, an event's title and time. The
+ * server sends it as `target.item` beside what the action was aimed at; a server that sends none, or
+ * an action that names nothing by id, has none. Read by the same names as an action's arguments
+ * (`actionSummary`), so it needs no list of apps.
+ */
+export function approvalItemOf(
+  target: unknown,
+): Record<string, unknown> | undefined {
+  if (!target || typeof target !== "object" || Array.isArray(target))
+    return undefined;
+  const item = (target as { item?: unknown }).item;
+  return item && typeof item === "object" && !Array.isArray(item)
+    ? (item as Record<string, unknown>)
+    : undefined;
+}
+
 /** Argument words a person reads in capitals. */
 const ACRONYMS: Record<string, string> = { url: "URL", id: "ID" };
 
@@ -1641,9 +1660,24 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Checked the time",
     answersTheModel: true,
   },
+  /*
+   * Reading how to do a kind of work before doing it (`bot-guides.ts`): acting on a web page, making
+   * an artifact, building a document. What it reads is written for the model.
+   */
+  [READ_GUIDE_TOOL]: {
+    running: "Checking how to do this",
+    done: "Checked how to do this",
+    answersTheModel: true,
+  },
   [SEARCH_TOOLS]: {
     running: "Looking for a tool",
     done: "Looked for a tool",
+    answersTheModel: true,
+  },
+  // OpenBot's search where the provider's own finds the tools a Bot holds: it finds what could be added.
+  openbot_find_tools_to_add: {
+    running: "Looking for an app to add",
+    done: "Looked for an app to add",
     answersTheModel: true,
   },
   // Drawn only when the server couldn't turn it into the tool it names; see `CALL_FOUND_TOOL`.

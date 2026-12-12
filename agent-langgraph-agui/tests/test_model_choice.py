@@ -316,6 +316,38 @@ async def test_the_servers_model_and_effort_reach_the_codex_backend(plan, choice
 
 
 @pytest.mark.asyncio
+async def test_a_plan_hands_each_steps_encrypted_reasoning_back_to_the_model_that_wrote_it(plan):
+    """A plan runs stateless (the backend refuses `store`), so a step's reasoning goes back only as
+    its encrypted content, asked for on every call (reasoning.py), as Codex itself does."""
+    sealed = json.dumps(
+        {
+            "format": "openbot.reasoning/1",
+            "family": "responses",
+            "model": "gpt-5.6-terra",
+            "parts": [{"type": "reasoning", "id": "rs_plan", "summary": [], "encrypted_content": "enc-plan"}],
+        }
+    )
+    body = run_body(model={"model": "gpt-5.6-terra"}, tools=("lookup",))
+    body["messages"] += [
+        {
+            "id": "a1",
+            "role": "assistant",
+            "content": "",
+            "encryptedValue": sealed,
+            "toolCalls": [{"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}],
+        },
+        {"id": "t1", "role": "tool", "toolCallId": "call_1", "content": "found"},
+    ]
+    finished(await run(body))
+
+    sent = plan.answers[0]["body"]
+    assert sent["store"] is False
+    assert "reasoning.encrypted_content" in sent["include"]
+    items = [item for item in sent["input"] if item.get("type") in ("reasoning", "function_call")]
+    assert [item.get("encrypted_content") or item.get("call_id") for item in items] == ["enc-plan", "call_1"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "choice",
     [{"model": 5}, {"model": "  "}, "gpt-5.6-terra", {"reasoningEffort": "high"}],
@@ -639,6 +671,29 @@ async def test_a_responses_model_behind_a_base_url_is_called_on_the_responses_ap
     assert [tool["name"] for tool in body["tools"]] == ["lookup"]
     assert body.get("reasoning") == ({"effort": effort} if effort else None)
     assert "reasoning_effort" not in body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("effort", ["high", None])
+async def test_a_grok_model_on_an_xai_key_is_called_on_xais_responses_api_stateless(monkeypatch, effort):
+    # xAI lists Chat Completions as deprecated, and it has no field for a Grok model's encrypted
+    # reasoning (docs.grok.com, Troubleshooting reasoning, read 2026-12-11). xAI's row in the
+    # provider table says Responses, stateless: `store: false`, the reasoning asked back.
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-xai-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.x.ai/v1")
+    monkeypatch.setenv("BOT_PROVIDER", "openai")
+    choice = {"model": "grok-4.7", **({"reasoningEffort": effort} if effort else {})}
+    with openai_capture(monkeypatch) as captured:
+        finished(await run(run_body(model=choice, tools=["lookup"])))
+
+    [request] = captured
+    assert request["url"] == "https://api.x.ai/v1/responses"
+    assert request["body"]["model"] == "grok-4.7"
+    assert request["body"]["store"] is False
+    assert request["body"]["include"] == ["reasoning.encrypted_content"]
+    # The Bot's own effort, never lowered.
+    assert request["body"].get("reasoning") == ({"effort": effort} if effort else None)
+    assert "reasoning_effort" not in request["body"]
 
 
 @pytest.mark.asyncio

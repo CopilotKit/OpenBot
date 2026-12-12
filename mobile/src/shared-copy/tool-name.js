@@ -6589,21 +6589,31 @@ var PLAN_STEP_STATUSES = [
   "pending",
   "in_progress",
   "completed",
+  "cancelled"
+];
+var PLAN_STEP_STATUSES_DRAWN = [
+  ...PLAN_STEP_STATUSES,
   "failed"
 ];
 var MAX_PLAN_STEPS = 8;
-var planParameters = object({
-  steps: array(object({
-    step: string2().trim().min(1).max(120).describe('The step, in a few words the person would use: "Read the customer emails", "Draft a reply to each".'),
-    status: _enum(PLAN_STEP_STATUSES).describe("pending: not started. in_progress: the one you are on. completed: done. failed: you could not do it.")
-  }).strict()).min(2).max(MAX_PLAN_STEPS).describe("The whole plan, in order, every time: not only what changed.")
-}).strict();
+function planOf(statuses, said) {
+  const status = _enum(statuses);
+  return object({
+    steps: array(object({
+      step: string2().trim().min(1).max(120).describe('The step, in a few words the person would use: "Read the customer emails", "Draft a reply to each".'),
+      status: said ? status.describe(said) : status
+    }).strict()).min(2).max(MAX_PLAN_STEPS).describe("The whole plan, in order, every time: not only what changed.")
+  }).strict();
+}
+var planParameters = planOf(PLAN_STEP_STATUSES, "pending: not started. in_progress: the one you are on. completed: done. cancelled: not done at all; say why in your answer.");
+var planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
-  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time; each finished step completed; and a step you could not do failed, then say why in your answer.",
-  "Write the plan before the first step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, not as a step of its own. Never save the ticks for the end.",
-  "Mark the last step completed only once it is really done, checked where it can be.",
+  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
+  "Send the plan with your first calls, in the same step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, never as a step of its own. Never save the ticks for the end.",
+  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
+  "You need not tick the last step before you answer: once you have answered, every step still pending or in_progress is shown done.",
   "Do not repeat the list in your words: the person can see it."
 ].join(" ");
 
@@ -7044,6 +7054,11 @@ var OWN_TOOLS = {
   [SEARCH_TOOLS]: {
     running: "Looking for a tool",
     done: "Looked for a tool",
+    answersTheModel: true
+  },
+  openbot_find_tools_to_add: {
+    running: "Looking for an app to add",
+    done: "Looked for an app to add",
     answersTheModel: true
   },
   [CALL_FOUND_TOOL]: {
@@ -10075,9 +10090,27 @@ var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
 var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
 var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
 var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+var NOTE_FIELD = "openbot_note";
 function withoutNotes(text, card = true) {
   const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
-  return card ? outer.replace(UNSEEN_CARD_NOTE, "") : outer;
+  if (!card)
+    return outer;
+  return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
+}
+function withoutNoteField(text) {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{"))
+    return;
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return;
+  const { [NOTE_FIELD]: note, ...answer } = parsed;
+  return typeof note === "string" && note.startsWith(UNSEEN_CARD_OPENING) ? JSON.stringify(answer) : text;
 }
 function encodedString(text) {
   const trimmed = text.trim();

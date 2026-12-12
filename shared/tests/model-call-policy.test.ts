@@ -8,6 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import cases from "../fixtures/model-call-routes.json";
+import makers from "../fixtures/model-makers.json";
 import refusals from "../fixtures/model-refusals.json";
 import {
   CONTEXT_ROOM,
@@ -15,6 +16,7 @@ import {
   MODEL_CALL_ROUTES,
   ROUTE_IDS,
   familyOf,
+  makerOf,
   marksApply,
   minCacheableTokens,
   modelFamily,
@@ -22,6 +24,7 @@ import {
   refusalInAnswer,
   refusalInError,
   routeFor,
+  sameMaker,
   withoutCarriedReasoning,
 } from "../model-call-policy";
 
@@ -221,8 +224,39 @@ describe("what every route says, once its extends are merged", () => {
     expect(gemini.reasoning.pin_per_conversation).toBe("thinking_level");
   });
 
-  test("the ChatGPT plan takes WebSocket continuation, checked live", () => {
-    expect(MODEL_CALL_ROUTES["chatgpt-plan"].continuation?.verified).toBe(true);
+  /*
+   * A STEP WITH TOOLS OFF KEEPS THE TOOL LIST. Candidate 2 on staging (12 Dec 2026): every last
+   * step with tools off dropped the tool list, 15% of all uncached input and 131 of the 167
+   * follow-on calls that read nothing from cache. OpenAI turns tools off with tool_choice "none";
+   * Anthropic's cache breaks on a tool or tool_choice change, so both stay and a call is refused;
+   * where a provider publishes nothing, the same.
+   */
+  test("a step with tools off keeps the tool list on every route: tool_choice none on OpenAI's, kept and refused elsewhere", () => {
+    expect(MODEL_CALL_ROUTES["openai-api"].tools.off_step).toBe(
+      "tool_choice_none",
+    );
+    expect(MODEL_CALL_ROUTES["chatgpt-plan"].tools.off_step).toBe(
+      "tool_choice_none",
+    );
+    for (const id of [
+      "anthropic-api",
+      "claude-plan",
+      "bedrock-claude",
+      "bedrock-other",
+      "gemini-api",
+      "xai-api",
+      "openai-compatible",
+      "compat-claude",
+      "compat-gemini",
+    ] as const)
+      expect(MODEL_CALL_ROUTES[id].tools.off_step).toBe("keep_and_refuse");
+  });
+
+  test("the ChatGPT plan takes WebSocket continuation, checked live, one response per connection as Codex sends it", () => {
+    const continuation = MODEL_CALL_ROUTES["chatgpt-plan"].continuation;
+    expect(continuation?.verified).toBe(true);
+    // No named lanes on the Codex backend: lanes lost the socket on 2,448 of 3,226 staging calls.
+    expect(continuation?.max_in_flight).toBe(1);
   });
 
   test("every route that caches by explicit marks says where they go, four at most", () => {
@@ -288,6 +322,26 @@ describe("the model family behind an address", () => {
     expect(familyOf("")).toBeUndefined();
     expect(familyOf(undefined)).toBeUndefined();
   });
+});
+
+/*
+ * REASONING ACROSS A MODEL SWITCH (fixtures/model-makers.json, which the Python twin is held to as
+ * well): never to another maker, always within one, by the maker and never the wire.
+ */
+describe("whose reasoning a run on another model is sent", () => {
+  test("each model id, however it is served, names its maker", () => {
+    for (const [model, maker] of Object.entries(makers.makers))
+      expect([model, makerOf(model)]).toEqual([model, maker]);
+    expect(makerOf("")).toBeUndefined();
+    expect(makerOf(undefined)).toBeUndefined();
+  });
+
+  test.each(makers.switches.map((one) => [one.why, one] as const))(
+    "%s",
+    (_why, one) => {
+      expect(sameMaker(one.from, one.to)).toBe(one.sent);
+    },
+  );
 });
 
 describe("a wrong file stops the process at startup with the key it got wrong", () => {
@@ -383,6 +437,24 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
     expect(said).toContain(
       "routes.openai-api.refusals.errors[0].retry must list",
     );
+  });
+
+  test("a window that is no number of tokens, or cites nothing", () => {
+    type Windows = { windows: { models: Record<string, unknown>[] } };
+    const tokens = loadWith((file) => {
+      const first = (file as unknown as Windows).windows.models[0];
+      if (first) first.tokens = 922.5;
+    });
+    expect(tokens.code).not.toBe(0);
+    expect(tokens.said).toContain(
+      "windows.models[0].tokens must be a whole number of tokens",
+    );
+    const source = loadWith((file) => {
+      const first = (file as unknown as Windows).windows.models[0];
+      if (first) delete first.source;
+    });
+    expect(source.code).not.toBe(0);
+    expect(source.said).toContain("windows.models[0].source must be said");
   });
 
   test("a host pattern that is not one", () => {

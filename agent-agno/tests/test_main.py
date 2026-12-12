@@ -96,6 +96,47 @@ def _provider_app(seen, bodies):
             [f"data: {json.dumps(chunk)}\n\n", f"data: {json.dumps(done)}\n\n", "data: [DONE]\n\n"]
         )
 
+    @app.post("/v1/responses")
+    async def openai_responses(request: Request):
+        """OpenAI's Responses API, where a model that needs it is sent (`openai_api`)."""
+        body = await request.json()
+        seen.append(("openai-responses", body["model"]))
+        bodies.append(body)
+        item = {
+            "id": "msg",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [{"type": "output_text", "text": "hello", "annotations": []}],
+        }
+        response = {
+            "id": "resp",
+            "object": "response",
+            "created_at": 0,
+            "model": body["model"],
+            "status": "completed",
+            "output": [item],
+            "parallel_tool_calls": False,
+            "tool_choice": "auto",
+            "tools": [],
+            "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+        }
+        if not body.get("stream"):
+            return JSONResponse(response)
+        events = [
+            {"type": "response.created", "response": {**response, "status": "in_progress", "output": []}},
+            {"type": "response.output_item.added", "output_index": 0, "item": {**item, "content": [], "status": "in_progress"}},
+            {"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "item_id": "msg", "delta": "hello"},
+            {"type": "response.output_item.done", "output_index": 0, "item": item},
+            {"type": "response.completed", "response": response},
+        ]
+        return _sse(
+            [
+                f"event: {event['type']}\ndata: {json.dumps({**event, 'sequence_number': index})}\n\n"
+                for index, event in enumerate(events)
+            ]
+        )
+
     @app.post("/v1/messages")
     async def anthropic_messages(request: Request):
         body = await request.json()
@@ -188,7 +229,8 @@ CHOICES = {
         ("openai", "local-model"),
     ),
     # An endpoint that namespaces its catalogue. The whole name has to reach it; a slash is not a
-    # provider already being named.
+    # provider already being named. GPT-5.6 takes function tools only on the Responses API, so it
+    # is sent there (`openai_api` in shared/model_providers.py).
     "an OpenAI-compatible endpoint that namespaces its catalogue": (
         lambda base: {
             "BOT_PROVIDER": "",
@@ -197,7 +239,7 @@ CHOICES = {
             "OPENAI_BASE_URL": f"{base}/v1",
             "ANTHROPIC_API_KEY": "",
         },
-        ("openai", "openai/gpt-5.6-terra"),
+        ("openai-responses", "openai/gpt-5.6-terra"),
     ),
     "an OpenAI-compatible endpoint whose model name contains a slash": (
         lambda base: {
@@ -211,6 +253,7 @@ CHOICES = {
     ),
     # The default: Compose passes `gpt-5.5` when the model screen names no model, and Agno sends a
     # temperature and a `top_p` on every request, which LiteLLM refuses for that reasoning model.
+    # It is sent to the Responses API, as every Bot sends it (`openai_api`).
     "an OpenAI key": (
         lambda base: {
             "BOT_PROVIDER": "",
@@ -219,7 +262,7 @@ CHOICES = {
             "OPENAI_BASE_URL": f"{base}/v1",
             "ANTHROPIC_API_KEY": "",
         },
-        ("openai", "gpt-5.5"),
+        ("openai-responses", "gpt-5.5"),
     ),
 }
 

@@ -21,7 +21,7 @@ import { asParagraphs } from "./format";
  * then the sections, rather than in one attempt". Said for any document, deck or sheet, made in an
  * app, as an artifact or on a computer.
  */
-const DOCUMENT_LINES = [
+export const DOCUMENT_LINES = [
   "Gather what a document, deck or sheet needs before you start building it: built first, it comes",
   "out polished and thin. Build a long one in stages, an outline first, then each section.",
   "",
@@ -36,4 +36,11 @@ const DOCUMENT_LINES = [
   "A document gets a clear title and headings, the content that was asked for, and no filler sections.",
 ];
 
-export const DOCUMENT_GUIDANCE = asParagraphs(DOCUMENT_LINES);
+/**
+ * What every call carries of it: where the rest is. The lines above are the `documents` guide
+ * (`bot-guides.ts`), read before a document, deck or sheet is built, word for word.
+ */
+export const DOCUMENT_GUIDANCE = asParagraphs([
+  "Before you build or change a document, deck or spreadsheet, anywhere, read how with",
+  "read_guide('documents'), once per conversation.",
+]);

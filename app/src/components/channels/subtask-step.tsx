@@ -1,6 +1,9 @@
 import type { Message } from "@ag-ui/core";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
-import { ANSWERED_DIRECTLY } from "@openbot/shared/subagent";
+import {
+  ANSWERED_DIRECTLY,
+  type SubagentLimit,
+} from "@openbot/shared/subagent";
 import type { SubtaskEndingKind } from "@openbot/shared/subtask-ending";
 import { humanise, readToolName } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
@@ -82,16 +85,30 @@ export function SubtaskStep({
    */
   const ending = step.subtask?.ending;
   /*
+   * ITS STEPS, HOWEVER IT ENDED. The server gives its model steps on every result (`modelSteps`).
+   * One whose answer names none is counted from its own thread, read once, closed: a result stored
+   * before every ending carried its count, a turn stopped or cut off around it (answered by the
+   * runtime, not the subtask), and one the server's result never reached. A refusal never ran, so
+   * it has no thread to read.
+   *
+   * FOUND IN THE FUSED CANDIDATE (12 Dec 2026): rows that ended any way but at a limit read "Ended"
+   * or "Didn't finish" with no count, so a person could not tell one that worked for ten minutes
+   * from one that never began.
+   *
    * STOPPED, OR NEVER STARTED. FOUND ON OPENBOT CLOUD: eight subtasks were out when the person pressed
-   * Send now, and six of them had not begun. A subtask's thread is made only once it starts, so a
-   * stopped one's thread is read once, closed, with the read its row makes opened: none, or none
-   * with anything in it, and it never started. Until that read answers, or if it fails, it says
-   * Stopped, which is true either way.
+   * Send now, and six of them had not begun. A subtask's thread is made only once it starts, so the
+   * same read tells them apart: none, or none with anything in it, and it never started. Until that
+   * read answers, or if it fails, it says Stopped, which is true either way.
    */
+  // One that answered without calling a tool says so on its result: none to count.
+  const resultSteps =
+    result?.modelSteps ??
+    (result && "worked" in result && result.worked ? 0 : undefined);
+  const countsFromThread =
+    !running && !step.pending && !step.refused && resultSteps === undefined;
   const thread = useQuery({
     ...options,
-    enabled:
-      (open || running || ending === "stopped") && options.enabled !== false,
+    enabled: (open || running || countsFromThread) && options.enabled !== false,
   });
   const neverStarted =
     ending === "stopped" &&
@@ -117,9 +134,16 @@ export function SubtaskStep({
   const steps = toVisibleChatItems(messages)
     .filter((item): item is ToolItem => item.kind === "tool")
     .map(stepDetails);
-  // Steps older than the page held are not counted here; the finished answer says how many there were.
-  const more = olderThan !== undefined && result?.steps === undefined;
-  const count = Math.max(steps.length, result?.steps ?? 0);
+  const threadSteps =
+    thread.data?.availability === "ready" ? modelStepsIn(messages) : undefined;
+  const { count, more } = stepsCounted({
+    running,
+    resultSteps,
+    resultCalls: result?.steps,
+    threadSteps,
+    threadWhole: olderThan === undefined,
+    reading: countsFromThread && thread.isFetching,
+  });
   const readEarlier = async () => {
     if (olderThan === undefined || newestOlderThan === undefined) return;
     setEarlier({ ...(held ?? emptyEarlier(newestOlderThan)), reading: true });
@@ -179,6 +203,11 @@ export function SubtaskStep({
             ) : null}
             <SubtaskStatus
               answered={result !== null && "answer" in result}
+              stopped={
+                result !== null && "answer" in result && result.partial === true
+                  ? { limit: result.limit }
+                  : undefined
+              }
               count={count}
               handedBack={handedBack !== null}
               model={result && "model" in result ? result.model : undefined}
@@ -205,7 +234,7 @@ export function SubtaskStep({
           {step.output ? (
             <StepOutput output={step.output} stepId={step.id} />
           ) : null}
-          {!running && olderThan !== undefined ? (
+          {open && !running && olderThan !== undefined ? (
             <button
               className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-60"
               disabled={held?.reading === true}
@@ -219,7 +248,14 @@ export function SubtaskStep({
                   : "Show earlier steps"}
             </button>
           ) : null}
-          {steps.length ? (
+          {/*
+           * Its steps only once it is opened. Read closed to count them, its thread's steps are not
+           * drawn: a step that is itself a subtask would read its own thread, and so on down, for rows
+           * nobody opened. FOUND IN CI (12 Dec 2026): with every closed row counting from its thread,
+           * a conversation whose store answered every thread with its own messages drew rows inside
+           * rows until the test's worker ran out of memory.
+           */}
+          {open && steps.length ? (
             <ol className="space-y-2 text-sm">
               {foldRereads(steps).map((inner, _, rows) => (
                 <StepRow
@@ -261,6 +297,8 @@ export function SubtaskLiveLine({ step }: { step: StepDetails }) {
   // Its newest page only: steps before it are there, just not counted here.
   const more = thread.data?.olderThan !== undefined;
   const doing = steps.at(-1);
+  // Its model steps, as its row counts them while it works and after.
+  const count = thread.data ? modelStepsIn(thread.data.messages) : 0;
   return (
     <li className="flex min-w-0 items-center gap-2">
       <StepIcon kind="subtask" />
@@ -271,11 +309,40 @@ export function SubtaskLiveLine({ step }: { step: StepDetails }) {
       <span className="max-w-[45%] shrink-0 truncate text-foreground/80 tool-line-running">
         {doing ? doing.label : "Starting"}
       </span>
-      {steps.length ? (
-        <span className="shrink-0">{stepCount(steps.length, more)}</span>
+      {count ? (
+        <span className="shrink-0">{stepCount(count, more)}</span>
       ) : null}
     </li>
   );
+}
+
+/**
+ * A subtask's model steps, and whether there were more than that. Never the larger of two counts of
+ * different things. In order:
+ * - while it works, its thread's, with a plus while earlier pages of it are not held;
+ * - the result's own `modelSteps`;
+ * - its whole thread's, when every page of it is held;
+ * - nothing while that read is still out;
+ * - the calls an older result counted (whole, so no plus);
+ * - its newest page's, with a plus ("50+ steps").
+ */
+function stepsCounted(of: {
+  running: boolean;
+  resultSteps: number | undefined;
+  resultCalls: number | undefined;
+  threadSteps: number | undefined;
+  threadWhole: boolean;
+  reading: boolean;
+}): { count: number | undefined; more: boolean } {
+  if (of.running) return { count: of.threadSteps ?? 0, more: !of.threadWhole };
+  if (of.resultSteps !== undefined)
+    return { count: of.resultSteps, more: false };
+  if (of.threadSteps !== undefined && of.threadWhole)
+    return { count: of.threadSteps, more: false };
+  if (of.reading) return { count: undefined, more: false };
+  if (of.resultCalls !== undefined)
+    return { count: of.resultCalls, more: false };
+  return { count: of.threadSteps, more: of.threadSteps !== undefined };
 }
 
 /** How many steps, with a plus where only the newest of them were read ("50+ steps"). */
@@ -330,11 +397,24 @@ function endingSentence(
   return undefined;
 }
 
+/** Each limit a subtask can stop at, in the words its line names it by. */
+const LIMIT_WORDS: Record<SubagentLimit, string> = {
+  steps: "steps",
+  tool_calls: "tool calls",
+  input: "reading",
+  time: "time",
+  failures: "repeated errors",
+};
+
 /**
- * How the subtask ended, beside its line. A finished one says only how many steps it took, and one
- * that answered without calling a tool says so: it did the work, so it never reads as no steps. One
- * the Bot gave a model of its own names that model first, as the model picker names it. One given to
- * another of the person's Bots names that Bot before anything else, while it works and after.
+ * How the subtask ended, beside its line, and its model steps: "Done · 5 steps", "Didn't finish ·
+ * 7 steps", "Stopped at its limit: tool calls · 12 steps". One that answered without calling a tool
+ * says so: it did the work, so it never reads as no steps. One the Bot gave a model of its own names
+ * that model first, as the model picker names it. One given to another of the person's Bots names
+ * that Bot before anything else, while it works and after.
+ *
+ * HOW IT ENDED AND HOW MUCH IT DID, ON EVERY ROW, so one that worked for ten minutes never reads like
+ * one that never began. Only a subtask that never ran (Not started, Blocked) has no count.
  *
  * ONE WORD FOR EACH WAY IT CAN END, and the warning colour only for a real failure. Claude Code tells
  * a person's interrupt apart from an error, and so does this: Stopped and Not started are the
@@ -347,6 +427,7 @@ function SubtaskStatus({
   neverStarted,
   handedBack,
   answered,
+  stopped,
   count,
   more,
   model,
@@ -367,43 +448,89 @@ function SubtaskStatus({
   handedBack: boolean;
   /** It finished with an answer. */
   answered: boolean;
-  count: number;
+  /**
+   * OpenBot stopped it at its limit before it finished: its answer is what it found and what it did
+   * not get to (`SubagentResult.partial`). Said with the limit it reached, so its line never reads
+   * as done.
+   */
+  stopped?: { limit?: SubagentLimit } | undefined;
+  /** Its model steps, while it works and however it ended; undefined while they are being read. */
+  count: number | undefined;
   /** The model the Bot gave it, when not the conversation's. */
   model?: string | undefined;
   /** The other Bot it was given to, when not the asking Bot again. */
   bot?: string | undefined;
 }) {
-  const steps = count > 0 ? stepCount(count, more) : "";
-  const by = (said: string) => (bot ? `${bot} · ${said}` : said);
+  const steps = count !== undefined && count > 0 ? stepCount(count, more) : "";
+  const line = (...said: (string | undefined)[]) =>
+    said.filter(Boolean).join(" · ");
   if (running)
     return (
       <span className="shrink-0 text-muted-foreground">
-        {by([doing ?? "Working", steps].filter(Boolean).join(" · "))}
+        {line(bot, doing ?? "Working", steps)}
       </span>
     );
   if (step.pending)
     return (
       <span className="shrink-0 text-muted-foreground">Not completed</span>
     );
+  // Never ran: no steps to count.
   if (step.refused)
     return <span className="shrink-0 text-destructive">Blocked</span>;
   if (handedBack)
     return (
       <span className="shrink-0 text-muted-foreground">
-        {by("Handed back")}
+        {line(bot, "Handed back", steps)}
       </span>
     );
+  // The word in the warning colour, and what it did in the line's own.
   if (step.failed)
-    return <span className="shrink-0 text-warning">Didn't finish</span>;
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {bot ? `${bot} · ` : ""}
+        <span className="text-warning">Didn't finish</span>
+        {steps ? ` · ${steps}` : ""}
+      </span>
+    );
   const ended = endingWord(step.subtask?.ending, neverStarted);
   if (ended)
-    return <span className="shrink-0 text-muted-foreground">{by(ended)}</span>;
-  const said = [bot, model, steps || (answered ? ANSWERED_DIRECTLY : "")]
-    .filter(Boolean)
-    .join(" · ");
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {line(bot, ended, neverStarted ? "" : steps)}
+      </span>
+    );
+  /*
+   * STOPPED, WITH WHICH LIMIT AND THE STEPS IT COUNTS. Found in the fused candidate (12 Dec 2026): a
+   * large part's line read "Stopped at its limit · 50 steps" against a limit of 30, because the count
+   * was its tool calls, and it never said which limit it reached.
+   */
+  const how = stopped
+    ? stopped.limit
+      ? `Stopped at its limit: ${LIMIT_WORDS[stopped.limit]}`
+      : "Stopped at its limit"
+    : answered && steps
+      ? "Done"
+      : "";
+  const said = line(
+    bot,
+    model,
+    how,
+    steps || (answered && count === 0 ? ANSWERED_DIRECTLY : ""),
+  );
   return said ? (
     <span className="shrink-0 text-muted-foreground">{said}</span>
   ) : null;
+}
+
+/**
+ * A subtask's model steps in its own thread: its assistant messages that called tools, which is
+ * what the server's `modelSteps` counts. For a result that names none.
+ */
+function modelStepsIn(messages: readonly Message[]): number {
+  return messages.filter(
+    (message) =>
+      message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0,
+  ).length;
 }
 
 /**

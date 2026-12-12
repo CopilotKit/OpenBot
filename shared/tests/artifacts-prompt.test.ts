@@ -12,6 +12,7 @@ import {
   computerGuidance,
   workingGuidance,
 } from "../bot-prompt";
+import { readGuide } from "../bot-guides";
 
 /** One sentence can span a source line break, which is not a fact about what the Bot is told. */
 const flat = (text: string) => text.toLowerCase().replace(/\s+/g, " ");
@@ -23,9 +24,32 @@ const COMPUTER_RUN = [
 ];
 const COMPUTER_SEND_ONLY = [{ name: "computer_send_file" }];
 
+/**
+ * What a run that holds the artifact tools is told: its section in every call, and the artifacts
+ * guide it reads with `read_guide` before it makes or changes one (bot-guides.ts), which carries
+ * word for word what used to ride in every call.
+ */
+function told(tools: readonly { name: string }[]): string {
+  const section = artifactsGuidance(tools).join(" ");
+  if (!tools.some((tool) => tool.name === "artifact_create")) return section;
+  const computer = tools.some((tool) => tool.name === "computer_run_command");
+  return `${section} ${readGuide("artifacts", { computer }).text}`;
+}
+
 describe("artifacts first", () => {
+  test("where an answer goes rides in every call; how to make one is read when it is made", () => {
+    const section = flat(artifactsGuidance(ARTIFACT_RUN).join(" "));
+    expect(section).toContain("decide where an answer goes");
+    expect(section).toContain("read_guide('artifacts')");
+    expect(section).not.toContain("prefer a typed kind");
+    expect(section).not.toContain("window.openbot");
+    expect(flat(readGuide("artifacts", { computer: false }).text)).toContain(
+      "prefer a typed kind",
+    );
+  });
+
   test("a run that holds the artifact tools is told where an answer goes", () => {
-    const said = flat(artifactsGuidance(ARTIFACT_RUN).join(" "));
+    const said = flat(told(ARTIFACT_RUN));
     expect(said).toStartWith("<artifacts>");
     expect(said).toContain("decide where an answer goes");
     expect(said).toContain("artifact_create");
@@ -83,22 +107,18 @@ describe("artifacts first", () => {
   });
 
   test("a run that holds the artifact tools is told what a page can ask its viewer for, word for word", () => {
-    const said = artifactsGuidance(ARTIFACT_RUN).join(" ");
+    const said = told(ARTIFACT_RUN);
     expect(said).toContain(PAGE_API_GUIDE);
     expect(said).toContain("window.openbot.use(name)");
     // A run that only sends files makes no pages, and is told none of it.
-    expect(artifactsGuidance(COMPUTER_SEND_ONLY).join(" ")).not.toContain(
-      "window.openbot",
-    );
+    expect(told(COMPUTER_SEND_ONLY)).not.toContain("window.openbot");
   });
 
   test("a run with no computer is never told to build a file on one", () => {
-    const said = flat(artifactsGuidance(ARTIFACT_RUN).join(" "));
+    const said = flat(told(ARTIFACT_RUN));
     expect(said).not.toContain("on your computer");
     expect(said).not.toContain("computer_send_file");
-    const withComputer = flat(
-      artifactsGuidance([...ARTIFACT_RUN, ...COMPUTER_RUN]).join(" "),
-    );
+    const withComputer = flat(told([...ARTIFACT_RUN, ...COMPUTER_RUN]));
     expect(withComputer).toContain(
       "build what an export can't make on your computer",
     );
@@ -185,10 +205,7 @@ describe("artifacts first", () => {
    * of work as a trigger.
    */
   test("no rule about artifacts reads a word in the request as an order for one", () => {
-    const rules = flat(artifactsGuidance(ARTIFACT_RUN).join(" ")).replace(
-      flat(PAGE_API_GUIDE),
-      "",
-    );
+    const rules = flat(told(ARTIFACT_RUN)).replace(flat(PAGE_API_GUIDE), "");
     const create = flat(ARTIFACT_TOOL_DESCRIPTIONS.artifact_create);
     const kind = flat(
       String(

@@ -120,7 +120,9 @@ system messages, and every OpenBot tool it calls ends its run with the call unan
 server to answer and carry on, so it reads neither `AGENT_TOOL_TOKEN` nor `OPENBOT_TOOL_URL`. The one
 OpenBot extension it reads is the model for the run, in `forwardedProps` (`openbotModel`,
 `openbotModelRoute`, `openbotOrganization`, `openbotSendOnce`), which an agent that brings its own
-model ignores.
+model ignores. `openbotModelRoute.policy` names the provider row (in `shared/model-call-policy.json`)
+the gateway sends the run's calls on, since the gateway's address doesn't say which provider is
+behind it: on xAI's row the engine calls the Responses API, stateless, as xAI asks.
 
 ## General variables
 
@@ -1240,14 +1242,34 @@ then is a row nothing will read.
 
 | Variable                       | Meaning                                                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `BOT_SUBAGENTS_AT_ONCE`        | How many of one answer's subagents run at the same time. Any more wait for one to finish. Default `10`.       |
+| `BOT_SUBAGENTS_AT_ONCE`        | The most of one answer's subagents that run at the same time. Any more wait for one to finish. Default `10`.  |
 | `BOT_SUBAGENTS_PER_ANSWER`     | How many subagents one answer may start in all, the guard against a run that never stops. Default `100`.     |
+| `BOT_HELPERS_PER_TASK`         | How many helpers (copies of the asking Bot) one task may start. Default `6`.                                  |
 
-A Bot working through a long list gives out every part: the first ones run, the rest wait their turn
-and start as places free up, so no part is refused for arriving late. Past the overall number, the
-next one is refused and the Bot is told to do the rest of the work itself. `BOT_SUBAGENTS_PER_ANSWER=0`
-refuses every one. Both are refused at start-up if they are not whole numbers, and
-`BOT_SUBAGENTS_AT_ONCE` must be at least `1`, because nothing would ever run.
+A task starts at most `BOT_HELPERS_PER_TASK` helpers, all in one round, and a second round only for a
+part that says what it needs from the first round's answers. A long list of similar items is the
+Bot's own work, read in one pass, not one helper per item: past the number, the next helper is
+refused and the Bot is told to do the rest itself. Helpers that arrive while others work wait their
+turn and start as places free up. Past `BOT_SUBAGENTS_PER_ANSWER`, any subagent is refused.
+`BOT_SUBAGENTS_PER_ANSWER=0` refuses every one and `BOT_HELPERS_PER_TASK=0` every helper. All three
+are refused at start-up if they are not whole numbers, and `BOT_SUBAGENTS_AT_ONCE` must be at least
+`1`, because nothing would ever run.
+
+How many run at once also follows the AI connection's own per-minute limit, read from what the
+provider sends back with each answer (OpenAI's and Anthropic's rate-limit headers): fewer run when
+the limit is small, and after the provider answers that the account is at its limit, half as many
+run for a minute. A connection that says nothing about its limit runs up to `BOT_SUBAGENTS_AT_ONCE`.
+
+Each subagent works within a budget: about 15 model steps, 25 tool calls, 400,000 input tokens or
+4 minutes, whichever comes first, or 3 failed tool results in a row. Its answer is at most 4,000
+characters: past that it is cut at a line, with a note saying how much was cut. A part the Bot marks
+large, saying why, gets twice the steps, calls, input, time and answer length. Once half of the subagents a step started have answered, each
+one still working finishes by twice the time the middle one took. A subagent that reaches a limit
+writes one last answer with no tools, with what it found and what it didn't get to, and that answer is
+marked partial: its line in the conversation says which limit it reached and how many steps it took
+("Stopped at its limit: tool calls · 12 steps"), and the Bot decides whether the rest needs another
+subagent. The budget holds for every Bot, built-in or connected over AG-UI,
+because the server that runs subagents enforces it. Nothing here needs setting.
 
 A subagent runs on its conversation's model and thinking level. A Bot can give one another model,
 from the models of the AI connections the person's runs can use now, as the model picker offers them

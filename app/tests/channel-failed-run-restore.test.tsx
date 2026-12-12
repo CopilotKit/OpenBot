@@ -1008,7 +1008,11 @@ test("a failure that a later run answered is not shown after a reload", async ()
   expect(back.queryByText(REJECTED)).toBeNull();
 });
 
-test("a run the person stopped is not shown as a failure, live or after a reload", async () => {
+/*
+ * A stop is said as a stop, quietly: a status, never an alert, as AI Studio says "You stopped this
+ * response" and Claude Code "Interrupted by user". Nothing said at all left a turn that just ended.
+ */
+test("a run the person stopped is said once as stopped, never as a failure, live and after a reload", async () => {
   plans = [{ kind: "stalls", text: "Reading your inbox" }];
   const live = open();
   const user = await send(live, "Summarise my inbox");
@@ -1018,13 +1022,20 @@ test("a run the person stopped is not shown as a failure, live or after a reload
   await waitFor(() =>
     expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
   );
-  expect(live.queryByTestId("transcript-stopped")).toBeNull();
+  const said = await live.findByRole("group", { name: "How the turn ended" });
+  expect(said.getAttribute("data-ending")).toBe("stopped");
+  expect(within(said).queryByRole("alert")).toBeNull();
+  within(said).getByRole("status");
+  expect(live.getAllByTestId("transcript-stopped")).toHaveLength(1);
 
   live.unmount();
   const back = open();
   await settled(back, "Summarise my inbox");
   await back.findByText("Reading your inbox");
-  expect(back.queryByTestId("transcript-stopped")).toBeNull();
+  const again = await back.findByRole("group", { name: "How the turn ended" });
+  expect(again.getAttribute("data-ending")).toBe("stopped");
+  expect(within(again).queryByRole("alert")).toBeNull();
+  expect(back.getAllByTestId("transcript-stopped")).toHaveLength(1);
 });
 
 const UNREACHABLE =

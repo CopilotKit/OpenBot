@@ -12,6 +12,7 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import type { AIMessageChunk } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import type { ModelAt } from "../../shared/learned-window.ts";
+import { inputTokensOf } from "./context-room.ts";
 import type { ReminderForm } from "./progress-reminder.ts";
 import type { RunMode } from "./retry.ts";
 
@@ -45,6 +46,14 @@ export type RunContext = {
    */
   answersRecall: boolean;
   /**
+   * The caller turned this step's tools off (`forwardedProps.openbotToolsOff`: the last step of a
+   * turn its run guard wound up). The tool list goes as the step before, so the provider's cache
+   * holds; `choiceNone` sends `tool_choice: "none"` where the route says so
+   * (`tools.off_step` in shared/model-call-policy.json), and any call made anyway goes back to the
+   * caller, which refuses it. Even the recall is not answered here.
+   */
+  toolsOff?: { choiceNone: boolean };
+  /**
    * How hard this run clears what it sends (`STAGES` in context-room.ts). A stage that got a
    * too-long request through is where every later step starts, so it is not refused again first.
    */
@@ -58,6 +67,13 @@ export type RunContext = {
     /** The largest request of the turn the provider took, in tokens of conversation. */
     accepted: number;
   };
+  /**
+   * The server made room in what it sent and forwarded it (`forwardedProps.openbotContextRoom`): a
+   * step's first try goes as it came (context-room.ts).
+   */
+  serverMadeRoom: boolean;
+  /** What the run's first model call came to, as the provider counted it, for the run's report. */
+  firstCallTokens?: number;
   /**
    * The run's model, where it is served and on whose account, for what a provider's refusal teaches
    * about it (shared/learned-window.ts): its window, and the answer budget it takes.
@@ -78,6 +94,11 @@ export type RunContext = {
    * or undefined where the model's address does not take it or refused it.
    */
   cacheKey?: string | undefined;
+  /**
+   * The conversation the run is in, for what a provider's refusal teaches about it (Claude's thinking
+   * bound elsewhere, thinking-binding.ts).
+   */
+  threadId?: string | undefined;
   /**
    * Whether a step whose model call failed for a passing reason is asked again here (`retry.ts`):
    * always, but for a run the server retries itself (`openbotSendOnce`).
@@ -110,7 +131,14 @@ export function runOf(config: RunnableConfig): RunContext {
  * (`usage_metadata`, which counts cache reads and writes inside the input, as AG-UI does), with the
  * provider and the model the answer named. A call whose provider said nothing adds nothing.
  */
-export function counted(run: RunContext, whole: AIMessageChunk): void {
+export function counted(
+  run: RunContext,
+  whole: AIMessageChunk,
+  step = true,
+): void {
+  // The first step's input, cached included, for the room the server counts the thread by: not a
+  // summary's, which is another request.
+  if (step) run.firstCallTokens ??= inputTokensOf(whole);
   const metadata = (whole.response_metadata ?? {}) as {
     model?: unknown;
     model_name?: unknown;

@@ -31,7 +31,14 @@ from contextlib import aclosing, suppress
 from dataclasses import dataclass, field, replace
 from typing import get_args
 
-from ag_ui.core import EventType, RunErrorEvent, RunFinishedEvent, RunStartedEvent
+from ag_ui.core import (
+    CustomEvent,
+    EventType,
+    ReasoningEncryptedValueEvent,
+    RunErrorEvent,
+    RunFinishedEvent,
+    RunStartedEvent,
+)
 from ag_ui_claude_sdk import ClaudeAgentAdapter
 from ag_ui_claude_sdk.utils import (
     convert_agui_tool_to_claude_sdk,
@@ -61,10 +68,13 @@ from .replay import (
     as_sent_to_model,
     cut_note,
     finish_regardless,
+    price_cliff_tokens,
+    run_model_id,
     run_replayed_query,
     system_instructions,
 )
 from .run_model_proxy import query_environment, refresh
+from .session import NOT_CARRIED_EVENT, Sessions, StepContent, thinking_family
 
 logger = logging.getLogger(__name__)
 
@@ -251,6 +261,16 @@ def sends_once(forwarded_props) -> bool:
 # compaction could not help, because a replay is one first prompt and there is no earlier exchange
 # to summarise (fixed upstream in 2.1.269). With this set, the provider's window decides.
 UNKNOWN_MODEL_WINDOW = "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT"
+
+# How full Claude Code lets a query's context get before it compacts (code.claude.com/docs/en/
+# model-config, "Set the auto-compact window"; it compacts about 33,000 short of it, 367,000 on a
+# 400K window). Set to the run's model's price cliff where it has one: Claude Code's own guide for
+# Haiku 5.5, which bills every token of a prompt over 100,000 higher and which it otherwise compacts
+# near 400K, is "set a smaller auto-compact window" ("Haiku 5.5 context window and pricing", read
+# 2026-12-12). The Claude Code this harness ships (2.1.259) holds a query to it on Haiku 5.5 too: a
+# turn whose steps bring 20,000 tokens each compacts by itself every two or three steps, and no
+# request passes 66,000 tokens (tests/test_price_cliff_in_query.py).
+AUTO_COMPACT_WINDOW = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 
 # The largest message the SDK reads from Claude Code, in bytes (`ClaudeAgentOptions.max_buffer_size`).
 #
@@ -520,6 +540,12 @@ class _Turn:
     # Calls on the model endpoint to a tool the step did not offer, which Claude Code answers
     # itself. See `_not_held`.
     not_held: set[str] = field(default_factory=set)
+    # Each step's reasoning value this turn sent, by the step's message id (session.py).
+    reasoning: dict[str, str] = field(default_factory=dict)
+    # The Claude Code session the turn ended in, once it ended cleanly (session.py).
+    session_id: str | None = None
+    # The query's session store: the session the thread carried, and what the turn adds to it.
+    transcript: object = None
 
     def result(self, tool_id):
         if tool_id not in self.results:
@@ -858,6 +884,8 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         self._model_only = model_only
         self._turns: dict[str, _Turn] = {}
         self._segment_locks: dict[str, _ThreadLock] = {}
+        # The Claude Code session each thread's last turn ended in, for its next turn (session.py).
+        self._sessions = Sessions()
 
     def build_options(self, input_data=None, thread_id=None):
         # Read before the model endpoint drops its forwarded props: the server's choice of model
@@ -891,6 +919,14 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         }
         if once:
             options.env[MAX_RETRIES] = "0"
+        # A query keeps a turn's results inside Claude Code, so only its own compaction bounds the
+        # steps after the replay: on a model with a price cliff, it compacts a step below it.
+        cliff = price_cliff_tokens(
+            provider="anthropic",
+            model=chosen[0] if chosen else run_model_id({}),
+        )
+        if cliff:
+            options.env[AUTO_COMPACT_WINDOW] = str(cliff)
         options.max_buffer_size = MESSAGE_BUFFER_BYTES
         if not self._model_only and input_data:
             # The model endpoint gets its instructions in context. A full Bot gets its standing
@@ -1050,9 +1086,16 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         reply = _OneReply()
         # A progress update the model wrote as a thinking block, said as text. See progress.py.
         progress = ProgressLines(lambda: getattr(self._turns.get(thread_id), "model", None))
+        # Each step's content as Claude answered it, thinking first, for the step's message
+        # (session.py), on a route that carries Claude's thinking back.
+        family = thinking_family(getattr(self._turns.get(thread_id), "model", None))
+        steps = StepContent()
+        # The AG-UI message the step streaming now is: the id upstream gives its words or its calls.
+        step = {"message": None}
 
         async def repaired():
             async for sent in message_stream:
+                steps.feed(sent)
                 for shown in progress.feed(sent):
                     for message in reply.feed(shown):
                         yield message
@@ -1101,6 +1144,13 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                     turn = self._turns.get(thread_id)
                     if turn:
                         turn.settled = False
+                if (
+                    isinstance(message, ResultMessage)
+                    and not message.is_error
+                    and self._turns.get(thread_id) is not None
+                ):
+                    # The turn ended cleanly in this session; the next turn may go on in it.
+                    self._turns[thread_id].session_id = message.session_id
                 if isinstance(message, UserMessage) and isinstance(message.content, list):
                     turn = self._turns.get(thread_id)
                     for block in message.content:
@@ -1120,11 +1170,31 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                 if complete:
                     turn = self._turns[thread_id]
                     turn.settled = True
+                    # The step's reasoning, on its message, once the message exists and before the
+                    # run can end on the step's calls (`_hand_to_browser`). Only on a message the
+                    # caller holds: one with words or a call.
+                    value = steps.take(family)
+                    if value and step["message"]:
+                        turn.reasoning[step["message"]] = value
+                        await turn.queue.put(
+                            ReasoningEncryptedValueEvent(
+                                type=EventType.REASONING_ENCRYPTED_VALUE,
+                                subtype="message",
+                                entity_id=step["message"],
+                                encrypted_value=value,
+                            )
+                        )
+                    step["message"] = None
                     self._hand_to_browser(turn)
 
         async for event in super()._stream_claude_sdk(
             messages(), thread_id, run_id, input_data, set()
         ):
+            if step["message"] is None:
+                if event.type == EventType.TEXT_MESSAGE_START:
+                    step["message"] = event.message_id
+                elif event.type == EventType.TOOL_CALL_START and event.parent_message_id:
+                    step["message"] = event.parent_message_id
             yield reply.mend(event)
 
     @staticmethod
@@ -1225,6 +1295,28 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
             }
         )
 
+    @staticmethod
+    def _keep_reasoning(event, turn):
+        """The history at the end of a turn, with each step's reasoning on its message.
+
+        The MESSAGES_SNAPSHOT upstream ends a turn with restates the turn's messages whole, built
+        from their words and calls, and a caller replaces its thread with it: the value each step
+        sent was gone from the thread the next run is built from. AG-UI: a snapshot that restates a
+        message restates its encrypted value.
+        """
+        if event.type != EventType.MESSAGES_SNAPSHOT or not turn.reasoning:
+            return event
+        return event.model_copy(
+            update={
+                "messages": [
+                    message.model_copy(update={"encrypted_value": turn.reasoning[message.id]})
+                    if getattr(message, "role", None) == "assistant" and message.id in turn.reasoning
+                    else message
+                    for message in event.messages
+                ]
+            }
+        )
+
     async def _pump(self, input_data, turn):
         try:
             try:
@@ -1248,6 +1340,7 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                 )
                 return
             category = error.category if isinstance(error, ModelRefusedError) else None
+            await self._carry_after_error(input_data, turn)
             await turn.queue.put(
                 RunErrorEvent(
                     message=str(error),
@@ -1280,6 +1373,37 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                 with suppress(asyncio.CancelledError):
                     await super().clear_session(input_data.thread_id)
             await turn.queue.put(None)
+
+    async def _carry_after_error(self, input_data, turn):
+        """Before a turn's error: what it added to the session, on the steps the caller holds, so
+        the person's next message goes on in it whichever process takes it (session.py `failed`).
+        The query has ended by now, and the SDK has written every entry to the store."""
+        latest = turn.latest or input_data
+        values, carried = self._sessions.failed(
+            input_data.thread_id,
+            turn.transcript,
+            latest.messages,
+            self._model_only,
+            turn.reasoning,
+            turn.model,
+        )
+        for message_id, value in values.items():
+            turn.reasoning[message_id] = value
+            await turn.queue.put(
+                ReasoningEncryptedValueEvent(
+                    type=EventType.REASONING_ENCRYPTED_VALUE,
+                    subtype="message",
+                    entity_id=message_id,
+                    encrypted_value=value,
+                )
+            )
+        if not carried:
+            await turn.queue.put(self._not_carried())
+
+    @staticmethod
+    def _not_carried():
+        """Said, not only logged: OpenBot counts it for the agents' alert."""
+        return CustomEvent(type=EventType.CUSTOM, name=NOT_CARRIED_EVENT, value={"reason": "too_large"})
 
     @staticmethod
     def _named_as_offered(event, turn):
@@ -1377,7 +1501,23 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
             ):
                 turn.ended.add(event.tool_call_id)
             event = self._keep_failures(self._keep_saved_results(event, turn), turn)
-            await turn.queue.put(event)
+            if event.type == EventType.MESSAGES_SNAPSHOT and turn.session_id:
+                # What the turn added to the session it ended in goes out with its last messages,
+                # with the thread this snapshot leaves, so whichever process takes the next turn
+                # goes on in it (session.py).
+                values, carried = self._sessions.ended(
+                    input_data.thread_id,
+                    turn.session_id,
+                    turn.transcript,
+                    event.messages,
+                    self._model_only,
+                    turn.reasoning,
+                    turn.model,
+                )
+                turn.reasoning.update(values)
+                if not carried:
+                    await turn.queue.put(self._not_carried())
+            await turn.queue.put(self._keep_reasoning(event, turn))
 
     async def run(self, input_data):
         # Instructions and data apart before anything reads the run. See `as_sent_to_model`.

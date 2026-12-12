@@ -39,7 +39,9 @@ AG-UI says which provider that was. ag-ui-langgraph folds each one back onto the
 message as an OpenAI reasoning item, so after the person switched from Claude to an OpenAI model
 the next run sent Anthropic's signature to OpenAI, which refused the whole request
 (`invalid_encrypted_content`). The rows are left out of what the model is sent; the turns, the
-calls and their results stay, in the new provider's own shape.
+calls and their results stay, in the new provider's own shape. The step's reasoning goes back
+another way, on the step's own message in a value that names its provider and model, and only to
+that provider (reasoning.py).
 """
 
 from contextlib import aclosing

@@ -8,20 +8,183 @@
     "grok": "(^|[./:])grok-",
     "gpt": "(^|[./:])(gpt-|o[0-9]+(-|$)|codex-)"
   },
+  "windows": {
+    "_readme": "How many input tokens each model takes, by the model's id, lowercased, first match wins: matched against the whole id, as 'families' is, so a router's namespace ('openai/gpt-6.1-sol'), a Bedrock profile ('us.anthropic.claude-sonnet-5-5') and a Vertex path all find their model. The input limit where the provider names one apart from its output (OpenAI's 'Maximum input tokens'), else its context window. Read by contextWindowFor/context_window_for (shared/context-window.ts, context_window.py) only where the provider's own listing and the catalogue the server reads (models.dev) say nothing: the floor every engine shares, as Codex ships a models.json in its binary and Claude Code knows each Claude model's window by the Anthropic id inside any provider's id. 'family' names the family in 'families', or a Bedrock family in routes.bedrock-other.model_families, the entry answers for (a guard test holds every family to at least one). An entry 'verified': false was not read on the provider's own page today: code treats its model as unknown. Every window here was read on 2026-12-12.",
+    "models": [
+      {
+        "model": "(^|[./])openai\\.gpt-(6(\\.[0-9]+)?|5\\.[4-9])(-|$)",
+        "tokens": 922000,
+        "family": "OpenAI GPT 5.6+ and 6.x",
+        "source": "docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-sol.html: context window 1M, the same model OpenAI serves with 'Maximum input tokens: 922,000' (developers.openai.com/api/docs/models/gpt-6.1-sol) (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])gpt-oss(-|$)",
+        "tokens": 128000,
+        "family": "OpenAI gpt-oss",
+        "source": "docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-120b.html: 'Context window: 128K tokens' (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])gpt-5\\.4-(mini|nano)(-|$)",
+        "tokens": 272000,
+        "family": "gpt",
+        "source": "developers.openai.com/api/docs/models/gpt-5.4-mini: '400,000 context window', 'Maximum input tokens: 272,000' (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])gpt-(6(\\.[0-9]+)?|5\\.[4-9])(-|$)",
+        "tokens": 922000,
+        "family": "gpt",
+        "source": "developers.openai.com/api/docs/models: GPT-6.3 Astra, 6.2 Sol, 6.1 Terra and 6 Luna '1.05M' context window; the pages of gpt-6.1-sol, gpt-6-luna and gpt-5.6-sol each say '1,050,000 context window' and 'Maximum input tokens: 922,000' (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])gpt-5(\\.[0-3])?(-|$)",
+        "tokens": 272000,
+        "family": "gpt",
+        "source": "developers.openai.com/api/docs/models/gpt-5.3-codex: '400,000 context window', 'Maximum input tokens: 272,000'; gpt-5.2: '400,000 context window', '128,000 max output tokens' (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])gpt-4\\.1(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$",
+        "tokens": 1047576,
+        "family": "gpt",
+        "source": "developers.openai.com/api/docs/models/gpt-4.1: '1,047,576 context window', deprecated (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])o[34](-|$)",
+        "tokens": 200000,
+        "family": "gpt",
+        "source": "developers.openai.com/api/docs/models/o3 and /o4-mini: '200,000 context window', both shut down (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])codex-mini(-|$)",
+        "tokens": 200000,
+        "family": "gpt",
+        "source": "developers.openai.com/api/docs/models/codex-mini-latest: '200,000 context window', shut down (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])claude-(opus|sonnet|haiku)-4[-.]5(-|$|@|:)",
+        "tokens": 200000,
+        "family": "claude",
+        "source": "platform.claude.com/docs/en/about-claude/models/overview: Claude Opus 4.5, Sonnet 4.5 and Haiku 4.5 '200K tokens' (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])claude-(opus-4([-.]1)?|sonnet-4)(-[0-9]{8}|-v[0-9]|@|:|$)",
+        "tokens": 200000,
+        "family": "claude",
+        "source": "platform.claude.com/docs/en/about-claude/models/overview: Claude Opus 4.1, Opus 4 and Sonnet 4 '200K tokens', retired except on some clouds (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])claude-((fable|mythos|opus|sonnet|haiku)-(5|4[-.][6-9])|mythos-preview)",
+        "tokens": 1000000,
+        "family": "claude",
+        "source": "platform.claude.com/docs/en/about-claude/models/overview: every Claude 5.x model (Fable, Mythos, Opus, Sonnet, Haiku) and Opus 4.6 to 4.8 and Sonnet 4.6 '1M tokens'; the same ids on Bedrock, Google Cloud and Foundry; platform.claude.com/docs/en/about-claude/pricing: 'Claude 4.6 and later models ... and Claude Mythos Preview include the full 1M token context window' (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])gemini-4-(carbon|neon|hydrogen|argon)(-|$)",
+        "tokens": 1048576,
+        "family": "gemini",
+        "source": "aistudio.google.com/docs/models: Gemini 4 Carbon, Neon and Hydrogen '1M tokens' input context (Argon routes to Carbon); aistudio.google.com/docs/models/gemini-4-neon: 1,048,576, a limit input and output share (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])gemini-3\\.(8-flash|5-flash-lite|1-pro-preview)(-customtools)?(-[0-9]{3})?$",
+        "tokens": 1048576,
+        "family": "gemini",
+        "source": "aistudio.google.com/docs/models/gemini-3.8-flash, /gemini-3.5-flash-lite and /gemini-3.1-pro-preview: input token limit 1,048,576 (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])gemini-3(\\.[0-9])?-(flash|flash-lite|flash-preview)(-[0-9]{3})?$",
+        "tokens": 1048576,
+        "family": "gemini",
+        "verified": false,
+        "source": "models.dev/api.json: 1,048,576 for gemini-3.7-flash, 3.6-flash, 3.5-flash, 3.1-flash-lite and 3-flash-preview; Google's models page lists them without a limit (aistudio.google.com/docs/models, read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./])xai\\.grok-4\\.7(-|$)",
+        "tokens": 524288,
+        "family": "xAI Grok",
+        "source": "docs.aws.amazon.com/bedrock/latest/userguide/model-card-xai-grok-4-7.html: 'Context window: 524,288 tokens, shared between input and output' (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])grok-4\\.[5-7](-|$)",
+        "tokens": 500000,
+        "family": "grok",
+        "source": "docs.grok.com/docs/models: grok-4.7, grok-4.6 and grok-4.5 '500k' context window (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./:])grok-4\\.(3|20)(-|$)",
+        "tokens": 1000000,
+        "family": "grok",
+        "source": "docs.grok.com/docs/models: grok-4.3 and the grok-4.20-0309 models '1M' context window (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./])(amazon\\.)?nova-2-lite",
+        "tokens": 1000000,
+        "family": "Amazon Nova",
+        "source": "docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html: 'Context window: 1M tokens' (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./])(amazon\\.)?nova-pro",
+        "tokens": 300000,
+        "family": "Amazon Nova",
+        "source": "docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-pro.html: 'Context window: 300K tokens' (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./])(amazon\\.)?nova-lite",
+        "tokens": 300000,
+        "family": "Amazon Nova",
+        "verified": false,
+        "source": "models.dev/api.json amazon-bedrock: 300,000; AWS's Nova Lite card not read (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./])(amazon\\.)?nova-micro",
+        "tokens": 128000,
+        "family": "Amazon Nova",
+        "verified": false,
+        "source": "models.dev/api.json amazon-bedrock: 128,000; AWS's Nova Micro card not read (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./])minimax\\.minimax-m2\\.5(-|$)",
+        "tokens": 196000,
+        "family": "MiniMax",
+        "source": "docs.aws.amazon.com/bedrock/latest/userguide/model-card-minimax-minimax-m2-5.html: 'Context window: 196K tokens' (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./])minimax\\.",
+        "tokens": 196608,
+        "family": "MiniMax",
+        "verified": false,
+        "source": "models.dev/api.json amazon-bedrock: minimax-m2 204,608, minimax-m2.1 196,608; AWS's cards not read (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./])(mistral|deepseek|qwen|moonshot|moonshotai|zai|nvidia)\\.",
+        "tokens": 32768,
+        "family": "Mistral, DeepSeek, Qwen, Kimi, GLM, Nemotron",
+        "verified": false,
+        "source": "No one window: models.dev/api.json amazon-bedrock gives 32,768 (qwen3-32b, voxtral) to 1,048,576 (kimi-k3) across these families; each model's AWS card not read, so every one stays unknown (read 2026-12-12)"
+      },
+      {
+        "model": "(^|[./])(meta|writer)\\.",
+        "tokens": 4096,
+        "family": "Meta Llama, Writer Palmyra",
+        "verified": false,
+        "source": "No one window: models.dev/api.json amazon-bedrock gives 4,096 (palmyra-vision-7b) to 10,000,000 (llama4-scout) across these families; each model's AWS card not read, so every one stays unknown (read 2026-12-12)"
+      }
+    ]
+  },
   "context_room": {
     "_readme": "What every engine keeps of a long run, whatever the provider: one mechanism (keep the newest results whole, older ones as a preview and a handle to read them back), counted in the provider's own token usage. clear_trigger_tokens lives in shared/context-window.ts (150,000, or earlier on a small window).",
     "keep_recent_results": 4,
+    "keep_recent_tokens": 40000,
     "preview_chars": 200,
     "hold_boundary": true,
     "low_share": 0.6,
     "clear_at_least_tokens": 20000,
-    "chars_per_token_fallback": 3.4,
+    "chars_per_token_fallback": 3.0,
     "sources": [
+      "keep_recent_tokens: the newest tool results kept whole by size, not by count. OpenCode protects the newest 40,000 tokens of tool output from pruning (PRUNE_PROTECT); Gemini CLI protects the newest 50,000 on windows of a million. 40,000 here, where the trigger is 100,000 on an unknown window and every request carries about 48,000 of instructions and tools. keep_recent_results is only what Anthropic's own clearing is told to keep (it counts tool uses). FOUND ON CANDIDATE 1 (PX-51): ten results kept by count were ten 30,000-character transcript parts, which pushed each other out, and helpers read the same parts again until the repeat stop (codex.danielvaughan.com/2026/04/14/context-compaction-deep-dive-codex-cli-claude-code-opencode, read 2026-12-12)",
       "platform.claude.com/docs/en/build-with-claude/context-editing: clear_tool_uses_20250919 keeps 3 tool uses by default, clears from 100,000; clear_at_least so the boundary holds (read 2026-12-11)",
       "openai.github.io/openai-agents-python/ref/extensions/tool_output_trimmer: older outputs trimmed to a 200-character preview (read 2026-12-11)",
       "Claude Code compaction keeps the five most recently used files (anthropic.com/engineering/effective-context-engineering-for-ai-agents, read 2026-12-11)",
       "low_share: after a clearing the room drops to 60% of the trigger and holds there, the share every engine's room already used; clear_at_least_tokens: a clearing runs only if it frees at least this much, Anthropic's clear_at_least idea, so each cache miss it causes pays for itself",
-      "chars_per_token_fallback: 3.4 measured on the tool results of 20 office-task runs on 11 Dec 2026; used only where a provider gave no usage"
+      "chars_per_token_fallback: 3.0, used only where a provider gave no usage, of the request as sent (its JSON). The tool results of 20 office-task runs on 11 Dec 2026 measured 3.4 at the median and 3.06 at the 25th percentile; at 3.4 a stock agent that reported no usage went past the 150,000 step ceiling (152,800) in the run-shape replay, so the fallback sits below the 25th percentile: undercounting overshoots, overcounting only clears a little early"
     ]
   },
   "routes": {
@@ -53,7 +216,8 @@
         "on_demand": "native_tool_search",
         "defer_field": "defer_loading",
         "add_mid_thread": "additional_tools_item",
-        "narrow_without_change": "allowed_tools"
+        "narrow_without_change": "allowed_tools",
+        "off_step": "tool_choice_none"
       },
       "context": {
         "native_clearing": null,
@@ -76,7 +240,13 @@
         "value": "fast",
         "default_on": false
       },
-      "price_cliffs": [],
+      "price_cliffs": [
+        {
+          "model": "(^|[./:])gpt-6(\\.[0-9]+)?-[a-z]|(^|[./:])gpt-5\\.[5-9](-|$)|(^|[./:])gpt-5\\.4(-pro)?(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$",
+          "above_input_tokens": 272000,
+          "applies_to": "whole_request"
+        }
+      ],
       "step_budget": { "default_max_output_tokens": null },
       "refusals": {
         "answers": [
@@ -122,7 +292,9 @@
         "developers.openai.com/api/docs/guides/tools-tool-search: found tools injected at the end, designed to preserve the cache (read 2026-12-11)",
         "developers.openai.com/api/docs/guides/compaction: context_management.compact_threshold, compaction_trigger, keeps later reasoning (read 2026-12-11)",
         "developers.openai.com/api/docs/guides/websocket-mode: incremental input, up to ~40% faster for 20+ tool calls, 60-minute connections, 16 in flight, previous_response_not_found on a miss with store=false (read 2026-12-11)",
-        "developers.openai.com/api/docs/guides/priority-processing: service_tier \"fast\" (renamed from \"priority\", which still works) is up to 2.5x faster at twice the price; off by default here, a setting per connection (decision 1) (read 2026-12-11)"
+        "developers.openai.com/api/docs/guides/priority-processing: service_tier \"fast\" (renamed from \"priority\", which still works) is up to 2.5x faster at twice the price; off by default here, a setting per connection (decision 1) (read 2026-12-11)",
+        "developers.openai.com/api/docs/guides/prompt-caching: \"Preserve tool definitions, ordering, and schemas\"; to turn tools off, set tool_choice \"none\" instead of removing the tool definitions (tools.off_step) (read 2026-12-12)",
+        "price_cliffs: developers.openai.com/api/docs/pricing: 'Short context: <=272K input tokens. Long context: >272K input tokens' for gpt-6.x, gpt-5.6, gpt-5.5(-pro) and gpt-5.4(-pro), not gpt-5.4-mini; the model pages: 'prompts with more than 272K input tokens are priced at 2x input and cache rates and 1.5x output for the full request' (gpt-6.1-sol, gpt-6-luna, gpt-5.6-sol) (read 2026-12-12)"
       ]
     },
     "chatgpt-plan": {
@@ -141,7 +313,7 @@
       "continuation": {
         "mode": "websocket",
         "max_connection_seconds": 3600,
-        "max_in_flight": 16,
+        "max_in_flight": 1,
         "on_miss": "full_request",
         "verified": true
       },
@@ -150,7 +322,8 @@
         "openai/codex codex-rs/core/src/client.rs @ d5532b08: ChatGPT derives cache affinity from the session-id header; store=false required (read 2026-12-11)",
         "pydantic.dev/docs/ai/models/openai-codex: session-id, thread-id and x-client-request-id from the conversation id; streaming only (read 2026-12-11)",
         "The plan route refuses hosted tool_search but takes additional_tools and allowed_tools (tried 11 Dec 2026)",
-        "ChatGPT plan's Codex backend takes WebSocket mode with previous_response_id + incremental input, store=false (one probe, 11 Dec 2026)"
+        "ChatGPT plan's Codex backend takes WebSocket mode with previous_response_id + incremental input, store=false, one response at a time with no stream_id (one probe, 11 Dec 2026)",
+        "max_in_flight 1, no named lanes: Codex's own client runs one response at a time per connection and sends no stream_id (openai/codex codex-rs/codex-api/src/endpoint/responses_websocket.rs @ 640a5d9e, 'the guard serializes exclusive use of the websocket stream for the lifetime of the response stream', read 2026-12-12). Sent with lanes on OpenBot staging, 12 Dec 2026, 2,448 of 3,226 plan calls lost the socket before the answer began and went again over HTTP; none continued"
       ]
     },
     "anthropic-api": {
@@ -201,7 +374,8 @@
         "defer_field": "defer_loading",
         "search_tool": "tool_search_tool_bm25_20251119",
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": {
         "native_clearing": {
@@ -259,10 +433,11 @@
       },
       "sources": [
         "platform.claude.com/docs/en/build-with-claude/prompt-caching: up to 4 breakpoints, 20-block lookback, 5-minute or 1-hour life, minimums 512/1,024/2,048/4,096 by model, automatic top-level cache_control (read 2026-12-11)",
+        "platform.claude.com/docs/en/build-with-claude/prompt-caching, what invalidates the cache: changing tool definitions invalidates the whole cache, and changing tool_choice invalidates the messages cache; so a step with tools off keeps both as the step before and refuses any call (tools.off_step) (read 2026-12-12)",
         "platform.claude.com/docs/en/build-with-claude/thinking: pass every thinking block back unmodified with its signature; on Opus/Sonnet/Haiku 5.5 any change before a block fails the prefix check (read 2026-12-11)",
         "platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool: defer_loading, deferred tools excluded from the cached prefix (read 2026-12-11)",
         "platform.claude.com/docs/en/build-with-claude/context-editing and /compaction-threshold: clear_tool_uses_20250919 from 100,000 keeping 3; compact_20260112 from 150,000, at least 50,000 (read 2026-12-11)",
-        "platform.claude.com/docs/en/about-claude/pricing: Haiku 5.5 prompts over 100,000 tokens pay higher prices for the whole request; other 4.6+ models have one price across the window (read 2026-12-11)",
+        "platform.claude.com/docs/en/about-claude/pricing: Haiku 5.5 prompts over 100,000 tokens pay higher prices for the whole request; other 4.6+ models have one price across the window (read 2026-12-11; read again 2026-12-12: 'a request whose prompt is over 100,000 tokens pays higher prices ... Each request is priced on its own')",
         "code.claude.com/docs/en/env-vars: CLAUDE_CODE_MAX_OUTPUT_TOKENS defaults to 32000 for a model it can't resolve (read 2026-12-11)",
         "long_lifetime_trial: a hypothesis to measure, not a rule. Claude Code asks 1 hour for a subscription's main conversation and 5 minutes on an API key (code.claude.com/docs/en/prompt-caching, read 2026-12-11); an internal test on another product saw a 1-hour life on the fixed start turn writes into reads. Unverified here until a live check on OpenBot's own tasks compares it with the 5-minute default"
       ]
@@ -423,12 +598,19 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": null,
       "speed_tier": null,
-      "price_cliffs": [],
+      "price_cliffs": [
+        {
+          "model": "(^|[./])openai\\.gpt-6(\\.[0-9]+)?-[a-z]|(^|[./])openai\\.gpt-5\\.[5-9](-|$)|(^|[./])openai\\.gpt-5\\.4$",
+          "above_input_tokens": 272000,
+          "applies_to": "whole_request"
+        }
+      ],
       "always_send_max_tokens": true,
       "step_budget": { "default_max_output_tokens": 32000 },
       "model_families": [
@@ -526,7 +708,8 @@
         "only_models: Nova alone. Probed live in us-east-1 on Converse, 11 Dec 2026: Nova 2 Lite wrote then read 6,046 tokens; a cachePoint on openai.gpt-oss-120b-1:0 and on Qwen3 32B is refused 403 AccessDeniedException 'your request did not allow prompt caching'; Nova Lite 1 through a us. profile took the mark but wrote twice and never read (cross-region routing, as AWS warns)",
         "docs.aws.amazon.com/general/latest/gr/bedrock.html: input plus max_tokens is reserved when a call starts; Converse defaults maxTokens to the model's maximum (read 2026-12-11)",
         "docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html: reasoning sent back with its signature, unmodified (read 2026-12-11)",
-        "step_budget is a ceiling, sent as the smaller of it and the model's own output limit: Converse refuses a maxTokens above the model's limit with a 400 naming it (Nova Lite/Pro 1 10,000; Llama 3.3/4 and Mistral Large 8,192; Nova 2 Lite, gpt-oss and Qwen3 take 32,000; probed live in us-east-1, 11 Dec 2026)"
+        "step_budget is a ceiling, sent as the smaller of it and the model's own output limit: Converse refuses a maxTokens above the model's limit with a 400 naming it (Nova Lite/Pro 1 10,000; Llama 3.3/4 and Mistral Large 8,192; Nova 2 Lite, gpt-oss and Qwen3 take 32,000; probed live in us-east-1, 11 Dec 2026)",
+        "price_cliffs: docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-sol.html: 'Long-context rates apply to the full request when input exceeds 272,000 tokens', OpenAI's own cliff; the Grok 4.7 card lists one price, no cliff (read 2026-12-12)"
       ]
     },
     "gemini-api": {
@@ -575,12 +758,19 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": null,
       "speed_tier": null,
-      "price_cliffs": [],
+      "price_cliffs": [
+        {
+          "model": "(^|[./:])gemini-3\\.1-pro",
+          "above_input_tokens": 200000,
+          "applies_to": "whole_request"
+        }
+      ],
       "step_budget": { "default_max_output_tokens": null },
       "refusals": {
         "answers": [
@@ -616,7 +806,9 @@
         "aistudio.google.com/docs/thought-signatures: return thought signatures with the parts they came on (read 2026-12-11)",
         "aistudio.google.com/docs/tool-retrieval.md: native tool retrieval exists only on the Interactions API; 'The generateContent method doesn't support it', so found tools come back through call_found_tool on this wire (read 2026-12-11)",
         "explicit_cache off: 'Implicit caching doesn't apply when a request uses an explicit cache'; explicit caching is not supported for Gemini 4 (aistudio.google.com/docs/caching.md, read 2026-12-11)",
-        "uncached_tail_tokens and thinking_levels: measured live on 11 Dec 2026 (gemini-3.8-flash leaves about the last 2.2K tokens of each request uncached; levels each model accepted)"
+        "uncached_tail_tokens and thinking_levels: measured live on 11 Dec 2026 (gemini-3.8-flash leaves about the last 2.2K tokens of each request uncached; levels each model accepted)",
+        "tools.off_step keep_and_refuse: the caching docs put tools at the start of the cached prefix and say nothing of whether tool_config's function-calling mode NONE keeps a cache hit, and mode NONE is reported advisory (UNEXPECTED_TOOL_CALL finishes, discuss.ai.google.dev); so a step with tools off keeps tools and tool_config as the step before and refuses any call (read 2026-12-12)",
+        "price_cliffs: aistudio.google.com/docs/pricing: Gemini 3.1 Pro Preview (and -customtools) input '$2.00, prompts <= 200k tokens', '$4.00, prompts > 200k tokens', the rate set by the prompt's size; Gemini 4, 3.8, 3.6 and 3.5 Flash-Lite have one rate (read 2026-12-12)"
       ]
     },
     "xai-api": {
@@ -648,7 +840,8 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": {
@@ -691,7 +884,7 @@
       "sources": [
         "docs.grok.com/developers/advanced-api-usage/prompt-caching/maximizing-cache-hits: x-grok-conv-id works identically to prompt_cache_key on Responses and Chat Completions; prompt_cache_key wins when both are set (read 2026-12-11)",
         "docs.grok.com/developers/advanced-api-usage/troubleshooting-reasoning: carry reasoning.encrypted_content; lost reasoning returns 200 and worse results (read 2026-12-11)",
-        "docs.x.ai/developers/pricing: long-context rates for every token of a request once its prompt reaches 200k on grok-4.x (read 2026-12-11)",
+        "docs.x.ai/developers/pricing: long-context rates for every token of a request once its prompt reaches 200k on grok-4.x (read 2026-12-11; docs.grok.com/docs/models read again 2026-12-12: 'Above the threshold, the higher rate applies to all tokens in the request', 200k on every text model)",
         "docs.grok.com: xAI lists Chat Completions as deprecated in favour of the Responses API; called stateless (store false) with the history kept here (read 2026-12-11)",
         "docs.grok.com/developers/advanced-api-usage/websocket-mode: wss://api.x.ai/v1/responses takes previous_response_id with only the new items, answers previous_response_not_found on a miss, closes after 59 minutes, and runs one response at a time per connection (no named lanes) (read 2026-12-11); not yet probed live"
       ]
@@ -723,7 +916,8 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": null,

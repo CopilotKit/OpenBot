@@ -48,13 +48,18 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from empty_turns import without_empty_turns
 from progress_reminder import with_litellm_reminders
-from model_providers import bot_settings, litellm_model_id
+from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
 import gemini_signatures
+import reasoning_wire
 
 # A call the thread brings back with no thought signature goes to Gemini 3 with Google's
 # placeholder. One it brings back with its signature goes with that (`_signed_calls`).
 gemini_signatures.install()
+# Each step's reasoning back to the model on every later step and turn: Claude's signed thinking
+# and the Responses API's encrypted items. CrewAI's clients send back only the latest step's, and
+# Claude's never on a step that called a tool. See reasoning_wire.py.
+reasoning_wire.setup("agent-crewai")
 
 import httpx  # noqa: E402
 
@@ -261,11 +266,18 @@ def _llm() -> LLM:
     an OpenAI-compatible server (`qwen/qwen3-8b`), answered every request for a tool in words. Named
     as a provider here, the client is CrewAI's own, and the model is sent exactly as the endpoint
     publishes it. A provider CrewAI has no client for still goes through LiteLLM.
+
+    THE MODEL DECIDES WHICH OPENAI API, by the rule every Bot in the box shares (`openai_api` in
+    model_providers.py): a model that needs the Responses API is asked there from its first call,
+    not after Chat Completions refuses it, and so hands each step's reasoning back
+    (`reasoning_wire.py`); Chat Completions hands none back at all.
     """
     settings = bot_settings("agent-crewai")
     client = _CREWAI_CLIENTS.get(settings.provider)
     if client is None:
         return LLM(model=_model())
+    if client == "openai" and openai_api(settings.model) == "responses":
+        return LLM(model=settings.model, provider=client, api="responses")
     return LLM(model=settings.model, provider=client)
 
 
@@ -1121,6 +1133,39 @@ def _with_instructions(
     return [*leading, *placed]
 
 
+def _requests_as_sent(conversation: list[dict[str, Any]], agent: Agent) -> list[dict[str, Any]]:
+    """The conversation with each earlier request as CrewAI sent it when it was the turn's request.
+
+    CrewAI sends a turn's request, the newest user message, in its task framing (`\\nCurrent Task:
+    ...`), and every earlier message as it is. So the person's first message went to the model
+    framed on every step of its turn, and plain on every turn after, and everything after it was
+    sent after a different message: a carried thinking block is bound to what came before it, so
+    Anthropic dropped every one on the next turn (aimock's prefix check showed it), and the prompt
+    cache missed from that message on (both, https://platform.claude.com/docs/en/build-with-claude/
+    preserved-thinking/prefix-checks). Each earlier request goes in the framing it was sent in,
+    built from the same template CrewAI frames this turn's request with.
+    """
+    users = [at for at, message in enumerate(conversation) if message.get("role") == "user"]
+    if len(users) < 2:
+        return conversation
+    prompt, _, _ = agent._build_execution_prompt(agent.tools or [])
+    # The request's own template, as CrewAI's executor reads it (`prompt["user"]`).
+    try:
+        framing = prompt["user"]
+    except (KeyError, TypeError):
+        framing = None
+    if not isinstance(framing, str) or "{input}" not in framing:
+        # No system prompt, or a template of the person's own: CrewAI then sends the request in
+        # the one prompt, and the history as it is.
+        return conversation
+    sent = list(conversation)
+    for at in users[:-1]:
+        message = sent[at]
+        if isinstance(message.get("content"), str):
+            sent[at] = {**message, "content": framing.replace("{input}", message["content"])}
+    return sent
+
+
 def _agent(tools: list[CallerTool]) -> Agent:
     """The Bot, as a CrewAI Agent, for one turn.
 
@@ -1175,6 +1220,7 @@ class OpenBotAgentFlow(Flow[OpenBotConversationState]):
         hand_back = HandBack()
         tools = _caller_tools(self.state.openbot_caller_tools, hand_back)
         agent = _agent(tools)
+        conversation = _requests_as_sent(conversation, agent)
         with (
             self._conversation_streaming_enabled(agent.llm),
             _handing_back(agent, tools),
@@ -1219,6 +1265,8 @@ class OpenBotAgentFlow(Flow[OpenBotConversationState]):
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)
+# And each step's reasoning, read from the thread and written to it. See reasoning_wire.py.
+app.add_middleware(reasoning_wire.ReasoningCarry)
 
 
 @app.middleware("http")

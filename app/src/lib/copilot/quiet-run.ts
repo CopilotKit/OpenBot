@@ -81,6 +81,15 @@ export type QuietEnding = Exclude<RunLiveness, "live"> | "silent";
  */
 export const SILENT_AFTER_ASKS = 1;
 
+/**
+ * Said under a turn that was stopped before the Bot finished: by the person's Stop, or on the
+ * server. A stop is not a failure, so it is said quietly, as AI Studio says "You stopped this
+ * response" and Claude Code "Interrupted by user". Its work stands, and the person carries on by
+ * typing.
+ */
+export const TURN_STOPPED =
+  "The Bot was stopped before it finished. What it saved is shown here.";
+
 /** Said under a turn whose run ended without telling this browser. */
 export const RUN_ENDED_UNHEARD =
   "The Bot stopped before it finished. What it saved is shown here.";
@@ -212,11 +221,19 @@ export async function askRunGoing(
  * said "The Bot stopped before it finished" with Carry on. The server keeps a run that ended to ask a
  * person as `interrupted` (getConversationRun), and this page read that as a run that stopped. The
  * card on the screen is the turn's state then; when the person answers, the server carries it on.
+ *
+ * NOR IS A RUN THAT WAS STOPPED A RUN THAT FAILED. Found in the ChatGPT parity run on staging
+ * (2026-12-12, NX-23 and NX-14): the person pressed Stop on two turns. One was the page's own run and
+ * said nothing; the other was a run the page followed, which the server then kept as `cancelled`, and
+ * the page read that as a run cut off and said "The Bot stopped before it finished", with Carry on. A
+ * run the server keeps as `cancelled` is `cancelled` here, said as a stop, quietly, as every other
+ * stop is (`TURN_STOPPED`).
  */
 export type RunEnding =
   | "finished"
   | "waiting"
   | "stopped"
+  | "cancelled"
   | "going"
   | "unknown";
 
@@ -373,7 +390,9 @@ export async function askRunEnding(
       if (outcome === "succeeded") return "finished";
       // It stopped to ask a person (an approval, a missing value): the turn waits on them.
       if (outcome === "interrupted") return "waiting";
-      if (outcome === "failed" || outcome === "cancelled") return "stopped";
+      if (outcome === "failed") return "stopped";
+      // Stopped, by the person or on the server: no failure (`RunEnding`).
+      if (outcome === "cancelled") return "cancelled";
       // Going still, or ended without saying how; any other word is one this app doesn't know.
       return outcome === null ? "none" : "unknown";
     } catch (error) {
@@ -415,8 +434,10 @@ const REFUSED_WITH_RUN_MS = 120_000;
 /**
  * Why the thread's last run ended without finishing, for a conversation opened without hearing its
  * end: the join that would have replayed it ran past its deadline (a reload on a slow link, a phone
- * coming back to a conversation). Null when the last run finished, stopped to ask somebody, was
- * stopped, or is still going, or when nothing can say.
+ * coming back to a conversation). Null when the last run finished, stopped to ask somebody, or is
+ * still going, or when nothing can say. A run that was stopped is said as stopped
+ * (`TURN_STOPPED`), quietly: found in Chromium CI, a stopped turn said so live and said nothing
+ * once a slow reload left the join's replay unheard, so the same turn read two ways.
  *
  * Read from the server (`lastRun` on the join token: the thread's last run and how it ended, as a
  * thread's status in LangGraph's threads API says whether its last run failed). A failed run is
@@ -445,7 +466,12 @@ export async function lastRunFailure({
   refusedAt: () => Promise<string[]>;
   ask?: typeof askRunGoing;
   ending?: (conversationId: string, runId: string) => Promise<RunEnding>;
-}): Promise<{ message: string; code?: string } | null> {
+}): Promise<{
+  message: string;
+  code?: string;
+  ending?: "stopped";
+} | null> {
+  const stopped = { message: TURN_STOPPED, ending: "stopped" as const };
   const heard =
     heardFailure === null
       ? null
@@ -454,11 +480,12 @@ export async function lastRunFailure({
   if (going.liveness !== "over") return null;
   const last = going.lastRun;
   if (last === undefined) {
-    if (!heardByKeptAgent || heard === null || heardRun === null) return null;
-    return (await ending(conversationId, heardRun)) === "stopped"
-      ? heard
-      : null;
+    if (!heardByKeptAgent || heardRun === null) return null;
+    const ended = await ending(conversationId, heardRun);
+    if (ended === "cancelled") return stopped;
+    return ended === "stopped" ? heard : null;
   }
+  if (last?.outcome === "cancelled") return stopped;
   if (last === null || last.outcome !== "failed") return null;
   if (last.id === heardRun && heard !== null) return heard;
   const ended = last.endedAt === null ? Number.NaN : Date.parse(last.endedAt);

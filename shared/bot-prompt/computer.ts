@@ -66,7 +66,7 @@ const WITHOUT_SEARCH_PERSONAL_LINES = WITHOUT_SEARCH_LINES.slice(0, -1);
  * The prompt requires snapshot-first computer use. Element refs are opaque and valid only with the
  * snapshotId that produced them, so the Bot must read refs from the page before acting.
  */
-const ACTING_LINES = [
+export const ACTING_LINES = [
   "You can also act on a page: fill in forms, click buttons, tick boxes and follow links.",
   "The order matters. First call computer_snapshot, which lists every field and button on the page",
   "with a ref such as e1, its label, and its current value. Then call computer_type and",
@@ -162,11 +162,27 @@ function installedLines(installed: string): string[] {
 }
 
 /**
+ * How to act on a page, use the workspace and hand a page to the person, said once the Bot is about
+ * to: the `computer` guide (`bot-guides.ts`), read with `read_guide`. Every word of it is the same as
+ * when it rode in every call (about 1,000 tokens), as Agent Skills load a skill's body when it is
+ * used and keep its name and description in front (platform.claude.com, Agent Skills, "progressive
+ * disclosure").
+ */
+const ACTING_POINTER_LINES = [
+  "Before you act on a page (fill in a form, click, sign someone in, ask the person to take over or",
+  "type a secret value) or use your workspace files, read how with read_guide('computer'), once per",
+  "conversation.",
+];
+
+/**
  * The computer guidance for one run, chosen by what it holds.
  *
  * A function rather than one constant because the right advice about the browser depends on whether
  * a search tool sits beside it; see `WITH_SEARCH_LINES`. Built-in Bots get it from `copilot.ts`, which
  * knows the tools it is building with.
+ *
+ * What stays in front is what decides where a request goes (a page, the search tool, or the browser
+ * as a search engine) and the person's say over the computer; how to act on a page is the guide's.
  */
 export function computerGuidance(holding: ComputerHolding): string {
   return asParagraphs([
@@ -178,7 +194,7 @@ export function computerGuidance(holding: ComputerHolding): string {
         ? WITHOUT_SEARCH_PERSONAL_LINES
         : WITHOUT_SEARCH_LINES),
     "",
-    ...ACTING_LINES,
+    ...ACTING_POINTER_LINES,
     "",
     ...COMPUTER_WHEN_ASKED_LINES,
     ...(holding.installed ? ["", ...installedLines(holding.installed)] : []),
