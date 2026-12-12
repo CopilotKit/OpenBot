@@ -426,6 +426,31 @@ def _turn(client, path: str, headers: dict, thread_id: str, run_id: str, message
     raise AssertionError("the turn never ended")
 
 
+# Clients a library keeps for the life of the process, per address. A test starts each process's
+# app on an event loop of its own, and a connection a cached async client opened on an earlier
+# loop fails on the next one, after the fake has already counted the request. A real process has
+# one loop, so this is the test's own to undo, before each app starts.
+_CACHED_CLIENTS = (
+    ("langchain_anthropic._client_utils", "_get_default_httpx_client"),
+    ("langchain_anthropic._client_utils", "_get_default_async_httpx_client"),
+    ("langchain_openai.chat_models._client_utils", "_cached_sync_httpx_client"),
+    ("langchain_openai.chat_models._client_utils", "_cached_async_httpx_client"),
+)
+
+
+def _fresh_clients() -> None:
+    import importlib
+
+    for module_name, name in _CACHED_CLIENTS:
+        try:
+            module = importlib.import_module(module_name)
+        except ImportError:
+            continue
+        cached = getattr(module, name, None)
+        if callable(getattr(cached, "cache_clear", None)):
+            cached.cache_clear()
+
+
 def run_two_turns(
     app_for,
     family: str,
@@ -447,12 +472,14 @@ def run_two_turns(
     asked = {"id": "u1", "role": "user", "content": "What is the weather in Lima?"}
     with fake_reasoning_provider() as (base, requests):
         environment = reasoning_environment(family, base)
+        _fresh_clients()
         with TestClient(app_for(environment)) as client:
             first, runs = _turn(client, path, headers, thread_id, "run-1", [asked])
             follow_up = [*first, {"id": "u2", "role": "user", "content": "And tomorrow?"}]
             if warm:
                 second, more = _turn(client, path, headers, thread_id, "run-2", follow_up)
         if not warm:
+            _fresh_clients()
             with TestClient(app_for(environment)) as client:
                 second, more = _turn(client, path, headers, thread_id, "run-2", follow_up)
     return {"requests": requests, "first": first, "second": second, "runs": runs + more}
@@ -518,8 +545,13 @@ def check_reasoning_carry(app_for, family: str, **options: Any) -> dict[str, Any
             if isinstance(item, dict) and item.get("type") in ("reasoning", "function_call")
         ]
         assert order == ["enc-1", "call_1", "enc-2", "call_2"], order
+    # The thread holds each step's reasoning the AG-UI way, as an encrypted value: on the step's own
+    # message (`reasoning_carry.py`), or on the reasoning message a framework sends before it, as
+    # Pydantic AI's own AG-UI adapter does.
     carried = [
-        m for m in result["first"] if m.get("role") == "assistant" and isinstance(m.get("encryptedValue"), str)
+        m
+        for m in result["first"]
+        if m.get("role") in ("assistant", "reasoning") and isinstance(m.get("encryptedValue"), str)
     ]
     assert len(carried) == 3, result["first"]
     return result

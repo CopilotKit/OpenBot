@@ -95,6 +95,22 @@ def route_at(provider: str, model: str, base_url: str | None) -> dict[str, Any]:
     return route
 
 
+def bot_route(provider: str, model: str, env: Any = None) -> dict[str, Any]:
+    """The route a Bot's model is on, from the address its provider's SDK reads from the environment:
+    `ANTHROPIC_BASE_URL` for Claude's client, `OPENAI_BASE_URL` for OpenAI's (and every
+    OpenAI-compatible endpoint), none for any other provider's own client."""
+    import os
+
+    environ = os.environ if env is None else env
+    if provider == "anthropic":
+        base_url = environ.get("ANTHROPIC_BASE_URL")
+    elif provider in ("openai", "", None):
+        base_url = environ.get("OPENAI_BASE_URL")
+    else:
+        base_url = None
+    return route_at(provider or "openai", model, base_url)
+
+
 def family_for(route: dict[str, Any], api: str) -> str | None:
     """Whose reasoning a run's model writes, where it is carried on the step's message.
 
@@ -309,7 +325,10 @@ def bound_body(url: str, content: bytes | None, headers: Any) -> tuple[bytes, st
     send, or None to send it as built.
 
     Only on a model with preserved thinking, whose thinking is on (adaptive or enabled: Anthropic
-    refuses the control where thinking is off), at an address that has not refused it.
+    refuses the control where thinking is off), at an address that has not refused it. A request
+    that says nothing of thinking is asked adaptively, which is what every model with preserved
+    thinking (all Claude 5 and later) does when none is sent, so the request is the same
+    (`thinksByDefault` in agent-langgraph-ts/src/models.ts says it outright for the same reason).
     """
     if not content or not _anthropic_messages(url):
         return None
@@ -322,7 +341,7 @@ def bound_body(url: str, content: bytes | None, headers: Any) -> tuple[bytes, st
         return None
     if not isinstance(body, dict) or not preserves_thinking(body.get("model")):
         return None
-    thinking = body.get("thinking")
+    thinking = body.get("thinking", {"type": "adaptive"})
     if not isinstance(thinking, dict) or thinking.get("type") not in ("adaptive", "enabled"):
         return None
     if thinking.get("block_binding") is not None:
