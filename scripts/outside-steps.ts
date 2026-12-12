@@ -4,9 +4,9 @@
  * place, and the step OpenBot shows may be wrong now.
  *
  * FOUND IN USE (12 Dec 2026): the ChatGPT sign-in named a section and a switch OpenAI's docs never
- * named, and nobody noticed until a person couldn't find them. This runs daily beside the model
- * lifecycle check (.github/workflows/model-lifecycle.yml), which posts to #staging-alerts when it
- * fails. Docs only: no provider API, no key.
+ * named, and nobody noticed until a person couldn't find them. This runs daily in the model
+ * lifecycle check's job (.github/workflows/model-lifecycle.yml), which posts to #staging-alerts when
+ * it fails. Docs only: no provider API, no key.
  *
  *   bun scripts/outside-steps.ts [--alert <file>]
  */
