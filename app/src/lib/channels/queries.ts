@@ -118,6 +118,12 @@ export type ChannelSummary = AgentChannel & {
   /** ISO-8601 when this member last had the channel open, or null for never. The caller's, only. */
   lastReadAt: string | null;
   /**
+   * The newest message this member had on screen at that read: where they left off, which a
+   * conversation with something new opens after (`opening-place.ts`). Null when the read named no
+   * message; absent from a server that predates it. Both read as not known.
+   */
+  lastReadMessageId?: string | null;
+  /**
    * Whether this member started the conversation and so may rename it. The server's answer, which
    * it enforces too. Absent from a server that predates renaming, which reads as no.
    */
