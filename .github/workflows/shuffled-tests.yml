@@ -35,7 +35,7 @@ jobs:
   seed:
     name: pick the seed
     if: github.repository == 'CopilotKit/OpenBot'
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 5 # as CI's `changes`, which reads the same list; usually under half a minute
     permissions:
       # To read the tests set aside (the open flaky-test issues), once for the whole run, as CI's
@@ -71,8 +71,9 @@ jobs:
     name: tests (shuffled, seed ${{ needs.seed.outputs.seed }}, shard ${{ matrix.shard }} of 3)
     needs: seed
     if: github.repository == 'CopilotKit/OpenBot'
-    # Depot's 16 cores, as ci.yml's (scripts/runner-class.test.ts).
-    runs-on: depot-ubuntu-24.04-16
+    # Depot's 4 cores: a shard took 4.2 minutes there, 2.2 on 8 and 1.5 on 16, at about the same
+    # core-minutes (trial runs 49018466007 and 49018662815, 12 December 2026). Nobody waits on a nightly run, so the smaller runner.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15 # a CI shard is usually about 2 minutes
     permissions:
       contents: read

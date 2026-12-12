@@ -49,9 +49,13 @@ jobs:
   # need certificates this workflow deliberately does not hold; Desktop macOS signing and Desktop
   # Windows signing have them. This proves the tree builds into an app on each platform, which is
   # the thing that breaks when a dependency is not portable.
+  #
+  # Windows and Linux on Depot's 8 cores: their Rust builds are CPU-bound, and on 8 they took 5.2
+  # and 5.7 minutes against 5.1 and 4.9 on 16, at half the core-minutes (trial run 49018662815, 12
+  # December 2026). The Mac's runner has one size. Listed in .github/runner-sizes.json.
   app:
     name: app (${{ matrix.platform }})
-    runs-on: ${{ matrix.platform == 'macos' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') ||matrix.platform == 'windows' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16') }}
+    runs-on: ${{ matrix.platform == 'macos' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') ||matrix.platform == 'windows' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-8') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8') }}
     timeout-minutes: 60 # usually 6 to 12 minutes; one step alone may take 30
     strategy:
       fail-fast: false
@@ -502,11 +506,13 @@ jobs:
   # library and binary tests, and the standard-user setup that reuses their test binary) and `window`
   # (the real window's sign-in, which needs its own debug app, and the Recorder's native host, debug
   # and release). The Mac and Linux keep their tests in their build job: neither is the long pole,
-  # and Mac runners are the scarce pool a release already waits on.
+  # and Mac runners are the scarce pool a release already waits on. Depot's 8 cores: `rust` took 7.3
+  # minutes there against 6.2 on 16 and `window` 6.4 on either, at half the core-minutes (trial run
+  # 49018662815, 12 December 2026; .github/runner-sizes.json).
   tests:
     name: tests (windows, ${{ matrix.group }})
     if: contains(fromJSON(inputs.platforms), 'windows')
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-8' }}
     timeout-minutes: 40 # usually about 5 minutes; the window test alone may take 20
     strategy:
       fail-fast: false

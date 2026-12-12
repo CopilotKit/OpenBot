@@ -42,7 +42,7 @@ permissions:
 jobs:
   zizmor:
     name: Static analysis (zizmor)
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
