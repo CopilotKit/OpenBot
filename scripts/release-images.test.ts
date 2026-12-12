@@ -10,8 +10,8 @@
  * because it ran before the images were there, and was run again by hand.
  */
 import {
-  afterAll,
-  beforeAll,
+  afterEach,
+  beforeEach,
   describe,
   expect,
   setDefaultTimeout,
@@ -34,10 +34,6 @@ const root = join(import.meta.dir, "..");
 const script = join(root, "scripts/release-images.ts");
 
 let registry: Registry;
-beforeAll(async () => {
-  registry = await startRegistry();
-});
-afterAll(() => registry.stop());
 
 /** The CLI as a workflow step runs it, against the stand-in. */
 async function run(...args: string[]) {
@@ -60,6 +56,13 @@ async function run(...args: string[]) {
 }
 
 describe("a release's images, read the way ghcr.io serves them", () => {
+  // Each test its own registry: what one published, the requests it logged and the failures it
+  // queued are never the next one's, in whatever order they run.
+  beforeEach(async () => {
+    registry = await startRegistry();
+  });
+  afterEach(() => registry.stop());
+
   test("not there: fails with ghcr.io's own words, after asking for an anonymous token", async () => {
     const result = await run("pin", "v1.2.30");
     expect(result.status).toBe(1);
