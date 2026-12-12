@@ -347,7 +347,10 @@ export function AdminChangeCard({
   const badge = STATE_BADGES[state];
   return (
     <figure
+      aria-busy={state === "running"}
       className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
+      // A settings card like every other (settings-change-card.tsx), found by the same mark.
+      data-settings-card
       data-slot="admin-change-card"
       data-state={state}
     >
