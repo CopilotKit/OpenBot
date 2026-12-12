@@ -148,7 +148,8 @@ def replay_budget(window, model=None):
     cliff = price_cliff_tokens(provider="anthropic", model=model) if model else None
     # The window the server sent, else the shared table's for the model (`context_window_for`).
     room = (
-        clear_trigger_for(context_window_for(model, window), cliff) - REPLAY_HEADROOM_TOKENS
+        clear_trigger_for(context_window_for(model, window), cliff)
+        - REPLAY_HEADROOM_TOKENS
     ) / WORST_TOKENS_PER_ESTIMATE
     return int(room) if cliff else max(REPLAY_BUDGET_TOKENS, int(room))
 
@@ -162,6 +163,8 @@ def run_model_id(forwarded, env=None):
         return model.strip()
     named = ((os.environ if env is None else env).get("ANTHROPIC_MODEL") or "").strip()
     return named or None
+
+
 # The most visual tokens one image costs on any current model: a 2,576 px long edge on Claude 4.7
 # and later (https://platform.claude.com/docs/en/build-with-claude/vision).
 IMAGE_TOKENS = 4_784
@@ -308,7 +311,9 @@ def with_room(messages, room, recall):
             }
         )
     # Past no trigger: only what the room already holds.
-    plan = plan_room(entries, held, replace(room_rule(0), trigger=math.inf, recall=recall))
+    plan = plan_room(
+        entries, held, replace(room_rule(0), trigger=math.inf, recall=recall)
+    )
     kept = []
     for message in messages:
         if message.role == "tool" and message.tool_call_id in plan.left_out:
@@ -317,19 +322,48 @@ def with_room(messages, room, recall):
         if calls and all(call in plan.left_out for call in calls):
             continue
         note = plan.notes.get(message.tool_call_id) if message.role == "tool" else None
-        kept.append(message if note is None else message.model_copy(update={"content": note}))
+        kept.append(
+            message if note is None else message.model_copy(update={"content": note})
+        )
     if plan.left_out_steps and not any(message.id == LEFT_OUT_ID for message in kept):
-        requests = [index for index, message in enumerate(kept) if _is_request(message)]
+        # After the person's request the first step left out came after, never after a note added
+        # for one step (see `leftOutAnchor` in the server's toolkit: PX-53, candidate 3).
+        first = next(
+            (
+                index
+                for index, message in enumerate(messages)
+                if (
+                    calls := [
+                        call.id for call in getattr(message, "tool_calls", None) or []
+                    ]
+                )
+                and all(call in plan.left_out for call in calls)
+            ),
+            None,
+        )
+        before = messages if first is None else messages[:first]
+        anchor = next((m for m in reversed(before) if _is_request(m)), None)
+        requests = (
+            [index for index, message in enumerate(kept) if message is anchor]
+            if anchor is not None
+            else [index for index, message in enumerate(kept) if _is_request(message)]
+        )
         at = (
             requests[-1] + 1
             if requests
             else next(
-                (index for index, message in enumerate(kept) if message.role != "system"),
+                (
+                    index
+                    for index, message in enumerate(kept)
+                    if message.role != "system"
+                ),
                 len(kept),
             )
         )
         note = UserMessage(
-            id=LEFT_OUT_ID, role="user", content=left_out_note(plan.left_out_steps, recall)
+            id=LEFT_OUT_ID,
+            role="user",
+            content=left_out_note(plan.left_out_steps, recall),
         )
         kept.insert(at, note)
     return kept
@@ -340,7 +374,9 @@ def _cut_result(message, keep):
     content = message.content
     if message.role != "tool" or not isinstance(content, str) or len(content) <= keep:
         return message
-    return message.model_copy(update={"content": content[:keep] + cut_note(len(content) - keep)})
+    return message.model_copy(
+        update={"content": content[:keep] + cut_note(len(content) - keep)}
+    )
 
 
 def is_server_instruction(message):
@@ -392,7 +428,11 @@ def as_sent_to_model(input_data):
         return input_data
     # After the server's instruction rows, ahead of the conversation they describe.
     first_turn = next(
-        (index for index, message in enumerate(messages) if not is_server_instruction(message)),
+        (
+            index
+            for index, message in enumerate(messages)
+            if not is_server_instruction(message)
+        ),
         len(messages),
     )
     return input_data.model_copy(
@@ -458,7 +498,10 @@ def conversation_content(
     ]
     entries = fit_to_budget(
         kept,
-        [_entry_blocks(_cut_result(message, RESULT_CHARS), strict=model_only) for message in kept],
+        [
+            _entry_blocks(_cut_result(message, RESULT_CHARS), strict=model_only)
+            for message in kept
+        ],
         budget=budget,
         cut_all=fit_results,
         recall=recall,
@@ -535,7 +578,9 @@ def _words(message):
 def _shortened(text):
     if len(text) <= DIGEST_WORDS_CHARS:
         return text
-    return f"{text[:DIGEST_WORDS_CHARS]} [the rest of this message was cut to make room]"
+    return (
+        f"{text[:DIGEST_WORDS_CHARS]} [the rest of this message was cut to make room]"
+    )
 
 
 def _called(names):
@@ -543,7 +588,9 @@ def _called(names):
     counted = {}
     for name in names:
         counted[name] = counted.get(name, 0) + 1
-    return ", ".join(name if times == 1 else f"{name} ×{times}" for name, times in counted.items())
+    return ", ".join(
+        name if times == 1 else f"{name} ×{times}" for name, times in counted.items()
+    )
 
 
 def condensed(messages):
@@ -569,7 +616,9 @@ def condensed(messages):
         words = _words(message)
         if words and message.role in ("user", "assistant", "system"):
             flush()
-            lines.append(json.dumps({"role": message.role, "content": _shortened(words)}))
+            lines.append(
+                json.dumps({"role": message.role, "content": _shortened(words)})
+            )
     flush()
     return lines
 
@@ -594,7 +643,11 @@ def _fit_lines(lines, room):
         tail.insert(0, lines[last])
         last -= 1
     gap = last - first + 1
-    return [*head, f"[{gap} more lines like these were left out here to make room.]", *tail]
+    return [
+        *head,
+        f"[{gap} more lines like these were left out here to make room.]",
+        *tail,
+    ]
 
 
 def digest_block(messages, room_tokens, recall, opening):
@@ -689,7 +742,9 @@ def _is_result(message):
     return message.role == "tool" and isinstance(message.content, str)
 
 
-def fit_to_budget(messages, entries, budget=None, cut_all=False, recall=False, firm=False):
+def fit_to_budget(
+    messages, entries, budget=None, cut_all=False, recall=False, firm=False
+):
     """The replay's entries, with older tool results cut, then cleared, to fit `budget`.
 
     A tool result is the largest thing in a thread by far: a page of email, an app's tool list, a
@@ -814,7 +869,11 @@ def replay_plan(messages, costs, budget=None, pinned=None):
     budget -= sum(costs[index] for index in kept)
     # The newest steps of the turn: from the call of its oldest result still kept whole.
     tail = asked
-    results = [index for index in range(asked + 1, len(messages)) if messages[index].role == "tool"]
+    results = [
+        index
+        for index in range(asked + 1, len(messages))
+        if messages[index].role == "tool"
+    ]
     whole = sorted(index for index in _kept_whole(messages) if index > asked)
     if whole and len(results) > len(whole):
         oldest = whole[0]
@@ -822,7 +881,9 @@ def replay_plan(messages, costs, budget=None, pinned=None):
     while tail > 0 and tail in inside:
         tail -= 1
     start = tail
-    total = sum(cost for index, cost in enumerate(costs[start:], start) if index not in kept)
+    total = sum(
+        cost for index, cost in enumerate(costs[start:], start) if index not in kept
+    )
     for index in range(start - 1, -1, -1):
         total += 0 if index in kept else costs[index]
         if total > budget:
@@ -973,7 +1034,9 @@ async def end_cli_process(process):
     """
     if process is None or process.returncode is not None:
         return
-    logger.warning("Claude Code outlived its query's close; ending it (pid %s)", process.pid)
+    logger.warning(
+        "Claude Code outlived its query's close; ending it (pid %s)", process.pid
+    )
     descendants = await asyncio.to_thread(_descendants, process.pid)
     with suppress(ProcessLookupError):
         process.terminate()
@@ -1022,7 +1085,9 @@ async def end_query(adapter, worker, thread, run, turn, transport, prompt_file):
             async with asyncio.timeout(STOP_SECONDS):
                 await worker.stop()
         except TimeoutError:
-            logger.warning("Claude Code's SDK client did not close within %ss", STOP_SECONDS)
+            logger.warning(
+                "Claude Code's SDK client did not close within %ss", STOP_SECONDS
+            )
     finally:
         try:
             await end_cli_process(getattr(transport, "_process", None))
@@ -1056,7 +1121,11 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
     adapter._per_thread_state[thread] = state
     adapter._per_run_result[(thread, run)] = None
 
-    forwarded = input_data.forwarded_props if isinstance(input_data.forwarded_props, dict) else {}
+    forwarded = (
+        input_data.forwarded_props
+        if isinstance(input_data.forwarded_props, dict)
+        else {}
+    )
 
     async def prompt():
         yield {
@@ -1074,7 +1143,11 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
                     budget=replay_budget(
                         forwarded.get(CONTEXT_WINDOW_PROP), run_model_id(forwarded)
                     ),
-                    firm=bool(price_cliff_tokens(provider="anthropic", model=run_model_id(forwarded))),
+                    firm=bool(
+                        price_cliff_tokens(
+                            provider="anthropic", model=run_model_id(forwarded)
+                        )
+                    ),
                     # The thread's room, as the server holds it (shared/context_room.py).
                     room=read_forwarded_room(forwarded),
                 ),
