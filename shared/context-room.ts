@@ -179,7 +179,21 @@ export type RoomRule = {
   readonly clearResults: boolean;
   /** Whether the Bot is offered `recall_earlier_results`, so a note says how to read it back. */
   readonly recall: boolean;
+  /**
+   * The room old steps (every result cleared) may take, in tokens, before the oldest are left out
+   * whole, down to `lowShare` of it.
+   */
+  readonly oldSteps: number;
+  /** The share of a room it is brought down to once passed: the table's `low_share`. */
+  readonly lowShare: number;
 };
+
+/**
+ * How much of a request old steps may take as their calls and notes, in tokens, before the oldest
+ * are left out whole: about two hundred steps. The server's room has held old steps to it since a
+ * task of 2,400 steps outgrew its window on calls and notes alone.
+ */
+export const OLD_STEPS_TOKENS = 25_000;
 
 /** About how long the provider's own placeholder for a result it cleared is, in characters. */
 const PROVIDER_PLACEHOLDER_CHARS = 100;
@@ -200,6 +214,8 @@ export function roomRule(
     holdBoundary: table.hold_boundary,
     clearResults: native !== "clearing",
     recall: true,
+    oldSteps: OLD_STEPS_TOKENS,
+    lowShare: table.low_share,
   };
 }
 
@@ -446,12 +462,12 @@ export function planRoom(
     freedOwnChars += gain;
   }
 
-  // 2. Still over: the oldest steps after the boundary, left out whole.
+  // 2. Still over, and old steps' calls and notes alone fill the room: the oldest left out whole.
   const leftOutAdded: string[] = [];
   const newlyLeftOut = new Set<string>();
   if (over()) {
+    const old: { step: Step; gain: number; ownGain: number }[] = [];
     for (const step of steps) {
-      if (!over()) break;
       // Not held to the boundary: leaving out old steps rewrites from the oldest on, once in a long
       // stretch, as a compaction does, and the request after it reads it from cache again.
       if (step === latest || leftOutBefore.has(step.id)) continue;
@@ -467,7 +483,8 @@ export function planRoom(
         return (
           notes.has(entry.callId) ||
           newNotes.has(entry.callId) ||
-          entry.text.length <= previewNote(entry, rule.previewChars, rule.recall).length
+          entry.text.length <=
+            previewNote(entry, rule.previewChars, rule.recall).length
         );
       });
       if (!eligible) continue;
@@ -486,16 +503,24 @@ export function planRoom(
           ? counted
           : Math.min(counted, PROVIDER_PLACEHOLDER_CHARS);
       }
-      // The note that says steps were left out comes with the first.
-      if (leftOutSteps + leftOutAdded.length === 0) {
-        gain -= leftOutNote(1, rule.recall).length;
-        ownGain -= leftOutNote(1, rule.recall).length;
-      }
-      leftOutAdded.push(step.id);
-      for (const call of step.calls) newlyLeftOut.add(call);
-      freedChars += gain;
-      freedOwnChars += ownGain;
+      old.push({ step, gain, ownGain });
     }
+    let total = old.reduce((sum, each) => sum + each.gain, 0) / cpt;
+    // Only once they pass their room, and then down to a share of it: rarely, and in one go.
+    if (total > rule.oldSteps)
+      for (const { step, gain, ownGain } of old) {
+        if (total <= rule.oldSteps * rule.lowShare) break;
+        // The note that says steps were left out comes with the first.
+        const note =
+          leftOutSteps + leftOutAdded.length === 0
+            ? leftOutNote(1, rule.recall).length
+            : 0;
+        leftOutAdded.push(step.id);
+        for (const call of step.calls) newlyLeftOut.add(call);
+        freedChars += gain - note;
+        freedOwnChars += ownGain - note;
+        total -= gain / cpt;
+      }
   }
   if (
     (added.length === 0 && leftOutAdded.length === 0) ||
