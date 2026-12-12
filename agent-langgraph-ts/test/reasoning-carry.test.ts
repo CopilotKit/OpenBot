@@ -75,10 +75,17 @@ async function twoTurns(
   try {
     let first: Message[] = [];
     let second: Message[] = [];
+    // Through OpenBot's model gateway, as every Bot on a connection is run: the provider's own route.
     await withEngine(
-      { env: { ...env, ...providerEnv(env, provider.base) } },
+      { env: { ...env, OPENBOT_MODEL_GATEWAY_URL: provider.base } },
       async (base) => {
-        const props = { openbotModel: { model, reasoningEffort: "high" } };
+        const props = {
+          openbotModel: { model, reasoningEffort: "high" },
+          openbotModelRoute: {
+            via: env.BOT_PROVIDER === "anthropic" ? "anthropic" : "openai",
+            token: "token-run",
+          },
+        };
         const opening = await turn(
           base,
           conversation({ tools: [WEATHER_TOOL], forwardedProps: props }),
@@ -99,12 +106,6 @@ async function twoTurns(
   } finally {
     await provider.close();
   }
-}
-
-function providerEnv(env: Record<string, string>, base: string) {
-  return env.BOT_PROVIDER === "anthropic"
-    ? { ANTHROPIC_BASE_URL: base }
-    : { OPENAI_BASE_URL: `${base}/v1` };
 }
 
 const call = (id: string) => ({
@@ -242,14 +243,16 @@ test("a reasoning value from another provider is never sent on: a Claude step's 
       {
         env: {
           BOT_PROVIDER: "openai",
-          OPENAI_API_KEY: "sk-test",
-          OPENAI_BASE_URL: `${provider.base}/v1`,
+          OPENBOT_MODEL_GATEWAY_URL: provider.base,
         },
       },
       async (base) => {
         const result = await run(base, {
           ...conversation({
-            forwardedProps: { openbotModel: { model: "gpt-6.1-sol" } },
+            forwardedProps: {
+              openbotModel: { model: "gpt-6.1-sol" },
+              openbotModelRoute: { via: "openai", token: "token-run" },
+            },
           }),
           messages: [
             ...claude.first,

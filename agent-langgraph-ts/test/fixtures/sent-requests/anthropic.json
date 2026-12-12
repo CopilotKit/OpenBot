@@ -1,0 +1,2228 @@
+[
+  {
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "stream": true,
+      "max_tokens": 16384,
+      "tools": [
+        {
+          "name": "get_weather",
+          "description": "Current weather for a city.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": ["city"]
+          }
+        },
+        {
+          "name": "search_tools",
+          "description": "Find more tools by what they do.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": ["query"]
+          }
+        },
+        {
+          "name": "recall_earlier_results",
+          "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "description": "The call_id a cleared result names."
+              },
+              "words": {
+                "type": "string",
+                "description": "A few words the earlier call or its result contains, to find it by."
+              }
+            }
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {
+              "type": "input_tokens",
+              "value": 100000
+            },
+            "keep": {
+              "type": "tool_uses",
+              "value": 10
+            },
+            "clear_at_least": {
+              "type": "input_tokens",
+              "value": 20000
+            },
+            "exclude_tools": ["search_tools"]
+          }
+        ]
+      },
+      "output_config": {
+        "effort": "high"
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "stream": true,
+      "max_tokens": 16384,
+      "tools": [
+        {
+          "name": "get_weather",
+          "description": "Current weather for a city.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": ["city"]
+          }
+        },
+        {
+          "name": "search_tools",
+          "description": "Find more tools by what they do.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": ["query"]
+          }
+        },
+        {
+          "name": "send_email",
+          "description": "Send an email.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "required": ["to", "body"]
+          }
+        },
+        {
+          "name": "recall_earlier_results",
+          "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "description": "The call_id a cleared result names."
+              },
+              "words": {
+                "type": "string",
+                "description": "A few words the earlier call or its result contains, to find it by."
+              }
+            }
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {
+              "type": "input_tokens",
+              "value": 100000
+            },
+            "keep": {
+              "type": "tool_uses",
+              "value": 10
+            },
+            "clear_at_least": {
+              "type": "input_tokens",
+              "value": 20000
+            },
+            "exclude_tools": ["search_tools"]
+          }
+        ]
+      },
+      "output_config": {
+        "effort": "high"
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-search",
+              "name": "search_tools",
+              "input": {
+                "query": "email"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Tools found: send_email",
+              "tool_use_id": "call-search"
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "stream": true,
+      "max_tokens": 16384,
+      "tools": [
+        {
+          "name": "get_weather",
+          "description": "Current weather for a city.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": ["city"]
+          }
+        },
+        {
+          "name": "search_tools",
+          "description": "Find more tools by what they do.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": ["query"]
+          }
+        },
+        {
+          "name": "send_email",
+          "description": "Send an email.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "required": ["to", "body"]
+          }
+        },
+        {
+          "name": "recall_earlier_results",
+          "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "description": "The call_id a cleared result names."
+              },
+              "words": {
+                "type": "string",
+                "description": "A few words the earlier call or its result contains, to find it by."
+              }
+            }
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {
+              "type": "input_tokens",
+              "value": 100000
+            },
+            "keep": {
+              "type": "tool_uses",
+              "value": 10
+            },
+            "clear_at_least": {
+              "type": "input_tokens",
+              "value": 20000
+            },
+            "exclude_tools": ["search_tools"]
+          }
+        ]
+      },
+      "output_config": {
+        "effort": "high"
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-search",
+              "name": "search_tools",
+              "input": {
+                "query": "email"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Tools found: send_email",
+              "tool_use_id": "call-search"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-paris",
+              "name": "get_weather",
+              "input": {
+                "city": "Paris"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "call-email",
+              "name": "send_email",
+              "input": {
+                "to": "a@example.com",
+                "body": "Hi"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-paris"
+            },
+            {
+              "type": "tool_result",
+              "content": "Sent.",
+              "tool_use_id": "call-email"
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "stream": true,
+      "max_tokens": 16384,
+      "tools": [
+        {
+          "name": "get_weather",
+          "description": "Current weather for a city.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": ["city"]
+          }
+        },
+        {
+          "name": "search_tools",
+          "description": "Find more tools by what they do.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": ["query"]
+          }
+        },
+        {
+          "name": "send_email",
+          "description": "Send an email.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "required": ["to", "body"]
+          }
+        },
+        {
+          "name": "recall_earlier_results",
+          "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "description": "The call_id a cleared result names."
+              },
+              "words": {
+                "type": "string",
+                "description": "A few words the earlier call or its result contains, to find it by."
+              }
+            }
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {
+              "type": "input_tokens",
+              "value": 100000
+            },
+            "keep": {
+              "type": "tool_uses",
+              "value": 10
+            },
+            "clear_at_least": {
+              "type": "input_tokens",
+              "value": 20000
+            },
+            "exclude_tools": ["search_tools"]
+          }
+        ]
+      },
+      "output_config": {
+        "effort": "high"
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-search",
+              "name": "search_tools",
+              "input": {
+                "query": "email"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Tools found: send_email",
+              "tool_use_id": "call-search"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-paris",
+              "name": "get_weather",
+              "input": {
+                "city": "Paris"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "call-email",
+              "name": "send_email",
+              "input": {
+                "to": "a@example.com",
+                "body": "Hi"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-paris"
+            },
+            {
+              "type": "tool_result",
+              "content": "Sent.",
+              "tool_use_id": "call-email"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-recall",
+              "name": "recall_earlier_results",
+              "input": {
+                "call_id": "call-paris"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-recall"
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "stream": true,
+      "max_tokens": 16384,
+      "tools": [
+        {
+          "name": "get_weather",
+          "description": "Current weather for a city.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": ["city"]
+          }
+        },
+        {
+          "name": "search_tools",
+          "description": "Find more tools by what they do.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": ["query"]
+          }
+        },
+        {
+          "name": "send_email",
+          "description": "Send an email.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "required": ["to", "body"]
+          }
+        },
+        {
+          "name": "recall_earlier_results",
+          "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "description": "The call_id a cleared result names."
+              },
+              "words": {
+                "type": "string",
+                "description": "A few words the earlier call or its result contains, to find it by."
+              }
+            }
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {
+              "type": "input_tokens",
+              "value": 100000
+            },
+            "keep": {
+              "type": "tool_uses",
+              "value": 10
+            },
+            "clear_at_least": {
+              "type": "input_tokens",
+              "value": 20000
+            },
+            "exclude_tools": ["search_tools"]
+          }
+        ]
+      },
+      "output_config": {
+        "effort": "high"
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-search",
+              "name": "search_tools",
+              "input": {
+                "query": "email"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Tools found: send_email",
+              "tool_use_id": "call-search"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-paris",
+              "name": "get_weather",
+              "input": {
+                "city": "Paris"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "call-email",
+              "name": "send_email",
+              "input": {
+                "to": "a@example.com",
+                "body": "Hi"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-paris"
+            },
+            {
+              "type": "tool_result",
+              "content": "Sent.",
+              "tool_use_id": "call-email"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-recall",
+              "name": "recall_earlier_results",
+              "input": {
+                "call_id": "call-paris"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-recall"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-rome",
+              "name": "get_weather",
+              "input": {
+                "city": "Rome"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-rome: sunny, 21C.",
+              "tool_use_id": "call-rome"
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "stream": true,
+      "max_tokens": 16384,
+      "tools": [
+        {
+          "name": "get_weather",
+          "description": "Current weather for a city.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": ["city"]
+          }
+        },
+        {
+          "name": "search_tools",
+          "description": "Find more tools by what they do.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": ["query"]
+          }
+        },
+        {
+          "name": "send_email",
+          "description": "Send an email.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "required": ["to", "body"]
+          }
+        },
+        {
+          "name": "recall_earlier_results",
+          "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "description": "The call_id a cleared result names."
+              },
+              "words": {
+                "type": "string",
+                "description": "A few words the earlier call or its result contains, to find it by."
+              }
+            }
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {
+              "type": "input_tokens",
+              "value": 100000
+            },
+            "keep": {
+              "type": "tool_uses",
+              "value": 10
+            },
+            "clear_at_least": {
+              "type": "input_tokens",
+              "value": 20000
+            },
+            "exclude_tools": ["search_tools"]
+          }
+        ]
+      },
+      "output_config": {
+        "effort": "high"
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-search",
+              "name": "search_tools",
+              "input": {
+                "query": "email"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Tools found: send_email",
+              "tool_use_id": "call-search"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-paris",
+              "name": "get_weather",
+              "input": {
+                "city": "Paris"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "call-email",
+              "name": "send_email",
+              "input": {
+                "to": "a@example.com",
+                "body": "Hi"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-paris"
+            },
+            {
+              "type": "tool_result",
+              "content": "Sent.",
+              "tool_use_id": "call-email"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-recall",
+              "name": "recall_earlier_results",
+              "input": {
+                "call_id": "call-paris"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-recall"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-rome",
+              "name": "get_weather",
+              "input": {
+                "city": "Rome"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-rome: sunny, 21C.",
+              "tool_use_id": "call-rome"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-oslo",
+              "name": "get_weather",
+              "input": {
+                "city": "Oslo"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-oslo: sunny, 21C.",
+              "tool_use_id": "call-oslo"
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "stream": true,
+      "max_tokens": 16384,
+      "tools": [
+        {
+          "name": "get_weather",
+          "description": "Current weather for a city.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": ["city"]
+          }
+        },
+        {
+          "name": "search_tools",
+          "description": "Find more tools by what they do.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": ["query"]
+          }
+        },
+        {
+          "name": "send_email",
+          "description": "Send an email.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "required": ["to", "body"]
+          }
+        },
+        {
+          "name": "recall_earlier_results",
+          "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "description": "The call_id a cleared result names."
+              },
+              "words": {
+                "type": "string",
+                "description": "A few words the earlier call or its result contains, to find it by."
+              }
+            }
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {
+              "type": "input_tokens",
+              "value": 100000
+            },
+            "keep": {
+              "type": "tool_uses",
+              "value": 10
+            },
+            "clear_at_least": {
+              "type": "input_tokens",
+              "value": 20000
+            },
+            "exclude_tools": ["search_tools"]
+          }
+        ]
+      },
+      "output_config": {
+        "effort": "high"
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-search",
+              "name": "search_tools",
+              "input": {
+                "query": "email"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Tools found: send_email",
+              "tool_use_id": "call-search"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-paris",
+              "name": "get_weather",
+              "input": {
+                "city": "Paris"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "call-email",
+              "name": "send_email",
+              "input": {
+                "to": "a@example.com",
+                "body": "Hi"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-paris"
+            },
+            {
+              "type": "tool_result",
+              "content": "Sent.",
+              "tool_use_id": "call-email"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-recall",
+              "name": "recall_earlier_results",
+              "input": {
+                "call_id": "call-paris"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-recall"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-rome",
+              "name": "get_weather",
+              "input": {
+                "city": "Rome"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-rome: sunny, 21C.",
+              "tool_use_id": "call-rome"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-oslo",
+              "name": "get_weather",
+              "input": {
+                "city": "Oslo"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-oslo: sunny, 21C.",
+              "tool_use_id": "call-oslo"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 5.",
+              "signature": "thought-5"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-lima",
+              "name": "get_weather",
+              "input": {
+                "city": "Lima"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-lima: sunny, 21C.",
+              "tool_use_id": "call-lima"
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "stream": true,
+      "max_tokens": 16384,
+      "tools": [
+        {
+          "name": "get_weather",
+          "description": "Current weather for a city.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": ["city"]
+          }
+        },
+        {
+          "name": "search_tools",
+          "description": "Find more tools by what they do.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": ["query"]
+          }
+        },
+        {
+          "name": "send_email",
+          "description": "Send an email.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "required": ["to", "body"]
+          }
+        },
+        {
+          "name": "recall_earlier_results",
+          "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "description": "The call_id a cleared result names."
+              },
+              "words": {
+                "type": "string",
+                "description": "A few words the earlier call or its result contains, to find it by."
+              }
+            }
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {
+              "type": "input_tokens",
+              "value": 100000
+            },
+            "keep": {
+              "type": "tool_uses",
+              "value": 10
+            },
+            "clear_at_least": {
+              "type": "input_tokens",
+              "value": 20000
+            },
+            "exclude_tools": ["search_tools"]
+          }
+        ]
+      },
+      "output_config": {
+        "effort": "high"
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-search",
+              "name": "search_tools",
+              "input": {
+                "query": "email"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Tools found: send_email",
+              "tool_use_id": "call-search"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-paris",
+              "name": "get_weather",
+              "input": {
+                "city": "Paris"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "call-email",
+              "name": "send_email",
+              "input": {
+                "to": "a@example.com",
+                "body": "Hi"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-paris"
+            },
+            {
+              "type": "tool_result",
+              "content": "Sent.",
+              "tool_use_id": "call-email"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-recall",
+              "name": "recall_earlier_results",
+              "input": {
+                "call_id": "call-paris"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-recall"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-rome",
+              "name": "get_weather",
+              "input": {
+                "city": "Rome"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-rome: sunny, 21C.",
+              "tool_use_id": "call-rome"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-oslo",
+              "name": "get_weather",
+              "input": {
+                "city": "Oslo"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-oslo: sunny, 21C.",
+              "tool_use_id": "call-oslo"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 5.",
+              "signature": "thought-5"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-lima",
+              "name": "get_weather",
+              "input": {
+                "city": "Lima"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-lima: sunny, 21C.",
+              "tool_use_id": "call-lima"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 6.",
+              "signature": "thought-6"
+            },
+            {
+              "type": "text",
+              "text": "Paris is sunny, the email is sent."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "And tomorrow? SECOND_TURN_MARKER"
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "stream": true,
+      "max_tokens": 16384,
+      "tools": [
+        {
+          "name": "get_weather",
+          "description": "Current weather for a city.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": ["city"]
+          }
+        },
+        {
+          "name": "search_tools",
+          "description": "Find more tools by what they do.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": ["query"]
+          }
+        },
+        {
+          "name": "send_email",
+          "description": "Send an email.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "required": ["to", "body"]
+          }
+        },
+        {
+          "name": "recall_earlier_results",
+          "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "description": "The call_id a cleared result names."
+              },
+              "words": {
+                "type": "string",
+                "description": "A few words the earlier call or its result contains, to find it by."
+              }
+            }
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_tool_uses_20250919",
+            "trigger": {
+              "type": "input_tokens",
+              "value": 100000
+            },
+            "keep": {
+              "type": "tool_uses",
+              "value": 10
+            },
+            "clear_at_least": {
+              "type": "input_tokens",
+              "value": 20000
+            },
+            "exclude_tools": ["search_tools"]
+          }
+        ]
+      },
+      "output_config": {
+        "effort": "high"
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-search",
+              "name": "search_tools",
+              "input": {
+                "query": "email"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Tools found: send_email",
+              "tool_use_id": "call-search"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-paris",
+              "name": "get_weather",
+              "input": {
+                "city": "Paris"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "call-email",
+              "name": "send_email",
+              "input": {
+                "to": "a@example.com",
+                "body": "Hi"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-paris"
+            },
+            {
+              "type": "tool_result",
+              "content": "Sent.",
+              "tool_use_id": "call-email"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-recall",
+              "name": "recall_earlier_results",
+              "input": {
+                "call_id": "call-paris"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+              "tool_use_id": "call-recall"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-rome",
+              "name": "get_weather",
+              "input": {
+                "city": "Rome"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-rome: sunny, 21C.",
+              "tool_use_id": "call-rome"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-oslo",
+              "name": "get_weather",
+              "input": {
+                "city": "Oslo"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-oslo: sunny, 21C.",
+              "tool_use_id": "call-oslo"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 5.",
+              "signature": "thought-5"
+            },
+            {
+              "type": "tool_use",
+              "id": "call-lima",
+              "name": "get_weather",
+              "input": {
+                "city": "Lima"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-lima: sunny, 21C.",
+              "tool_use_id": "call-lima"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 6.",
+              "signature": "thought-6"
+            },
+            {
+              "type": "text",
+              "text": "Paris is sunny, the email is sent."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "And tomorrow? SECOND_TURN_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 7.",
+              "signature": "thought-7"
+            },
+            {
+              "type": "text",
+              "text": "Checking tomorrow."
+            },
+            {
+              "type": "tool_use",
+              "id": "call-tomorrow",
+              "name": "get_weather",
+              "input": {
+                "city": "Paris"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Weather for call-tomorrow: sunny, 21C.",
+              "tool_use_id": "call-tomorrow"
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  }
+]

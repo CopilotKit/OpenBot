@@ -34,6 +34,7 @@ import { ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { ChatOpenAI } from "@langchain/openai";
+import type { RoutePolicy } from "../../shared/model-call-policy.ts";
 
 /** The format of this engine's reasoning values. A value of another format is not this engine's. */
 export const REASONING_FORMAT = "openbot.reasoning/1";
@@ -59,15 +60,40 @@ function modelOf(model: BaseChatModel): string {
 }
 
 /**
- * Whose reasoning a run's model writes, where this engine carries it on the step's message: Claude,
- * and a model asked on the Responses API. Chat Completions hands no reasoning back, and Gemini's
- * travels on its calls.
+ * The route each chat model was built for (shared/model-call-policy.json), set where the model is
+ * made (models.ts): the provider's own row behind OpenBot's gateway, or the row for the address a
+ * key dials. A model made elsewhere (a test's) has none, and carries no reasoning on its message.
+ */
+const routes = new WeakMap<BaseChatModel, RoutePolicy>();
+
+/** Say which route a chat model calls (models.ts). */
+export function onRoute<T extends BaseChatModel>(
+  model: T,
+  route: RoutePolicy,
+): T {
+  routes.set(model, route);
+  return model;
+}
+
+/** The route a chat model calls, where it was made with one. */
+export function routeOf(model: BaseChatModel): RoutePolicy | undefined {
+  return routes.get(model);
+}
+
+/**
+ * Whose reasoning a run's model writes, where this engine carries it on the step's message, as the
+ * provider table says the route carries it (`reasoning.carry`): an encrypted reasoning item on a
+ * model asked on the Responses API, a signed block on Claude. Chat Completions hands no reasoning
+ * back, and Gemini's thought signature travels on its calls (thought-signatures.ts).
  */
 export function reasoningFamily(
   model: BaseChatModel,
 ): ReasoningFamily | undefined {
-  if (model instanceof ChatAnthropic) return "anthropic";
+  const carry = routeOf(model)?.reasoning.carry;
+  if (carry === "signed_block" && model instanceof ChatAnthropic)
+    return "anthropic";
   if (
+    carry === "encrypted_item" &&
     model instanceof ChatOpenAI &&
     (model as { useResponsesApi?: unknown }).useResponsesApi === true
   )

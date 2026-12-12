@@ -150,7 +150,8 @@ async function recording(upstream: string) {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
       const raw = Buffer.concat(chunks);
-      const path = request.url ?? "/";
+      // As OpenBot's gateway serves its Anthropic wire at `/anthropic`, to the provider's own path.
+      const path = (request.url ?? "/").replace(/^\/anthropic(?=\/)/, "");
       const headers: Record<string, string> = {};
       for (const [name, value] of Object.entries(request.headers))
         if (
@@ -190,11 +191,19 @@ async function recording(upstream: string) {
 }
 
 /** One turn, every step a run of its own, each card read answered as the caller would. */
-async function chainTurn(base: string, model: string): Promise<Message[]> {
+async function chainTurn(
+  base: string,
+  model: string,
+  /** The gateway route the run names, with the provider's key as its pass. */
+  route?: { via: string; token: string },
+): Promise<Message[]> {
   let input: Record<string, unknown> = {
     ...conversation({
       tools: [CHAIN_TOOL],
-      forwardedProps: { openbotModel: { model, reasoningEffort: "high" } },
+      forwardedProps: {
+        openbotModel: { model, reasoningEffort: "high" },
+        ...(route ? { openbotModelRoute: route } : {}),
+      },
     }),
     messages: [
       {
@@ -254,10 +263,12 @@ const PROVIDERS = [
     key: process.env.OPENBOT_LIVE_OPENAI_KEY?.trim(),
     model: "gpt-6.1-sol",
     upstream: "https://api.openai.com",
-    env: (key: string, base: string) => ({
+    // Through OpenBot's model gateway in miniature, as every Bot on a connection runs: the
+    // provider's own route (shared/model-call-policy.json), the provider's key as the run's pass.
+    via: "openai",
+    env: (_key: string, base: string) => ({
       BOT_PROVIDER: "openai",
-      OPENAI_API_KEY: key,
-      OPENAI_BASE_URL: `${base}/v1`,
+      OPENBOT_MODEL_GATEWAY_URL: base,
     }),
   },
   {
@@ -265,10 +276,10 @@ const PROVIDERS = [
     key: process.env.OPENBOT_LIVE_ANTHROPIC_KEY?.trim(),
     model: "claude-opus-5-5",
     upstream: "https://api.anthropic.com",
-    env: (key: string, base: string) => ({
+    via: "anthropic",
+    env: (_key: string, base: string) => ({
       BOT_PROVIDER: "anthropic",
-      ANTHROPIC_API_KEY: key,
-      ANTHROPIC_BASE_URL: base,
+      OPENBOT_MODEL_GATEWAY_URL: base,
     }),
   },
   {
@@ -276,6 +287,7 @@ const PROVIDERS = [
     key: process.env.OPENBOT_LIVE_GEMINI_KEY?.trim(),
     model: "gemini-3.8-flash",
     upstream: "https://generativelanguage.googleapis.com",
+    via: undefined as string | undefined,
     env: (key: string, base: string) => ({
       BOT_PROVIDER: "google",
       GOOGLE_API_KEY: key,
@@ -294,7 +306,14 @@ for (const provider of PROVIDERS) {
     try {
       const thread = await withEngine(
         { env: provider.env(provider.key ?? "", proxy.base) },
-        (base) => chainTurn(base, provider.model),
+        (base) =>
+          chainTurn(
+            base,
+            provider.model,
+            provider.via
+              ? { via: provider.via, token: provider.key ?? "" }
+              : undefined,
+          ),
       );
       const later = proxy.steps.slice(1);
       console.log(

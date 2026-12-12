@@ -31,6 +31,11 @@ import { passFetch, RunPass } from "../../shared/model-pass.ts";
 // The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
 // moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
 // json-modules.ts (see there for why and how).
+import {
+  type RoutePolicy,
+  routeFor,
+  routePolicy,
+} from "../../shared/model-call-policy.ts";
 import { requiresResponsesApi } from "../../shared/model-providers.ts";
 import { reasoningTagsFetch } from "../../shared/reasoning-tags.ts";
 import { withContextEditing } from "./context-room.ts";
@@ -38,6 +43,7 @@ import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
 import { withProgressUpdates } from "./progress-updates.ts";
 import { withPromptCache } from "./prompt-cache.ts";
+import { onRoute } from "./reasoning.ts";
 import { withThinkingBinding } from "./thinking-binding.ts";
 import { ChatCompletionsWithSignatures } from "./thought-signatures.ts";
 
@@ -292,19 +298,34 @@ function openAIModel(
   };
   // THE MODEL DECIDES, NOT THE ADDRESS: a gateway in front of OpenAI cannot say which API a model
   // takes. An operator who set COPILOTKIT_OPENAI_API=chat has decided.
+  const route = routeAt("openai", model, baseURL, env);
   if (requiresResponsesApi(model) && !chatOnly) {
-    // STATELESS, WITH THE REASONING HANDED BACK: nothing kept at the provider (`store: false`), and
-    // each step's reasoning items returned with their encrypted content, which the step's message
-    // carries to the next run (reasoning.ts), as Codex does
+    // STATELESS, WITH THE REASONING HANDED BACK, where the route carries it as an encrypted item
+    // (shared/model-call-policy.json): nothing kept at the provider (`store: false`), and each
+    // step's reasoning items returned with their encrypted content, which the step's message carries
+    // to the next run (reasoning.ts), as Codex does
     // (https://openai.com/index/unrolling-the-codex-agent-loop/). Without them every step after
     // the first planned again from nothing: 2.6x the time on GPT-6.1 Sol, measured live.
-    return new ChatOpenAI({
-      ...fields,
-      useResponsesApi: true,
-      zdrEnabled: true,
-      modelKwargs: { include: ["reasoning.encrypted_content"] },
-      ...(run.effort ? { reasoning: { effort: run.effort as never } } : {}),
-    });
+    const carried = route.reasoning.carry === "encrypted_item";
+    const include =
+      route.reasoning.include ??
+      (route.reasoning.field === "encrypted_content"
+        ? ["reasoning.encrypted_content"]
+        : []);
+    return onRoute(
+      new ChatOpenAI({
+        ...fields,
+        useResponsesApi: true,
+        ...(carried && route.reasoning.store === false
+          ? { zdrEnabled: true }
+          : {}),
+        ...(carried && include.length
+          ? { modelKwargs: { include: [...include] } }
+          : {}),
+        ...(run.effort ? { reasoning: { effort: run.effort as never } } : {}),
+      }),
+      route,
+    );
   }
   // `reasoning_effort` as it is, for any model, as agent-langgraph-agui sends it: LangChain's own
   // `reasoning` is dropped for a model it does not know as OpenAI's (Gemini or Grok behind a
@@ -317,14 +338,46 @@ function openAIModel(
   //
   // A model that writes its reasoning into its answer text, as Gemma 4 does on Google's endpoint,
   // is answered here without it (shared/reasoning-tags.ts), on a key and through the gateway alike.
-  return new ChatCompletionsWithSignatures({
-    ...fields,
-    configuration: {
-      ...(baseURL ? { baseURL } : {}),
-      fetch: reasoningTagsFetch(fetch),
-    },
-    ...(run.effort ? { modelKwargs: { reasoning_effort: run.effort } } : {}),
+  return onRoute(
+    new ChatCompletionsWithSignatures({
+      ...fields,
+      configuration: {
+        ...(baseURL ? { baseURL } : {}),
+        fetch: reasoningTagsFetch(fetch),
+      },
+      ...(run.effort ? { modelKwargs: { reasoning_effort: run.effort } } : {}),
+    }),
+    route,
+  );
+}
+
+/**
+ * The provider-table route a model is called on (shared/model-call-policy.json): behind OpenBot's
+ * gateway, the provider's own row (the gateway sends the call on to that provider's API); with a
+ * key, the row for the address it dials, or the provider's own where it names none.
+ */
+function routeAt(
+  provider: string,
+  model: string,
+  baseUrl: string | undefined,
+  env: Env,
+): RoutePolicy {
+  const gateway = gatewayUrl(env);
+  const viaGateway = !!gateway && !!baseUrl?.startsWith(gateway);
+  const route = routeFor({
+    provider,
+    model,
+    ...(baseUrl && !viaGateway ? { baseUrl } : {}),
   });
+  // A Claude client speaks Anthropic's Messages API wherever it is pointed (a proxy in front of
+  // Claude): Anthropic's own row, not the row for Claude behind an OpenAI-compatible router.
+  if (
+    provider === "anthropic" &&
+    route.wire !== "anthropic.messages" &&
+    route.wire !== "bedrock.invoke_anthropic"
+  )
+    return routePolicy("anthropic-api");
+  return route;
 }
 
 /**
@@ -349,34 +402,42 @@ function anthropicModel(
   // their text, so a long job shows its lines (progress-updates.ts), and each step reads the
   // prefix the step before it wrote from Anthropic's prompt cache (prompt-cache.ts); each unless a
   // proxy at this address has already refused it.
-  // And each thinking block sent back whose prefix changed is dropped, not refused
-  // (thinking-binding.ts).
-  return withPromptCache(
-    withContextEditing(
-      withThinkingBinding(
-        withProgressUpdates(
-          new ChatAnthropic({
-            model,
-            apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
-            maxRetries: retries(run),
-            ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
-            ...(fetch ? { clientOptions: { fetch } } : {}),
-            ...(ANTHROPIC_EFFORTS.has(run.effort)
-              ? { outputConfig: { effort: run.effort as never } }
-              : {}),
-            // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
-            // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
-            // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
-            // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
-            ...(thinksByDefault(model)
-              ? { thinking: { type: "adaptive" } }
-              : {}),
-          }),
+  // And, on a route whose thinking is bound to the history before it (the provider table's
+  // `history_before_must_be_unchanged`), each block sent back whose prefix changed is dropped, not
+  // refused (thinking-binding.ts).
+  const route = routeAt("anthropic", model, baseUrl, env);
+  const bound = route.reasoning.history_before_must_be_unchanged
+    ? withThinkingBinding
+    : (claude: ChatAnthropic) => claude;
+  return onRoute(
+    withPromptCache(
+      withContextEditing(
+        bound(
+          withProgressUpdates(
+            new ChatAnthropic({
+              model,
+              apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
+              maxRetries: retries(run),
+              ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
+              ...(fetch ? { clientOptions: { fetch } } : {}),
+              ...(ANTHROPIC_EFFORTS.has(run.effort)
+                ? { outputConfig: { effort: run.effort as never } }
+                : {}),
+              // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
+              // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
+              // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
+              // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
+              ...(thinksByDefault(model)
+                ? { thinking: { type: "adaptive" } }
+                : {}),
+            }),
+          ),
         ),
+        // Late on a large window, as Claude Code compacts (shared/context-window.ts).
+        clearTriggerFor(run.contextWindow),
       ),
-      // Late on a large window, as Claude Code compacts (shared/context-window.ts).
-      clearTriggerFor(run.contextWindow),
     ),
+    route,
   );
 }
 
