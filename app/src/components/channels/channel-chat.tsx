@@ -205,6 +205,7 @@ import {
   withCurrentA2uiVersions,
   withOlderPage,
 } from "@/lib/copilot/thread-messages";
+import { handWaitingCallsOver } from "@/lib/copilot/waiting-calls";
 import {
   deploymentCapabilitiesQueryOptions,
   useAttachmentLimits,
@@ -1535,6 +1536,12 @@ export function ChannelChat({
             }),
           );
           if (messages !== agent.messages) agent.setMessages(messages);
+          /*
+           * A call the newest turn left waiting on the person reaches its card, whether the join
+           * finished (the SDK has handed it over already, and nothing is done twice) or was ended at
+           * its deadline and the store's copy took its place. See `waiting-calls.ts`.
+           */
+          handWaitingCallsOver(copilotkit, agent);
         }
         /*
          * Said on screen rather than only counted. A turn the history store holds and this app cannot
@@ -1892,6 +1899,8 @@ export function ChannelChat({
           );
           if (messages !== current.messages) {
             current.setMessages(messages);
+            // A call it brought in that waits on the person reaches its card (`waiting-calls.ts`).
+            handWaitingCallsOver(copilotkit, current);
             return;
           }
           // Nothing new, and the line it was for is on screen already: nothing more to read.
@@ -1967,6 +1976,7 @@ export function ChannelChat({
   }, [
     channel.id,
     channel.threadId,
+    copilotkit,
     joinGatePromise,
     joinSettled,
     runtimeAgentId,
