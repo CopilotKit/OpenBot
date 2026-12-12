@@ -654,16 +654,19 @@ export function buildCases() {
   });
 
   /*
-   * THE OPENAI ROUTES (`cut_once`): nothing cleared below the hard cap (475,000 on gpt-6.1-sol),
-   * every result sent as it came, and past the cap the room clears as a last resort.
+   * THE OPENAI ROUTES (`compact`, compacting with OpenAI's own item at 90% of Codex's window):
+   * nothing cleared below the compaction point (450,000 on gpt-6.1-sol), every result sent as it
+   * came, and only past the hard cap (95% of the model's own window) the room makes room as a last
+   * resort, where nothing compacted.
    */
   const openai = {
     trigger: 0,
     route: "chatgpt-plan" as const,
     model: "gpt-6.1-sol",
+    window: 922_000,
   };
   cases.push({
-    name: "OpenAI rule: every result sent whole, nothing cleared below the hard cap",
+    name: "OpenAI rule: every result sent whole, nothing cleared below the compaction point",
     entries: [
       ASK,
       ...steps(4, 80_000, { tool: () => "gmail__GMAIL_FETCH_EMAILS" }),
@@ -673,15 +676,15 @@ export function buildCases() {
     extraChars: 1_000_000,
   });
   cases.push({
-    name: "OpenAI rule: past the hard cap the room clears as a last resort",
+    name: "OpenAI rule: past the hard cap the room makes room as a last resort",
     entries: [ASK, ...steps(6, 60_000), ...steps(4, 3_000, { from: 6 })],
     rule: openai,
-    extraChars: 1_300_000,
+    extraChars: 3_300_000,
   });
   cases.push({
-    name: "OpenAI rule: a 272K model clears only past its own hard cap",
+    name: "OpenAI rule: a 272K model compacts at 244,800, and nothing is cleared under it",
     entries: [ASK, ...steps(3, 60_000), ...steps(4, 3_000, { from: 3 })],
-    rule: { ...openai, model: "gpt-6.3-astra", window: 922_000 },
+    rule: { ...openai, model: "gpt-6.3-astra" },
     extraChars: 700_000,
   });
 

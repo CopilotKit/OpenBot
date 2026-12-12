@@ -319,7 +319,7 @@ export type ContextRoom = {
 };
 
 /** The kinds of rule a route keeps a long run's history by (`room_rules` in the file). */
-export const ROOM_RULE_KINDS = ["clear", "cut_once", "compact"] as const;
+export const ROOM_RULE_KINDS = ["clear", "compact"] as const;
 export type RoomRuleKind = (typeof ROOM_RULE_KINDS)[number];
 
 /** The rule a route names where it names none. */
@@ -329,24 +329,6 @@ export const DEFAULT_ROOM_RULE = "clear";
 export type RoomRulePolicy =
   | {
       readonly kind: "clear";
-      readonly sources: readonly string[];
-    }
-  | {
-      readonly kind: "cut_once";
-      /** The share of the window where the provider's own compaction runs. */
-      readonly compact_at_share: number;
-      /** The share of the window no request may pass: the room clears there as a last resort. */
-      readonly hard_cap_share: number;
-      /** How the compaction is asked for. */
-      readonly compaction: "openai_compaction_trigger";
-      /** The person's messages a compaction keeps, newest first, in tokens. */
-      readonly keep_user_tokens: number;
-      /** Whether the Bot is offered tools that read a cleared or cut result back. */
-      readonly read_back: boolean;
-      /** The window the rule counts in, by model, first match wins. */
-      readonly windows: PerModel<{ readonly tokens: number }>;
-      /** The window of a model `windows` doesn't name. */
-      readonly fallback_window_tokens: number;
       readonly sources: readonly string[];
     }
   | CompactRulePolicy;
@@ -379,8 +361,13 @@ export type CompactRulePolicy = {
   readonly hard_cap_share?: number;
   readonly hard_cap_below_tokens?: number;
   readonly compaction: Compaction;
-  /** For `same_prefix_summary`: the newest messages kept word for word, in tokens. */
+  /**
+   * For `same_prefix_summary`, and for `openai_server` where OpenAI refuses its compaction: the
+   * newest messages kept word for word, in tokens.
+   */
   readonly keep_recent_tokens?: number;
+  /** For `openai_server`: the person's messages its compaction keeps, newest first, in tokens. */
+  readonly keep_user_tokens?: number;
   /**
    * Characters a token where the conversation's own rate isn't measured yet: the provider family's
    * documented ratio. Never a floor: a measured rate counts both ways.
@@ -710,28 +697,6 @@ function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
     if (!isObject(rule)) fail(`${where} must be an object.`);
     const kind = requireOneOf(rule, "kind", where, ROOM_RULE_KINDS);
     if (!Array.isArray(rule.sources)) fail(`${where}.sources must be a list.`);
-    if (kind === "cut_once") {
-      requireShare(rule.compact_at_share, `${where}.compact_at_share`);
-      requireShare(rule.hard_cap_share, `${where}.hard_cap_share`);
-      if ((rule.compact_at_share as number) > (rule.hard_cap_share as number))
-        fail(`${where}.compact_at_share must not pass hard_cap_share.`);
-      requireOneOf(rule, "compaction", where, [
-        "openai_compaction_trigger",
-      ] as const);
-      requirePositive(rule.keep_user_tokens, `${where}.keep_user_tokens`);
-      requirePositive(
-        rule.fallback_window_tokens,
-        `${where}.fallback_window_tokens`,
-      );
-      if (typeof rule.read_back !== "boolean")
-        fail(`${where}.read_back must be true or false.`);
-      requirePerModel(rule, "windows", where);
-      for (const [index, entry] of (rule.windows as Json[]).entries())
-        requirePositive(
-          (entry as JsonObject).tokens,
-          `${where}.windows[${index}].tokens`,
-        );
-    }
     if (kind === "compact") {
       requirePerModel(rule, "windows", where);
       for (const [index, entry] of (rule.windows as Json[]).entries())
@@ -760,6 +725,8 @@ function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
         rule.keep_recent_tokens !== undefined
       )
         requirePositive(rule.keep_recent_tokens, `${where}.keep_recent_tokens`);
+      if (compaction === "openai_server" || rule.keep_user_tokens !== undefined)
+        requirePositive(rule.keep_user_tokens, `${where}.keep_user_tokens`);
       requirePositive(rule.chars_per_token, `${where}.chars_per_token`);
       if (typeof rule.read_back !== "boolean")
         fail(`${where}.read_back must be true or false.`);
@@ -794,17 +761,6 @@ export function roomRuleOf(
   const rule = ROOM_RULES.get(name) ?? ROOM_RULES.get(DEFAULT_ROOM_RULE);
   if (!rule) fail(`room_rules.${DEFAULT_ROOM_RULE} is missing.`);
   return rule;
-}
-
-/**
- * The window a `cut_once` rule counts in for this model: its own table (Codex's windows, not the
- * API's), else its fallback.
- */
-export function ruleWindow(
-  rule: Extract<RoomRulePolicy, { kind: "cut_once" }>,
-  model: string | undefined,
-): number {
-  return firstFor(rule.windows, model)?.tokens ?? rule.fallback_window_tokens;
 }
 
 /**

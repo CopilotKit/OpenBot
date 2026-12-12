@@ -188,7 +188,7 @@
     ]
   },
   "room_rules": {
-    "_readme": "How a route keeps a long run's history, by name: each route names one in context.room_rule, and a route that names none takes 'clear'. Every engine reads the rule through roomRuleFor/room_rule_for (shared/context-room.ts, context_room.py), so a route's balance of speed and cache is decided here once, per provider, following that provider's own harness. 'clear' is context_room above, from the trigger in shared/context-window.ts. 'cut_once' is the OpenAI routes': nothing cleared, the history only growing until OpenAI's own compaction near the window's edge, sent as Codex sends it; results are bounded once where they arrive, by the one result budget, never cut again. 'compact' is Claude Code's (Anthropic's own harness): nothing cleared mid-run, history only growing until the model gateway compacts it near the auto-compact window with a summary asked on the same prefix, the newest messages kept word for word.",
+    "_readme": "How a route keeps a long run's history, by name: each route names one in context.room_rule, and a route that names none takes 'clear'. Every engine reads the rule through roomRuleFor/room_rule_for (shared/context-room.ts, context_room.py), so a route's balance of speed and cache is decided here once, per provider, following that provider's own harness. 'clear' is context_room above, from the trigger in shared/context-window.ts. 'compact' is the leaders' harnesses' (Claude Code's and Codex's): nothing cleared mid-run, the history only growing until the model gateway compacts it near the window's edge, each route naming its own point and its own way of compacting: OpenAI's own compaction item on the OpenAI routes ('openai_server'), a summary asked on the same prefix on the Claude routes ('same_prefix_summary'). Results are bounded once where they arrive, by the one result budget, never cut again.",
     "clear": {
       "kind": "clear",
       "sources": [
@@ -196,12 +196,8 @@
       ]
     },
     "codex": {
-      "kind": "cut_once",
-      "compact_at_share": 0.9,
-      "hard_cap_share": 0.95,
-      "compaction": "openai_compaction_trigger",
-      "keep_user_tokens": 64000,
-      "read_back": true,
+      "_readme": "The OpenAI routes' rule (openai-api names it, chatgpt-plan extends that row): nothing cleared mid-run; at 90% of Codex's window for the model (450,000 on gpt-6.1-sol) the model gateway asks OpenAI for its own compaction the way Codex asks for it, and where OpenAI refuses it, compacts with a summary asked on the same prefix as on the Claude routes. David, 12 Dec: follow Codex past the 272K price step.",
+      "kind": "compact",
       "windows": [
         { "model": "(^|[./:])gpt-6\\.[12]-(sol|terra)(-|$)", "tokens": 500000 },
         {
@@ -210,14 +206,22 @@
         }
       ],
       "fallback_window_tokens": 272000,
+      "compact_at_share": 0.9,
+      "hard_cap_share": 0.95,
+      "compaction": "openai_server",
+      "keep_user_tokens": 64000,
+      "keep_recent_tokens": 60000,
+      "chars_per_token": 4,
+      "read_back": true,
       "sources": [
-        "results: bounded once, where they arrive, by the one result budget on every route (as Claude Code does; the lead and David, 12 Dec: 'as far as the harness, Claude is the gold standard'), never cut or cleared again by this rule below its hard cap",
-        "compact_at_share and hard_cap_share: codex-rs/protocol/src/openai_models.rs:496-500 and :609-620, compaction at 90% of the context window; :410-412 and core/src/session/context_window.rs:86-89, a hard cap at 95% (read 2026-12-12)",
+        "results: bounded once, where they arrive, by the one result budget on every route (as Claude Code does; the lead and David, 12 Dec: 'as far as the harness, Claude is the gold standard'), never cut or cleared again by this rule",
+        "compact_at_share: codex-rs/protocol/src/openai_models.rs:496-500 and :609-620, compaction at 90% of the context window (read 2026-12-12). hard_cap_share: 95% of the model's own window, Codex's effective window (openai_models.rs:410-412; core/src/session/context_window.rs:86-89), where an engine's room makes room as a last resort if nothing compacted",
         "windows: Codex's own windows, not the API's: models.json gpt-6.1-sol, gpt-6.2-sol and gpt-6.1-terra 'context_window': 500000; gpt-6.3-astra, gpt-6.2-astra, gpt-6-astra, gpt-6-sol, gpt-6-luna and gpt-5.6-* 272000; an unknown model 272000 (codex-rs/models-manager/src/model_info.rs:131, model_info_from_slug) (read 2026-12-12)",
-        "compaction: Codex's remote compaction v2 for the OpenAI provider (with an API key or a ChatGPT sign-in, codex-rs/model-provider/src/capabilities.rs:48-54): the normal /responses request, same instructions, tools and history, plus one {'type': 'compaction_trigger'} input item (core/src/compact_remote_v2_attempt.rs:276-278), answered with exactly one compaction item (compact_remote_v2.rs:571-575); not context_management.compact_threshold and not /responses/compact. developers.openai.com/api/docs/guides/compaction: 'append {\"type\": \"compaction_trigger\"} as the last input item'; the compaction item 'carries forward key prior state and reasoning'; 'ZDR-friendly when you set store=false'; the explicit trigger's item 'doesn't carry earlier additional_tools declarations' (read 2026-12-12)",
+        "compaction openai_server: Codex's remote compaction v2 for the OpenAI provider (with an API key or a ChatGPT sign-in, codex-rs/model-provider/src/capabilities.rs:48-54): the normal /responses request, same instructions, tools and history, plus one {'type': 'compaction_trigger'} input item (core/src/compact_remote_v2_attempt.rs:276-278), answered with exactly one compaction item (compact_remote_v2.rs:571-575); not context_management.compact_threshold and not /responses/compact. developers.openai.com/api/docs/guides/compaction: 'append {\"type\": \"compaction_trigger\"} as the last input item'; the compaction item 'carries forward key prior state and reasoning'; 'ZDR-friendly when you set store=false'; the explicit trigger's item 'doesn't carry earlier additional_tools declarations' (read 2026-12-12). Where OpenAI refuses the trigger, the same-prefix summary (code.claude.com/docs/en/prompt-caching, 'Compacting the conversation'), keeping the newest keep_recent_tokens word for word, as on the Claude routes",
         "keep_user_tokens: after a compaction, the instructions rebuilt, the person's messages newest first up to 64,000 tokens, back in their order, and the compaction item last (compact_remote_v2.rs:101, :776; compact.rs:94-124, :697-706); the model's own calls, results, words and reasoning dropped (compact_remote_v2.rs:672-721) (read 2026-12-12)",
-        "read_back: true. A long result's whole is kept under a handle and read by search (recall_earlier_results) or by lines and parts (read_result_part), both on every Bot's list from the start, as Claude Code keeps a long output in a file it reads or searches (code.claude.com/docs/en/tools-reference, read 2026-12-12); a cut that leaves the middle of a two-hour transcript out of reach is how a Bot invented speakers and times (PX-56). Nothing is cleared below the hard cap on this rule, so a read-back by call id is needed only past it",
-        "price step: David, 12 Dec: follow Codex past the 272K price step. Both OpenAI routes take this one rule (openai-api names it, chatgpt-plan extends that row), so both compact at 90% of Codex's window (450,000 on gpt-6.1-sol) whatever the route's price_cliffs say, accepting OpenAI's 2x rate on the requests past 272,000 input tokens, as Codex itself does",
+        "chars_per_token 4: OpenAI's own rule of thumb, '1 token is approximately 4 characters' for English text (help.openai.com/en/articles/4936856-what-are-tokens-and-how-to-count-them, read 2026-12-12); Codex counts what the provider has not counted at 4 bytes a token (codex-rs/utils/string/src/truncate.rs:6). Used only until the conversation's own rate is measured",
+        "read_back: true. A long result's whole is kept under a handle and read by search (recall_earlier_results) or by lines and parts (read_result_part), both on every Bot's list from the start, as Claude Code keeps a long output in a file it reads or searches (code.claude.com/docs/en/tools-reference, read 2026-12-12)",
+        "price step: David, 12 Dec: follow Codex past the 272K price step. Both OpenAI routes take this one rule, so both compact at 90% of Codex's window (450,000 on gpt-6.1-sol) whatever the route's price_cliffs say, accepting OpenAI's 2x rate on the requests past 272,000 input tokens, as Codex itself does",
         "prompt_cache_key: the same key before, during and after a compaction (core/tests/suite/compact_remote.rs:728-739, 'compaction must preserve the session cache key') (read 2026-12-12)"
       ]
     },

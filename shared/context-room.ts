@@ -56,11 +56,10 @@ import {
 import {
   CONTEXT_ROOM,
   type ContextRoom,
+  compactPoints,
   type RoomRuleKind,
   type RoutePolicy,
-  compactPoints,
   roomRuleOf,
-  ruleWindow,
 } from "./model-call-policy";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { SUBAGENT_TOOL } from "./subagent";
@@ -313,12 +312,11 @@ export type RoomRule = {
    */
   readonly kind?: RoomRuleKind;
   /**
-   * Where the rule is `cut_once`: the count past which the provider's own compaction runs (the
-   * model gateway sends it). The room itself clears only past `trigger`, the hard cap, as a last
-   * resort where nothing compacted.
+   * Where the rule is `compact`: the count past which the model gateway compacts the route's way.
+   * The room itself makes room only as a last resort where nothing compacted.
    */
   readonly compactAt?: number;
-  /** Where the rule is `cut_once` or `compact`: the window it counts in. */
+  /** Where the rule is `compact`: the window it counts in. */
   readonly window?: number;
   /**
    * Where the rule is `compact` (Claude Code's): how many tokens of the newest messages a compaction
@@ -356,17 +354,15 @@ export type RoomQuestion = {
  * names (`context.room_rule`, `room_rules` in shared/model-call-policy.json).
  * - `clear` (every route that names none): the room above, past the trigger of
  *   shared/context-window.ts ({@link clearTriggerFor}), exactly as before.
- * - `cut_once` (the OpenAI routes): nothing cleared below the hard cap (95% of the rule's window),
- *   where the room clears only as a last resort; the provider's compaction at 90% (`compactAt`),
- *   sent by the model gateway. Results are never cut or cleared here below the cap: a long result
- *   is bounded once, where it arrives, by the one result budget.
- * - `compact` (the Claude routes, Claude Code's own rule): nothing cleared mid-run, so every request
- *   starts with the one before; at the auto-compact window less its buffer (`compactAt`: about
- *   367,000 on a native-1M model) the model gateway compacts with a summary asked on the same
- *   prefix, keeping the newest `keepRecent` tokens word for word; the room makes room (from
+ * - `compact` (the Claude routes, Claude Code's own rule, and the OpenAI routes, Codex's point):
+ *   nothing cleared mid-run, so every request starts with the one before; at the route's compaction
+ *   point (`compactAt`: about 367,000 on a native-1M Claude, 450,000 on gpt-6.1-sol) the model
+ *   gateway compacts the route's way (a summary asked on the same prefix, keeping the newest
+ *   `keepRecent` tokens word for word; or OpenAI's own compaction item); the room makes room (from
  *   `trigger`, the compaction point) only as a last resort, where the provider still counted a
- *   request past it (no gateway compacted) or one would pass `hardCap`. Never the provider's own clearing
- *   ({@link anthropicClearing}), whatever the row offers. Read-back stays (`recall_earlier_results`).
+ *   request past it (no gateway compacted) or one would pass `hardCap`. Never the provider's own
+ *   clearing ({@link anthropicClearing}), whatever the row offers. Results are never cut again here:
+ *   a long result is bounded once, where it arrives. Read-back stays (`recall_earlier_results`).
  */
 export function roomRuleFor(question: RoomQuestion): RoomRule {
   const table = question.table ?? CONTEXT_ROOM;
@@ -400,28 +396,13 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
       ...named,
     };
   }
-  if (policy.kind !== "cut_once")
-    return {
-      ...roomRule(
-        clearTriggerFor(question.window, question.priceCliffTokens),
-        table,
-        question.native,
-      ),
-      ...(question.route ? named : {}),
-    };
-  const listed = contextWindowOf(question.window);
-  const window = Math.min(
-    ruleWindow(policy, question.model),
-    listed ?? Number.POSITIVE_INFINITY,
-  );
-  const cap = Math.floor(window * policy.hard_cap_share);
   return {
-    ...roomRule(cap, table),
-    recall: policy.read_back,
-    kind: "cut_once",
-    compactAt: Math.floor(window * policy.compact_at_share),
-    window,
-    ...named,
+    ...roomRule(
+      clearTriggerFor(question.window, question.priceCliffTokens),
+      table,
+      question.native,
+    ),
+    ...(question.route ? named : {}),
   };
 }
 
@@ -1461,7 +1442,7 @@ export function roomChangeOf(
       : {}),
     rule: ruleNameOf(rule),
     change:
-      rule.kind === "compact" || rule.kind === "cut_once"
+      rule.kind === "compact"
         ? "fallback-clearing"
         : plan.floorForced
           ? "floor-clearing"

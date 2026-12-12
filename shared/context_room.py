@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict
 
 from context_window import WINDOW_RESERVE_TOKENS, clear_trigger_for, context_window_of
-from model_call_policy import CONTEXT_ROOM, compact_points, room_rule_of, rule_window
+from model_call_policy import CONTEXT_ROOM, compact_points, room_rule_of
 
 # shared/recall-earlier-results.ts and shared/tool-search.ts.
 RECALL_EARLIER_RESULTS = "recall_earlier_results"
@@ -164,9 +164,9 @@ class RoomRule:
     # Whether a helper's, another Bot's or the person's answer given in the turn under way is kept
     # whole whatever the count. False only on a harder try after a refusal (see the TypeScript).
     keeps_turn_answers: bool = True
-    # The kind of rule the route keeps its history by: "clear" or "cut_once" (`roomRuleFor`).
+    # The kind of rule the route keeps its history by: "clear" or "compact" (`roomRuleFor`).
     kind: str = "clear"
-    # Where the rule is "cut_once" or "compact": where the compaction runs, and the window.
+    # Where the rule is "compact": where the gateway compacts, and the window it counts in.
     compact_at: float | None = None
     window: float | None = None
     # Where the rule is "compact" (Claude Code's): the newest tokens a compaction keeps word for word.
@@ -187,9 +187,9 @@ def room_rule_for(
     table: dict[str, Any] | None = None,
 ) -> RoomRule:
     """The one place a route's rule is picked, for every engine (`roomRuleFor` in the TypeScript,
-    which says why): "clear" past the trigger of `context_window.py`, as before; "cut_once" on the
-    OpenAI routes, Codex's rule; "compact" on the Claude routes, Claude Code's rule: nothing
-    cleared below the hard cap, the gateway compacting at `compact_at`."""
+    which says why): "clear" past the trigger of `context_window.py`, as before; "compact" on the
+    Claude and the OpenAI routes: nothing cleared below the hard cap, the gateway compacting at
+    `compact_at` the route's way."""
     policy = room_rule_of(route)
     if policy["kind"] == "compact":
         tokens, compact_at, hard_cap = compact_points(policy, model, context_window_of(window))
@@ -205,26 +205,11 @@ def room_rule_for(
             name=policy["name"],
             route=(route or {}).get("id"),
         )
-    if policy["kind"] != "cut_once":
-        cleared = room_rule(clear_trigger_for(window, price_cliff_tokens), table, native)
-        return (
-            replace(cleared, name=policy["name"], route=(route or {}).get("id"))
-            if route
-            else cleared
-        )
-    listed = context_window_of(window)
-    tokens = rule_window(policy, model)
-    if listed is not None:
-        tokens = min(tokens, listed)
-    cap = math.floor(tokens * policy["hard_cap_share"])
-    return replace(
-        room_rule(cap, table),
-        recall=policy["read_back"],
-        kind="cut_once",
-        compact_at=math.floor(tokens * policy["compact_at_share"]),
-        window=tokens,
-        name=policy["name"],
-        route=(route or {}).get("id"),
+    cleared = room_rule(clear_trigger_for(window, price_cliff_tokens), table, native)
+    return (
+        replace(cleared, name=policy["name"], route=(route or {}).get("id"))
+        if route
+        else cleared
     )
 
 

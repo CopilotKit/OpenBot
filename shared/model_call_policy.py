@@ -296,7 +296,7 @@ MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS = _load()
 
 # The kinds of rule a route keeps a long run's history by (`ROOM_RULE_KINDS`), and the one a route
 # that names none takes (`DEFAULT_ROOM_RULE`). Why, in `roomRuleFor` (shared/context-room.ts).
-ROOM_RULE_KINDS: tuple[str, ...] = ("clear", "cut_once", "compact")
+ROOM_RULE_KINDS: tuple[str, ...] = ("clear", "compact")
 # How a `compact` rule's compaction is asked for (`COMPACTIONS`).
 COMPACTIONS: tuple[str, ...] = ("same_prefix_summary", "openai_server")
 DEFAULT_ROOM_RULE = "clear"
@@ -328,21 +328,6 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
         _require_one_of(rule, "kind", where, ROOM_RULE_KINDS)
         if not isinstance(rule.get("sources"), list):
             raise _fail(f"{where}.sources must be a list.")
-        if rule["kind"] == "cut_once":
-            _require_share(rule.get("compact_at_share"), f"{where}.compact_at_share")
-            _require_share(rule.get("hard_cap_share"), f"{where}.hard_cap_share")
-            if rule["compact_at_share"] > rule["hard_cap_share"]:
-                raise _fail(f"{where}.compact_at_share must not pass hard_cap_share.")
-            _require_one_of(rule, "compaction", where, ("openai_compaction_trigger",))
-            _require_positive(rule.get("keep_user_tokens"), f"{where}.keep_user_tokens")
-            _require_positive(
-                rule.get("fallback_window_tokens"), f"{where}.fallback_window_tokens"
-            )
-            if not isinstance(rule.get("read_back"), bool):
-                raise _fail(f"{where}.read_back must be true or false.")
-            _require_per_model(rule, "windows", where)
-            for index, entry in enumerate(rule["windows"]):
-                _require_positive(entry.get("tokens"), f"{where}.windows[{index}].tokens")
         if rule["kind"] == "compact":
             _require_per_model(rule, "windows", where)
             for index, entry in enumerate(rule["windows"]):
@@ -362,6 +347,8 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
             _require_one_of(rule, "compaction", where, COMPACTIONS)
             if rule["compaction"] == "same_prefix_summary" or rule.get("keep_recent_tokens") is not None:
                 _require_positive(rule.get("keep_recent_tokens"), f"{where}.keep_recent_tokens")
+            if rule["compaction"] == "openai_server" or rule.get("keep_user_tokens") is not None:
+                _require_positive(rule.get("keep_user_tokens"), f"{where}.keep_user_tokens")
             _require_positive(rule.get("chars_per_token"), f"{where}.chars_per_token")
             if not isinstance(rule.get("read_back"), bool):
                 raise _fail(f"{where}.read_back must be true or false.")
@@ -382,12 +369,6 @@ def room_rule_of(route: dict[str, Any] | None) -> dict[str, Any]:
     """The rule a route keeps a long run's history by, or `clear` (`roomRuleOf`)."""
     name = ((route or {}).get("context") or {}).get("room_rule") or DEFAULT_ROOM_RULE
     return MODEL_ROOM_RULES.get(name) or MODEL_ROOM_RULES[DEFAULT_ROOM_RULE]
-
-
-def rule_window(rule: dict[str, Any], model: str | None) -> int:
-    """The window a `cut_once` rule counts in for this model (`ruleWindow`)."""
-    entry = _first_for(rule["windows"], model)
-    return int(entry["tokens"]) if entry else int(rule["fallback_window_tokens"])
 
 
 def compact_window(rule: dict[str, Any], model: str | None, window: int | None) -> int:

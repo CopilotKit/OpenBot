@@ -77,9 +77,9 @@ test("a model the listing gives no window for clears at 150,000, by the shared t
     },
   ];
   /*
-   * On the OpenAI routes (a ChatGPT plan, an OpenAI key) GPT keeps Codex's rule: nothing cleared
-   * below the hard cap, 95% of Codex's 500,000 window for gpt-6.1-sol, with OpenAI's own compaction
-   * at 90% (shared/model-call-policy.json `room_rules.codex`). Every other route as before.
+   * On the OpenAI routes (a ChatGPT plan, an OpenAI key) GPT keeps the compact rule at Codex's
+   * point: nothing cleared below OpenAI's own compaction, at 90% of Codex's 500,000 window for
+   * gpt-6.1-sol (shared/model-call-policy.json `room_rules.codex`). Every other route as before.
    */
   const openai = new Set([
     "gpt-6.1-sol on a ChatGPT plan, routed by the server",
@@ -89,26 +89,26 @@ test("a model the listing gives no window for clears at 150,000, by the shared t
   for (const each of runs) {
     assert.equal(
       runClearTrigger(each.run, each.env, undefined),
-      openai.has(each.name) ? 475_000 : MOST_TRIGGER_TOKENS,
+      openai.has(each.name) ? 450_000 : MOST_TRIGGER_TOKENS,
       each.name,
     );
     const rule = runRoomRule(each.run, each.env, undefined);
     assert.equal(
       rule.kind ?? "clear",
-      openai.has(each.name) ? "cut_once" : "clear",
+      openai.has(each.name) ? "compact" : "clear",
       each.name,
     );
     if (openai.has(each.name)) assert.equal(rule.compactAt, 450_000, each.name);
   }
 
-  // The window the listing gave still wins: a 128K model's hard cap is 95% of it.
+  // The window the listing gave still wins: a 128K model compacts at 90% of it.
   assert.equal(
     runClearTrigger(
       runOf("gpt-6.1-sol"),
       { BOT_PROVIDER: "openai", OPENAI_API_KEY: "sk-test" },
       128_000,
     ),
-    121_600,
+    115_200,
   );
   // And a model nobody names stays where it was.
   assert.equal(

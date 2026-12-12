@@ -88,17 +88,7 @@ def as_typescript(rule):
         "nativeLeast": rule.native_least,
         # Written only where it is False, as the TypeScript's harder rule writes it.
         **({} if rule.keeps_turn_answers else {"keepsTurnAnswers": False}),
-        # Written only on a "cut_once" route, as `roomRuleFor` writes them.
-        **(
-            {
-                "kind": rule.kind,
-                "compactAt": rule.compact_at,
-                "window": rule.window,
-            }
-            if rule.kind == "cut_once"
-            else {}
-        ),
-        # Written only on a "compact" route (Claude Code's), as `roomRuleFor` writes them.
+        # Written only on a "compact" route, as `roomRuleFor` writes them.
         **(
             {
                 "kind": rule.kind,

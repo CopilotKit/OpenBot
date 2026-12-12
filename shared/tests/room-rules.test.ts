@@ -16,22 +16,33 @@ import {
 /**
  * EACH ROUTE KEEPS A LONG RUN'S HISTORY BY ITS PROVIDER'S OWN WAY, picked in one place.
  *
- * The OpenAI routes: no clearing below the window's edge, OpenAI's own compaction at 90% of Codex's
- * window for the model (openai/codex models.json, openai_models.rs:496-500, read 12 Dec 2026), and
- * every result sent as it arrived, never cut or cleared again. Every other route keeps the rule it
- * had, exactly: the picking must never move a route nobody asked to move.
+ * The OpenAI routes take the one rule kind of the leaders' harnesses (`compact`): no clearing below
+ * the compaction point, at 90% of Codex's window for the model (openai/codex models.json,
+ * openai_models.rs:496-500, read 12 Dec 2026), OpenAI's own compaction there, and every result sent
+ * as it arrived, never cut or cleared again. Every other route keeps the rule it had, exactly: the
+ * picking must never move a route nobody asked to move.
  */
 describe("the rule each route keeps a long run's history by", () => {
-  test("the OpenAI API and the ChatGPT plan clear nothing below the window's edge, and compact at 90%", () => {
+  test("the OpenAI API and the ChatGPT plan clear nothing below the compaction point, and compact at 90% with OpenAI's own compaction", () => {
     for (const id of ["openai-api", "chatgpt-plan"] as const) {
       const route = MODEL_CALL_ROUTES[id];
-      expect(roomRuleOf(route).kind).toBe("cut_once");
+      const policy = roomRuleOf(route);
+      expect(policy.kind).toBe("compact");
+      expect(policy.kind === "compact" && policy.compaction).toBe(
+        "openai_server",
+      );
+      // One table value for both routes: openai-api names it, chatgpt-plan extends that row.
+      expect(policy.name).toBe("codex");
       // gpt-6.1-sol: Codex's 500,000 window, not the API's 922,000; compaction at 450,000.
       const sol = roomRuleFor({ route, model: "gpt-6.1-sol", window: 922_000 });
-      expect(sol.kind).toBe("cut_once");
+      expect(sol.kind).toBe("compact");
       expect(sol.window).toBe(500_000);
       expect(sol.compactAt).toBe(450_000);
-      expect(sol.trigger).toBe(475_000);
+      expect(sol.trigger).toBe(450_000);
+      // The hard cap: 95% of the model's own window, where the room makes room as a last resort.
+      expect(sol.hardCap).toBe(875_900);
+      // OpenAI's documented ~4 characters a token, until the conversation's own rate is measured.
+      expect(sol.charsPerToken).toBe(4);
       // David, 12 Dec: follow Codex past the 272K price step. The route's price cliff moves nothing.
       expect(
         roomRuleFor({
@@ -90,9 +101,13 @@ describe("the rule each route keeps a long run's history by", () => {
     );
   });
 
-  test("on the OpenAI routes a result is sent as it arrived, and nothing is cleared below the hard cap", () => {
+  test("on the OpenAI routes a result is sent as it arrived, and nothing is cleared below the compaction point", () => {
     const route = MODEL_CALL_ROUTES["chatgpt-plan"];
-    const rule = roomRuleFor({ route, model: "gpt-6.1-sol" });
+    const rule = roomRuleFor({
+      route,
+      model: "gpt-6.1-sol",
+      window: 922_000,
+    });
     const text = `START ${"row: owner Priya, stage won. ".repeat(6_000)} END`;
     const step = (n: number): RoomEntry[] => [
       { kind: "other", chars: 50, callIds: [`c${n}`] },
@@ -104,8 +119,8 @@ describe("the rule each route keeps a long run's history by", () => {
       fromPerson: true,
       id: "a",
     };
-    // About 300,000 tokens of results: far past every clearing rule's 100,000, under the cap.
-    const steps = Array.from({ length: 5 }, (_, n) => step(n)).flat();
+    // About 270,000 tokens of results: far past every clearing rule's 100,000, under 450,000.
+    const steps = Array.from({ length: 6 }, (_, n) => step(n)).flat();
     const plan = planRoom([ask, ...steps], undefined, rule);
     expect(plan.tokens).toBeGreaterThan(250_000);
     expect(plan.tokens).toBeLessThan(rule.trigger);
