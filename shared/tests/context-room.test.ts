@@ -281,6 +281,25 @@ describe("counting", () => {
   });
 });
 
+describe("leaving old steps out", () => {
+  test("not while the results kept whole are what fills the room: clearing results comes first", () => {
+    // FOUND BY THE LIVE CHECK: at a small trigger the newest results kept whole held most of the
+    // room, so clearing could not reach the low mark, and every step was left out at once.
+    const entries: RoomEntry[] = [{ kind: "other", chars: 40, fromPerson: true, id: "ask" }];
+    for (let step = 0; step < 7; step += 1)
+      entries.push(
+        { kind: "other", chars: 30, callIds: [`c${step}`] },
+        { kind: "result", callId: `c${step}`, tool: "read_page", text: "x".repeat(5_000) },
+      );
+    const plan = planRoom(entries, withCount(undefined, 30_000, 12_700), {
+      ...roomRule(14_000),
+      clearAtLeast: 2_000,
+    });
+    expect(plan.added.length).toBeGreaterThan(0);
+    expect(plan.leftOutAdded).toEqual([]);
+  });
+});
+
 describe("previews and handles", () => {
   test("a preview keeps the start, the length and the call's handle", () => {
     const note = previewNote({ callId: "c1", tool: "gmail__GMAIL_FETCH_EMAILS", text: `Subject:   Renewal\n\n${"x".repeat(5_000)}` });
