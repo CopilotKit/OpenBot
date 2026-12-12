@@ -27,8 +27,36 @@ from model_call_policy import (
     min_cacheable_tokens,
     model_family,
     price_cliff,
+    refusal_in_answer,
+    refusal_in_error,
     route_for,
 )
+
+REFUSALS = json.loads(
+    (SHARED / "fixtures" / "model-refusals.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize(
+    "case", REFUSALS["errors"], ids=[case["name"] for case in REFUSALS["errors"]]
+)
+def test_a_providers_refusal_as_an_error(case):
+    found = refusal_in_error(case["status"], case["body"])
+    assert (found or {}).get("category") == case["expect"]
+    assert (found is not None) == (case["expect"] is not None)
+
+
+@pytest.mark.parametrize(
+    "case", REFUSALS["answers"], ids=[case["name"] for case in REFUSALS["answers"]]
+)
+def test_a_providers_refusal_in_its_answer(case):
+    found = refusal_in_answer(case["answer"])
+    refused = case.get("refused", case["expect"] is not None)
+    assert (found is not None) == refused
+    assert (found or {}).get("category") == case["expect"]
+    if "explanation" in case:
+        assert (found or {}).get("explanation") == case["explanation"]
+
 
 CASES = json.loads(
     (SHARED / "fixtures" / "model-call-routes.json").read_text(encoding="utf-8")
