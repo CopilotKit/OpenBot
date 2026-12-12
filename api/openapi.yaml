@@ -3436,52 +3436,6 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/openbot-update:
-    parameters:
-      - $ref: '#/components/parameters/OrganizationId'
-    get:
-      tags:
-        - Organization settings
-      operationId: getOpenBotUpdate
-      summary: Read whether a newer OpenBot is out
-      description: 'Return the release this OpenBot runs beside the newest one published, and whether this release has a security problem, so its administrators know to update it. An OpenBot a company runs itself can''t update itself, so it tells them. It looks once a day, from the server and never from a browser, and sends nothing about itself: it reads the newest release from the repository it was built from, and the signed security floor of OpenBot by CopilotKit. The answer is kept between looks, so asking costs nothing. An OpenBot is updated as a whole, so this is answered only in the organization `default`, and only to its administrators. Where it doesn''t look (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn''t a release, an installation whose check was turned off with OPENBOT_UPDATE_CHECK=off, and any organization but `default`) it answers 404 with the code UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show. getDeployment''s openbotUpdates says beforehand whether it looks.'
-      x-openbot-singleton: true
-      security:
-        - webSession: []
-        - appOAuth:
-            - settings:read
-        - apiKey: []
-      responses:
-        '200':
-          description: This OpenBot's release, and the newest one published.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OpenBotUpdate'
-              examples:
-                behind:
-                  $ref: '#/components/examples/OpenBotUpdateExample'
-                security:
-                  $ref: '#/components/examples/OpenBotUpdateSecurityExample'
-                current:
-                  $ref: '#/components/examples/OpenBotUpdateCurrentExample'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/AdminOnly'
-        '404':
-          $ref: '#/components/responses/OpenBotUpdateUnavailable'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        default:
-          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/join-tokens:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -21597,6 +21551,246 @@ paths:
           $ref: '#/components/responses/BrowserNotAnswering'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/console:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Browsers
+      operationId: listBotBrowserConsoleMessages
+      summary: Read the console of a Bot's browser
+      description: 'The last console messages and uncaught page errors of a Bot''s browser, newest last: what its pages wrote to the console while the browser was open. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Text is masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no messages. One answer, not a paged list: pass the last id read as `since` to read only what came after it. Offered where botBrowserLogs is true in getDeployment.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:read
+        - apiKey: []
+      parameters:
+        - name: tabId
+          in: query
+          required: false
+          description: Only this tab's messages. Left out, every tab's.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: level
+          in: query
+          required: false
+          description: Only messages of this level. Left out, every level.
+          schema:
+            $ref: '#/components/schemas/BrowserConsoleLevelFilter'
+        - name: since
+          in: query
+          required: false
+          description: 'A message''s id: only the messages after it. Left out, the newest `limit` messages. An id that has fallen out of the buffer reads as left out, and `dropped` says how many were lost.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: limit
+          in: query
+          required: false
+          description: At most this many messages, the newest.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        '200':
+          description: The console messages, newest last.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotBrowserConsole'
+              examples:
+                answer:
+                  $ref: '#/components/examples/BotBrowserConsoleExample'
+        '400':
+          $ref: '#/components/responses/BrowserInvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BrowserForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/BrowserUnfinished'
+        '502':
+          $ref: '#/components/responses/BrowserUnreachable'
+        '503':
+          $ref: '#/components/responses/BrowserUnavailable'
+        '504':
+          $ref: '#/components/responses/BrowserNotAnswering'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/network:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Browsers
+      operationId: listBotBrowserNetworkRequests
+      summary: Read the network requests of a Bot's browser
+      description: 'The last network requests a Bot''s browser made, newest last: each one''s method, address, kind, status, size and time, or why it failed. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Addresses are masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no requests. One answer, not a paged list: pass the last id read as `since` to read only what came after it. One request''s headers and body: getBotBrowserNetworkRequest. Offered where botBrowserLogs is true in getDeployment.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:read
+        - apiKey: []
+      parameters:
+        - name: tabId
+          in: query
+          required: false
+          description: Only this tab's requests. Left out, every tab's.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: since
+          in: query
+          required: false
+          description: 'A request''s id: only the requests after it. Left out, the newest `limit` requests. An id that has fallen out of the buffer reads as left out, and `dropped` says how many were lost.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: limit
+          in: query
+          required: false
+          description: At most this many requests, the newest.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+        - name: failedOnly
+          in: query
+          required: false
+          description: 'Only the requests that failed: no answer (`failure`) or an answer of 400 or above. Left out, every request.'
+          schema:
+            type: boolean
+        - name: resourceType
+          in: query
+          required: false
+          description: Only requests of this kind, as `resourceType` names it (document, script, fetch...). Left out, every kind.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 40
+      responses:
+        '200':
+          description: The network requests, newest last.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotBrowserNetwork'
+              examples:
+                answer:
+                  $ref: '#/components/examples/BotBrowserNetworkExample'
+        '400':
+          $ref: '#/components/responses/BrowserInvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BrowserForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/BrowserUnfinished'
+        '502':
+          $ref: '#/components/responses/BrowserUnreachable'
+        '503':
+          $ref: '#/components/responses/BrowserUnavailable'
+        '504':
+          $ref: '#/components/responses/BrowserNotAnswering'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/network/{requestId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+      - name: requestId
+        in: path
+        required: true
+        description: A request's id, as listBotBrowserNetworkRequests gave it.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 200
+    get:
+      tags:
+        - Browsers
+      operationId: getBotBrowserNetworkRequest
+      summary: Read one network request of a Bot's browser
+      description: One request a Bot's browser made, with its request and response headers and, when asked, the start of its response body. Headers that carry credentials (Cookie, Set-Cookie, Authorization, Proxy-Authorization and any other the masking rules treat as secret) are answered with the value "[redacted]". A body is read only for a text kind of answer (text, JSON, XML, JavaScript, CSS), masked and cut to its first 65,536 characters. Anybody who may use the Bot may read it, without holding control. A request that has fallen out of the browser's last 500, or that it never made, is not found. Offered where botBrowserLogs is true in getDeployment.
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:read
+        - apiKey: []
+      parameters:
+        - name: body
+          in: query
+          required: false
+          description: Whether to read the start of the response body too. Left out, no body.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: The request, with its headers.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrowserNetworkRequestDetail'
+              examples:
+                answer:
+                  $ref: '#/components/examples/BrowserNetworkRequestDetailExample'
+        '400':
+          $ref: '#/components/responses/BrowserInvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BrowserForbidden'
+        '404':
+          $ref: '#/components/responses/BrowserNetworkRequestNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/BrowserUnfinished'
+        '502':
+          $ref: '#/components/responses/BrowserUnreachable'
+        '503':
+          $ref: '#/components/responses/BrowserUnavailable'
+        '504':
+          $ref: '#/components/responses/BrowserNotAnswering'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/browser:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -37097,6 +37291,9 @@ components:
         botBrowserSignIns:
           type: boolean
           description: Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.
+        botBrowserLogs:
+          type: boolean
+          description: Whether this OpenBot keeps the console and network log of a Bot's browser and answers listBotBrowserConsoleMessages, listBotBrowserNetworkRequests and getBotBrowserNetworkRequest. Absent from a server older than it, where none is offered.
         signInBackToForm:
           type: boolean
           description: Whether a person who took over a Bot's browser to sign in can go back to the private sign-in form (backToSignInForm). Absent from a server older than it, where the take-over is answered only by signing in by hand or cancelling.
@@ -37192,9 +37389,6 @@ components:
               - grants
               - deliveries
               - memory
-        openbotUpdates:
-          type: boolean
-          description: 'Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.'
     AllowlistEntry:
       type: string
       minLength: 1
@@ -38334,41 +38528,6 @@ components:
                       docsUrl:
                         type: string
                   - type: 'null'
-    OpenBotUpdate:
-      type: object
-      description: This OpenBot's release beside the newest one published, for the administrators who update it.
-      required:
-        - current
-        - latest
-        - updateAvailable
-        - security
-        - checkedAt
-      properties:
-        current:
-          $ref: '#/components/schemas/ClientRelease'
-          description: The release this OpenBot runs, such as 1.2.10.
-        latest:
-          oneOf:
-            - $ref: '#/components/schemas/ClientRelease'
-            - type: 'null'
-          description: 'The newest stable release published, such as 1.2.18. Null while it isn''t known: before the first look, or when every look so far failed, as it does where this OpenBot can''t reach the internet.'
-        updateAvailable:
-          type: boolean
-          description: True when latest is newer than current.
-        security:
-          type: boolean
-          description: True when OpenBot by CopilotKit has said this release has a security problem (the signed security floor names a lowest safe release above current), so updating fixes it. False when it hasn't, or when that isn't known.
-        releaseNotesUrl:
-          type: string
-          format: uri
-          maxLength: 2048
-          description: Where the newest release's notes are. Absent while latest is null.
-        checkedAt:
-          type:
-            - string
-            - 'null'
-          format: date-time
-          description: When this OpenBot last read the newest release successfully. Null when it never has.
     Problem:
       type: object
       description: RFC 9457 problem details, in the shape CopilotKit Intelligence's v2 API uses. status equals the HTTP status; code and type name the same stable error. detail is the sentence a person reads.
@@ -52120,6 +52279,219 @@ components:
           minLength: 1
           maxLength: 2048
           description: A site from listBotBrowserSignIns, as it was listed.
+    BrowserConsoleLevelFilter:
+      type: string
+      enum:
+        - log
+        - info
+        - warning
+        - error
+        - debug
+      description: A console level to read only the messages of.
+    BrowserConsoleLevel:
+      type: string
+      x-extensible-enum:
+        - log
+        - info
+        - warning
+        - error
+        - debug
+      description: How serious a console message is, as Chrome's console says it. An uncaught page error is error. Read a level you don't know as log.
+    BrowserConsoleMessage:
+      type: object
+      description: One console message, or an uncaught error, from a page in a Bot's browser.
+      required:
+        - id
+        - tabId
+        - at
+        - level
+        - text
+      properties:
+        id:
+          type: string
+          description: The message's id, for `since`.
+        tabId:
+          type: string
+          description: The tab whose page wrote it.
+        at:
+          type: string
+          format: date-time
+          description: When the page wrote it.
+        level:
+          $ref: '#/components/schemas/BrowserConsoleLevel'
+        text:
+          type: string
+          maxLength: 2048
+          description: What it said, masked and cut to 2,048 characters.
+        url:
+          type:
+            - string
+            - 'null'
+          maxLength: 2048
+          description: The script it came from, masked. Null when the page did not say.
+        line:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: The line in that script, counted from 1. Null when the page did not say.
+    BotBrowserConsole:
+      type: object
+      description: The console of a Bot's browser, newest last.
+      required:
+        - messages
+        - dropped
+      properties:
+        messages:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/BrowserConsoleMessage'
+        dropped:
+          type: integer
+          minimum: 0
+          description: How many messages fell out of the browser's last 500 since the oldest one answered, or since `since`. 0 when none did.
+    BrowserResourceType:
+      type: string
+      x-extensible-enum:
+        - document
+        - stylesheet
+        - image
+        - media
+        - font
+        - script
+        - texttrack
+        - xhr
+        - fetch
+        - eventsource
+        - websocket
+        - manifest
+        - other
+      description: What kind of thing a request fetched, as Chrome names it. Read a kind you don't know as other.
+    BrowserNetworkRequest:
+      type: object
+      description: One network request a page in a Bot's browser made.
+      required:
+        - id
+        - tabId
+        - at
+        - method
+        - url
+        - resourceType
+      properties:
+        id:
+          type: string
+          description: The request's id, for `since` and getBotBrowserNetworkRequest.
+        tabId:
+          type: string
+          description: The tab whose page made it.
+        at:
+          type: string
+          format: date-time
+          description: When it was sent.
+        method:
+          type: string
+          maxLength: 20
+          description: The HTTP method, such as GET or POST.
+        url:
+          type: string
+          maxLength: 2048
+          description: The address it went to, masked and cut to 2,048 characters.
+        resourceType:
+          $ref: '#/components/schemas/BrowserResourceType'
+        status:
+          type:
+            - integer
+            - 'null'
+          description: The answer's HTTP status. Null while it is pending, or when it failed.
+        mimeType:
+          type:
+            - string
+            - 'null'
+          maxLength: 200
+          description: The answer's media type, such as application/json. Null when unknown.
+        size:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: The answer's body in bytes, when known.
+        durationMs:
+          type:
+            - number
+            - 'null'
+          minimum: 0
+          description: How long it took, in milliseconds. Null while it is pending.
+        failure:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: Why it got no answer, in Chrome's words, such as net::ERR_NAME_NOT_RESOLVED. Null when it did not fail.
+    BotBrowserNetwork:
+      type: object
+      description: The network requests of a Bot's browser, newest last.
+      required:
+        - requests
+        - dropped
+      properties:
+        requests:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/BrowserNetworkRequest'
+        dropped:
+          type: integer
+          minimum: 0
+          description: How many requests fell out of the browser's last 500 since the oldest one answered, or since `since`. 0 when none did.
+    BrowserHttpHeader:
+      type: object
+      required:
+        - name
+        - value
+      properties:
+        name:
+          type: string
+        value:
+          type: string
+          description: Its value, or "[redacted]" for a header that carries credentials (Cookie, Set-Cookie, Authorization, Proxy-Authorization and any other the masking rules treat as secret).
+    BrowserNetworkRequestBody:
+      type: object
+      description: The start of a response body, as text.
+      required:
+        - text
+        - truncated
+      properties:
+        text:
+          type: string
+          maxLength: 65536
+          description: The body's first 65,536 characters, masked.
+        truncated:
+          type: boolean
+          description: Whether the body went on past them.
+    BrowserNetworkRequestDetail:
+      description: One network request with its headers and, when asked, its body.
+      allOf:
+        - $ref: '#/components/schemas/BrowserNetworkRequest'
+        - type: object
+          required:
+            - requestHeaders
+            - responseHeaders
+          properties:
+            requestHeaders:
+              type: array
+              items:
+                $ref: '#/components/schemas/BrowserHttpHeader'
+            responseHeaders:
+              type: array
+              description: Empty while it is pending, or when it failed.
+              items:
+                $ref: '#/components/schemas/BrowserHttpHeader'
+            body:
+              description: The start of the response body. Only when asked with body=true, and only for a text kind of answer; null otherwise, or when the browser no longer has it.
+              oneOf:
+                - $ref: '#/components/schemas/BrowserNetworkRequestBody'
+                - type: 'null'
     BrowserProduct:
       type: string
       enum:
@@ -62246,27 +62618,6 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
-    OpenBotUpdateUnavailable:
-      description: 'This OpenBot doesn''t look for newer releases: OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn''t a release, an installation whose check was turned off, or an organization other than `default`.'
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            unavailable:
-              value:
-                type: https://open.bot/errors/update-check-unavailable
-                title: Update checks aren't available here.
-                status: 404
-                detail: This OpenBot doesn't check for newer releases.
-                code: UPDATE_CHECK_UNAVAILABLE
-                category: not_found
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
     NoBotToAnswer:
       description: 'No Bot can answer the message: the caller has none, none offers every skill asked for, or more than one has the name the message used. Or the Idempotency-Key was already used for a different request.'
       headers:
@@ -66706,6 +67057,38 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+    BrowserNetworkRequestNotFound:
+      description: The Bot does not exist or is not visible to the caller, or the request is not one of the last 500 its browser made.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            bot:
+              value:
+                type: https://open.bot/errors/bot-not-found
+                title: Bot not found.
+                status: 404
+                detail: Couldn't find that Bot.
+                code: BOT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            request:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: That request is no longer in the browser's log.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     WindowsComputerNotFound:
       description: 'There is no Windows computer here: Windows computers are not on for this OpenBot, or the organization does not exist.'
       headers:
@@ -71082,33 +71465,6 @@ components:
       value:
         url: https://openbot.acme.com/api/auth/company-sign-in/link?ticket=cst_EXAMPLEEXAMPLEEXAMPLEEXAMPLE
         expiresAt: '2026-11-20T06:02:00.000Z'
-    OpenBotUpdateExample:
-      summary: A newer release is out.
-      value:
-        current: 1.2.10
-        latest: 1.2.18
-        updateAvailable: true
-        security: false
-        releaseNotesUrl: https://open.bot/changelog
-        checkedAt: '2026-12-11T09:00:00Z'
-    OpenBotUpdateSecurityExample:
-      summary: This release has a security problem, and a newer one fixes it.
-      value:
-        current: 1.2.10
-        latest: 1.2.18
-        updateAvailable: true
-        security: true
-        releaseNotesUrl: https://open.bot/changelog
-        checkedAt: '2026-12-11T09:00:00Z'
-    OpenBotUpdateCurrentExample:
-      summary: This OpenBot runs the newest release.
-      value:
-        current: 1.2.18
-        latest: 1.2.18
-        updateAvailable: false
-        security: false
-        releaseNotesUrl: https://open.bot/changelog
-        checkedAt: '2026-12-11T09:00:00Z'
     ConversationPageExample:
       summary: One page of conversations, and the last.
       value:
@@ -74724,6 +75080,79 @@ components:
             signedInAt: '2026-12-08T17:02:53Z'
           - site: https://app.hubspot.com
             signedInAt: '2026-12-01T09:14:00Z'
+    BotBrowserConsoleExample:
+      summary: A page's log line and the error after it.
+      value:
+        messages:
+          - id: con_41
+            tabId: tab_1
+            at: '2026-12-11T17:02:53.120Z'
+            level: log
+            text: Loaded 24 reports
+            url: https://app.example.com/assets/app.js
+            line: 812
+          - id: con_42
+            tabId: tab_1
+            at: '2026-12-11T17:02:54.004Z'
+            level: error
+            text: 'TypeError: Cannot read properties of undefined (reading ''total'')'
+            url: https://app.example.com/assets/app.js
+            line: 1290
+        dropped: 0
+    BotBrowserNetworkExample:
+      summary: A page load and an API call that failed.
+      value:
+        requests:
+          - id: net_118
+            tabId: tab_1
+            at: '2026-12-11T17:02:52.870Z'
+            method: GET
+            url: https://app.example.com/reports
+            resourceType: document
+            status: 200
+            mimeType: text/html
+            size: 18342
+            durationMs: 212.4
+            failure: null
+          - id: net_131
+            tabId: tab_1
+            at: '2026-12-11T17:02:53.950Z'
+            method: GET
+            url: https://api.example.com/v1/reports/summary
+            resourceType: fetch
+            status: 500
+            mimeType: application/json
+            size: 61
+            durationMs: 48.9
+            failure: null
+        dropped: 0
+    BrowserNetworkRequestDetailExample:
+      summary: A failed API call, with its body.
+      value:
+        id: net_131
+        tabId: tab_1
+        at: '2026-12-11T17:02:53.950Z'
+        method: GET
+        url: https://api.example.com/v1/reports/summary
+        resourceType: fetch
+        status: 500
+        mimeType: application/json
+        size: 61
+        durationMs: 48.9
+        failure: null
+        requestHeaders:
+          - name: accept
+            value: application/json
+          - name: authorization
+            value: '[redacted]'
+        responseHeaders:
+          - name: content-type
+            value: application/json
+          - name: set-cookie
+            value: '[redacted]'
+        body:
+          text: '{"error":"summary unavailable","code":"REPORTS_DOWN"}'
+          truncated: false
     PersonBrowserExample:
       summary: A person's browser, open on one page, with nothing recording.
       value:

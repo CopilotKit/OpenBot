@@ -118,11 +118,13 @@ jobs:
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
           filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
-      # A run that starts after the pull request's head already failed elsewhere stops here
-      # (.github/actions/stop-on-failure).
+      # A run that starts after the pull request's head already failed elsewhere stops here, and
+      # the pull request's runs of older heads are cancelled, in every workflow
+      # (.github/actions/stop-on-failure). CI alone, since it starts on every head: one listing.
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
+          cancel-older-heads: "true"
       # The run API names the PR head, while these jobs test its merge with main. Keep the actual
       # checkout commit so a later run compares against the tree the jobs really tested.
       - name: Record the tested checkout
@@ -624,6 +626,13 @@ jobs:
       # onboarding frame reads the generated app config, which `bun test` alone doesn't write (the
       # test script's pretest does).
       - run: bun run generate:app-config
+      # The app as `vite build` ships it, for the print page's test (app/tests/artifact-print-browser.test.ts),
+      # which loads the built print page exactly as the server's export worker does. It used to run
+      # only when its own file changed, so OpenBot PR 3603 (Vite 8) changed how the build splits its
+      # chunks, the print page started running the app page's entry, and every PDF of a document came
+      # out on Letter with its figures missing, with this test never run. A change to the build runs
+      # this job whole (.github/ci-run-everything.json), so the test now runs on every such change.
+      - run: bun run --cwd app build
       # Under scripts/flaky-tests.ts, like every real-browser list and the suite's shards: a test
       # that fails runs once more, one that then passes is flaky and named in the run's notes, and a
       # test set aside (an open flaky-test issue) still runs but does not fail the job.

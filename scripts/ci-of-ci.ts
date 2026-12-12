@@ -7,10 +7,13 @@
  * A hand-picked list missed a test that pins a workflow's runners, and main went red on a CI-only
  * change that had passed the list (10 December 2026).
  *
- *   bun scripts/ci-of-ci.ts          lists the set, one path per line
- *   bun scripts/ci-of-ci.ts run      runs the set, each file from its own package (its bunfig), then
+ *   bun scripts/ci-of-ci.ts          lists what `run` runs, one path per line: the set, and every
+ *                                    test in tests/ or scripts/ that scans the repository
+ *   bun scripts/ci-of-ci.ts run      runs those, each file from its own package (its bunfig), then
  *                                    format, lint and types of the files changed against
- *                                    origin/main (CI_OF_CI_BASE): an admin merge skips CI's own jobs
+ *                                    origin/main (CI_OF_CI_BASE), and, where the repository checks
+ *                                    them, the pull request's title and description: an admin merge
+ *                                    skips CI's own jobs
  *
 
  * Run it before any CI-only merge (CONTRIBUTING.md). tests/ci-of-ci.test.ts holds the derivation to a
@@ -18,6 +21,7 @@
  */
 import {
   existsSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -25,7 +29,9 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { GH } from "./gh";
 import { staleTools } from "./installed-tools";
 
 /** What makes a file read CI: a path under .github/, or a CI script. */
@@ -119,6 +125,90 @@ export function ciOfCi(root: string): string[] {
     .sort();
 }
 
+/**
+ * What makes a test a repository-wide scanner: it walks the tree (git ls-files, a directory read, a
+ * glob). A public-text check reads every tracked file, not .github/, so the CI-of-CI set alone missed
+ * it, and a CI-only change merged text it refuses (11 December 2026).
+ */
+const WALKS_TREE =
+  /["'`]ls-files["'`]|\bls-files\b|\breaddirSync\(|\bBun\.Glob\b|\bnew Glob\(|\bglobSync\(/;
+
+/** Every test in tests/ or scripts/ that scans the repository, as paths relative to root, sorted. */
+export function scanners(root: string): string[] {
+  const files: string[] = [];
+  walk(root, root, submodules(root), files);
+  return files
+    .map((file) => relative(root, file))
+    .filter((file) => /^(tests|scripts)[/\\]/.test(file))
+    .filter((file) =>
+      WALKS_TREE.test(code(readFileSync(join(root, file), "utf8"))),
+    )
+    .sort();
+}
+
+/** What `run` runs: the CI-of-CI set and the repository-wide scanners. */
+export function runSet(root: string): string[] {
+  return [...new Set([...ciOfCi(root), ...scanners(root)])].sort();
+}
+
+/**
+ * The pull request's own title and description, which a squash merge makes the commit message on
+ * main, checked the way CI's `release note` job checks them, where the repository has that check
+ * (scripts/public-text.ts `text`): its own code, given the pull request as CI's event gives it.
+ */
+export function pullRequestTextCheck(
+  root: string,
+  pull: { number: number; repository: string } | undefined,
+): Check | undefined {
+  const script = join(root, "scripts", "public-text.ts");
+  if (!existsSync(script)) return undefined;
+  if (!pull)
+    return {
+      name: "pull request text",
+      ok: true,
+      output: "",
+      notes: ["not checked here: no pull request for this branch yet"],
+    };
+  // The event outside the tree: a check writes nothing in it.
+  const folder = mkdtempSync(join(tmpdir(), "ci-of-ci-event-"));
+  const event = join(folder, "event.json");
+  writeFileSync(
+    event,
+    JSON.stringify({ pull_request: { number: pull.number } }),
+  );
+  try {
+    const run = spawn(["bun", script, "text"], root, {
+      GITHUB_EVENT_PATH: event,
+      GITHUB_REPOSITORY: pull.repository,
+    });
+    return {
+      name: "pull request text",
+      ok: run.code === 0,
+      output: run.output.trim(),
+    };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/** This branch's pull request, as `gh` finds it, or none. */
+function currentPullRequest(
+  root: string,
+): { number: number; repository: string } | undefined {
+  const view = Bun.spawnSync([...GH, "pr", "view", "--json", "number,url"], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (view.exitCode !== 0) return undefined;
+  const { number, url } = JSON.parse(view.stdout.toString()) as {
+    number: number;
+    url: string;
+  };
+  const repository = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(url)?.[1];
+  return repository ? { number, repository } : undefined;
+}
+
 /** The nearest folder above a file with a package.json: where its tests run from. */
 function packageOf(root: string, file: string): string {
   let at = dirname(join(root, file));
@@ -166,6 +256,8 @@ function inRoot(root: string, reported: string): string {
 }
 const BIOME_FILES = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|jsonc|css)$/;
 const TS_FILES = /\.(ts|tsx|mts|cts)$/;
+/** The config the type check writes beside a project for the run, and removes after it. */
+const TYPE_CONFIG = "tsconfig.ci-of-ci.json";
 
 function git(root: string, args: string[]): string {
   const run = Bun.spawnSync(["git", ...args], {
@@ -209,7 +301,9 @@ export function changes(root: string, base: string) {
     "--exclude-standard",
   ])
     .split("\n")
-    .filter(Boolean)) {
+    .filter(Boolean)
+    // The type check's own config, left behind by a run stopped part way, is not the change's.
+    .filter((f) => basename(f) !== TYPE_CONFIG)) {
     const count = readFileSync(join(root, untracked), "utf8").split(
       "\n",
     ).length;
@@ -404,7 +498,7 @@ function types(root: string, changed: ReturnType<typeof changes>): Check {
   const skipped = new Set<string>();
   for (const [project, files] of groups) {
     const own = join(project, "tsconfig.json");
-    const config = join(project, "tsconfig.ci-of-ci.json");
+    const config = join(project, TYPE_CONFIG);
     const options = {
       noEmit: true,
       composite: false,
@@ -648,7 +742,10 @@ function packageTypechecks(root: string, files: string[]): Check[] {
 }
 
 /** Format, lint, dependencies and types of what changed against `base`. */
-export function checks(root: string, base: string): Check[] {
+export function checks(given: string, base: string): Check[] {
+  // The tools name files by their real path (biome 2.6 absolute, through /var -> /private/var on a
+  // Mac), so the root must be the real path too, or no diagnostic matches a changed file.
+  const root = realpathSync(given);
   // A checkout with older tools than it pins checks something other than what CI checks.
   const stale = staleTools(join(import.meta.dir, ".."), TOOL_PACKAGES);
   if (stale.length)
@@ -670,7 +767,7 @@ export function checks(root: string, base: string): Check[] {
 
 if (import.meta.main) {
   const root = resolve(import.meta.dir, "..");
-  const set = ciOfCi(root);
+  const set = runSet(root);
   if (process.argv[2] !== "run") {
     process.stdout.write(`${set.join("\n")}\n`);
   } else {
@@ -698,7 +795,8 @@ if (import.meta.main) {
       if (run.exitCode !== 0) failed = true;
     }
     const base = process.env.CI_OF_CI_BASE || "origin/main";
-    for (const check of checks(root, base)) {
+    const text = pullRequestTextCheck(root, currentPullRequest(root));
+    for (const check of [...checks(root, base), ...(text ? [text] : [])]) {
       process.stderr.write(
         `\n== ${check.name} (changed against ${base}): ${check.ok ? "passed" : "FAILED"}\n`,
       );
