@@ -43,7 +43,6 @@ import type {
   TeamMemberResponse,
   TeamModels,
   TeamModelsAdminOnlyResponse,
-  TeamModelsChange,
   TeamModelsInput,
   TeamNotFoundResponse,
   TeamOrPersonNotFoundResponse,
@@ -53,7 +52,6 @@ import type {
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateTeamHeaders,
-  UpdateTeamModelsHeaders,
   UpdateTeamRequest,
 } from "../model";
 
@@ -1901,168 +1899,6 @@ export const useReplaceTeamModels = <
   TContext
 > => {
   return useMutation(getReplaceTeamModelsMutationOptions(options), queryClient);
-};
-export const getUpdateTeamModelsUrl = (
-  organizationId: string,
-  teamId: string,
-) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/teams/${encodeURIComponent(String(teamId))}/models`;
-};
-
-/**
- * Put the models named in addModels on a team's list and take the ones named in removeModels off it, worked out from the list as it is stored now, so a model another admin added or took off since the caller read the list stays as they left it. A team that sets none starts from an empty list. Each model added is one the organization's model catalogue offers (getModelCatalogue with view=all); one taken off may be any. One added that is already on the list, or one taken off that isn't, changes nothing. A list left with no model is refused: clear it with deleteTeamModels instead. Only an owner or an admin of the organization can. getDeployment says listEntryChanges where this is served.
- * @summary Add or take off some of a team's models
- */
-export const updateTeamModels = async (
-  organizationId: string,
-  teamId: string,
-  teamModelsChange: TeamModelsChange,
-  headers: UpdateTeamModelsHeaders,
-  options?: Parameters<typeof apiRequest>[1],
-): Promise<TeamModels> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiRequest<TeamModels>(
-    getUpdateTeamModelsUrl(organizationId, teamId),
-    {
-      ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(teamModelsChange),
-    },
-  );
-};
-
-export const getUpdateTeamModelsMutationKey = () =>
-  ["updateTeamModels"] as const;
-
-export const getUpdateTeamModelsMutationOptions = <
-  TError =
-    | InvalidTeamModelsResponse
-    | UnauthenticatedResponse
-    | TeamModelsAdminOnlyResponse
-    | TeamNotFoundResponse
-    | IdempotencyConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof updateTeamModels>>,
-    TError,
-    UpdateTeamModelsMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiRequest>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof updateTeamModels>>,
-  TError,
-  UpdateTeamModelsMutationVariables,
-  TContext
-> => {
-  const mutationKey = getUpdateTeamModelsMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      "mutationKey" in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof updateTeamModels>>,
-    UpdateTeamModelsMutationVariables
-  > = (props) => {
-    const { organizationId, teamId, data, headers } = props ?? {};
-
-    return updateTeamModels(
-      organizationId,
-      teamId,
-      data,
-      headers,
-      requestOptions,
-    );
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type UpdateTeamModelsMutationResult = NonNullable<
-  Awaited<ReturnType<typeof updateTeamModels>>
->;
-export type UpdateTeamModelsMutationBody = TeamModelsChange;
-export type UpdateTeamModelsMutationError =
-  | InvalidTeamModelsResponse
-  | UnauthenticatedResponse
-  | TeamModelsAdminOnlyResponse
-  | TeamNotFoundResponse
-  | IdempotencyConflictResponse
-  | TooManyRequestsResponse
-  | ServerErrorResponse
-  | UnexpectedErrorResponse;
-export type UpdateTeamModelsMutationVariables = {
-  organizationId: string;
-  teamId: string;
-  data: TeamModelsChange;
-  headers: UpdateTeamModelsHeaders;
-};
-
-/**
- * @summary Add or take off some of a team's models
- */
-export const useUpdateTeamModels = <
-  TError =
-    | InvalidTeamModelsResponse
-    | UnauthenticatedResponse
-    | TeamModelsAdminOnlyResponse
-    | TeamNotFoundResponse
-    | IdempotencyConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof updateTeamModels>>,
-      TError,
-      UpdateTeamModelsMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof updateTeamModels>>,
-  TError,
-  UpdateTeamModelsMutationVariables,
-  TContext
-> => {
-  return useMutation(getUpdateTeamModelsMutationOptions(options), queryClient);
 };
 export const getDeleteTeamModelsUrl = (
   organizationId: string,
