@@ -24,10 +24,12 @@ import {
 import type { ReactElement } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import { SUBAGENT_POLL_MS } from "@/lib/subagents/queries";
 import { queryClient } from "@/query-client";
 import { queryClock } from "./query-clock";
 import { settleReactWork } from "./settle-react-work";
+import { storedPage } from "./stored-thread";
 import { answered, handedBack, type RecordedSubtask } from "./subagent.fixture";
 
 /**
@@ -49,16 +51,19 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
-      const path = new URL(String(input), "http://localhost/").pathname;
+      const url = new URL(String(input), "http://localhost/");
       const id = /^\/api\/copilotkit\/threads\/([^/]+)\/messages$/.exec(
-        path,
+        url.pathname,
       )?.[1];
       const messages = id ? served.get(decodeURIComponent(id)) : undefined;
       if (messages) threadReads++;
       if (messages && buildMs > 0)
         await new Promise((resolve) => setTimeout(resolve, buildMs));
+      // A page where one is asked for, as the server answers (`storedPage`); otherwise all of it.
       return messages
-        ? Response.json({ messages })
+        ? Response.json(
+            storedPage(messages as Record<string, unknown>[], url.searchParams),
+          )
         : Response.json({ error: "not served" }, { status: 404 });
     },
     { preconnect: originalFetch.preconnect },
@@ -334,6 +339,78 @@ test("when it is done, its row opens to the answer and the steps it took", async
   expect(row.getByText("List open tickets")).toBeTruthy();
   // Finished steps do not say they are in progress.
   expect(row.queryByText("In progress")).toBeNull();
+});
+
+/*
+ * A LONG SUBTASK IS READ FROM ITS NEWEST STEPS. Its row read the subagent's whole thread, every five
+ * seconds while it worked, and a long thread read whole is what ran OpenBot Cloud's servers out of
+ * memory. Where the server pages, the row reads the newest page, and earlier steps a page at a time
+ * when the person asks for them.
+ */
+test("a long subtask's row reads its newest steps, and its earlier ones only when asked", async () => {
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    runPartsByReference: true,
+    runHistoryByReference: true,
+  });
+  const threadId = await subagentThreadId(
+    answered.parentThreadId,
+    answered.call.id,
+  );
+  const ROWS = 130;
+  const thread: unknown[] = [
+    { id: "task", role: "user", content: "Check every row." },
+  ];
+  for (let row = 0; row < ROWS; row += 1)
+    thread.push(
+      {
+        id: `call-${row}`,
+        role: "assistant",
+        content: null,
+        toolCalls: [{ id: `tc-${row}`, name: `check_row_${row}`, args: "{}" }],
+      },
+      {
+        id: `result-${row}`,
+        role: "tool",
+        toolCallId: `tc-${row}`,
+        content: "fine",
+      },
+    );
+  thread.push({ id: "answer", role: "assistant", content: "All fine." });
+  const long: RecordedSubtask = {
+    ...answered,
+    result: JSON.stringify(
+      JSON.stringify({ answer: "All fine.", threadId, steps: ROWS }),
+    ),
+  };
+  const asked: URLSearchParams[] = [];
+  const serve = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost/");
+      if (url.pathname.endsWith("/messages")) asked.push(url.searchParams);
+      return serve(input, init);
+    },
+    { preconnect: serve.preconnect },
+  );
+  try {
+    const view = await draw(long, { settled: true, busy: false }, thread);
+    const row = await subtaskRow(view);
+
+    // The newest page: its last steps, not its first, and every step counted from the answer.
+    expect(await row.findByText(/Check row 129/)).toBeTruthy();
+    expect(row.queryByText(/Check row 79$/)).toBeNull();
+    expect(row.getAllByText(`${ROWS} steps`).length).toBeGreaterThan(0);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((query) => query.get("limit") === "100")).toBe(true);
+
+    // Earlier steps, a page at a time, as the person asks.
+    fireEvent.click(row.getByRole("button", { name: /earlier steps/i }));
+    expect(await row.findByText(/Check row 79$/)).toBeTruthy();
+    expect(asked.at(-1)?.get("before")).toBe("result-80");
+    expect(asked.every((query) => query.has("limit"))).toBe(true);
+  } finally {
+    globalThis.fetch = serve;
+  }
 });
 
 test("an action it handed back is said plainly, and nothing asks for an approval it cannot give", async () => {
