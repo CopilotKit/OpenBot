@@ -575,3 +575,144 @@ describe.skipIf(!asked)("the composer's popup, in each mode", () => {
               }
             }, 60_000);
 });
+
+/*
+ * EVERY CONNECTED PROVIDER CAN BE SEEN AND PRESSED. A tester had a ChatGPT plan, a Claude plan, a
+ * Google Gemini key and a Grok sign-in connected, and the rail showed Anthropic and OpenAI alone:
+ * Google Gemini, Grok and Amazon Bedrock have no mark we may use (shared/ai-provider-brands.ts), so
+ * their buttons drew nothing at all. Each button must draw its provider, a mark or its name, whole
+ * and inside the button, in All models' rail and in Simplified's row; and pressing one in the rail
+ * shows that provider's models.
+ */
+const EVERY_PROVIDER = [
+  { button: /^Claude plan/, model: /Claude Opus 5\.5/ },
+  { button: /^ChatGPT plan/, model: /GPT-6\.2 Sol/ },
+  { button: /^Google Gemini API key/, model: /Gemini 3\.8 Flash/ },
+  { button: /^Grok sign-in/, model: /Grok 4\.7/ },
+  { button: /^Amazon Bedrock API key/, model: /Claude Sonnet 5\.5/ },
+  { button: /OpenAI-compatible/, model: /qwen3/ },
+];
+
+describe.skipIf(!asked)("every connected provider in the picker", () => {
+  for (const mode of ["all", "simplified"] as const)
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of WINDOWS)
+          test(`draws each provider's button with its mark or name, ${mode}, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            const browser = browsers.get(engine);
+            if (!browser) throw new Error(`no ${engine}`);
+            const page = await browser.newPage({
+              viewport: window,
+              colorScheme: theme,
+              reducedMotion: "reduce",
+            });
+            const errors: string[] = [];
+            page.on("pageerror", (error) => errors.push(error.message));
+            const inter = join(
+              packageDir("@fontsource-variable/inter"),
+              "files",
+            );
+            await page.route(`${ORIGIN}/**`, (route) => {
+              const path = new URL(route.request().url()).pathname;
+              if (path === "/screens.js")
+                return route.fulfill({
+                  contentType: "text/javascript",
+                  body: script,
+                });
+              const font = join(inter, path.split("/").pop() ?? "");
+              if (path.startsWith("/files/") && existsSync(font))
+                return route.fulfill({ path: font });
+              if (path.startsWith("/api/"))
+                return route.fulfill({ status: 404, body: "" });
+              return route.fulfill({
+                contentType: "text/html",
+                body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+              });
+            });
+            try {
+              await page.goto(`${ORIGIN}/?providers=every&mode=${mode}`);
+              const trigger = page.locator("[data-slot=composer-model]");
+              await trigger.waitFor();
+              await restyle(page);
+              await page.evaluate(() => document.fonts.ready);
+              await trigger.click();
+              const providers = page.getByRole("group", {
+                name: "AI providers",
+              });
+              await providers.waitFor();
+              await page.mouse.move(0, 0);
+              await restyle(page);
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `model-picker-every-provider-${mode}-${engine}-${theme}-${window.width}.png`,
+                  ),
+                });
+              }
+              const buttons = providers.getByRole("button");
+              await expectSettled(() => buttons.count()).toBe(
+                EVERY_PROVIDER.length,
+              );
+              /** What each button draws: a mark or a word, seen whole and inside the button. */
+              const drawn = await buttons.evaluateAll((all) =>
+                all.map((button) => {
+                  const box = button.getBoundingClientRect();
+                  const inside = (rect: DOMRect) =>
+                    rect.left >= box.left - 0.5 &&
+                    rect.right <= box.right + 0.5 &&
+                    rect.top >= box.top - 0.5 &&
+                    rect.bottom <= box.bottom + 0.5;
+                  const shown = [...button.querySelectorAll("*")].filter(
+                    (element) => {
+                      const rect = element.getBoundingClientRect();
+                      if (rect.width < 4 || rect.height < 4) return false;
+                      const style = getComputedStyle(element);
+                      if (
+                        style.visibility === "hidden" ||
+                        style.opacity === "0"
+                      )
+                        return false;
+                      const picture =
+                        element.tagName === "IMG" ||
+                        element.tagName.toLowerCase() === "svg";
+                      const words =
+                        element.children.length === 0 &&
+                        (element.textContent ?? "").trim().length > 0;
+                      return picture || words;
+                    },
+                  );
+                  return {
+                    name: button.getAttribute("aria-label"),
+                    draws: shown.length > 0,
+                    whole: shown.every(
+                      (element) =>
+                        inside(element.getBoundingClientRect()) &&
+                        element.scrollWidth <= element.clientWidth + 0.5,
+                    ),
+                  };
+                }),
+              );
+              expect(drawn.filter((one) => !one.draws || !one.whole)).toEqual(
+                [],
+              );
+              // In the rail, each button shows its own provider's models.
+              if (mode === "all") {
+                const models = page.getByRole("group", { name: "Models" });
+                for (const one of EVERY_PROVIDER) {
+                  await providers
+                    .getByRole("button", { name: one.button })
+                    .click();
+                  await models
+                    .getByRole("option", { name: one.model })
+                    .first()
+                    .waitFor();
+                }
+              }
+              expect(errors).toEqual([]);
+            } finally {
+              await page.close();
+            }
+          }, 60_000);
+});
