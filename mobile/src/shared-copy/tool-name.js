@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts and shared/bot-looking.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts and shared/paused-look.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -10148,12 +10148,25 @@ function botLookingBadge(state) {
       return null;
   }
 }
+function lookWaitsOnYou(run) {
+  return run?.outcome === "running" && Boolean(run.pausedRunId);
+}
+function lookRunning(run) {
+  return run?.outcome === "running" && !run.pausedRunId;
+}
+function activityLookRun(look) {
+  return {
+    outcome: look.outcome.state,
+    pausedRunId: look.outcome.pausedRunId ?? null
+  };
+}
 export {
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_DEFAULT_WORDS,
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
+  activityLookRun,
   appName,
   botLookingBadge,
   botLookingState,
@@ -10164,7 +10177,9 @@ export {
   formatDate,
   formatDateTime,
   formatTime,
+  lookRunning,
   lookSentences,
+  lookWaitsOnYou,
   lookWakeSentence,
   readAnotherAccountPrompt,
   readConnectPrompt,

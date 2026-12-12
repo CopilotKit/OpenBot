@@ -1,5 +1,6 @@
 import type { QueuedMessage } from "./queue";
 import { personalKey } from "./saved-draft";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * WHAT IS QUEUED IN EACH CONVERSATION, KEPT BY THE CONVERSATION AND NOT BY THE SCREEN SHOWING IT.
@@ -165,6 +166,7 @@ export function forgetQueuedMessages(): void {
   for (const key of keys)
     for (const listener of [...(listeners.get(key) ?? [])]) listener();
 }
+keptByThePage(forgetQueuedMessages);
 
 /** Whether a view of this conversation is on screen, and so is the one to send its queue. */
 export function queueShown(key: string): boolean {

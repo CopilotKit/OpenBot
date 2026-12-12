@@ -6,7 +6,7 @@ import {
   test,
   setDefaultTimeout,
 } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -450,6 +450,79 @@ describe("the token stays out of the test steps", () => {
       }
     }
   });
+
+  test("every workflow: a job that runs tests under scripts/flaky-tests.ts writes the list before its first test step", () => {
+    // Regression, 12 December: the nightly shuffled run (.github/workflows/shuffled-tests.yml) ran
+    // the suite as CI's shards do, but without the flaky-tests-quarantine step, so every shard said
+    // "no list of them was written" and a test set aside failed it. The check above reads ci.yml
+    // only; this one reads every workflow, so a new one that runs tests cannot leave the list out.
+    // Every one of them, with no exceptions (12 December: the nightly date-bomb legs and the
+    // release's changed tests were the last two without it). The list is written by the shared
+    // action, from a job this one needs that read it with .github/actions/flaky-tests-list, or by a
+    // step that reads it and writes the same file itself.
+    type Step = {
+      id?: string;
+      uses?: string;
+      run?: string;
+      with?: Record<string, unknown>;
+    };
+    type Job = {
+      needs?: string | string[];
+      outputs?: Record<string, string>;
+      steps?: Step[];
+    };
+    const runsTests = /flaky-tests\.ts run|bun run test:ci|ci-run-tests\.ts/;
+    const QUARANTINE = /\/\.github\/actions\/flaky-tests-quarantine(@|$)/;
+    const LIST_READ = /\/\.github\/actions\/flaky-tests-list(@|$)/;
+    const writesItself = (step: Step) =>
+      /flaky-tests\.ts quarantine "?\$list"?/.test(step.run ?? "");
+    /** Whether `list` is the output of a job `job` needs, which that job read with flaky-tests-list. */
+    const readByANeededJob = (
+      jobs: Record<string, Job>,
+      job: Job,
+      list: unknown,
+    ) => {
+      const from = /^\$\{\{ needs\.([\w-]+)\.outputs\.([\w-]+) \}\}$/.exec(
+        String(list ?? ""),
+      );
+      if (!from) return false;
+      const [, needed = "", output = ""] = from;
+      if (![job.needs ?? []].flat().includes(needed)) return false;
+      const step = /^\$\{\{ steps\.([\w-]+)\.outputs\.list \}\}$/.exec(
+        jobs[needed]?.outputs?.[output] ?? "",
+      )?.[1];
+      return (jobs[needed]?.steps ?? []).some(
+        (read) => read.id === step && LIST_READ.test(read.uses ?? ""),
+      );
+    };
+    const workflows = join(ROOT, ".github/workflows");
+    const missing: string[] = [];
+    for (const file of readdirSync(workflows).filter((name) =>
+      /\.ya?ml$/.test(name),
+    )) {
+      const jobs =
+        (
+          Bun.YAML.parse(readFileSync(join(workflows, file), "utf8")) as {
+            jobs?: Record<string, Job>;
+          }
+        ).jobs ?? {};
+      for (const [id, job] of Object.entries(jobs)) {
+        const steps = job.steps ?? [];
+        const first = steps.findIndex((step) => runsTests.test(step.run ?? ""));
+        if (first < 0) continue;
+        const written = steps
+          .slice(0, first)
+          .some(
+            (step) =>
+              writesItself(step) ||
+              (QUARANTINE.test(step.uses ?? "") &&
+                readByANeededJob(jobs, job, step.with?.list)),
+          );
+        if (!written) missing.push(`${file}: ${id}`);
+      }
+    }
+    expect(missing.sort()).toEqual([]);
+  });
 });
 
 test("the sweep reads the notes of every job that runs tests, and of no other, after a push's run only", () => {
@@ -497,7 +570,12 @@ describe("the repository's token is shared: a rate limit never fails CI", () => 
       );
       const said = await new Response(read.stdout).text();
       expect(await read.exited).toBe(0);
+      // .github/api-budgets.json prices CI's run with it (scripts/api-spend.test.ts).
+      const budgets = JSON.parse(
+        readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+      ) as Record<string, { rest: number }>;
       expect(requests - before).toBe(1);
+      expect(budgets["flaky-tests list per run"]?.rest).toBe(1);
       expect(said).toContain("::warning title=Tests set aside::");
       expect(said).toContain("HTTP 403 (rate limit)");
       expect(JSON.parse(readFileSync(list, "utf8"))).toEqual({

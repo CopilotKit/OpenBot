@@ -26,6 +26,7 @@ import {
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * A MODEL PICKED IN A NEW CONVERSATION WITH NOBODY IN TO:, BEFORE OPENBOT HAS PICKED THE BOT.
@@ -731,7 +732,7 @@ describe.skipIf(!asked)(
           const stops = popup.locator("[data-slot=slider-stop]");
           await stops.first().waitFor();
           await still(page);
-          const last = await stops.last().boundingBox();
+          const last = await steadyBox(stops.last());
           if (!last) throw new Error("no last stop");
           await page.touchscreen.tap(
             last.x + last.width / 2,

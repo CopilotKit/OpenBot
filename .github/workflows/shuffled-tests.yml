@@ -36,10 +36,15 @@ jobs:
     name: pick the seed
     if: github.repository == 'CopilotKit/OpenBot'
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 2
-    permissions: {}
+    timeout-minutes: 5 # as CI's `changes`, which reads the same list; usually under half a minute
+    permissions:
+      # To read the tests set aside (the open flaky-test issues), once for the whole run, as CI's
+      # `changes` does.
+      issues: read
     outputs:
       seed: ${{ steps.pick.outputs.seed }}
+      # The tests set aside, as JSON, for each shard's flaky-tests-quarantine step.
+      flaky_tests: ${{ steps.flaky.outputs.list }}
     steps:
       - id: pick
         name: The seed, given or new
@@ -54,6 +59,11 @@ jobs:
             exit 1
           fi
           echo "seed=$seed" >> "$GITHUB_OUTPUT"
+      # The tests set aside, read here once for the run with one request and handed to each shard,
+      # whose steps hold no token (.github/actions/flaky-tests-list). A read that fails sets aside
+      # what the last good read did, with a warning, and never fails this job.
+      - id: flaky
+        uses: $/.github/actions/flaky-tests-list
 
   # The suite, as ci.yml's `test` shards run it (the same runner class, installs and test:ci), with the
   # seed. Three shards, as CI's.
@@ -80,6 +90,12 @@ jobs:
       - uses: $/.github/actions/test-shard
         with:
           shard: ${{ matrix.shard }}/3
+      # The tests set aside, as the seed job read them for the run, as in CI's `tests` shards
+      # (.github/actions/flaky-tests-quarantine): a test set aside still runs, and does not fail the
+      # shard. Without it every failure counted, and the run said "no list of them was written".
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.seed.outputs.flaky_tests }}
       # Before the tests, so a red or hung shard still names its seed.
       - name: Say the seed, and how to replay this order
         env:

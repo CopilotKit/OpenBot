@@ -13,16 +13,21 @@ import type {
 import {
   deleteNetworkPolicy,
   replaceNetworkPolicy,
+  updateNetworkPolicy,
 } from "@/lib/api/generated/network-policies/network-policies";
 import {
   stopInactiveComputers,
   updateAppsSetting,
+  updateMcpAllowlist,
+  updateModelAllowlist,
   updateOrganizationSettings,
   updateWindowsAllowlist,
 } from "@/lib/api/generated/organization-settings/organization-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
+import { takesListEntryChanges } from "@/lib/list-change";
 import { modelKeys } from "@/lib/models/queries";
 import { optimistically } from "@/lib/optimistic";
 import { invalidatePlugins } from "@/lib/plugins/mutations";
@@ -34,6 +39,7 @@ import {
   enterpriseKeys,
   type NetworkMode,
   type NetworkScopeKind,
+  windowsAllowlistQueryOptions,
 } from "./queries";
 
 const FALLBACK = "Couldn't save that setting. Try again.";
@@ -174,26 +180,85 @@ const CONFIRMED_FIRST: ReadonlySet<keyof EnterpriseSettings> = new Set([
   "ssoRequired",
 ]);
 
+/**
+ * What changed in an allowlist: the switch, and the entries put on and taken off. Every part left
+ * out, and every entry not named, keeps what the server holds.
+ */
+export type AllowlistChange = {
+  enabled?: boolean;
+  add?: string[];
+  remove?: string[];
+};
+
 export type EnterpriseSettingChange = {
   key: keyof EnterpriseSettings;
+  /** The setting as the screen draws it once changed: what is drawn while the write is out. */
   value: unknown;
+  /**
+   * For the model and connector allowlists: only what changed. Sent in place of `value` where the
+   * server takes a list an entry at a time (`listEntryChanges`), so the list as this screen read it
+   * is never written back over an entry another admin added or took off since (a lost update).
+   */
+  change?: AllowlistChange;
 };
+
+/** The entries of a change, each named only when it names any. */
+function entries(
+  change: AllowlistChange,
+  add: string,
+  remove: string,
+): Record<string, unknown> {
+  return {
+    ...(change.enabled === undefined ? {} : { enabled: change.enabled }),
+    ...(change.add?.length ? { [add]: change.add } : {}),
+    ...(change.remove?.length ? { [remove]: change.remove } : {}),
+  };
+}
 
 /**
  * One of the organization's settings. Drawn in its new place from the frame it is pressed in, as a
  * switch is (`optimistically`), except a setting about who may sign in (`CONFIRMED_FIRST`). The
  * answer is every setting as saved, and the one written is drawn from it: another write still out
  * keeps its own pressed value.
+ *
+ * The model and connector allowlists send only what changed (`change`), applied by the server to
+ * the list as it is stored now, as Jira's add and remove and Linear's added and removed labels are.
+ * Only a server that doesn't say `listEntryChanges` gets the whole list, as every change was sent
+ * before.
  */
 export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (variables: EnterpriseSettingChange) =>
-      updateOrganizationSettings(
+    mutationFn: async (
+      variables: EnterpriseSettingChange,
+    ): Promise<{ value: unknown }> => {
+      const { key, value, change } = variables;
+      const byEntry = change && (await takesListEntryChanges(queryClient));
+      if (byEntry && key === "modelAllowlist")
+        return {
+          value: await updateModelAllowlist(
+            organizationId(),
+            entries(change, "addModels", "removeModels"),
+            { "Idempotency-Key": idempotencyKey() },
+            { fallback: FALLBACK },
+          ),
+        };
+      if (byEntry && key === "mcpAllowlist")
+        return {
+          value: await updateMcpAllowlist(
+            organizationId(),
+            entries(change, "addServers", "removeServers"),
+            { "Idempotency-Key": idempotencyKey() },
+            { fallback: FALLBACK },
+          ),
+        };
+      const saved = await updateOrganizationSettings(
         organizationId(),
-        { [variables.key]: variables.value },
+        { [key]: value },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
-      ),
+      );
+      return { value: saved[key as keyof typeof saved] };
+    },
     ...optimistically<EnterpriseSettingChange, EnterpriseOverview>(
       queryClient,
       {
@@ -207,13 +272,14 @@ export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
         refresh: AFTER_A_WRITE,
       },
     ),
+    // The setting as saved: the whole answer of an allowlist's own address, or its key of every setting.
     onSuccess: (saved, { key }) =>
       queryClient.setQueryData<EnterpriseOverview>(
         enterpriseKeys.overview(),
         (overview) =>
           overview && {
             ...overview,
-            settings: { ...overview.settings, [key]: saved[key] },
+            settings: { ...overview.settings, [key]: saved.value },
           },
       ),
   });
@@ -264,50 +330,109 @@ export function setAppsLockedDownMutationOptions(queryClient: QueryClient) {
  * The switch moves in the frame it is pressed in (`optimistically`). The programs listed change on
  * the server's answer, the list as saved: a program removed still applies until the server has
  * removed it, and one added closes its dialog when it is on the list.
+ *
+ * A change names only what the admin changed: the switch alone, or the one program added or taken
+ * off. Sending the whole list as this screen last read it would write it back over a program another
+ * admin added or removed since (a lost update), where the server applies each change to the list as
+ * it is stored now, as Linear's and Jira's added and removed labels do. Only a server that doesn't
+ * say `partialWindowsAllowlistChanges`, which needs the switch and the list every time, gets both,
+ * worked out from the list as last read, as every change was sent before.
  */
+export type WindowsAllowlistChange =
+  | { enabled: boolean }
+  | { addApps: string[] }
+  | { removeApps: string[] };
+
 export function setWindowsAllowlistMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (variables: { enabled: boolean; apps: string[] }) =>
-      updateWindowsAllowlist(
+    mutationFn: async (change: WindowsAllowlistChange) => {
+      const partial =
+        queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey)
+          ?.partialWindowsAllowlistChanges === true;
+      const whole = async () => {
+        const list = await queryClient.ensureQueryData(
+          windowsAllowlistQueryOptions(),
+        );
+        const drop = new Set("removeApps" in change ? change.removeApps : []);
+        return {
+          enabled: "enabled" in change ? change.enabled : list.enabled,
+          apps: [
+            ...list.apps.filter((app) => !drop.has(app)),
+            ...("addApps" in change
+              ? change.addApps.filter((app) => !list.apps.includes(app))
+              : []),
+          ],
+        };
+      };
+      return updateWindowsAllowlist(
         organizationId(),
-        variables,
+        partial ? change : await whole(),
         { "Idempotency-Key": idempotencyKey() },
         {
           fallback:
             "Couldn't save the programs Bots may use on Windows computers. Try again.",
         },
-      ),
-    ...optimistically<{ enabled: boolean; apps: string[] }, WindowsAllowlist>(
-      queryClient,
-      {
-        mutationKey: [...enterpriseWriteKey, "windows-allowlist"],
-        among: enterpriseWriteKey,
-        queryKey: enterpriseKeys.windowsAllowlist(),
-        apply: (list, { enabled }) => ({ ...list, enabled }),
-        refresh: AFTER_A_WRITE,
-      },
-    ),
+      );
+    },
+    ...optimistically<WindowsAllowlistChange, WindowsAllowlist>(queryClient, {
+      mutationKey: [...enterpriseWriteKey, "windows-allowlist"],
+      among: enterpriseWriteKey,
+      queryKey: enterpriseKeys.windowsAllowlist(),
+      apply: (list, change) =>
+        "enabled" in change ? { ...list, enabled: change.enabled } : list,
+      refresh: AFTER_A_WRITE,
+    }),
     onSuccess: (saved) =>
       queryClient.setQueryData(enterpriseKeys.windowsAllowlist(), saved),
   });
 }
 
+/** A network policy's parts an admin sets. */
+export type NetworkPolicyParts = {
+  mode: NetworkMode;
+  rules: EgressRule[];
+  locked: boolean;
+};
+
+/**
+ * Save a network policy. A new one is set whole. One that exists sends only `changes`, the parts the
+ * admin changed since the dialog opened (changed-fields.ts), never the rest as the dialog read it,
+ * which another admin may have saved over since: sent back, it would undo theirs (a lost update). The
+ * server keeps every part a change leaves out, as Google's update mask, GitHub's PATCH and Notion's
+ * page update do. The list is one text the admin edits whole, so it is sent whole when it changed.
+ *
+ * Only a server that doesn't say `partialNetworkPolicyChanges` gets the whole policy for a change,
+ * as the dialog holds it, as every save was sent before.
+ */
 export function setNetworkPolicyMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (variables: {
       scopeKind: NetworkScopeKind;
       scopeId: string;
-      mode: NetworkMode;
-      rules: EgressRule[];
-      locked: boolean;
+      /** The policy as the dialog holds it. */
+      policy: NetworkPolicyParts;
+      /** For a policy that exists, only the parts changed since the dialog opened. */
+      changes?: Partial<NetworkPolicyParts>;
       /** The sentence the list was written from, recorded with the save. */
       authoring?: { source: "english"; text: string };
     }) => {
-      const { scopeKind, scopeId, ...policy } = variables;
+      const { scopeKind, scopeId, policy, changes, authoring } = variables;
+      const id = networkPolicyId(scopeKind, scopeId);
+      const partial =
+        queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey)
+          ?.partialNetworkPolicyChanges === true;
+      if (changes && partial)
+        return updateNetworkPolicy(
+          organizationId(),
+          id,
+          { ...changes, ...(authoring ? { authoring } : {}) },
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: FALLBACK },
+        );
       return replaceNetworkPolicy(
         organizationId(),
-        networkPolicyId(scopeKind, scopeId),
-        policy,
+        id,
+        { ...policy, ...(authoring ? { authoring } : {}) },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       );
