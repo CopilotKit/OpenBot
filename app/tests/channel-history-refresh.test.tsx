@@ -237,6 +237,8 @@ function mounting(
   snapshot: readonly Message[] = [],
   cachedActivity: ActivityFixture | null = null,
   generativeUi = false,
+  /** False: the conversation list hasn't loaded when the conversation opens, as on a reload. */
+  listed = true,
 ) {
   historyReads = [];
   historyAsked = [];
@@ -249,7 +251,7 @@ function mounting(
     { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
   ];
   history = read;
-  cacheChannel(channel, cachedActivity);
+  if (listed) cacheChannel(channel, cachedActivity);
   return render(tree(channel, generativeUi));
 }
 async function mounted() {
@@ -1572,6 +1574,48 @@ test("a conversation never opened shows nothing of its history before the histor
   // Opened afresh, its history slides in (the contrast to the test above).
   expect(opened.closest(".history-arrive")).not.toBeNull();
 });
+
+/*
+ * A RELOAD OF A LONG CONVERSATION READS ITS HISTORY ONCE, AND SHOWS IT LOADING UNTIL IT IS IN. Found
+ * on a 3,300-message conversation whose store took seconds to answer: the conversation list loaded a
+ * moment after the conversation opened, its Bot's last line was taken for news, and a second read of
+ * the same newest page went out beside the opening's. That read also took the history over from the
+ * opening, which then dropped its loading state with nothing to show: an empty conversation for
+ * seconds, then the history. The list's line is the opening's to bring in, as it is when the list is
+ * there first.
+ */
+test("a reload whose conversation list loads after it opens reads the history once, and shows it loading until it is in", async () => {
+  const view = mounting(
+    () =>
+      new Promise<Response>((resolve) =>
+        setTimeout(() => resolve(stored([initial, fresh])), 4_000),
+      ),
+    [],
+    null,
+    false,
+    false,
+  );
+  // The list lands a moment later, with the Bot's last line, as the sidebar's read does.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  await act(async () =>
+    cacheChannel(channel, {
+      text: fresh.content,
+      at: "2026-09-09T00:00:00.000Z",
+    }),
+  );
+  // Every moment until the history is in, the conversation says it is loading: never empty.
+  const loading = () =>
+    view.queryByRole("status", { name: "Loading this conversation" });
+  for (let waited = 0; !view.queryByText(fresh.content); waited += 100) {
+    if (waited > 8_000) throw new Error("the history never came in");
+    expect(loading()).not.toBeNull();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  }
+  expect(loading()).toBeNull();
+  // One read of the history, and none after it for the list's line it already holds.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 2_500)));
+  expect(historyReads).toEqual([channel.threadId]);
+}, 20_000);
 
 /**
  * A conversation opened again reads only what is new: it asks after the message before its newest
