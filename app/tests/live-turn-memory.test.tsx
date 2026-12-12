@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserServer, CDPSession, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
@@ -361,17 +362,21 @@ function approve(index: number) {
 /**
  * Run `index`, as the server carries the turn on: live on the thread while it goes, each step's
  * events at a step's pace, then idle. Its approval is `completed` once it has ended, and the next
- * DM's is decided (as the person on their phone does at once).
+ * DM's is decided (as the person on their phone does at once). `crashed` says the page has crashed,
+ * so it will never join.
  */
-async function carryOn(index: number) {
+async function carryOn(index: number, crashed: () => boolean) {
   const sent = thread.runs[index] ?? [];
   thread.live = `${THREAD}-run-${index}`;
   // Its start, then the rest once the page following the turn has joined it (as in the soak, where
   // each run took a minute and the page joined it within seconds).
   const [start, ...rest] = sent;
   if (start) await emit(start);
-  const joined = Date.now() + 20_000;
-  while (thread.open.size === 0 && Date.now() < joined) await Bun.sleep(100);
+  await waitUntil(
+    () => thread.open.size > 0 || crashed(),
+    `the page to join run ${index}`,
+    { every: 100 },
+  );
   for (const [at, one] of rest.entries()) {
     await emit(one);
     // Ten steps a second, five times the soak's Bots: each step is about seven events.
@@ -929,14 +934,21 @@ async function openFirstStep(
   }, FIRST_RESULT_ENDS);
 }
 
-/** Until no older page has been read for three seconds, or a minute has gone by. */
+/**
+ * Until no older page has been read for three seconds. No deadline of its own: a page that never
+ * stops reading its history meets the test's own limit ({@link TEST_MS}).
+ */
 async function historySettled() {
-  const until = Date.now() + 60_000;
   let reads = -1;
-  while (Date.now() < until && reads !== thread.olderReads) {
-    reads = thread.olderReads;
-    await Bun.sleep(3_000);
-  }
+  await waitUntil(
+    () => {
+      const quiet = reads === thread.olderReads;
+      reads = thread.olderReads;
+      return quiet;
+    },
+    "no older page read for three seconds",
+    { every: 3_000 },
+  );
 }
 
 /** A heap snapshot of the page, for `OPENBOT_LIVE_TURN_SNAPSHOT`. */
@@ -1031,6 +1043,15 @@ describe.skipIf(!asked)(
         const held: { run: number; bytes: number; joins: number }[] = [];
         const askShown: boolean[] = [];
         let fresh: Page | undefined;
+        const cleanUp = async () => {
+          clearInterval(watch);
+          await devtools.detach().catch(() => {});
+          await fresh?.close().catch(() => {});
+          await page.close().catch(() => {});
+        };
+        // Also once the test ends, however it ends: a wait that never comes true never reaches the
+        // `finally` below. A second run of it does nothing more.
+        atTestEnd(cleanUp);
         try {
           await page.goto(`${origin()}/channel/${CONVERSATION}`);
           await page.waitForSelector("[data-message-id]", { timeout: 60_000 });
@@ -1043,7 +1064,7 @@ describe.skipIf(!asked)(
             // The page joins the run the server carries on as it starts, and reads it as it goes: a
             // page that can't keep up holds the gateway back, and meets the test's own timeout
             // ({@link TEST_MS}).
-            await carryOn(index);
+            await carryOn(index, () => crashed !== "");
             if (crashed) break;
             // A beat between runs, as the server takes the next approval and starts again.
             await Bun.sleep(600);
@@ -1130,10 +1151,7 @@ describe.skipIf(!asked)(
           );
           if (third) expect(during - third.bytes).toBeLessThan(GROWTH_BYTES);
         } finally {
-          clearInterval(watch);
-          await devtools.detach().catch(() => {});
-          await fresh?.close().catch(() => {});
-          await page.close().catch(() => {});
+          await cleanUp();
         }
       },
       TEST_MS,
