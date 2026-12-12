@@ -212,12 +212,21 @@ pub fn release_port(port: u16) {
         attempt.listener.lock().unwrap().take();
         // A wait in progress holds the listener itself, and lets go within a poll.
         let began = Instant::now();
-        while began.elapsed() < Duration::from_secs(2)
-            && std::net::TcpListener::bind(("127.0.0.1", port)).is_err()
-        {
+        while began.elapsed() < Duration::from_secs(2) && !free_on_both_loopbacks(port) {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
+}
+
+/// `port` can be bound on `127.0.0.1` and on `[::1]`, the two the listener takes. A wait that
+/// lets go drops its `127.0.0.1` listener first, so `[::1]` can still be held for a moment after it.
+/// A computer with no IPv6 loopback has nothing held there.
+fn free_on_both_loopbacks(port: u16) -> bool {
+    std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
+        && !matches!(
+            std::net::TcpListener::bind(("::1", port)),
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse
+        )
 }
 
 #[cfg(test)]
@@ -227,7 +236,10 @@ mod tests {
     use crate::loopback_redirect::{PORT_WANTED, STOPPED};
 
     /// Port 1455 is one port on the whole machine: the tests that use it take turns, with every
-    /// other test that binds ports.
+    /// other test that binds ports. They give it back and take it again, and a process another
+    /// test is starting holds a copy of every open socket until it execs, so a listener just
+    /// dropped could keep 1455 for that moment (#2705). So they run in a process of their own,
+    /// where no other test starts one, and the parent holds the turn while that child runs.
     fn hold_1455() -> (
         std::sync::MutexGuard<'static, ()>,
         std::sync::MutexGuard<'static, ()>,
@@ -313,6 +325,12 @@ mod tests {
     #[test]
     fn an_openai_redirect_is_caught_on_1455_and_a_busy_port_is_refused() {
         let _port = hold_1455();
+        if crate::test_support::isolated_process(concat!(
+            "sign_in_redirect::tests::",
+            "an_openai_redirect_is_caught_on_1455_and_a_busy_port_is_refused"
+        )) {
+            return;
+        }
         let begun = begin("openai").unwrap();
         assert_eq!(begun.port, OPENAI_PORT);
         let browser = std::thread::spawn(|| {
@@ -344,6 +362,11 @@ mod tests {
     #[test]
     fn the_codex_cli_can_ask_for_1455_back() {
         let _port = hold_1455();
+        if crate::test_support::isolated_process(
+            "sign_in_redirect::tests::the_codex_cli_can_ask_for_1455_back",
+        ) {
+            return;
+        }
         let begun = begin("openai").unwrap();
         let browser = std::thread::spawn(|| browser_get(OPENAI_PORT, "/cancel"));
         assert_eq!(
