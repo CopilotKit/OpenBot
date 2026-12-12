@@ -647,6 +647,73 @@ describe.skipIf(!asked)("the print page in a browser", () => {
     await page.context().close();
   }, 120_000);
 
+  /*
+   * THE PRINT PAGE NEVER RUNS THE APP PAGE. Vite 8's Rolldown put a module the print page loads
+   * later (Mermaid's, a document's) in the app page's entry chunk, and loading a chunk runs all of it:
+   * the app mounted over the drawing, a document came out on Letter and a figure never drew
+   * (app/vite.config.ts, startChunk). Every target, and each kind, loads neither the app page's entry
+   * script nor its stylesheet, and draws what it was given.
+   */
+  test("whatever it draws, it never loads the app page's entry", async () => {
+    const entry =
+      /<script type="module"[^>]*\ssrc="\/(assets\/([\w-]+)-[\w-]+\.js)"/.exec(
+        readFileSync(join(DIST, "index.html"), "utf8"),
+      );
+    expect(entry).not.toBeNull();
+    const [, script, name] = entry as RegExpExecArray;
+    const appOnly = (file: string) =>
+      file === script ||
+      (file.startsWith(`assets/${name}-`) && file.endsWith(".css"));
+    const figures: PrintJob[] = [
+      {
+        target: "figure",
+        fence: "mermaid",
+        body: "flowchart LR\n  A[Start] --> B[Done]",
+        width: 600,
+      },
+      {
+        target: "figure",
+        fence: "chart",
+        body: JSON.stringify({
+          chart: "bar",
+          title: "Bookings",
+          labels: ["Q1", "Q2"],
+          series: [{ name: "Bookings", values: [3, 5] }],
+        }),
+        width: 600,
+      },
+    ];
+    for (const job of [...Object.values(JOBS), ...figures]) {
+      const { page, refused, served } = await open(job, {
+        width: 900,
+        height: 900,
+      });
+      const kind = "kind" in job ? job.kind : job.target;
+      expect({ kind, state: (await ready(page)).state }).toEqual({
+        kind,
+        state: "true",
+      });
+      expect({ kind, refused }).toEqual({ kind, refused: [] });
+      expect({ kind, app: served.filter(appOnly) }).toEqual({ kind, app: [] });
+      expect({
+        kind,
+        drawn: await page.locator("[data-print-root]").count(),
+      }).toEqual({ kind, drawn: 1 });
+      if (job.target === "figure") {
+        // The fence drawn as the document draws it: the diagram's SVG, or the chart.
+        const drawn =
+          job.fence === "mermaid"
+            ? "[data-print-figure] [data-print-diagram] svg"
+            : '[data-print-figure] [data-slot="artifact-chart"]';
+        expect({
+          fence: job.fence,
+          drawn: await page.locator(drawn).count(),
+        }).toEqual({ fence: job.fence, drawn: 1 });
+      }
+      await page.context().close();
+    }
+  }, 180_000);
+
   test("opened without a job, it says there is nothing to print", async () => {
     const { page, refused } = await open(undefined, {
       width: 900,

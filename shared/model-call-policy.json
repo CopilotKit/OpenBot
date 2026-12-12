@@ -71,7 +71,11 @@
         "on_miss": "full_request",
         "verified": true
       },
-      "speed_tier": { "field": "service_tier", "value": "fast", "default_on": false },
+      "speed_tier": {
+        "field": "service_tier",
+        "value": "fast",
+        "default_on": false
+      },
       "price_cliffs": [],
       "step_budget": { "default_max_output_tokens": null },
       "sources": [
@@ -101,13 +105,14 @@
         "max_connection_seconds": 3600,
         "max_in_flight": 16,
         "on_miss": "full_request",
-        "verified": false
+        "verified": true
       },
       "speed_tier": null,
       "sources": [
         "openai/codex codex-rs/core/src/client.rs @ d5532b08: ChatGPT derives cache affinity from the session-id header; store=false required (read 2026-12-11)",
         "pydantic.dev/docs/ai/models/openai-codex: session-id, thread-id and x-client-request-id from the conversation id; streaming only (read 2026-12-11)",
-        "The plan route refuses hosted tool_search but takes additional_tools and allowed_tools (tried 11 Dec 2026); WebSocket continuation on the plan route is not verified"
+        "The plan route refuses hosted tool_search but takes additional_tools and allowed_tools (tried 11 Dec 2026)",
+        "ChatGPT plan's Codex backend takes WebSocket mode with previous_response_id + incremental input, store=false (one probe, 11 Dec 2026)"
       ]
     },
     "anthropic-api": {
@@ -137,7 +142,10 @@
         },
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
-          { "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5", "tokens": 512 },
+          {
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "tokens": 512
+          },
           { "model": "opus-4-7|opus-4\\.7|mythos-preview", "tokens": 2048 },
           { "model": "opus-4-[56]|opus-4\\.[56]|haiku-4", "tokens": 4096 },
           { "model": ".*", "tokens": 1024 }
@@ -178,7 +186,11 @@
       "continuation": null,
       "speed_tier": null,
       "price_cliffs": [
-        { "model": "haiku-5", "above_input_tokens": 100000, "applies_to": "whole_request" }
+        {
+          "model": "haiku-5",
+          "above_input_tokens": 100000,
+          "applies_to": "whole_request"
+        }
       ],
       "step_budget": { "default_max_output_tokens": 32000 },
       "sources": [
@@ -197,7 +209,9 @@
       "provider": "anthropic",
       "hosts": [],
       "sign_in": "claude",
-      "sources": ["A Claude plan sign-in is sent to api.anthropic.com by OpenBot's gateway, so the Anthropic API row applies."]
+      "sources": [
+        "A Claude plan sign-in is sent to api.anthropic.com by OpenBot's gateway, so the Anthropic API row applies."
+      ]
     },
     "bedrock-claude": {
       "extends": "anthropic-api",
@@ -225,12 +239,35 @@
         "long_lifetime_when": "before_known_long_wait",
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
-          { "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5", "tokens": 512 },
+          {
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "tokens": 512
+          },
           { "model": "opus-4-[567]|opus-4\\.[567]|haiku-4", "tokens": 4096 },
           { "model": ".*", "tokens": 1024 }
         ]
       },
       "betas_in": "body.anthropic_beta",
+      "betas_accepted": {
+        "advanced-tool-use-2025-11-20": "tool-search-tool-2025-10-19",
+        "compact-2026-01-12": "compact-2026-01-12",
+        "compact-2026-09-04": "compact-2026-09-04",
+        "computer-use-2025-01-24": "computer-use-2025-01-24",
+        "computer-use-2025-11-24": "computer-use-2025-11-24",
+        "context-1m-2025-08-07": "context-1m-2025-08-07",
+        "context-management-2025-06-27": "context-management-2025-06-27",
+        "dangerous-tool-use-2026-09-03": "dangerous-tool-use-2026-09-03",
+        "effort-2025-11-24": "effort-2025-11-24",
+        "fine-grained-tool-streaming-2025-05-14": "fine-grained-tool-streaming-2025-05-14",
+        "inline-tools-2026-09-15": "inline-tools-2026-09-15",
+        "mid-conversation-output-config-2026-07-01": "mid-conversation-output-config-2026-07-01",
+        "mid-conversation-tool-changes-2026-07-01": "mid-conversation-tool-changes-2026-07-01",
+        "server-side-fallback-2026-06-01": "server-side-fallback-2026-06-01",
+        "thinking-binding-controls-2026-08-01": "thinking-binding-controls-2026-08-01",
+        "thinking-display-updates-2026-08-18": "thinking-display-updates-2026-08-18",
+        "tool-search-tool-2025-10-19": "tool-search-tool-2025-10-19"
+      },
+      "betas_accepted_verified": false,
       "always_send_max_tokens": true,
       "context": {
         "native_clearing": {
@@ -247,6 +284,7 @@
         "docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: Claude caches only with explicit marks, 4 checkpoints, 5-minute or 1-hour life, minimum 4,096 on Opus 4.7 (read 2026-12-11)",
         "platform.claude.com/docs/en/build-with-claude/prompt-caching: a top-level cache_control is a 400 on bedrock-runtime; AWS says it is supported: unresolved, so off until a live probe (read 2026-12-11)",
         "platform.claude.com/docs/en/api/beta-headers: InvokeModel reads betas from the body's anthropic_beta (read 2026-12-11)",
+        "betas_accepted: github.com/BerriAI/litellm litellm/anthropic_beta_headers_config.json, key 'bedrock' (InvokeModel): only mapped non-null betas are forwarded, advanced-tool-use renamed to tool-search-tool; Claude Code's other betas (claude-code-*, interleaved-thinking, token-efficient-tools, output-128k, web-search, files-api, ...) are refused by Bedrock as an invalid beta flag (docs.litellm.ai/blog/claude-code-beta-headers-incident) (read 2026-12-11). Unlisted betas are dropped; not yet probed live",
         "Tool search works on InvokeModel, not Converse (platform.claude.com tool-search-tool, read 2026-12-11); on-demand compaction on bedrock-runtime unclear, so off"
       ]
     },
@@ -265,7 +303,7 @@
           "field": "cachePoint",
           "places": ["tools", "system", "previous_step", "moving_end"],
           "automatic_top_level": false,
-          "only_models": "(^|[./])(amazon\\.)?nova-|(^|[./])(openai\\.)?gpt-oss"
+          "only_models": "(^|[./])(amazon\\.)?nova-"
         },
         "instructions_placement": "system",
         "lifetime_seconds": 300,
@@ -293,8 +331,10 @@
       "step_budget": { "default_max_output_tokens": 32000 },
       "sources": [
         "docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: cachePoint on Converse for the models AWS lists (read 2026-12-11)",
+        "only_models: Nova alone. Probed live in us-east-1 on Converse, 11 Dec 2026: Nova 2 Lite wrote then read 6,046 tokens; a cachePoint on openai.gpt-oss-120b-1:0 and on Qwen3 32B is refused 403 AccessDeniedException 'your request did not allow prompt caching'; Nova Lite 1 through a us. profile took the mark but wrote twice and never read (cross-region routing, as AWS warns)",
         "docs.aws.amazon.com/general/latest/gr/bedrock.html: input plus max_tokens is reserved when a call starts; Converse defaults maxTokens to the model's maximum (read 2026-12-11)",
-        "docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html: reasoning sent back with its signature, unmodified (read 2026-12-11)"
+        "docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html: reasoning sent back with its signature, unmodified (read 2026-12-11)",
+        "step_budget is a ceiling, sent as the smaller of it and the model's own output limit: Converse refuses a maxTokens above the model's limit with a 400 naming it (Nova Lite/Pro 1 10,000; Llama 3.3/4 and Mistral Large 8,192; Nova 2 Lite, gpt-oss and Qwen3 take 32,000; probed live in us-east-1, 11 Dec 2026)"
       ]
     },
     "gemini-api": {
@@ -311,11 +351,10 @@
         "instructions_placement": "system_instruction",
         "lifetime_seconds": null,
         "long_lifetime_seconds": null,
-        "explicit_cache": {
-          "field": "cachedContent",
-          "only_models": "gemini-(2\\.5|3)",
-          "default_on": false
-        },
+        "explicit_cache": null,
+        "uncached_tail_tokens": [
+          { "model": "gemini-3\\.8-flash", "tokens": 2200 }
+        ],
         "min_cacheable_tokens": [{ "model": ".*", "tokens": 4096 }]
       },
       "reasoning": {
@@ -324,10 +363,24 @@
         "store": null,
         "must_be_unmodified": true,
         "history_before_must_be_unchanged": false,
-        "pin_per_conversation": "thinking_level"
+        "pin_per_conversation": "thinking_level",
+        "thinking_levels": [
+          {
+            "model": "gemini-4-(neon|hydrogen)",
+            "levels": ["low", "medium", "high", "xhigh"]
+          },
+          {
+            "model": "gemini-3\\.8-flash",
+            "levels": ["low", "medium", "high"]
+          },
+          {
+            "model": "gemini-3\\.5-flash-lite",
+            "levels": ["minimal", "low", "medium", "high"]
+          }
+        ]
       },
       "tools": {
-        "on_demand": "native_tool_retrieval",
+        "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
         "narrow_without_change": null
@@ -340,8 +393,9 @@
       "sources": [
         "aistudio.google.com/docs/caching: implicit caching on by default for Gemini 2.5+, 4,096-token minimum on Gemini 4 and 3.x, static content (tools, system instruction, thinking level) first; explicit cache objects only on Gemini 3 and 2.5 generateContent (read 2026-12-11)",
         "aistudio.google.com/docs/thought-signatures: return thought signatures with the parts they came on (read 2026-12-11)",
-        "aistudio.google.com/docs/tool-retrieval: found schemas appended inline (read 2026-12-11)",
-        "Explicit cache off by default, a setting per connection (decision 2)"
+        "aistudio.google.com/docs/tool-retrieval.md: native tool retrieval exists only on the Interactions API; 'The generateContent method doesn't support it', so found tools come back through call_found_tool on this wire (read 2026-12-11)",
+        "explicit_cache off: 'Implicit caching doesn't apply when a request uses an explicit cache'; explicit caching is not supported for Gemini 4 (aistudio.google.com/docs/caching.md, read 2026-12-11)",
+        "uncached_tail_tokens and thinking_levels: measured live on 11 Dec 2026 (gemini-3.8-flash leaves about the last 2.2K tokens of each request uncached; levels each model accepted)"
       ]
     },
     "xai-api": {
@@ -379,7 +433,11 @@
       "continuation": null,
       "speed_tier": null,
       "price_cliffs": [
-        { "model": "grok-4", "above_input_tokens": 200000, "applies_to": "whole_request" }
+        {
+          "model": "grok-4",
+          "above_input_tokens": 200000,
+          "applies_to": "whole_request"
+        }
       ],
       "step_budget": { "default_max_output_tokens": null },
       "sources": [
@@ -451,7 +509,10 @@
         "lifetime_seconds": 300,
         "long_lifetime_seconds": null,
         "min_cacheable_tokens": [
-          { "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5", "tokens": 512 },
+          {
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "tokens": 512
+          },
           { "model": ".*", "tokens": 1024 }
         ]
       },
