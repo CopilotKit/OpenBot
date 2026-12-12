@@ -13,6 +13,7 @@ import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Every typed artifact kind, drawn by its renderer in a real browser, in light and in dark, in a
@@ -500,20 +501,18 @@ describe.concurrent.skipIf(!asked)("slides", () => {
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press("ArrowRight");
       await deck.getByText("3 / 12").waitFor();
-      expect(
-        await page
-          .locator('[data-slot="slide"][data-layout="big-number"]')
-          .count(),
+      await expectSettled(() =>
+        page.locator('[data-slot="slide"][data-layout="big-number"]').count(),
       ).toBeGreaterThan(0);
-      expect(
-        await deck.locator('[data-slot="slide-notes"]').innerText(),
+      await expectSettled(() =>
+        deck.locator('[data-slot="slide-notes"]').innerText(),
       ).toContain("ARR is up 14%");
 
       // A thumbnail opens its slide.
       await page.getByRole("button", { name: "Slide 7", exact: true }).click();
       await deck.getByText("7 / 12").waitFor();
-      expect(
-        await deck.locator('section[aria-roledescription="slide"]').innerText(),
+      await expectSettled(() =>
+        deck.locator('section[aria-roledescription="slide"]').innerText(),
       ).toContain("Largest open deals");
 
       // The stage keeps 16:9.
@@ -539,7 +538,7 @@ describe.concurrent.skipIf(!asked)("slides", () => {
       await page.keyboard.press("ArrowLeft");
       await presenting.getByText("11 / 12").waitFor();
       await page.keyboard.press("n");
-      expect(await presenting.innerText()).toContain(
+      await expectSettled(() => presenting.innerText()).toContain(
         "Be direct about these two",
       );
       await shoot(page, "kinds-slides-presenting-light-1200");
@@ -709,15 +708,13 @@ describe.concurrent.skipIf(!asked)("dashboard", () => {
     );
     try {
       const total = page.locator('[data-widget-id="total_bookings"]');
-      expect(await total.innerText()).toContain("$4,750,000");
+      await expectSettled(() => total.innerText()).toContain("$4,750,000");
       await page.getByRole("combobox", { name: "Region" }).click();
       await page.getByRole("option", { name: "EMEA" }).click();
       await page.keyboard.press("Escape");
-      await expect(
-        total.getByText("$1,715,000").waitFor(),
-      ).resolves.toBeUndefined();
+      expect(await total.getByText("$1,715,000").waitFor()).toBeUndefined();
       const table = page.locator('[data-widget-id="reps_table"]');
-      expect(await table.innerText()).not.toContain("Sam Rivera");
+      await expectSettled(() => table.innerText()).not.toContain("Sam Rivera");
       await shoot(page, "kinds-dashboard-filtered-light-1200");
       await page.getByRole("button", { name: "Clear filters" }).click();
       await total.getByText("$4,750,000").waitFor();
@@ -801,22 +798,24 @@ describe.concurrent.skipIf(!asked)("sheet", () => {
         .first()
         .locator("td")
         .first();
-      expect(await firstAccount.innerText()).toBe("Contoso Retail");
+      await expectSettled(() => firstAccount.innerText()).toBe(
+        "Contoso Retail",
+      );
       // A formula shows in the bar.
       await grid.locator("tbody tr").first().locator("td").nth(5).click();
-      expect(
-        await page.locator('[data-slot="formula-bar"]').innerText(),
+      await expectSettled(() =>
+        page.locator('[data-slot="formula-bar"]').innerText(),
       ).toContain("=D2*E2");
       // Another tab.
       await page.getByRole("tab", { name: "Forecast" }).click();
       await grid.getByText("December").waitFor();
       // The tab shown is the tab marked chosen (it stayed on Pipeline while Forecast showed).
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("tab", { name: "Forecast" })
           .getAttribute("aria-selected"),
       ).toBe("true");
-      expect(await grid.innerText()).toContain("$3,450,000");
+      await expectSettled(() => grid.innerText()).toContain("$3,450,000");
       await shoot(page, "kinds-sheet-forecast-light-1200");
       expect(errors).toEqual([]);
     } finally {
@@ -884,14 +883,16 @@ describe.concurrent.skipIf(!asked)("diagrams and documents", () => {
     );
     try {
       const article = page.locator('[data-kind="document"]');
-      expect(
-        await article
+      await expectSettled(() =>
+        article
           .locator('[data-slot="artifact-chart"][data-chart="bar"]')
           .count(),
       ).toBe(1);
-      expect(await article.innerText()).toContain("Bookings by region");
-      expect(await article.innerText()).toContain("$3,450,000");
-      expect(await article.innerText()).toContain("deals.reduce");
+      await expectSettled(() => article.innerText()).toContain(
+        "Bookings by region",
+      );
+      await expectSettled(() => article.innerText()).toContain("$3,450,000");
+      await expectSettled(() => article.innerText()).toContain("deals.reduce");
       expect(errors).toEqual([]);
     } finally {
       await page.close();

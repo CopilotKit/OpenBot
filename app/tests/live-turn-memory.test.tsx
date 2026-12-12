@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserServer, CDPSession, Page } from "playwright-core";
@@ -11,6 +10,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { measuredPage } from "./renderer-memory";
 
 /**
  * A TAB FOLLOWING A VERY LONG TURN, CARRIED ON AFTER AN APPROVAL RUN AFTER RUN, HOLDS NO MORE THAN A
@@ -837,40 +837,6 @@ afterAll(async () => {
   server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
 
-/** The largest renderer's resident memory under the launched browser, from the operating system. */
-function rendererBytes(): number {
-  const root = launched?.process().pid;
-  if (!root) return 0;
-  const ps = spawnSync("ps", ["-e", "-o", "pid=,ppid=,rss=,args="], {
-    encoding: "utf8",
-  });
-  const rows = ps.stdout.split("\n").flatMap((line) => {
-    const row = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
-    return row
-      ? [
-          {
-            pid: Number(row[1]),
-            ppid: Number(row[2]),
-            bytes: Number(row[3]) * 1024,
-            args: row[4] ?? "",
-          },
-        ]
-      : [];
-  });
-  const under = new Set([root]);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const row of rows)
-      if (!under.has(row.pid) && under.has(row.ppid)) {
-        under.add(row.pid);
-        grew = true;
-      }
-  }
-  return rows
-    .filter((row) => under.has(row.pid) && /--type=renderer/.test(row.args))
-    .reduce((most, row) => Math.max(most, row.bytes), 0);
-}
-
 /** The page's JavaScript once its garbage is collected, through the DevTools protocol. */
 async function liveHeap(devtools: CDPSession): Promise<number> {
   await devtools.send("HeapProfiler.collectGarbage");
@@ -1008,9 +974,12 @@ describe.skipIf(!asked)(
         if (!browser) throw new Error("no browser");
         reset();
         storeFirstRun();
-        const page = await browser.newPage({
+        // In a browser of its own, so its renderer is the one measured, not the fresh tab's beside
+        // it (renderer-memory.ts).
+        const measured = await measuredPage("chromium", {
           viewport: { width: 390, height: 844 },
         });
+        const { page } = measured;
         let crashed = "";
         page.on("crash", () => {
           crashed = "The page crashed following the turn.";
@@ -1024,10 +993,7 @@ describe.skipIf(!asked)(
           includeObjectsCollectedByMajorGC: true,
           includeObjectsCollectedByMinorGC: true,
         });
-        let peak = rendererBytes();
-        const watch = setInterval(() => {
-          peak = Math.max(peak, rendererBytes());
-        }, 500);
+        const memory = measured.watch(500);
         const held: { run: number; bytes: number; joins: number }[] = [];
         const askShown: boolean[] = [];
         let fresh: Page | undefined;
@@ -1107,6 +1073,7 @@ describe.skipIf(!asked)(
             await page.screenshot({
               path: join(shots, "live-turn-memory-first-step.png"),
             });
+          const peak = memory.stop();
           console.log(
             `followed ${runs} runs, ${steps} steps, ${followingJoins.length} joins and ${olderReads} older pages read in ${Math.round((Date.now() - started) / 1000)} s: allocated ${mib(allocated)} (${mib(allocated / Math.max(steps, 1))} a step); JavaScript held ${held.map((each) => `after run ${each.run} ${mib(each.bytes)}`).join(", ")}; at rest after its answer ${mib(following)}, opened fresh ${mib(opened)}; renderer peak ${mib(peak)}`,
           );
@@ -1130,10 +1097,10 @@ describe.skipIf(!asked)(
           );
           if (third) expect(during - third.bytes).toBeLessThan(GROWTH_BYTES);
         } finally {
-          clearInterval(watch);
+          memory.stop();
           await devtools.detach().catch(() => {});
           await fresh?.close().catch(() => {});
-          await page.close().catch(() => {});
+          await measured.close();
         }
       },
       TEST_MS,

@@ -15,6 +15,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot that waits on the person says so with its orb in the Bots panel: two short arcs of the
@@ -655,13 +656,13 @@ describe.skipIf(!asked)(
                   count++;
               return count;
             }, gutter.toString("base64"));
-            expect({
+            await expectSettled(async () => ({
               engine,
               theme,
               dots: await rows.locator('[data-slot="unread-dot"]').count(),
               bold: where.weight >= 600,
               beforeTheTitle: drawn,
-            }).toEqual({
+            })).toEqual({
               engine,
               theme,
               dots: 0,
@@ -785,7 +786,7 @@ describe.skipIf(!asked)(
             await page.mouse.move(900, 600);
             await still(page);
             const routine = row("Flights for next week").locator(".bot-orb");
-            expect({
+            await expectSettled(async () => ({
               engine,
               theme,
               startedBy: await routine.getAttribute("data-started-by"),
@@ -793,7 +794,7 @@ describe.skipIf(!asked)(
               others: await conversations
                 .locator(".bot-orb[data-started-by]")
                 .count(),
-            }).toEqual({
+            })).toEqual({
               engine,
               theme,
               startedBy: "routine",

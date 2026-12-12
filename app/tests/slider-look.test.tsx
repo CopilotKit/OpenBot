@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The Slider as a browser draws it, which happy-dom can't: its focus ring, its keys, and where the
@@ -262,7 +263,7 @@ describe.skipIf(!asked)("the Slider", () => {
 
             // A disabled slider can't be reached, and doesn't move.
             const off = page.locator('input[aria-label="Off steps, popover"]');
-            expect(await off.isDisabled()).toBe(true);
+            await expectSettled(() => off.isDisabled()).toBe(true);
             await off.focus();
             await page.keyboard.press("ArrowRight");
             expect((await thumb(page, "Off steps, popover")).value).toBe(1);

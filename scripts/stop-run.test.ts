@@ -110,6 +110,67 @@ describe("Stop a run cancels the run once the failed job has ended, recorded as 
       ).toEqual([]);
   });
 
+  // 12 Dec 2026: about thirty stops in ten minutes on another repository's pull requests raised the
+  // question whether a stop could cancel a healthy run. Each of those runs had a failed job, but
+  // nothing in the stop checked: it cancelled whatever run it was given. Now it cancels only a run
+  // in which a job really failed.
+  test("a run in which no job has failed is never cancelled, whatever asked", () => {
+    const healthy = fake.run(OWN, "ci.yml", {
+      jobs: [
+        fake.job("test (3)", null, ["success", null], { ends_at_look: 1000 }),
+        fake.job("test (4)", "success", ["success", "success"]),
+        fake.job("plan", "success", ["success"]),
+      ],
+    });
+    const after = stopRun(String(OWN), [healthy]);
+    expect(after.cancelled).toEqual([]);
+    // It read the jobs once and stopped there: nothing to wait for.
+    expect(after.calls.filter((call) => call.includes("/jobs"))).toHaveLength(
+      1,
+    );
+    expect(after.calls.some((call) => call.includes("/cancel"))).toBe(false);
+  });
+
+  // 12 Dec 2026: every failing leg of a run dispatches a stop, and about 100 stops in an hour, each
+  // looking every 3 seconds up to 100 times, made Stop a run a repository's biggest API spender. The
+  // run's concurrency group runs one stop at a time and keeps only the newest waiting; a stop that
+  // finds its run already over costs one request and cancels nothing.
+  test("a second stop for a run already over costs one request and cancels nothing", () => {
+    const over = {
+      ...ownRun(fake, "ci.yml"),
+      status: "completed",
+      conclusion: "cancelled",
+    };
+    const after = stopRun(String(OWN), [over]);
+    expect(after.calls).toHaveLength(1);
+    expect(after.cancelled).toEqual([]);
+  });
+
+  test("a stop reads and cancels only the run it was given, never another", () => {
+    const other = { ...ownRun(fake, "ci.yml"), id: OWN + 1 };
+    const after = stopRun(String(OWN), [ownRun(fake, "ci.yml", 3), other]);
+    expect(after.cancelled).toEqual([String(OWN)]);
+    for (const call of after.calls.filter((one) =>
+      one.includes("/actions/runs"),
+    ))
+      expect(call).toContain(`/actions/runs/${OWN}`);
+    expect(
+      after.calls.some((call) => call.includes(`/actions/runs/${OWN + 1}`)),
+    ).toBe(false);
+  });
+
+  test("a job that ended failed, or timed out, with no failed step, still counts as failed", () => {
+    for (const conclusion of ["failure", "timed_out"]) {
+      const run = fake.run(OWN, "ci.yml", {
+        jobs: [
+          fake.job("test (3)", conclusion, ["success", "cancelled"]),
+          fake.job("test (4)", null, ["success", null], { ends_at_look: 1000 }),
+        ],
+      });
+      expect(stopRun(String(OWN), [run]).cancelled).toEqual([String(OWN)]);
+    }
+  });
+
   test("a fork's run, or one already over, is left alone", () => {
     expect(
       stopRun(String(OWN), [
@@ -123,6 +184,31 @@ describe("Stop a run cancels the run once the failed job has ended, recorded as 
       stopRun(String(OWN), [{ ...ownRun(fake, "ci.yml"), status: "completed" }])
         .cancelled,
     ).toEqual([]);
+  });
+
+  // 11 Dec 2026: it looked at the run's jobs every 3 seconds, up to 100 times, each look a request
+  // against the token's hour. Now the looks back off to a cap, and there are at most LOOKS.
+  test("a failed job that never ends costs at most its budget of looks, further apart each time, then the cancel", () => {
+    const after = stopRun(String(OWN), [ownRun(fake, "ci.yml", 1000)]);
+    const budget = (
+      JSON.parse(
+        readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+      ) as Record<string, { rest: number }>
+    )["stop-run per stop, looks at most"];
+    const env = step?.env ?? {};
+    expect(Number(env.LOOKS)).toBe(budget?.rest);
+    expect(after.looks[OWN]).toBe(budget?.rest);
+    // The run once, the jobs once a look, then the cancel.
+    expect(after.calls.filter((call) => call.includes("/jobs"))).toHaveLength(
+      budget?.rest ?? -1,
+    );
+    expect(after.calls).toHaveLength((budget?.rest ?? 0) + 2);
+    expect(after.calls.at(-1)).toBe(
+      `api -X POST repos/${REPOSITORY}/actions/runs/${OWN}/cancel --silent`,
+    );
+    expect(after.cancelled).toEqual([String(OWN)]);
+    // Backs off to at least 30 seconds between looks.
+    expect(Number(env.MAX_EVERY)).toBeGreaterThanOrEqual(30);
   });
 
   test("it starts only by dispatch or a call, one at a time per run, and holds only what it needs", () => {

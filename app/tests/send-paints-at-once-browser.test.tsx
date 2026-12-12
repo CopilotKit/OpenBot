@@ -13,6 +13,7 @@ import {
 } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Send paints the person's message, and the Bot working under it, in the frame Send is pressed,
@@ -843,7 +844,7 @@ describe.skipIf(!asked)("Send paints at once", () => {
           .getByRole("alert")
           .filter({ hasText: "Conversations can't be made right now." })
           .waitFor();
-        expect(await box.innerText()).toBe(QUESTION);
+        await expectSettled(() => box.innerText()).toBe(QUESTION);
         await shoot(page, `send-paints-create-refused-2-refused-${engine}`);
         refuseCreate = false;
         await box.click();
@@ -890,6 +891,7 @@ describe.skipIf(!asked)("Send paints at once", () => {
           }
           // No click: the caret came with the message, so typing simply carries on.
           await page.keyboard.type(FOLLOW_UP);
+          // clock: a look for something that may not come, so it stops looking after this long.
           await page
             .locator('input[type="file"]')
             .first()
@@ -907,7 +909,9 @@ describe.skipIf(!asked)("Send paints at once", () => {
           // Still being made: the Bot has not been picked yet.
           expect(made).toBe(madeBefore);
           if (from.placeholder) expect(page.url()).toContain("/start/");
-          expect((await box().innerText()).trim()).toBe(FOLLOW_UP);
+          await expectSettled(async () =>
+            (await box().innerText()).trim(),
+          ).toBe(FOLLOW_UP);
           await page.locator("form").getByText(FILE_NAME).waitFor();
 
           await page.waitForURL(/\/channel\/conversation-/);
@@ -931,8 +935,12 @@ describe.skipIf(!asked)("Send paints at once", () => {
           const column = page.locator('[role="log"], [data-transcript-column]');
           await column.getByText(ANSWER).first().waitFor({ timeout: 30_000 });
           await shoot(page, `keep-typing-${slug}-2-opened-${engine}`);
-          expect(await column.getByText(FOLLOW_UP).count()).toBe(0);
-          expect((await box().innerText()).trim()).toBe(FOLLOW_UP);
+          await expectSettled(() => column.getByText(FOLLOW_UP).count()).toBe(
+            0,
+          );
+          await expectSettled(async () =>
+            (await box().innerText()).trim(),
+          ).toBe(FOLLOW_UP);
           // Sent when the person sends it.
           await page.keyboard.press("Enter");
           await column.getByText(FOLLOW_UP).first().waitFor();
@@ -990,14 +998,14 @@ describe.skipIf(!asked)("Send paints at once", () => {
         const drawnWhileSent = await page.evaluate(
           () => (window as unknown as { lineSeen: boolean }).lineSeen,
         );
-        expect(await column.getByText(QUESTION).count()).toBe(0);
-        expect(await box.innerText()).toBe(QUESTION);
+        await expectSettled(() => column.getByText(QUESTION).count()).toBe(0);
+        await expectSettled(() => box.innerText()).toBe(QUESTION);
         refuseGroupSend = false;
         await box.click();
         await page.keyboard.press("Enter");
         await column.getByText(ANSWER).waitFor({ timeout: 30_000 });
         await shoot(page, `send-paints-group-refused-3-retried-${engine}`);
-        expect(await column.getByText(QUESTION).count()).toBe(1);
+        await expectSettled(() => column.getByText(QUESTION).count()).toBe(1);
         // Drawn while it went, before the refusal took it off.
         expect(drawnWhileSent).toBe(true);
       } finally {
