@@ -110,6 +110,67 @@ describe("Stop a run cancels the run once the failed job has ended, recorded as 
       ).toEqual([]);
   });
 
+  // 12 Dec 2026: about thirty stops in ten minutes on another repository's pull requests raised the
+  // question whether a stop could cancel a healthy run. Each of those runs had a failed job, but
+  // nothing in the stop checked: it cancelled whatever run it was given. Now it cancels only a run
+  // in which a job really failed.
+  test("a run in which no job has failed is never cancelled, whatever asked", () => {
+    const healthy = fake.run(OWN, "ci.yml", {
+      jobs: [
+        fake.job("test (3)", null, ["success", null], { ends_at_look: 1000 }),
+        fake.job("test (4)", "success", ["success", "success"]),
+        fake.job("plan", "success", ["success"]),
+      ],
+    });
+    const after = stopRun(String(OWN), [healthy]);
+    expect(after.cancelled).toEqual([]);
+    // It read the jobs once and stopped there: nothing to wait for.
+    expect(after.calls.filter((call) => call.includes("/jobs"))).toHaveLength(
+      1,
+    );
+    expect(after.calls.some((call) => call.includes("/cancel"))).toBe(false);
+  });
+
+  // 12 Dec 2026: every failing leg of a run dispatches a stop, and about 100 stops in an hour, each
+  // looking every 3 seconds up to 100 times, made Stop a run a repository's biggest API spender. The
+  // run's concurrency group runs one stop at a time and keeps only the newest waiting; a stop that
+  // finds its run already over costs one request and cancels nothing.
+  test("a second stop for a run already over costs one request and cancels nothing", () => {
+    const over = {
+      ...ownRun(fake, "ci.yml"),
+      status: "completed",
+      conclusion: "cancelled",
+    };
+    const after = stopRun(String(OWN), [over]);
+    expect(after.calls).toHaveLength(1);
+    expect(after.cancelled).toEqual([]);
+  });
+
+  test("a stop reads and cancels only the run it was given, never another", () => {
+    const other = { ...ownRun(fake, "ci.yml"), id: OWN + 1 };
+    const after = stopRun(String(OWN), [ownRun(fake, "ci.yml", 3), other]);
+    expect(after.cancelled).toEqual([String(OWN)]);
+    for (const call of after.calls.filter((one) =>
+      one.includes("/actions/runs"),
+    ))
+      expect(call).toContain(`/actions/runs/${OWN}`);
+    expect(
+      after.calls.some((call) => call.includes(`/actions/runs/${OWN + 1}`)),
+    ).toBe(false);
+  });
+
+  test("a job that ended failed, or timed out, with no failed step, still counts as failed", () => {
+    for (const conclusion of ["failure", "timed_out"]) {
+      const run = fake.run(OWN, "ci.yml", {
+        jobs: [
+          fake.job("test (3)", conclusion, ["success", "cancelled"]),
+          fake.job("test (4)", null, ["success", null], { ends_at_look: 1000 }),
+        ],
+      });
+      expect(stopRun(String(OWN), [run]).cancelled).toEqual([String(OWN)]);
+    }
+  });
+
   test("a fork's run, or one already over, is left alone", () => {
     expect(
       stopRun(String(OWN), [

@@ -45,6 +45,12 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 kinds=('.github/workflows/*.yml' '.github/workflows/*.yaml' '.github/actions/*/action.yml' '.github/actions/*/action.yaml')
+files=()
+# The paths on stdin, one a line, into `files` (bash 3.2, which every Mac ships, has no mapfile).
+read_files() {
+  local path
+  while IFS= read -r path; do files+=("$path"); done
+}
 
 # The value of each `uses:` key on stdin's lines (a diff's `+` lines too): the action, its ref and
 # any comment, as written. A local action or workflow (./ or $/) asks GitHub nothing.
@@ -56,7 +62,7 @@ uses_of() {
 case "$event" in
   pull_request | push)
     # The commit's first parent: the base a pull request merges onto, or main before a push.
-    mapfile -t files < <(git diff --name-only --diff-filter=AMR HEAD^1 HEAD -- "${kinds[@]}")
+    read_files < <(git diff --name-only --diff-filter=AMR HEAD^1 HEAD -- "${kinds[@]}")
     if [ "${#files[@]}" = 0 ]; then
       echo "No workflow or action changed: the online audits of everything run daily (zizmor-advisories.yml)."
       exit 0
@@ -66,7 +72,7 @@ case "$event" in
   *)
     # The daily run starts from an empty list: every line is asked about.
     : > "$list"
-    mapfile -t files < <(git ls-files -- "${kinds[@]}")
+    read_files < <(git ls-files -- "${kinds[@]}")
     if [ "${#files[@]}" = 0 ]; then
       echo "No workflow or action here."
       exit 0

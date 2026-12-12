@@ -28,7 +28,9 @@ for arg in "$@"; do
     --min-severity | --config) skip=1 ;;
     --no-online-audits | --offline) online=0 ;;
     --*) ;;
-    .) mapfile -t -O "${#files[@]}" files < <(find .github/workflows .github/actions -type f \( -name '*.yml' -o -name '*.yaml' \) 2>/dev/null) ;;
+    .)
+      while IFS= read -r found; do files+=("$found"); done < <(find .github/workflows .github/actions -type f \( -name '*.yml' -o -name '*.yaml' \) 2>/dev/null)
+      ;;
     *) files+=("$arg") ;;
   esac
 done
