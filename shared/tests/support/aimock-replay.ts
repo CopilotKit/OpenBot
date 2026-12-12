@@ -1,10 +1,15 @@
 /**
- * XAI'S RESPONSES API, REPLAYED BY AIMOCK, FOR EVERY TEST OF A GROK CALL (the engines here, and the
- * server's gateway and built-in agent, which import it as `@openbot/shared/testing/xai-replay`).
+ * A MODEL PROVIDER REPLAYED BY AIMOCK, FOR EVERY TEST THAT CALLS ONE: the one way a test in OpenBot
+ * or the server stands a provider up ({@link aimockReplay}), imported as
+ * `@openbot/shared/tests/support/aimock-replay`. No test calls a real model provider: aimock replays
+ * a fixture file strictly (a request no fixture matches is an error, never a guess), and a recorder
+ * in front of it keeps each request exactly as it was sent and each answer's output items, which
+ * aimock's own journal normalizes away. Test code, under `tests/`, so the client boundary guard
+ * (api/client-boundary.test.ts), which reads clients' code and not tests, leaves its one request to
+ * aimock alone.
  *
- * No test calls a real model provider: aimock replays `fixtures/aimock/xai-grok-tool-loop.json`
- * strictly (a request no fixture matches is an error, never a guess), on the OpenAI-compatible
- * Responses wire xAI serves. aimock answers a request that asks for the encrypted reasoning
+ * XAI ({@link xaiReplay}): aimock replays `fixtures/aimock/xai-grok-tool-loop.json` on the
+ * OpenAI-compatible Responses wire xAI serves. aimock answers a request that asks for the encrypted reasoning
  * (`include: ["reasoning.encrypted_content"]`, or `store: false`) with a reasoning item carrying an
  * opaque blob, as xAI does "on every response" of a Grok reasoning model (docs.grok.com,
  * Troubleshooting reasoning, read 2026-12-11).
@@ -36,15 +41,15 @@ export type LLMockClass = new (options: {
   stop(): Promise<void>;
 };
 
-/** The fixtures this replays: a Grok tool loop and a second turn. */
+/** xAI's fixtures: a Grok tool loop and a second turn, built from xAI's docs. */
 export const XAI_FIXTURES = new URL(
-  "../fixtures/aimock/xai-grok-tool-loop.json",
+  "../../fixtures/aimock/xai-grok-tool-loop.json",
   import.meta.url,
 ).pathname;
 
 export type Item = Record<string, unknown>;
 
-export type XaiRecorded = {
+export type Recorded = {
   path: string;
   headers: Record<string, string>;
   body: Record<string, unknown>;
@@ -53,10 +58,10 @@ export type XaiRecorded = {
   output: Item[];
 };
 
-export type XaiReplay = {
-  /** Where xAI's `https://api.x.ai/v1` stands in: `<base>/responses`, `<base>/chat/completions`. */
+export type Replay = {
+  /** Where the provider's `/v1` stands in: `<base>/responses`, `<base>/chat/completions`, ... */
   base: string;
-  requests: XaiRecorded[];
+  requests: Recorded[];
   close(): Promise<void>;
 };
 
@@ -102,12 +107,15 @@ function outputOf(text: string): Item[] {
   return [];
 }
 
-/** aimock, strict, on xAI's fixtures, behind a recorder. */
-export async function xaiReplay(LLMock: LLMockClass): Promise<XaiReplay> {
+/** aimock, strict, on one fixture file, behind a recorder: every provider's replay. */
+export async function aimockReplay(
+  LLMock: LLMockClass,
+  fixtures: string,
+): Promise<Replay> {
   const llm = new LLMock({ strict: true });
-  llm.loadFixtureFile(XAI_FIXTURES);
+  llm.loadFixtureFile(fixtures);
   const upstream = (await llm.start()).replace(/\/+$/, "");
-  const requests: XaiRecorded[] = [];
+  const requests: Recorded[] = [];
   const server = createServer(async (request, response) => {
     const path = new URL(request.url ?? "/", "http://replay").pathname;
     const headers = Object.fromEntries(
@@ -158,7 +166,7 @@ export async function xaiReplay(LLMock: LLMockClass): Promise<XaiReplay> {
 }
 
 /** A request's input as items: a string is one user message. */
-export function inputOf(recorded: XaiRecorded): Item[] {
+export function inputOf(recorded: Recorded): Item[] {
   const input = recorded.body.input;
   if (typeof input === "string") return [{ role: "user", content: input }];
   return Array.isArray(input) ? (input as Item[]) : [];
@@ -169,11 +177,11 @@ export function inputOf(recorded: XaiRecorded): Item[] {
  * reasoning items byte for byte (their `encrypted_content` unchanged), in order. The names of
  * what is missing or changed, or none.
  */
-export function givesBackEveryItem(requests: readonly XaiRecorded[]): string[] {
+export function givesBackEveryItem(requests: readonly Recorded[]): string[] {
   const problems: string[] = [];
   for (let n = 1; n < requests.length; n++) {
-    const before = requests[n - 1] as XaiRecorded;
-    const sent = inputOf(requests[n] as XaiRecorded);
+    const before = requests[n - 1] as Recorded;
+    const sent = inputOf(requests[n] as Recorded);
     for (const item of before.output) {
       if (item.type === "reasoning") {
         const back = sent.find(
@@ -234,11 +242,11 @@ function said(item: unknown): string {
  * then every item it sent): only appended to, so xAI reads it from cache up to the new items. The
  * first request that changed an earlier item, or none.
  */
-export function onlyAppends(requests: readonly XaiRecorded[]): string[] {
+export function onlyAppends(requests: readonly Recorded[]): string[] {
   const problems: string[] = [];
   for (let n = 1; n < requests.length; n++) {
-    const before = requests[n - 1] as XaiRecorded;
-    const after = requests[n] as XaiRecorded;
+    const before = requests[n - 1] as Recorded;
+    const after = requests[n] as Recorded;
     if (said(before.body.instructions) !== said(after.body.instructions))
       problems.push(`request ${n + 1}: instructions changed`);
     if (said(before.body.tools) !== said(after.body.tools))
@@ -252,4 +260,9 @@ export function onlyAppends(requests: readonly XaiRecorded[]): string[] {
       }
   }
   return problems;
+}
+
+/** xAI's Responses API, replayed on its fixtures. */
+export function xaiReplay(LLMock: LLMockClass): Promise<Replay> {
+  return aimockReplay(LLMock, XAI_FIXTURES);
 }

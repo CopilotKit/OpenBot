@@ -10,7 +10,7 @@
  * (legacy) and Troubleshooting reasoning, read 2026-12-11). Until 11 Dec 2026 this engine sent every
  * Grok call to Chat Completions: the provider table names xAI's wire, and the engine never read it.
  *
- * xAI is aimock, replaying a Grok tool loop strictly (shared/testing/xai-replay.ts): no test calls a
+ * xAI is aimock, replaying a Grok tool loop strictly (shared/tests/support/aimock-replay.ts): no test calls a
  * real model provider.
  */
 import assert from "node:assert/strict";
@@ -22,7 +22,7 @@ import {
   inputOf,
   onlyAppends,
   xaiReplay,
-} from "../../shared/testing/xai-replay.ts";
+} from "../../shared/tests/support/aimock-replay.ts";
 import { chatModel, openAIRouteOf } from "../src/models.ts";
 import { promptCacheKey } from "../src/prompt-cache-key.ts";
 import {
