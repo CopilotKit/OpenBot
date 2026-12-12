@@ -294,7 +294,9 @@ async function open(
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await still(page);
+  // The screens page draws what it was given and holds every read it repeats on purpose
+  // (settings-tool-cards-mine-screens.fixture.tsx): still means only that nothing moves.
+  await still(page, 10_000, { heldReads: scene.script === "screens" });
   return page;
 }
 

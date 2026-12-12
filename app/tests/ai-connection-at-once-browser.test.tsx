@@ -657,7 +657,8 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
         expect(
           await shows(page, { button: "Disconnect", disabled: false }),
         ).toBe(true);
-        await still(page);
+        // Still with the reads after the write held: that hold is what this step checks.
+        await still(page, 10_000, { heldReads: true });
         expect(
           await shows(
             page,

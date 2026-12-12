@@ -302,11 +302,14 @@ export function presses() {
     return { page, unanswered };
   }
 
-  /** Styled, fonts in, and still: ready to look at. */
-  async function ready(page: Page) {
+  /** Styled, fonts in, and still: ready to look at. `heldReads` where the test holds a read back on purpose. */
+  async function ready(
+    page: Page,
+    { heldReads = false }: { heldReads?: boolean } = {},
+  ) {
     await style(page);
     await page.evaluate(() => document.fonts.ready);
-    await still(page);
+    await still(page, 10_000, { heldReads });
   }
 
   /** Saves the page as `<name>-<engine>-<theme>.png` under OPENBOT_APP_SHOTS, where asked. */
