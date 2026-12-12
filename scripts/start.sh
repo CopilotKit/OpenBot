@@ -238,6 +238,13 @@ OPENBOT_MODEL_GATEWAY_URL="$(setting OPENBOT_MODEL_GATEWAY_URL "http://server:30
 MODEL_GATEWAY_OPENAI_URL="$(setting MODEL_GATEWAY_OPENAI_URL "$OPENBOT_MODEL_GATEWAY_URL/v1")"
 MODEL_GATEWAY_ANTHROPIC_URL="$(setting MODEL_GATEWAY_ANTHROPIC_URL "$OPENBOT_MODEL_GATEWAY_URL/anthropic")"
 export OPENBOT_MODEL_GATEWAY_URL MODEL_GATEWAY_OPENAI_URL MODEL_GATEWAY_ANTHROPIC_URL
+# Kept in .env beside the token, so a `docker compose up` by hand later hands the engines the token
+# and the addresses together: the token alone is a key the provider refuses.
+for name in OPENBOT_MODEL_GATEWAY_URL MODEL_GATEWAY_OPENAI_URL MODEL_GATEWAY_ANTHROPIC_URL; do
+  if ! grep -qE "^$name=" "$ROOT/.env"; then
+    write_env_setting "$name" "${!name}"
+  fi
+done
 
 # The secret a framework Bot presents when it calls a tool back through this server. The other
 # direction of the pair above: that one is the server proving itself to the Bot, this one is the Bot

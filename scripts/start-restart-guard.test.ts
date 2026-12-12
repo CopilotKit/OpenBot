@@ -1571,6 +1571,17 @@ describe("start.sh and the OpenBot images", () => {
     expect(serverSetting(result.serverEnvironment, "MODEL_GATEWAY_TOKEN")).toBe(
       token,
     );
+    // And .env keeps the addresses beside the token, so a `docker compose up` by hand later never
+    // hands an engine the token with the provider's address, which would refuse it.
+    expect(result.envFile).toContain(
+      "MODEL_GATEWAY_ANTHROPIC_URL=http://server:3001/api/model-provider/anthropic",
+    );
+    expect(result.envFile).toContain(
+      "MODEL_GATEWAY_OPENAI_URL=http://server:3001/api/model-provider/v1",
+    );
+    expect(result.envFile).toContain(
+      "OPENBOT_MODEL_GATEWAY_URL=http://server:3001/api/model-provider",
+    );
   });
 
   test("keeps a model gateway token and addresses that are already set", async () => {
