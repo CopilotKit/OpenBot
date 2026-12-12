@@ -990,7 +990,9 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(documents).toContain(
       "gather what a document, deck or sheet needs before you start building it",
     );
-    expect(documents).toContain("an outline first, then each section");
+    expect(documents).toContain(
+      "write it once, whole (a long one in stages), then change it in place",
+    );
   });
 
   /*
