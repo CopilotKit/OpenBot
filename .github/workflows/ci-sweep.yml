@@ -102,7 +102,9 @@ jobs:
           bun scripts/ci-sweep.ts "${args[@]}"
       # Every tick, whatever the sweep found: a scheduled run on main that failed, or failed to start,
       # is on the one `main-red` issue until it is green (scripts/main-red.ts). Three or four requests:
-      # the issue, and the last day's scheduled runs a page of 100 at a time.
+      # the issue, and the last day's scheduled runs a page of 100 at a time. A cancelled run that
+      # may have hit its time limit (GitHub concludes those `cancelled`) adds its jobs and its
+      # cancelled jobs' annotations, once (scripts/timed-out.ts).
       - name: Scheduled runs on main
         if: ${{ !cancelled() && !inputs.run && hashFiles('scripts/main-red.ts') != '' }}
         env:
