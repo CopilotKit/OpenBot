@@ -103,7 +103,7 @@
       "continuation": {
         "mode": "websocket",
         "max_connection_seconds": 3600,
-        "max_in_flight": 16,
+        "max_in_flight": 1,
         "on_miss": "full_request",
         "verified": true
       },
@@ -112,7 +112,8 @@
         "openai/codex codex-rs/core/src/client.rs @ d5532b08: ChatGPT derives cache affinity from the session-id header; store=false required (read 2026-12-11)",
         "pydantic.dev/docs/ai/models/openai-codex: session-id, thread-id and x-client-request-id from the conversation id; streaming only (read 2026-12-11)",
         "The plan route refuses hosted tool_search but takes additional_tools and allowed_tools (tried 11 Dec 2026)",
-        "ChatGPT plan's Codex backend takes WebSocket mode with previous_response_id + incremental input, store=false (one probe, 11 Dec 2026)"
+        "ChatGPT plan's Codex backend takes WebSocket mode with previous_response_id + incremental input, store=false, one response at a time with no stream_id (one probe, 11 Dec 2026)",
+        "max_in_flight 1, no named lanes: Codex's own client runs one response at a time per connection and sends no stream_id (openai/codex codex-rs/codex-api/src/endpoint/responses_websocket.rs @ 640a5d9e, 'the guard serializes exclusive use of the websocket stream for the lifetime of the response stream', read 2026-12-12). Sent with lanes on OpenBot staging, 12 Dec 2026, 2,448 of 3,226 plan calls lost the socket before the answer began and went again over HTTP; none continued"
       ]
     },
     "anthropic-api": {
