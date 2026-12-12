@@ -162,6 +162,67 @@ export function installAppUpdateMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/** Where a renewal got to: done, or waiting on the person for the agreement or a sign-in. */
+export type LicenceRenewal =
+  | { step: "renewed" }
+  /** CopilotKit asks for its license agreement to be accepted again: this one. */
+  | { step: "agreement"; url: string; version: string }
+  /** The desktop app's CopilotKit sign-in has ended, and renewing needs it. */
+  | { step: "sign-in" };
+
+/**
+ * Renew the free license of the backend on this computer, as the license banner asks.
+ *
+ * First with nothing accepted, which renews only where CopilotKit asks for no agreement; when it
+ * does ask, the answer names the agreement for the person to read and accept, and they renew again
+ * with its version (`accepted`). Their click is the acceptance, never this code. When the CopilotKit
+ * sign-in has ended, `signIn` runs the desktop app's sign-in first (the browser opens for it), then
+ * renews. Rejects when it didn't renew for any other reason, for the banner to say so.
+ */
+export function renewLicenceMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async ({
+      accepted,
+      signIn,
+    }: {
+      accepted?: string;
+      signIn?: boolean;
+    } = {}): Promise<LicenceRenewal> => {
+      if (signIn) {
+        const account = await invokeDesktop<{ signedIn: boolean }>(
+          "licence_sign_in",
+        );
+        if (!account.signedIn) throw new Error("not signed in");
+      }
+      const report = await invokeDesktop<{
+        outcome: string;
+        reason?: string | null;
+      }>("renew_licence", accepted ? { acceptedEulaVersion: accepted } : {});
+      if (report.outcome === "completed") return { step: "renewed" };
+      if (report.reason === "authentication-required")
+        return { step: "sign-in" };
+      if (report.reason === "eula-acceptance-required") {
+        const terms = await invokeDesktop<{
+          status: string;
+          url?: string;
+          version?: string;
+        }>("licence_terms");
+        if (terms.status === "required" && terms.url && terms.version)
+          return { step: "agreement", url: terms.url, version: terms.version };
+        // Signed out between the two questions: the sign-in comes first.
+        if (terms.status === "signed-out") return { step: "sign-in" };
+      }
+      throw new Error(report.reason ?? report.outcome);
+    },
+    onSuccess: (renewal) => {
+      if (renewal.step !== "renewed") return;
+      // The desktop app forgets the old license once renewed, and reads the new one at its next
+      // status: until then there is nothing to warn of.
+      queryClient.setQueryData(desktopKeys.licence, null);
+    },
+  });
+}
+
 /**
  * Open the desktop app's log folder in the system's file manager. The desktop app opens its own
  * folder; the page never names a path. Rejects with the app's reason as a plain string.
