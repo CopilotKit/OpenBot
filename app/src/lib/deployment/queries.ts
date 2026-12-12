@@ -202,6 +202,12 @@ export type DeploymentCapabilities = {
    */
   partialBotChanges?: boolean;
   /**
+   * Whether replaceApp on a server already here may leave out its title and url, each kept as the
+   * server has it (`partialAppChanges`). False from a server that doesn't say, which needs both on
+   * every replaceApp: a change there sends them as the server was last read.
+   */
+  partialAppChanges?: boolean;
+  /**
    * Whether a conversation search can leave out its Bots' names (`match=words` on
    * listConversations), so the Bots search lists the conversations that match by their own words
    * beside the Bots. False from a server that doesn't say: there the Bots search finds Bots alone.
@@ -575,6 +581,7 @@ export function deploymentCapabilitiesQueryOptions() {
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
         partialBotChanges: body.partialBotChanges === true,
+        partialAppChanges: body.partialAppChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
