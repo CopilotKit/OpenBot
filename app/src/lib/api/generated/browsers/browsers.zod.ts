@@ -1092,6 +1092,433 @@ export const SignOutOfBotBrowserSiteResponse = zod.object({
 });
 
 /**
+ * The last console messages and uncaught page errors of a Bot's browser, newest last: what its pages wrote to the console while the browser was open. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Text is masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no messages. One answer, not a paged list: pass the last id read as `since` to read only what came after it. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the console of a Bot's browser
+ */
+
+export const listBotBrowserConsoleMessagesPathBotIdRegExp = new RegExp("\\S");
+
+export const ListBotBrowserConsoleMessagesParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(listBotBrowserConsoleMessagesPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const listBotBrowserConsoleMessagesQueryTabIdMax = 200;
+
+export const listBotBrowserConsoleMessagesQuerySinceMax = 200;
+
+export const listBotBrowserConsoleMessagesQueryLimitDefault = 100;
+export const listBotBrowserConsoleMessagesQueryLimitMax = 500;
+
+export const ListBotBrowserConsoleMessagesQueryParams = zod.object({
+  tabId: zod
+    .string()
+    .min(1)
+    .max(listBotBrowserConsoleMessagesQueryTabIdMax)
+    .optional()
+    .describe("Only this tab's messages. Left out, every tab's."),
+  level: zod
+    .enum(["log", "info", "warning", "error", "debug"])
+    .optional()
+    .describe("Only messages of this level. Left out, every level."),
+  since: zod
+    .string()
+    .min(1)
+    .max(listBotBrowserConsoleMessagesQuerySinceMax)
+    .optional()
+    .describe(
+      "A message's id: only the messages after it. Left out, the newest `limit` messages. An id that has fallen out of the buffer reads as left out, and `dropped` says how many were lost.",
+    ),
+  limit: zod
+    .int()
+    .min(1)
+    .max(listBotBrowserConsoleMessagesQueryLimitMax)
+    .default(listBotBrowserConsoleMessagesQueryLimitDefault)
+    .describe("At most this many messages, the newest."),
+});
+
+export const listBotBrowserConsoleMessagesResponseMessagesItemTextMax = 2048;
+
+export const listBotBrowserConsoleMessagesResponseMessagesItemUrlMax = 2048;
+
+export const listBotBrowserConsoleMessagesResponseMessagesItemLineMin = 0;
+
+export const listBotBrowserConsoleMessagesResponseMessagesMax = 500;
+
+export const listBotBrowserConsoleMessagesResponseDroppedMin = 0;
+
+export const ListBotBrowserConsoleMessagesResponse = zod
+  .object({
+    messages: zod
+      .array(
+        zod
+          .object({
+            id: zod.string().describe("The message's id, for `since`."),
+            tabId: zod.string().describe("The tab whose page wrote it."),
+            at: zod.iso
+              .datetime({ offset: true })
+              .describe("When the page wrote it."),
+            level: zod
+              .string()
+              .describe(
+                "How serious a console message is, as Chrome's console says it. An uncaught page error is error. Read a level you don't know as log.",
+              ),
+            text: zod
+              .string()
+              .max(listBotBrowserConsoleMessagesResponseMessagesItemTextMax)
+              .describe("What it said, masked and cut to 2,048 characters."),
+            url: zod
+              .string()
+              .max(listBotBrowserConsoleMessagesResponseMessagesItemUrlMax)
+              .nullish()
+              .describe(
+                "The script it came from, masked. Null when the page did not say.",
+              ),
+            line: zod
+              .int()
+              .min(listBotBrowserConsoleMessagesResponseMessagesItemLineMin)
+              .nullish()
+              .describe(
+                "The line in that script, counted from 1. Null when the page did not say.",
+              ),
+          })
+          .describe(
+            "One console message, or an uncaught error, from a page in a Bot's browser.",
+          ),
+      )
+      .max(listBotBrowserConsoleMessagesResponseMessagesMax),
+    dropped: zod
+      .int()
+      .min(listBotBrowserConsoleMessagesResponseDroppedMin)
+      .describe(
+        "How many messages fell out of the browser's last 500 since the oldest one answered, or since `since`. 0 when none did.",
+      ),
+  })
+  .describe("The console of a Bot's browser, newest last.");
+
+/**
+ * The last network requests a Bot's browser made, newest last: each one's method, address, kind, status, size and time, or why it failed. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Addresses are masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no requests. One answer, not a paged list: pass the last id read as `since` to read only what came after it. One request's headers and body: getBotBrowserNetworkRequest. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the network requests of a Bot's browser
+ */
+
+export const listBotBrowserNetworkRequestsPathBotIdRegExp = new RegExp("\\S");
+
+export const ListBotBrowserNetworkRequestsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(listBotBrowserNetworkRequestsPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const listBotBrowserNetworkRequestsQueryTabIdMax = 200;
+
+export const listBotBrowserNetworkRequestsQuerySinceMax = 200;
+
+export const listBotBrowserNetworkRequestsQueryLimitDefault = 100;
+export const listBotBrowserNetworkRequestsQueryLimitMax = 500;
+
+export const listBotBrowserNetworkRequestsQueryResourceTypeMax = 40;
+
+export const ListBotBrowserNetworkRequestsQueryParams = zod.object({
+  tabId: zod
+    .string()
+    .min(1)
+    .max(listBotBrowserNetworkRequestsQueryTabIdMax)
+    .optional()
+    .describe("Only this tab's requests. Left out, every tab's."),
+  since: zod
+    .string()
+    .min(1)
+    .max(listBotBrowserNetworkRequestsQuerySinceMax)
+    .optional()
+    .describe(
+      "A request's id: only the requests after it. Left out, the newest `limit` requests. An id that has fallen out of the buffer reads as left out, and `dropped` says how many were lost.",
+    ),
+  limit: zod
+    .int()
+    .min(1)
+    .max(listBotBrowserNetworkRequestsQueryLimitMax)
+    .default(listBotBrowserNetworkRequestsQueryLimitDefault)
+    .describe("At most this many requests, the newest."),
+  failedOnly: zod
+    .boolean()
+    .optional()
+    .describe(
+      "Only the requests that failed: no answer (`failure`) or an answer of 400 or above. Left out, every request.",
+    ),
+  resourceType: zod
+    .string()
+    .min(1)
+    .max(listBotBrowserNetworkRequestsQueryResourceTypeMax)
+    .optional()
+    .describe(
+      "Only requests of this kind, as `resourceType` names it (document, script, fetch...). Left out, every kind.",
+    ),
+});
+
+export const listBotBrowserNetworkRequestsResponseRequestsItemMethodMax = 20;
+
+export const listBotBrowserNetworkRequestsResponseRequestsItemUrlMax = 2048;
+
+export const listBotBrowserNetworkRequestsResponseRequestsItemMimeTypeMax = 200;
+
+export const listBotBrowserNetworkRequestsResponseRequestsItemSizeMin = 0;
+
+export const listBotBrowserNetworkRequestsResponseRequestsItemDurationMsMin = 0;
+
+export const listBotBrowserNetworkRequestsResponseRequestsItemFailureMax = 500;
+
+export const listBotBrowserNetworkRequestsResponseRequestsMax = 500;
+
+export const listBotBrowserNetworkRequestsResponseDroppedMin = 0;
+
+export const ListBotBrowserNetworkRequestsResponse = zod
+  .object({
+    requests: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .describe(
+                "The request's id, for `since` and getBotBrowserNetworkRequest.",
+              ),
+            tabId: zod.string().describe("The tab whose page made it."),
+            at: zod.iso
+              .datetime({ offset: true })
+              .describe("When it was sent."),
+            method: zod
+              .string()
+              .max(listBotBrowserNetworkRequestsResponseRequestsItemMethodMax)
+              .describe("The HTTP method, such as GET or POST."),
+            url: zod
+              .string()
+              .max(listBotBrowserNetworkRequestsResponseRequestsItemUrlMax)
+              .describe(
+                "The address it went to, masked and cut to 2,048 characters.",
+              ),
+            resourceType: zod
+              .string()
+              .describe(
+                "What kind of thing a request fetched, as Chrome names it. Read a kind you don't know as other.",
+              ),
+            status: zod
+              .int()
+              .nullish()
+              .describe(
+                "The answer's HTTP status. Null while it is pending, or when it failed.",
+              ),
+            mimeType: zod
+              .string()
+              .max(listBotBrowserNetworkRequestsResponseRequestsItemMimeTypeMax)
+              .nullish()
+              .describe(
+                "The answer's media type, such as application/json. Null when unknown.",
+              ),
+            size: zod
+              .int()
+              .min(listBotBrowserNetworkRequestsResponseRequestsItemSizeMin)
+              .nullish()
+              .describe("The answer's body in bytes, when known."),
+            durationMs: zod
+              .number()
+              .min(
+                listBotBrowserNetworkRequestsResponseRequestsItemDurationMsMin,
+              )
+              .nullish()
+              .describe(
+                "How long it took, in milliseconds. Null while it is pending.",
+              ),
+            failure: zod
+              .string()
+              .max(listBotBrowserNetworkRequestsResponseRequestsItemFailureMax)
+              .nullish()
+              .describe(
+                "Why it got no answer, in Chrome's words, such as net::ERR_NAME_NOT_RESOLVED. Null when it did not fail.",
+              ),
+          })
+          .describe("One network request a page in a Bot's browser made."),
+      )
+      .max(listBotBrowserNetworkRequestsResponseRequestsMax),
+    dropped: zod
+      .int()
+      .min(listBotBrowserNetworkRequestsResponseDroppedMin)
+      .describe(
+        "How many requests fell out of the browser's last 500 since the oldest one answered, or since `since`. 0 when none did.",
+      ),
+  })
+  .describe("The network requests of a Bot's browser, newest last.");
+
+/**
+ * One request a Bot's browser made, with its request and response headers and, when asked, the start of its response body. Headers that carry credentials (Cookie, Set-Cookie, Authorization, Proxy-Authorization and any other the masking rules treat as secret) are answered with the value "[redacted]". A body is read only for a text kind of answer (text, JSON, XML, JavaScript, CSS), masked and cut to its first 65,536 characters. Anybody who may use the Bot may read it, without holding control. A request that has fallen out of the browser's last 500, or that it never made, is not found. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read one network request of a Bot's browser
+ */
+
+export const getBotBrowserNetworkRequestPathBotIdRegExp = new RegExp("\\S");
+export const getBotBrowserNetworkRequestPathRequestIdMax = 200;
+
+export const GetBotBrowserNetworkRequestParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getBotBrowserNetworkRequestPathBotIdRegExp)
+    .describe("The Bot's id."),
+  requestId: zod
+    .string()
+    .min(1)
+    .max(getBotBrowserNetworkRequestPathRequestIdMax)
+    .describe("A request's id, as listBotBrowserNetworkRequests gave it."),
+});
+
+export const getBotBrowserNetworkRequestQueryBodyDefault = false;
+
+export const GetBotBrowserNetworkRequestQueryParams = zod.object({
+  body: zod
+    .boolean()
+    .default(getBotBrowserNetworkRequestQueryBodyDefault)
+    .describe(
+      "Whether to read the start of the response body too. Left out, no body.",
+    ),
+});
+
+export const getBotBrowserNetworkRequestResponseOneMethodMax = 20;
+
+export const getBotBrowserNetworkRequestResponseOneUrlMax = 2048;
+
+export const getBotBrowserNetworkRequestResponseOneMimeTypeMax = 200;
+
+export const getBotBrowserNetworkRequestResponseOneSizeMin = 0;
+
+export const getBotBrowserNetworkRequestResponseOneDurationMsMin = 0;
+
+export const getBotBrowserNetworkRequestResponseOneFailureMax = 500;
+
+export const getBotBrowserNetworkRequestResponseTwoBodyOneTextMax = 65536;
+
+export const GetBotBrowserNetworkRequestResponse = zod
+  .object({
+    id: zod
+      .string()
+      .describe(
+        "The request's id, for `since` and getBotBrowserNetworkRequest.",
+      ),
+    tabId: zod.string().describe("The tab whose page made it."),
+    at: zod.iso.datetime({ offset: true }).describe("When it was sent."),
+    method: zod
+      .string()
+      .max(getBotBrowserNetworkRequestResponseOneMethodMax)
+      .describe("The HTTP method, such as GET or POST."),
+    url: zod
+      .string()
+      .max(getBotBrowserNetworkRequestResponseOneUrlMax)
+      .describe("The address it went to, masked and cut to 2,048 characters."),
+    resourceType: zod
+      .string()
+      .describe(
+        "What kind of thing a request fetched, as Chrome names it. Read a kind you don't know as other.",
+      ),
+    status: zod
+      .int()
+      .nullish()
+      .describe(
+        "The answer's HTTP status. Null while it is pending, or when it failed.",
+      ),
+    mimeType: zod
+      .string()
+      .max(getBotBrowserNetworkRequestResponseOneMimeTypeMax)
+      .nullish()
+      .describe(
+        "The answer's media type, such as application/json. Null when unknown.",
+      ),
+    size: zod
+      .int()
+      .min(getBotBrowserNetworkRequestResponseOneSizeMin)
+      .nullish()
+      .describe("The answer's body in bytes, when known."),
+    durationMs: zod
+      .number()
+      .min(getBotBrowserNetworkRequestResponseOneDurationMsMin)
+      .nullish()
+      .describe("How long it took, in milliseconds. Null while it is pending."),
+    failure: zod
+      .string()
+      .max(getBotBrowserNetworkRequestResponseOneFailureMax)
+      .nullish()
+      .describe(
+        "Why it got no answer, in Chrome's words, such as net::ERR_NAME_NOT_RESOLVED. Null when it did not fail.",
+      ),
+  })
+  .describe("One network request a page in a Bot's browser made.")
+  .and(
+    zod.object({
+      requestHeaders: zod.array(
+        zod.object({
+          name: zod.string(),
+          value: zod
+            .string()
+            .describe(
+              'Its value, or "[redacted]" for a header that carries credentials (Cookie, Set-Cookie, Authorization, Proxy-Authorization and any other the masking rules treat as secret).',
+            ),
+        }),
+      ),
+      responseHeaders: zod
+        .array(
+          zod.object({
+            name: zod.string(),
+            value: zod
+              .string()
+              .describe(
+                'Its value, or "[redacted]" for a header that carries credentials (Cookie, Set-Cookie, Authorization, Proxy-Authorization and any other the masking rules treat as secret).',
+              ),
+          }),
+        )
+        .describe("Empty while it is pending, or when it failed."),
+      body: zod
+        .union([
+          zod
+            .object({
+              text: zod
+                .string()
+                .max(getBotBrowserNetworkRequestResponseTwoBodyOneTextMax)
+                .describe("The body's first 65,536 characters, masked."),
+              truncated: zod
+                .boolean()
+                .describe("Whether the body went on past them."),
+            })
+            .describe("The start of a response body, as text."),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "The start of the response body. Only when asked with body=true, and only for a text kind of answer; null otherwise, or when the browser no longer has it.",
+        ),
+    }),
+  )
+  .describe("One network request with its headers and, when asked, its body.");
+
+/**
  * Return the browser OpenBot runs for a person: whether this OpenBot can run one at all, where it shows, whether it is open, its tabs, what the Recorder in it is doing, and what any of the person's Recorders is recording. It is the person's alone: nobody else, an administrator included, may read it. Reading it never starts a computer or opens the browser.
  * @summary Read a person's own browser
  */
