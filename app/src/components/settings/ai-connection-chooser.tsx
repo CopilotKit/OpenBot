@@ -572,6 +572,8 @@ export function ChooseConnection({
    * before it took the port): its sign-in is finished by paste, as in a browser.
    */
   const [pasteBack, setPasteBack] = useState(false);
+  // The key a TrustedRouter sign-in in Desktop mints: held for the one request that sends it, never drawn.
+  const minted = useRef<string | null>(null);
   const attempt = useRef<{
     plan?: Plan;
     attemptId?: string;
@@ -657,6 +659,7 @@ export function ChooseConnection({
     setSignInCode("");
     setChatGptWay(firstChatGptWay);
     setPasteBack(false);
+    minted.current = null;
   }
   chooseLatest.current = choose;
 
@@ -674,6 +677,7 @@ export function ChooseConnection({
     connect.reset();
     setSignedIn(keptSignIn(mode, provider, next) !== null);
     setSignInFailure(null);
+    minted.current = null;
     setLogin(next);
   }
 
@@ -698,8 +702,12 @@ export function ChooseConnection({
    * model a run uses when nobody picked: the one this sign-in already names where it is being
    * signed in again, so an upgrade changes nothing, and otherwise the provider's usual one.
    */
+  // TrustedRouter's sign-in is kept as a key for its own address, so its address names it.
+  const signedInAs = provider?.id === "trustedrouter" ? "endpoint" : "oauth";
   const signInModel = (
-    (provider && login === "oauth" ? ownModel(provider.id, "oauth") : null) ??
+    (provider && login === "oauth"
+      ? ownModel(provider.id, signedInAs)
+      : null) ??
     kept?.model ??
     preset?.model ??
     // No address of its own to take one from: the model new Bots run on, as AI Gateway names it.
@@ -783,6 +791,34 @@ export function ChooseConnection({
             ? { apiKey: typedKey }
             : {}),
       };
+    /*
+     * TrustedRouter's sign-in, run by the server: its key is kept for the person, for the
+     * provider's own address. A plan or an xAI sign-in the server ran connects as itself, below.
+     */
+    if (
+      login === "oauth" &&
+      serverOwned &&
+      provider.id === "trustedrouter" &&
+      preset
+    )
+      return {
+        provider: provider.id,
+        login: "endpoint",
+        baseUrl: preset.baseUrl,
+        model: signInModel,
+        useSavedKey: true,
+      };
+    // TrustedRouter's sign-in ends in a key for its own address, sent exactly as a typed one is.
+    if (login === "oauth" && provider.id === "trustedrouter" && preset) {
+      if (!minted.current) return null;
+      return {
+        provider: provider.id,
+        login: "endpoint",
+        apiKey: minted.current,
+        baseUrl: preset.baseUrl,
+        model: signInModel,
+      };
+    }
     if (login === "oauth")
       return { provider: provider.id, login, model: signInModel };
     return { provider: provider.id, login };
@@ -921,7 +957,7 @@ export function ChooseConnection({
         await finishPlanSignIn(plan);
       } else {
         const begun = await beginProviderSignIn(
-          provider.id as "xai" | "cloudflare",
+          provider.id as "xai" | "cloudflare" | "trustedrouter",
         );
         if (!current()) {
           void cancelProviderSignIn(begun.attemptId).catch(() => {});
@@ -934,7 +970,12 @@ export function ChooseConnection({
           attemptId: begun.attemptId,
         });
         window.open(begun.url, "_blank", "noopener");
-        await finishProviderSignIn(begun.attemptId);
+        const finished = await finishProviderSignIn(begun.attemptId);
+        if (!current()) return;
+        minted.current = finished?.apiKey ?? null;
+        if (provider.id === "trustedrouter" && !minted.current) {
+          throw new Error(SIGN_IN_DIDNT_FINISH);
+        }
       }
       if (!current()) return;
       attempt.current = null;
@@ -1045,6 +1086,7 @@ export function ChooseConnection({
       },
       {
         onSuccess: (connected) => {
+          minted.current = null;
           setApiKey("");
           onConnected(connected);
         },
@@ -1539,6 +1581,8 @@ const SIGN_IN_SAYS: Record<string, string> = {
   xai: "Authorize OpenBot to use models available to your Grok account.",
   cloudflare:
     "Choose one Cloudflare account in your browser and approve the request. Model calls go through that account's AI Gateway and are billed to its credits.",
+  trustedrouter:
+    "Sign in or create a TrustedRouter account in your browser. It finishes on its own once you approve.",
 };
 
 /**
