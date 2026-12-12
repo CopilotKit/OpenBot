@@ -1,0 +1,213 @@
+{
+  "_readme": "Real model ids as a listing, a router, Bedrock and Vertex name them, with the window contextWindowFor (shared/context-window.ts) and context_window_for (shared/context_window.py) must find for each, and the trigger clearTriggerFor / clear_trigger_for works out from it (no price cliff): \"most\" is MOST_TRIGGER_TOKENS, the most a run sends on a large window, whatever it is set to. Both languages are held to every case: shared/tests/model-windows.test.ts and agent-langgraph-agui/tests/test_model_call_policy.py. window null: unknown, so the trigger is the unknown window's 100,000.",
+  "cases": [
+    {
+      "name": "the staging case: gpt-6.1-sol, whose listing names no window",
+      "model": "gpt-6.1-sol",
+      "window": 922000,
+      "trigger": "most"
+    },
+    {
+      "name": "gpt-6.1-sol behind a router",
+      "model": "openai/gpt-6.1-sol",
+      "window": 922000,
+      "trigger": "most"
+    },
+    {
+      "name": "gpt-6.1-sol through a Bedrock profile",
+      "model": "us.openai.gpt-6.1-sol",
+      "window": 922000,
+      "trigger": "most"
+    },
+    {
+      "name": "a GPT released after the table was written, in a line it knows",
+      "model": "gpt-6.4-sol",
+      "window": 922000,
+      "trigger": "most"
+    },
+    {
+      "name": "GPT-5.4 mini's smaller input limit",
+      "model": "gpt-5.4-mini",
+      "window": 272000,
+      "trigger": "most"
+    },
+    {
+      "name": "a Codex model on a 400K window",
+      "model": "gpt-5.3-codex",
+      "window": 272000,
+      "trigger": "most"
+    },
+    {
+      "name": "o3, a shut-down o-series model",
+      "model": "o3",
+      "window": 200000,
+      "trigger": "most"
+    },
+    {
+      "name": "gpt-oss on Bedrock",
+      "model": "openai.gpt-oss-120b-1:0",
+      "window": 128000,
+      "trigger": 95000
+    },
+    {
+      "name": "Claude Sonnet 5.5",
+      "model": "claude-sonnet-5-5",
+      "window": 1000000,
+      "trigger": "most"
+    },
+    {
+      "name": "Claude Opus 5.5 through a Bedrock global profile",
+      "model": "global.anthropic.claude-opus-5-5",
+      "window": 1000000,
+      "trigger": "most"
+    },
+    {
+      "name": "Claude Sonnet 5.5 behind a router, dotted",
+      "model": "anthropic/claude-sonnet-5.5",
+      "window": 1000000,
+      "trigger": "most"
+    },
+    {
+      "name": "Claude Haiku 5.5",
+      "model": "claude-haiku-5-5",
+      "window": 1000000,
+      "trigger": "most"
+    },
+    {
+      "name": "Claude Fable 5.2",
+      "model": "claude-fable-5-2",
+      "window": 1000000,
+      "trigger": "most"
+    },
+    {
+      "name": "Claude Sonnet 4.6",
+      "model": "claude-sonnet-4-6",
+      "window": 1000000,
+      "trigger": "most"
+    },
+    {
+      "name": "Claude Sonnet 4.5 through a dated Bedrock profile",
+      "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "window": 200000,
+      "trigger": "most"
+    },
+    {
+      "name": "Claude Opus 4.1, dated",
+      "model": "claude-opus-4-1-20250805",
+      "window": 200000,
+      "trigger": "most"
+    },
+    {
+      "name": "a Claude 3 model the table leaves out",
+      "model": "claude-3-5-haiku-20241022",
+      "window": null,
+      "trigger": 100000
+    },
+    {
+      "name": "Gemini 4 Neon",
+      "model": "gemini-4-neon",
+      "window": 1048576,
+      "trigger": "most"
+    },
+    {
+      "name": "Gemini 3.8 Flash on a Vertex path",
+      "model": "publishers/google/models/gemini-3.8-flash",
+      "window": 1048576,
+      "trigger": "most"
+    },
+    {
+      "name": "Gemini 3.6 Flash, not read on Google's own page",
+      "model": "google/gemini-3.6-flash",
+      "window": null,
+      "trigger": 100000
+    },
+    {
+      "name": "Grok 4.7 on xAI",
+      "model": "grok-4.7",
+      "window": 500000,
+      "trigger": "most"
+    },
+    {
+      "name": "Grok 4.7 through a Bedrock profile",
+      "model": "us.xai.grok-4.7",
+      "window": 524288,
+      "trigger": "most"
+    },
+    {
+      "name": "Grok 4.3 behind a router",
+      "model": "x-ai/grok-4.3",
+      "window": 1000000,
+      "trigger": "most"
+    },
+    {
+      "name": "Nova 2 Lite through a Bedrock profile",
+      "model": "us.amazon.nova-2-lite-v1:0",
+      "window": 1000000,
+      "trigger": "most"
+    },
+    {
+      "name": "Nova Pro",
+      "model": "amazon.nova-pro-v1:0",
+      "window": 300000,
+      "trigger": "most"
+    },
+    {
+      "name": "Nova Micro, not read on AWS's own page",
+      "model": "amazon.nova-micro-v1:0",
+      "window": null,
+      "trigger": 100000
+    },
+    {
+      "name": "MiniMax M2.5 on Bedrock",
+      "model": "minimax.minimax-m2.5",
+      "window": 196000,
+      "trigger": "most"
+    },
+    {
+      "name": "Qwen3 32B on Bedrock, a family with no one window",
+      "model": "qwen.qwen3-32b-v1:0",
+      "window": null,
+      "trigger": 100000
+    },
+    {
+      "name": "an endpoint's own model",
+      "model": "qwen/qwen3-8b",
+      "window": null,
+      "trigger": 100000
+    },
+    {
+      "name": "the listing's window wins over the table's",
+      "model": "gpt-6.1-sol",
+      "listed": 272000,
+      "window": 272000,
+      "trigger": "most"
+    },
+    {
+      "name": "a listing's window given as text",
+      "model": "claude-sonnet-5-5",
+      "listed": "200000",
+      "window": 200000,
+      "trigger": "most"
+    },
+    {
+      "name": "a small listed window for a model the table names larger",
+      "model": "claude-sonnet-5-5",
+      "listed": 128000,
+      "window": 128000,
+      "trigger": 95000
+    },
+    {
+      "name": "a listing's nonsense is not believed: the table answers",
+      "model": "gpt-6.1-sol",
+      "listed": 512,
+      "window": 922000,
+      "trigger": "most"
+    },
+    {
+      "name": "no model and no listing",
+      "model": "",
+      "window": null,
+      "trigger": 100000
+    }
+  ]
+}

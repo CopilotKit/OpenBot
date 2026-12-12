@@ -1,0 +1,140 @@
+/**
+ * No step of a long run crosses its model's price cliff.
+ *
+ * Past a prompt size some providers bill every token of the whole request at a higher rate: xAI's
+ * Grok 4 models from 200,000 prompt tokens, Claude Haiku 5.5 from 100,000 (`price_cliffs` in
+ * shared/model-call-policy.json). This engine clears old tool results at one trigger, in the room it
+ * keeps itself (run.ts) and in Anthropic's own clearing (models.ts), and that trigger must start a
+ * step below the cliff on every route the engine's calls take: a key on the provider's own address,
+ * the xAI sign-in's proxy and the run the server routes through OpenBot's gateway, whose address
+ * names no provider, and a Claude plan. Before, the trigger followed the window alone: 150,000 on a
+ * Haiku 5.5 run, half as much again past its cliff.
+ *
+ * The cliffs are read from the table, so a cliff that moves moves what this expects.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { WINDOW_RESERVE_TOKENS } from "../../shared/context-window.ts";
+import {
+  priceCliff,
+  type RouteId,
+  routePolicy,
+} from "../../shared/model-call-policy.ts";
+import { type Env, type RunModel, runClearTrigger } from "../src/models.ts";
+import { always, fakeProvider } from "./fake-provider.ts";
+import { conversation, run, withEngine } from "./helpers.ts";
+
+const GROK = "grok-4.3";
+const HAIKU = "claude-haiku-5-5";
+const GATEWAY = "http://openbot.internal:3000/api/model-provider";
+const WINDOWS = [undefined, 128_000, 200_000, 256_000, 1_000_000, 2_000_000];
+
+const cliffOf = (route: RouteId, model: string) => {
+  const cliff = priceCliff(routePolicy(route), model)?.above_input_tokens;
+  assert.ok(cliff, `${route} names a price cliff for ${model}`);
+  return cliff;
+};
+
+const runOf = (model: string, route?: RunModel["route"]): RunModel => ({
+  model,
+  effort: "",
+  sendOnce: false,
+  ...(route ? { route } : {}),
+});
+
+test("a Grok or Claude Haiku 5.5 run clears a step below its price cliff, on every route the engine's calls take", async () => {
+  const grokCliff = cliffOf("xai-api", GROK);
+  const haikuCliff = cliffOf("anthropic-api", HAIKU);
+  const routed = { OPENBOT_MODEL_GATEWAY_URL: GATEWAY };
+  const runs: { name: string; run: RunModel; env: Env; cliff: number }[] = [
+    {
+      name: "Grok on a key at xAI's own address",
+      run: runOf(GROK),
+      env: { BOT_PROVIDER: "openai", OPENAI_BASE_URL: "https://api.x.ai/v1" },
+      cliff: grokCliff,
+    },
+    {
+      name: "Grok on the xAI sign-in, through OpenBot's gateway",
+      run: runOf(""),
+      env: {
+        BOT_PROVIDER: "openai",
+        BOT_MODEL: GROK,
+        OPENAI_BASE_URL: `${GATEWAY}/v1`,
+      },
+      cliff: grokCliff,
+    },
+    {
+      name: "Grok routed by the server through OpenBot's gateway",
+      run: runOf(GROK, { via: "openai", token: "run-token" }),
+      env: routed,
+      cliff: grokCliff,
+    },
+    {
+      name: "Grok named with its provider, routed through the gateway",
+      run: runOf(`openai:${GROK}`, { via: "openai", token: "run-token" }),
+      env: routed,
+      cliff: grokCliff,
+    },
+    {
+      name: "Haiku 5.5 on an Anthropic key",
+      run: runOf(HAIKU),
+      env: { BOT_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-ant-test" },
+      cliff: haikuCliff,
+    },
+    {
+      name: "Haiku 5.5 routed by the server through OpenBot's gateway",
+      run: runOf(HAIKU, { via: "anthropic", token: "run-token" }),
+      env: routed,
+      cliff: haikuCliff,
+    },
+    {
+      name: "Haiku 5.5 on a Claude plan",
+      run: runOf(HAIKU, { via: "claude-plan" }),
+      env: routed,
+      cliff: haikuCliff,
+    },
+  ];
+  for (const each of runs)
+    for (const window of WINDOWS)
+      assert.ok(
+        runClearTrigger(each.run, each.env, window) + WINDOW_RESERVE_TOKENS <=
+          each.cliff,
+        `${each.name}, window ${window}: a step from the trigger stays under ${each.cliff}`,
+      );
+
+  // And what Anthropic is asked to clear by, on the wire, for a Haiku 5.5 run routed through the
+  // gateway: a step below the cliff, where it was 150,000.
+  const provider = await fakeProvider(always({ text: "Done." }));
+  try {
+    await withEngine(
+      {
+        env: {
+          OPENBOT_MODEL_GATEWAY_URL: `${provider.base}/api/model-provider`,
+        },
+      },
+      (base) =>
+        run(
+          base,
+          conversation({
+            forwardedProps: {
+              openbotModel: { model: HAIKU },
+              openbotModelRoute: { via: "anthropic", token: "run-token" },
+              openbotContextWindow: 200_000,
+            },
+          }),
+        ),
+    );
+    assert.equal(provider.requests.length, 1);
+    const sent = provider.requests[0]!.body.context_management as {
+      edits: { trigger: { value: number } }[];
+    };
+    assert.ok(sent, "the request asks Anthropic to clear");
+    const trigger = sent.edits[0]!.trigger.value;
+    assert.ok(
+      trigger + WINDOW_RESERVE_TOKENS <= haikuCliff,
+      `Anthropic clears from ${trigger}, a step below ${haikuCliff}`,
+    );
+  } finally {
+    await provider.close();
+  }
+});
