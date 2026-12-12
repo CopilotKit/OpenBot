@@ -125,9 +125,10 @@ export type ApprovalQueueData = {
     decision?: ApprovalDecision | null;
     /**
      * Set when the conversation could not be carried on after this was decided: whether the action
-     * was done, the sentence that says so, and the answer the Bot never received.
+     * was done, the sentence that says so, the answer the Bot never received, and why (`kind`,
+     * missing from a server from before it said so).
      */
-    left?: { done: boolean; message: string; answer: string };
+    left?: { done: boolean; message: string; answer: string; kind?: string };
     action: {
       botId: string;
       toolRef: string;
