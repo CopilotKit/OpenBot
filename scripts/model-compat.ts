@@ -651,6 +651,11 @@ export type Results = {
   results: Result[];
   /** By harness, then image tag: package name to version. */
   clients?: Record<string, Record<string, Record<string, string>>>;
+  /**
+   * The `--model` pattern a run was narrowed to. Such a run says nothing about the models it left
+   * out, so `lock` keeps what the lock said of them, rather than dropping them.
+   */
+  narrowed?: string;
 };
 
 export function cell(text: string): string {
@@ -1411,7 +1416,15 @@ async function check(argv: string[]): Promise<number> {
   if (options.out)
     writeFileSync(
       options.out,
-      `${JSON.stringify({ results, clients } satisfies Results, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          results,
+          clients,
+          ...(options.model ? { narrowed: options.model.source } : {}),
+        } satisfies Results,
+        null,
+        2,
+      )}\n`,
     );
   console.log(renderSummary(results));
   return results.some((row) => row.status === "fail") && !options.exitZero
@@ -1521,6 +1534,8 @@ export function buildLock(
 ): ModelLock {
   const results = runs.flatMap((run) => run.results);
   const clients = Object.assign({}, ...runs.map((run) => run.clients ?? {}));
+  // A run narrowed with --model leaves the other models as the lock had them.
+  const narrowed = runs.some((run) => run.narrowed !== undefined);
   const engines: Record<string, LockedEngine> = {
     ...(previous?.engines ?? {}),
   };
@@ -1536,9 +1551,21 @@ export function buildLock(
     for (const id of new Set(ran.map(providerIdOf))) {
       if (!id) continue;
       const earlier = before?.providers[id];
-      const verified = new Set<string>();
-      const refused: Record<string, string> = {};
-      for (const row of ran.filter((row) => providerIdOf(row) === id)) {
+      const rowsOf = ran.filter((row) => providerIdOf(row) === id);
+      const asked = new Set(rowsOf.map((row) => row.model));
+      const verified = new Set<string>(
+        narrowed
+          ? (earlier?.verified ?? []).filter((model) => !asked.has(model))
+          : [],
+      );
+      const refused: Record<string, string> = narrowed
+        ? Object.fromEntries(
+            Object.entries(earlier?.refused ?? {}).filter(
+              ([model]) => !asked.has(model),
+            ),
+          )
+        : {};
+      for (const row of rowsOf) {
         const gone = retired[id]?.[row.model];
         const wasRetired = earlier?.refused[row.model];
         /*
