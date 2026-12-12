@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { IconX } from "@/components/icons";
@@ -188,7 +189,7 @@ function sentence(
   if (step === "agreement") return "To renew, accept the license agreement.";
   if (step === "sign-in") return "To renew, sign in again.";
   if (notice.ended) return "Your free OpenBot license has ended.";
-  const day = new Date(notice.endsAt ?? 0).toLocaleDateString(undefined, {
+  const day = formatDate(notice.endsAt ?? 0, {
     day: "numeric",
     month: "short",
   });
