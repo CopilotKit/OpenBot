@@ -157,6 +157,7 @@ model ignores.
 | `OPENBOT_TOOL_GUIDES` | unset                             | Path to a JSON file of `{ "<ACTION>": guide }` that replaces or adds to the guides OpenBot ships for Composio actions; `null` for an action puts the app's own words back. Read once. A file that cannot be read is logged and left out, and the shipped guides are used. |
 | `OPENBOT_GENERATIVE_UI` | unset (capability on)               | Set `false` or `0` to stop Bots from answering with generated interfaces. |
 | `OPENBOT_SELF_HOST_BANNER` | unset (banner on)               | Set `false` or `0` to hide the bar offering help self-hosting OpenBot, for everybody. It never shows on a paid Intelligence plan, and each person can also close it for themselves. |
+| `OPENBOT_UPDATE_CHECK` | unset (on)                        | An OpenBot your company runs looks once a day for a newer release of itself and tells its admins in Admin. `off`, `false` or `0` stops it: nothing is looked up and Admin shows nothing, as an installation with no way out to the internet wants. See [Checking for a newer OpenBot](#checking-for-a-newer-openbot). |
 | `OPENBOT_BUG_REPORTS` | unset (on)                          | From OpenBot 1.2.14, Report a bug sends the report to CopilotKit. `off` turns bug reporting off for the whole install: no app offers Report a bug, and the server refuses one. On Helm, `config.bugReports.enabled: false`. See [Bug reports](#bug-reports). |
 | `OPENBOT_PERSONAL_AI` | unset (off)                       | Lets each person connect an AI of their own, ahead of the one this OpenBot sets for everyone: `keys` for their own API key or address, `on` to add signing in with their own ChatGPT or Claude plan or xAI account. Anyone who connects none keeps using this OpenBot's. Unset or `off` keeps this OpenBot's AI as the only one. Any other value refuses to start, and so does any value but `off` with `OPENBOT_EDITION=personal`. On Helm, `config.personalAi`. See [Each person's own AI](#each-persons-own-ai). |
 | `OPENBOT_ORGANIZATION_AUTHORITY` | `local` (one organization) | Which organization authority this OpenBot runs on, which decides how many organizations it holds. `local` keeps one: everybody who signs in is a member of `default`, and creating another is refused. `intelligence-platform`, for a self-hosted OpenBot, holds as many as people make, each with an organization, a project and a key of its own on this deployment's CopilotKit Intelligence, made through Intelligence's platform routes; it needs `INTELLIGENCE_PLATFORM_TOKEN`. A self-hosted OpenBot is one company's, so everybody who signs in there is a member of `default`, the company's shared organization, and more are made only when somebody creates one (see `OPENBOT_OWN_ORGANIZATIONS`). An organization made before it was set, such as one an OpenBot held on 1.1.2, is given its own Intelligence organization at the next start and starts fresh there: its earlier conversation history, Learning and memory stay with `default` and aren't moved, while its members, Bots and settings are kept. `ops` is a hosted OpenBot by CopilotKit's. Anything but `local` needs people to sign in. Any other value refuses to start. |
@@ -251,6 +252,35 @@ It is one of a pair, and they are not interchangeable: `MANAGED_AGENT_TOKEN` is 
 itself to a Bot, this is a Bot proving itself to the server. Rotating either means the process
 holding the old one refuses every call, which is why `start.sh` restarts the server and recreates the
 Bot containers on a run that mints one.
+
+### Checking for a newer OpenBot
+
+An OpenBot your company runs can't update itself, so it tells its admins when a newer release is
+out, as GitLab, Grafana, Metabase and Mattermost do. Admin's overview and Admin → Managed updates
+name the release it runs and the newest one, with the release notes and the [update
+steps](deployment.md#updating-openbot), and the Admin tab in Settings carries a small mark. When
+CopilotKit has said the running release has a security problem, the notice is in the warning color
+and says updating fixes it. Only admins of the organization `default` see it, and a member's
+browser asks nothing. Admins can also ask a Bot whether OpenBot is up to date.
+
+- **What the server reads.** Two plain HTTPS requests to GitHub, to the repository the release was
+  built from (`CopilotKit/OpenBot`, or a fork's own): `/releases/latest`, which GitHub answers with
+  a redirect naming the newest release, and that release's `security-floor.json`, CopilotKit's
+  signed statement of the lowest safe release, which the server checks against the key it ships
+  with before believing it. A floor that is missing or doesn't verify counts as no security problem.
+- **What it sends.** Nothing about this installation: no version, no id, no address, and a plain
+  User-Agent. The browser never asks GitHub; the server does, and hands its answer to the admins'
+  browsers.
+- **How often.** On the first time an admin opens Admin after the server starts, then once a day.
+  A look that fails is tried again after an hour. No page waits more than about a second for it.
+- **Behind a proxy.** The server reads `HTTPS_PROXY`, as for every other request it makes.
+- **No internet.** Every look fails quietly and Admin shows nothing. Set
+  `OPENBOT_UPDATE_CHECK=off` so the server doesn't try at all.
+- **Where it never looks.** OpenBot Cloud, which CopilotKit updates; the OpenBot inside OpenBot
+  Desktop, which updates with the app; and a build that isn't a release, such as a development
+  server or an image built from a checkout.
+
+On Helm, set it through `config.extraEnv`; under Docker Compose, in `.env`.
 
 ### Rotating a Composio app's own client
 
@@ -383,9 +413,18 @@ behind OpenRouter or LiteLLM gets the cache marks those models need, and anythin
 the OpenAI way. The table marks which hints such an endpoint may refuse (a cache key, a cache
 mark), so a caller can drop one an endpoint refuses rather than fail a message over it.
 
+Each row also says how its provider says a model declined (`refusals`): in an answer (Anthropic's
+`stop_reason: "refusal"`, OpenAI's `content_filter`, Gemini's safety stops, Bedrock's guardrails) or
+as an error (OpenAI's 400 "your prompt was flagged as potentially violating our usage policy",
+Anthropic's "Output blocked by content filtering policy", Azure's `content_filter`). Every engine and
+the gateway read them through `refusalInAnswer` and `refusalInError` (`refusal_in_answer`,
+`refusal_in_error` in Python), so a refusal is always told as one: tried once more, then said in
+plain words, never as a broken request.
+
 TypeScript reads it through `shared/model-call-policy.ts` (`routeFor`), Python through
 `shared/model_call_policy.py` (`route_for`), and any other language straight as JSON; both readers
-are held to the same real addresses in `shared/fixtures/model-call-routes.json`. A row may
+are held to the same real addresses in `shared/fixtures/model-call-routes.json`, and to the same
+refusals in `shared/fixtures/model-refusals.json`. A row may
 `extends` another and say only what differs. A row the file gets wrong stops the process at startup
 with the path of the key.
 

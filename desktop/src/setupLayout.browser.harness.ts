@@ -33,6 +33,8 @@ export type Locator = {
     timeout?: number;
   }): Promise<void>;
   boundingBox(): Promise<Box>;
+  /** Run a function in the page with the element, as Playwright's own does (`steadyBox`). */
+  evaluate<R>(pageFunction: (element: Element) => R | Promise<R>): Promise<R>;
   textContent(): Promise<string | null>;
   count(): Promise<number>;
   getByRole(

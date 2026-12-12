@@ -23,11 +23,6 @@ const LEFT = "OPENBOT_TEST_LEFT_BEHIND";
 const CHANGED = "OPENBOT_TEST_CHANGED";
 const FILE_WIDE = "OPENBOT_TEST_FILE_WIDE";
 const clock = { read: () => "real" };
-// The wall clock's distance from the process's own as the file starts (a Date bomb time-of-day leg
-// steps it a day forward before each file): only a time a test set moves it from here.
-const step = process.env.DATE_BOMB_AT
-  ? Date.now() - (performance.timeOrigin + performance.now())
-  : 0;
 
 beforeAll(() => {
   process.env[CHANGED] = "as the file set it";
@@ -38,16 +33,22 @@ afterAll(() => {
   delete process.env[FILE_WIDE];
 });
 
-function findsCleanThenLeavesEverythingChanged() {
+/** The time the other test leaves the clock at, far from any day a run or a Date bomb leg is on. */
+const LEFT_AT = new Date("2001-02-03T04:05:06Z");
+
+async function findsCleanThenLeavesEverythingChanged() {
   // Clean: nothing the other test left, and what the file set for all its tests still set.
   expect(process.env[LEFT]).toBeUndefined();
   expect(process.env[CHANGED]).toBe("as the file set it");
   expect(process.env[FILE_WIDE]).toBe("for every test of the file");
   expect(clock.read()).toBe("real");
   expect(jest.isFakeTimers()).toBe(false);
-  expect(
-    Math.abs(Date.now() - (performance.timeOrigin + performance.now()) - step),
-  ).toBeLessThan(1_000);
+  // The process's own clock: not the time the other test set, and running, not pinned. Read off
+  // this clock alone, so it holds at any time of day, on a Date bomb leg's moved clock too.
+  expect(new Date().getUTCFullYear()).not.toBe(LEFT_AT.getUTCFullYear());
+  const before = Date.now();
+  await Bun.sleep(5);
+  expect(Date.now()).toBeGreaterThan(before);
 
   // Left changed, and never put back here.
   process.env[LEFT] = "set by a test";
@@ -55,15 +56,25 @@ function findsCleanThenLeavesEverythingChanged() {
   delete process.env[FILE_WIDE];
   spyOn(clock, "read").mockReturnValue("spied");
   expect(clock.read()).toBe("spied");
-  setSystemTime(new Date("2001-02-03T04:05:06Z"));
   jest.useFakeTimers();
+  setSystemTime(LEFT_AT);
   expect(jest.isFakeTimers()).toBe(true);
+  expect(Date.now()).toBe(LEFT_AT.getTime());
 }
 
-test("a test finds the environment, spies and clock as they were, and leaves them changed", () => {
-  findsCleanThenLeavesEverythingChanged();
+test("a test finds the environment, spies and clock as they were, and leaves them changed", async () => {
+  await findsCleanThenLeavesEverythingChanged();
 });
 
-test("and so does the next, whatever the one before it left", () => {
-  findsCleanThenLeavesEverythingChanged();
+test("and so does the next, whatever the one before it left", async () => {
+  await findsCleanThenLeavesEverythingChanged();
+});
+
+// A time pinned with the real timers on, as most tests here pin one, is taken away too.
+test("a time pinned without fake timers is taken away after its test", () => {
+  setSystemTime(LEFT_AT);
+  expect(Date.now()).toBe(LEFT_AT.getTime());
+});
+test("so the next test is on the process's own clock again", () => {
+  expect(new Date().getUTCFullYear()).not.toBe(LEFT_AT.getUTCFullYear());
 });

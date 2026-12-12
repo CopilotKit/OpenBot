@@ -14,6 +14,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * Developer tools in a Bot's browser, drawn by a real browser: the panel under the Bot's screen fits the window with
@@ -502,7 +503,7 @@ describe.skipIf(!asked)("Developer tools in a Bot's browser", () => {
             const edge = panel.getByRole("separator", {
               name: "Resize developer tools",
             });
-            const grip = await edge.boundingBox();
+            const grip = await steadyBox(edge);
             if (!grip) throw new Error("the panel's edge isn't drawn");
             const tallest = Number(await edge.getAttribute("aria-valuemax"));
             await page.mouse.move(grip.x + grip.width / 2, grip.y + 1);

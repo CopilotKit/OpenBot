@@ -10511,7 +10511,7 @@ paths:
         - Skills
       operationId: replaceSkill
       summary: Save a skill
-      description: 'Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller''s own, or the organization''s when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization''s, or anybody else''s. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs, each one OpenBot has seen. Recorded on the audit trail.'
+      description: 'Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller''s own, or the organization''s when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization''s, or anybody else''s. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs. An action the save adds must be one OpenBot has seen; one the skill already names is kept even when no app here offers it now. Recorded on the audit trail.'
       security:
         - webSession: []
         - appOAuth:
@@ -44208,7 +44208,7 @@ components:
           description: Trimmed.
         tools:
           type: array
-          description: Every action the skill needs, as appId/toolName, each one OpenBot has seen. Replaces what it named before; empty names none.
+          description: Every action the skill needs, as appId/toolName. Replaces what it named before; empty names none. An action it adds must be one OpenBot has seen; one it already named is kept as it is.
           items:
             type: string
             minLength: 1
@@ -59392,7 +59392,7 @@ components:
         - skipped
         - failed
         - not_woken
-      description: 'How the look ended. running: still looking. quiet: nothing needed the person. raised: it raised at least one item (raised says how many). held_back: a Chief of Staff weighed what its Bots found and raised none of it (heldBack says how many). skipped: it never looked, and skipReason says why. failed: it could not finish. not_woken: an event check that did not pass the condition.'
+      description: 'How the look ended. running: still looking, or paused at its limit and waiting on the person, with the outcome''s `pausedRunId` set. quiet: nothing needed the person. raised: it raised at least one item (raised says how many). held_back: a Chief of Staff weighed what its Bots found and raised none of it (heldBack says how many). skipped: it never looked, and skipReason says why. failed: it could not finish. not_woken: an event check that did not pass the condition.'
     ProactivitySkipReason:
       type: string
       x-extensible-enum:
@@ -59434,6 +59434,11 @@ components:
             - string
             - 'null'
           description: One sentence on why it was skipped, could not finish, or was not woken; or null.
+        pausedRunId:
+          type:
+            - string
+            - 'null'
+          description: While the look is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list, and its state reads running. Null otherwise, and absent from a server that predates it.
     ProactivityHeldBackItem:
       type: object
       description: Something a Bot raised that the Chief of Staff weighed in this look and kept from the person.
@@ -64506,7 +64511,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     InvalidSkill:
-      description: A field is missing, blank once trimmed or holds text that can't be kept, or a tool is one OpenBot hasn't seen.
+      description: A field is missing, blank once trimmed or holds text that can't be kept, or a tool the save adds is one OpenBot hasn't seen.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'

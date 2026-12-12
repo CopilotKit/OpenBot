@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page, WebSocketRoute } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
@@ -195,6 +196,9 @@ async function open(
     deviceScaleFactor: 2,
     colorScheme: theme,
   });
+  // Closed once the test ends, however it ends: a wait that never comes true never reaches the
+  // test's own `page.close()`. A page already closed closes again quietly.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   page.on("console", (message) => {
     // A read the fixture does not answer is a 404, and says so; anything else is worth reading.
@@ -333,9 +337,7 @@ async function shot(page: Page, name: string) {
 async function readEverything(page: Page, server: Server) {
   const before = server.listReads;
   await page.evaluate(() => window.readEverything?.());
-  const deadline = Date.now() + 10_000;
-  while (server.listReads === before && Date.now() < deadline)
-    await page.waitForTimeout(50);
+  await waitUntil(() => server.listReads > before, "the list read again");
   expect(server.listReads).toBeGreaterThan(before);
   // Let the read land, and the read once more a patch mid-read asks for.
   await page.waitForTimeout(600);

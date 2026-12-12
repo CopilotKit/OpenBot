@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { problemResponse } from "./approvals-api";
 import { packageDir, stylesheet } from "./artifacts-screens.harness";
 import { still } from "./page-still";
@@ -138,6 +139,15 @@ export async function openScreen(options: {
     viewport: { width: 1280, height: 860 },
     colorScheme: theme,
     reducedMotion: "reduce",
+  });
+  /*
+   * Once the test ends, however it ends: what the server holds is let go and the page is closed. A
+   * wait that never comes true runs until the test's limit and never reaches the test's own
+   * `finally`, so this is the cleanup that always runs (a page already closed closes again quietly).
+   */
+  atTestEnd(async () => {
+    options.server.releaseAll();
+    await page.close().catch(() => undefined);
   });
   page.on("pageerror", (error) => console.error(error));
   await page.addInitScript(installReader);
@@ -278,18 +288,25 @@ export async function pressUntil(
   );
 }
 
-/** Whether the page shows `shown` now, waiting up to `within` ms for it. */
-export async function shows(page: Page, shown: Shown, within = 4_000) {
-  const until = Date.now() + within;
-  for (;;) {
-    const now = await page.evaluate(
+/**
+ * Whether the page shows `shown`. With `within` 0, read once, now. Otherwise it waits until the page
+ * shows it, with no deadline of its own (the test's limit ends a wait that never comes true), and
+ * says true; given a `within`, it says whether that came within `within` ms of the call, the bound a
+ * press that answers at once is held to.
+ */
+export async function shows(page: Page, shown: Shown, within?: number) {
+  const showing = () =>
+    page.evaluate(
       (shown) =>
         (window as unknown as { __reader: Reader }).__reader.showing(shown),
       shown,
     );
-    if (now || Date.now() > until) return now;
-    await Bun.sleep(25);
-  }
+  if (within === 0) return showing();
+  const start = Date.now();
+  await waitUntil(showing, `the page to show ${JSON.stringify(shown)}`, {
+    every: 25,
+  });
+  return within === undefined || Date.now() - start <= within;
 }
 
 /** The sentences the page says in alerts now. */

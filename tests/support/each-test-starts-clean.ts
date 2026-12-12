@@ -15,8 +15,9 @@
  *   at a file's top or in its `beforeAll`, where only the first test would get it. Module mocks
  *   (`mock.module`) are not touched: bun cannot take them back.
  * - THE CLOCK. Fake timers a test turned on are turned off (`jest.useRealTimers()`), and a time it set
- *   (`setSystemTime`) is taken away, as bun does itself only at the end of a file
- *   (bun.com/docs/test/time). Ones a file turned on in its `beforeAll` are left on.
+ *   (`setSystemTime`) is taken away (`setSystemTime()`), as bun does itself only at the end of a file
+ *   (bun.com/docs/test/time). Fake timers a file turned on in its `beforeAll` are left on, with
+ *   the time they keep.
  *
  * Its hooks run before each file's own `beforeEach` and after its own `afterEach`, so a file's own
  * clean-up still runs first.
@@ -24,43 +25,14 @@
  * tests/support/each-test-starts-clean.test.ts holds this to it, and tests/bunfig-preload.test.ts
  * keeps it in every bunfig.toml's list.
  */
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  jest,
-  mock,
-  setSystemTime,
-} from "bun:test";
-
-/** How far the clock may be from the real one before it is taken for a time a test set. */
-const CLOCK_SLACK_MS = 1_000;
-
-/**
- * The wall clock's distance from the process's own (its start, and the monotonic clock since), as
- * the file starts: a step of the wall clock between files is not a time a test set. A Date bomb
- * time-of-day leg steps it a day forward before each file (scripts/date-bomb-time-of-day.ts), as
- * NTP or a machine waking from sleep steps it in life. Read in a hook, so after every preload has
- * run, that leg's included; and only on such a leg, so a time a file set at its top is never taken
- * for the real clock anywhere else.
- */
-let step = 0;
-beforeAll(() => {
-  if (process.env.DATE_BOMB_AT)
-    step = Date.now() - (performance.timeOrigin + performance.now());
-});
-
-const realNow = () => performance.timeOrigin + performance.now() + step;
-const clockWasSet = () => Math.abs(Date.now() - realNow()) > CLOCK_SLACK_MS;
+import { afterEach, beforeEach, jest, mock, setSystemTime } from "bun:test";
 
 let environment: Record<string, string | undefined> = {};
 let fakeTimersBefore = false;
-let clockSetBefore = false;
 
 beforeEach(() => {
   environment = { ...process.env };
   fakeTimersBefore = jest.isFakeTimers();
-  clockSetBefore = !fakeTimersBefore && clockWasSet();
 });
 
 afterEach(() => {
@@ -71,6 +43,14 @@ afterEach(() => {
 
   mock.restore();
 
-  if (!fakeTimersBefore && jest.isFakeTimers()) jest.useRealTimers();
-  if (!fakeTimersBefore && !clockSetBefore && clockWasSet()) setSystemTime();
+  /*
+   * The clock goes back to the process's own, which is the machine's (or, on a Date bomb leg,
+   * libfaketime's moved one: scripts/date-bomb-time-of-day.ts). Taken from nothing but bun's own
+   * state, never compared with another clock: the Date bomb's legs move this one by days, or to a
+   * second before midnight, and a comparison read that as a time a test had set.
+   */
+  if (!fakeTimersBefore) {
+    if (jest.isFakeTimers()) jest.useRealTimers();
+    setSystemTime();
+  }
 });
