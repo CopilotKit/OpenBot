@@ -383,9 +383,18 @@ behind OpenRouter or LiteLLM gets the cache marks those models need, and anythin
 the OpenAI way. The table marks which hints such an endpoint may refuse (a cache key, a cache
 mark), so a caller can drop one an endpoint refuses rather than fail a message over it.
 
+Each row also says how its provider says a model declined (`refusals`): in an answer (Anthropic's
+`stop_reason: "refusal"`, OpenAI's `content_filter`, Gemini's safety stops, Bedrock's guardrails) or
+as an error (OpenAI's 400 "your prompt was flagged as potentially violating our usage policy",
+Anthropic's "Output blocked by content filtering policy", Azure's `content_filter`). Every engine and
+the gateway read them through `refusalInAnswer` and `refusalInError` (`refusal_in_answer`,
+`refusal_in_error` in Python), so a refusal is always told as one: tried once more, then said in
+plain words, never as a broken request.
+
 TypeScript reads it through `shared/model-call-policy.ts` (`routeFor`), Python through
 `shared/model_call_policy.py` (`route_for`), and any other language straight as JSON; both readers
-are held to the same real addresses in `shared/fixtures/model-call-routes.json`. A row may
+are held to the same real addresses in `shared/fixtures/model-call-routes.json`, and to the same
+refusals in `shared/fixtures/model-refusals.json`. A row may
 `extends` another and say only what differs. A row the file gets wrong stops the process at startup
 with the path of the key.
 
