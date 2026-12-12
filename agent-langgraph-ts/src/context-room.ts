@@ -54,6 +54,7 @@ import { type Overflow, readOverflow } from "../../shared/context-overflow.ts";
 import {
   anthropicClearing,
   CONTEXT_ROOM_EVENT,
+  cutResult,
   EMPTY_ROOM,
   type HeldRoom,
   harderRule,
@@ -70,6 +71,7 @@ import {
   type RoomRule,
   readForwardedRoom,
   roomRule,
+  ruleAtLevel,
   withLevel,
 } from "../../shared/context-room.ts";
 import { type Said, summaryNote } from "../../shared/context-summary.ts";
@@ -424,12 +426,41 @@ function ruleAt(
   trigger: number,
   recall: boolean,
   native?: NativeRoom,
+  base?: RoomRule,
 ): RoomRule {
+  // The route's own rule (`roomRuleFor`), where the run named its route: Codex's on the OpenAI ones.
+  if (base && native !== "clearing")
+    return {
+      ...ruleAtLevel(base, { stage: Math.min(stage, LAST_STAGE), trigger }),
+      recall: recall && base.recall,
+    };
   const rule =
     stage > 0
       ? harderRule(trigger, Math.min(stage, LAST_STAGE))
       : roomRule(trigger, CONTEXT_ROOM, native);
   return { ...rule, recall };
+}
+
+/**
+ * The messages with every result cut as the route cuts it (`cutResult`), nothing else changed: what
+ * a step the server already made room in still needs on a `cut_once` route, for the results the
+ * engine's own calls brought back inside the run, which the server has not seen.
+ */
+function cutResults(
+  messages: readonly BaseMessage[],
+  cut: NonNullable<RoomRule["cut"]>,
+): readonly BaseMessage[] {
+  let changed = false;
+  const out = messages.map((message) => {
+    if (message.getType() !== "tool") return message;
+    const result = message as ToolMessage;
+    const text = resultText(result.content);
+    const sent = cutResult(text, cut);
+    if (sent === text) return message;
+    changed = true;
+    return noteFor(result, sent);
+  });
+  return changed ? out : messages;
 }
 
 /**
@@ -443,11 +474,19 @@ export function clearOldResults(
     trigger: number;
     recall?: boolean;
     native?: NativeRoom;
+    /** The run's route's rule (`roomRuleFor`). Absent: the table's rule past `trigger`. */
+    base?: RoomRule;
   },
   extraChars = 0,
 ): readonly BaseMessage[] {
-  const recall = options.recall ?? true;
-  const rule = ruleAt(options.stage, options.trigger, recall, options.native);
+  const recall = (options.recall ?? true) && (options.base?.recall ?? true);
+  const rule = ruleAt(
+    options.stage,
+    options.trigger,
+    recall,
+    options.native,
+    options.base,
+  );
   const conversation = conversationOf(messages);
   const entries = entriesOf(conversation);
   const held = replayedRoom(conversation, entries, rule, extraChars);
@@ -544,9 +583,18 @@ export function roomFor(
      * each earlier message is cut to its start instead.
      */
     summary?: string;
+    /**
+     * The run's route's rule (`roomRuleFor`, shared/context-room.ts): on the OpenAI routes Codex's,
+     * every result cut once and nothing cleared below the hard cap. Absent: the table's rule.
+     */
+    base?: RoomRule;
   },
 ): BaseMessage[] {
-  const trigger = options.trigger || CLEAR_TRIGGER_TOKENS;
+  const trigger = options.trigger || options.base?.trigger || CLEAR_TRIGGER_TOKENS;
+  const base = options.base ? { base: options.base } : {};
+  // Where the server made room, the results the run's own calls brought back are still cut.
+  if (options.stage === 0 && options.serverMadeRoom && options.base?.cut)
+    return [...cutResults(messages, options.base.cut)];
   /*
    * Anthropic clears old results on its side, and the room steps aside, but only up to the shared
    * ceiling (`nativeCeiling`): where Anthropic has less than its clear_at_least to clear (helpers'
@@ -573,6 +621,7 @@ export function roomFor(
       stage: options.stage,
       trigger,
       ...(options.recall === undefined ? {} : { recall: options.recall }),
+      ...base,
     },
     options.extraChars ?? 0,
   );

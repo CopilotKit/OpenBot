@@ -28,10 +28,11 @@ import { ChatGoogle } from "@langchain/google";
 import { ChatOpenAI } from "@langchain/openai";
 import {
   type ForwardedRoom,
+  type RoomRule,
   readForwardedRoom,
+  roomRuleFor,
 } from "../../shared/context-room.ts";
 import {
-  clearTriggerFor,
   contextWindowFor,
   priceCliffTokens,
 } from "../../shared/context-window.ts";
@@ -745,11 +746,26 @@ export function runClearTrigger(
   env: Env,
   window: unknown,
 ): number {
+  return runRoomRule(run, env, window).trigger;
+}
+
+/**
+ * The rule this run's route keeps its history by (`roomRuleFor`, shared/context-room.ts): on the
+ * OpenAI routes Codex's, every result cut once and nothing cleared below the window's edge; on
+ * every other route the table's, past the trigger of {@link runClearTrigger}, as before.
+ */
+export function runRoomRule(
+  run: RunModel,
+  env: Env,
+  window: unknown,
+): RoomRule {
   const question = runRouteQuestion(run, env);
-  return clearTriggerFor(
-    contextWindowFor(question.model, window),
-    priceCliffTokens(question),
-  );
+  return roomRuleFor({
+    route: routeFor(question),
+    ...(question.model ? { model: question.model } : {}),
+    window: contextWindowFor(question.model, window),
+    priceCliffTokens: priceCliffTokens(question),
+  });
 }
 
 /**

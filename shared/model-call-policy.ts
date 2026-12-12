@@ -504,6 +504,7 @@ function readPolicy(): {
   families: ReadonlyArray<readonly [string, RegExp]>;
   room: ContextRoom;
   windows: readonly ModelWindow[];
+  roomRules: Map<string, NamedRoomRule>;
 } {
   const file = policyJson as unknown as JsonObject;
   const rawRoutes = file.routes;

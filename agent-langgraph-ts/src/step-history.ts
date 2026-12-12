@@ -143,6 +143,7 @@ export function fitKnownWindow(
         serverMadeRoom: run.serverMadeRoom,
         extraChars: toolChars,
         trigger: run.room.trigger,
+        ...(run.roomRule ? { base: run.roomRule } : {}),
       }),
       toolChars,
     ) > knownWindow
@@ -188,6 +189,7 @@ export async function stepMessages(
     extraChars: toolChars,
     trigger: run.room.trigger,
     ...(summary ? { summary } : {}),
+    ...(run.roomRule ? { base: run.roomRule } : {}),
   });
   const sent = run.reminder ? withReminders(room, places, run.reminder) : room;
   // On Claude, the tools, the instructions and the conversation so far are marked for Anthropic's

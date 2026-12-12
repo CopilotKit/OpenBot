@@ -126,6 +126,18 @@ def litellm_price_cliff(model_id: str, env: Mapping[str, str] | None = None) -> 
     """The price cliff of a litellm `provider/model` (`xai/grok-4.3`, `anthropic/claude-haiku-5-5`,
     `openai/grok-4.3` on OpenBot's gateway), at the address this deployment sends it to: the route
     question the Python Bots on litellm ask, on a key, a provider's own address and the gateway."""
+    return price_cliff_tokens(**litellm_route_question(model_id, env))
+
+
+def litellm_route(model_id: str, env: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """The provider row a litellm `provider/model` is called on, at the address this deployment
+    sends it to (the same question as `litellm_price_cliff`): what picks the route's rule for
+    keeping a long run's history (`room_rule_for`)."""
+    return route_for(**litellm_route_question(model_id, env))
+
+
+def litellm_route_question(model_id: str, env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The route question of a litellm `provider/model`, as the provider behind the call answers it."""
     environ = os.environ if env is None else env
     named, _, model = (model_id or "").strip().partition("/")
     if not model:
@@ -138,10 +150,8 @@ def litellm_price_cliff(model_id: str, env: Mapping[str, str] | None = None) -> 
         ),
         None,
     )
-    return price_cliff_tokens(
-        **provider_behind(
-            base_url=base_url,
-            provider=_OPENBOT_PROVIDER.get(named.lower(), named.lower()) or None,
-            model=model,
-        )
+    return provider_behind(
+        base_url=base_url,
+        provider=_OPENBOT_PROVIDER.get(named.lower(), named.lower()) or None,
+        model=model,
     )

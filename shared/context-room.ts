@@ -376,6 +376,31 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
 }
 
 /**
+ * A route's rule at a turn's level after a refusal (`levelOf`): the rule itself at stage 0 and its
+ * own trigger; else cleared harder from the level's trigger ({@link harderRule}), still cutting
+ * every result where the route cuts, never offering a read-back the route doesn't.
+ */
+export function ruleAtLevel(
+  base: RoomRule,
+  level: { readonly stage: number; readonly trigger: number },
+  table: ContextRoom = CONTEXT_ROOM,
+): RoomRule {
+  if (level.stage <= 0 && level.trigger === base.trigger) return base;
+  const rule =
+    level.stage > 0
+      ? harderRule(level.trigger, level.stage, table)
+      : roomRule(level.trigger, table, base.clearResults ? undefined : "clearing");
+  return {
+    ...rule,
+    recall: rule.recall && base.recall,
+    ...(base.kind ? { kind: base.kind } : {}),
+    ...(base.cut ? { cut: base.cut } : {}),
+    ...(base.compactAt !== undefined ? { compactAt: base.compactAt } : {}),
+    ...(base.window !== undefined ? { window: base.window } : {}),
+  };
+}
+
+/**
  * How much of a request old steps may take as their calls and notes, in tokens, before the oldest
  * are left out whole: about two hundred steps. The server's room has held old steps to it since a
  * task of 2,400 steps outgrew its window on calls and notes alone.
