@@ -1,5 +1,5 @@
 {
-  "$comment": "scripts/real-clock-bounds.ts, for this repository: the folders it scans, the trees the walk must reach (more than a count of test files under a prefix, or at least one), and the standing offenders, each with why. The allow-list is checked both ways (a new offence fails, and so does an entry since fixed), so it only shrinks.",
+  "$comment": "scripts/real-clock-bounds.ts, for this repository: the folders it scans, the trees the walk must reach (more than a count of test files under a prefix, or at least one), and the standing offenders, each with why: real-clock bounds and waits with a deadline of their own alike (each deadline site says so in a `// Clock-bound on purpose:` comment). The allow-list is checked both ways (a new offence fails, and so does an entry since fixed), so it only shrinks.",
   "roots": ["."],
   "atLeast": {
     "app/": 1000
@@ -84,6 +84,12 @@
         "\"a save the page started and its page change cancelled no longer holds the click: the top frame's next document ends it\""
       ],
       "expression": "expect(performance.now()-began).toBeLessThan(TIMING.inflightCapMs/2)",
+      "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "extension/tests/own-browser.browser.test.ts",
+      "context": [],
+      "expression": "while(queue.length===0&&Date.now()<deadline&&!request.signal.aborted)",
       "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
     }
   ]
