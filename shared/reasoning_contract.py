@@ -4,9 +4,10 @@ The Python twin of `agent-langgraph-ts/test/reasoning-carry.test.ts`, for every 
 each step is a run of its own, as OpenBot carries a turn. A run's events are applied to the thread
 the way AG-UI's client applies them (`thread_after`), the calls it left are answered, and the next
 run is sent that thread; then a second turn. What is checked is what the model provider receives, on
-a fake (`fake_reasoning_provider`) that answers like each wire and refuses what the real APIs refuse:
-a thinking block with a signature Anthropic never issued, and a stateless Responses request that
-sends a reasoning item back without its encrypted content.
+aimock (`fake_reasoning_provider`, `aimock.py`), which answers in each wire's own format and refuses
+what the real APIs refuse: a thinking block Anthropic never signed, changed, or sent after a changed
+conversation, and a stateless Responses request that sends a reasoning item back without the
+encrypted content it was given.
 
 Before: each later step was sent the earlier ones' words and calls alone, so it planned again from
 nothing (2.6x slower on GPT-6.1 Sol and 2.2x on Claude Opus 5.5, measured live on 11 Dec 2026).
@@ -19,10 +20,8 @@ from contextlib import contextmanager
 from copy import deepcopy
 from typing import Any, Iterator
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
-
-from harness_contract import _serving, run_events
+from aimock import Aimock, aimock
+from harness_contract import run_events
 from reasoning_carry import THINKING_BINDING_BETA
 
 WEATHER = {
@@ -73,18 +72,69 @@ def reasoning_environment(family: str, base: str, model: str | None = None) -> d
 
 def opaque(label: str) -> str:
     """An opaque value as a provider gives one: base64, as Claude's signatures and OpenAI's
-    encrypted content are."""
+    encrypted content are.
+
+    `sig-N` is the signature step N's fixture carries, exactly as aimock serves it. OpenAI's
+    encrypted content is aimock's own (it names the reasoning item it was issued for), so `enc-N`
+    stands for any of it: the base64 every value aimock issues starts with (the mark is 27 bytes,
+    so its base64 is a prefix of each value's). `opaque("enc-1") not in sent` then holds only if no
+    encrypted reasoning reached the request at all.
+    """
+    if label.startswith("enc-"):
+        return base64.b64encode(ENCRYPTED_MARK.encode()).decode("ascii")
     return base64.b64encode(label.encode()).decode("ascii")
 
 
 def label(value: Any) -> Any:
-    """The label an opaque value was made from (`opaque`), or the value as it is."""
+    """The label an opaque value was given: `sig-N` for the thinking signature step N's fixture
+    carries (`opaque`), `enc-N` for the Nth encrypted reasoning aimock issued in this run (in the
+    order requests send them back, `number_reasoning`), or the value as it is."""
     if not isinstance(value, str):
         return value
+    if value in _NUMBERED:
+        return _NUMBERED[value]
     try:
         return base64.b64decode(value, validate=True).decode("utf-8")
     except (ValueError, UnicodeDecodeError):
         return value
+
+
+# aimock issues OpenAI's encrypted reasoning itself; each value is numbered by when a request first
+# sends it back, which is the order of the steps that were given it.
+_NUMBERED: dict[str, str] = {}
+ENCRYPTED_MARK = "aimock-encrypted-reasoning:"
+
+
+def number_reasoning(requests: list[dict[str, Any]]) -> None:
+    """Number each encrypted reasoning value and each call id the requests send back, in the order
+    they are first sent: `enc-N`, `call_N`. A value aimock issued names the reasoning item it was
+    issued for, which must be the item it comes back on."""
+    _NUMBERED.clear()
+    counts = {"enc": 0, "call": 0}
+
+    def number(value: str, kind: str, form: str) -> None:
+        if value not in _NUMBERED:
+            counts[kind] += 1
+            _NUMBERED[value] = form.format(counts[kind])
+
+    for request in requests:
+        for item in request["body"].get("input") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") == "reasoning" and isinstance(item.get("encrypted_content"), str):
+                value = item["encrypted_content"]
+                decoded = base64.b64decode(value).decode("utf-8", "replace")
+                # Issued by aimock, for the item it comes back on when the client sends the item's
+                # id (stateless, the encrypted content alone is enough: LiteLLM sends no id).
+                assert decoded.startswith(ENCRYPTED_MARK), decoded
+                assert item.get("id") in (None, decoded[len(ENCRYPTED_MARK) :]), (decoded, item.get("id"))
+                number(value, "enc", "enc-{}")
+            if item.get("type") == "function_call":
+                # By the `call_id` aimock gave it, or by its item id, which LiteLLM's bridge sends
+                # it back under.
+                call = item.get("call_id") or item.get("id")
+                if isinstance(call, str):
+                    number(call, "call", "call_{}")
 
 
 def offered_weather(body: dict[str, Any]) -> str | None:
@@ -102,273 +152,118 @@ def offered_weather(body: dict[str, Any]) -> str | None:
     return None
 
 
+# The names a framework offers the weather tool under: as given, and as Claude Code offers a client
+# tool (an MCP tool of the `ag_ui` server).
+WEATHER_NAMES = ("get_weather", "mcp__ag_ui__get_weather")
+
+
+def reasoning_fixtures(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """aimock fixtures answering request N that offers the weather tool with step N, on any wire.
+
+    Every step has reasoning of its own: on Anthropic's Messages API a thinking block signed
+    `sig-N`, its text empty as Opus 5.5 gives it by default; on OpenAI's Responses API a reasoning
+    item, with encrypted content when the request asks for it (`include`), as OpenAI sends it. A
+    request that offers no weather tool is a framework's side request (Claude Code titles a session
+    that way): answered in words, and neither a step nor in `requests`. A step `{"overloaded": True}`
+    is refused 529 with Anthropic's `overloaded_error`, as Anthropic refuses a request when over
+    capacity; a step `{"error": {...}, "status": N}` is refused with that error, in the wire's shape.
+    """
+    fixtures: list[dict[str, Any]] = []
+    for name in WEATHER_NAMES:
+        for index, step in enumerate(steps):
+            number = index + 1
+            # A step's reasoning text where it gives one (`thinking`), so a test can tell whether it
+            # was sent on as words: empty otherwise, as Opus 5.5 gives it by default.
+            response: dict[str, Any] = {
+                "reasoning": step.get("thinking", ""),
+                "reasoningSignature": opaque(f"sig-{number}"),
+            }
+            if step.get("overloaded"):
+                # Refused as Anthropic refuses a request when it is over capacity.
+                response = {"error": {"type": "overloaded_error", "message": "Overloaded"}, "status": 529}
+            elif step.get("error"):
+                # Refused with the provider's own error: `{"error": {"type", "message"}, "status"}`.
+                response = {"error": step["error"], "status": step.get("status", 400)}
+            elif step.get("call"):
+                response["toolCalls"] = [
+                    {"id": f"toolu_{number}", "name": name, "arguments": json.dumps({"city": "Lima"})}
+                ]
+            else:
+                response["content"] = step["text"]
+            fixtures.append({"match": {"toolName": name, "sequenceIndex": index}, "response": response})
+    fixtures.append({"match": {}, "response": {"content": "Weather in Lima"}})
+    return fixtures
+
+
+class _Received(list):
+    """What the model provider received, read from aimock's journal when looked at: each request
+    that offered the weather tool, with its path, body and headers as the client sent them, and,
+    if aimock refused it as the real API would, `refused`."""
+
+    def __init__(self, mock: Aimock):
+        super().__init__()
+        self._mock: Aimock | None = mock
+
+    def _read(self) -> None:
+        if self._mock is None:
+            return
+        rows = []
+        for entry in self._mock.journal():
+            path = str(entry.get("path") or "").split("?")[0]
+            if not path.endswith(("/messages", "/responses", "/chat/completions")):
+                continue
+            body = entry.get("requestBody") or entry.get("body") or {}
+            if offered_weather(body) is None:
+                continue
+            row = {
+                "path": path,
+                "body": body,
+                "headers": {key.lower(): value for key, value in (entry.get("headers") or {}).items()},
+            }
+            status = (entry.get("response") or {}).get("status")
+            if status != 200:
+                row["refused"] = {"status": status}
+            # Thinking aimock dropped as a changed conversation's (`drop_block`): sent, but not used.
+            if entry.get("inputTransformations"):
+                row["dropped"] = entry["inputTransformations"]
+            rows.append(row)
+        super().clear()
+        super().extend(rows)
+
+    def __iter__(self):
+        self._read()
+        return super().__iter__()
+
+    def __len__(self) -> int:
+        self._read()
+        return super().__len__()
+
+    def __getitem__(self, key):
+        self._read()
+        return super().__getitem__(key)
+
+    def __eq__(self, other) -> bool:
+        self._read()
+        return list(super().__iter__()) == other
+
+
 @contextmanager
 def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tuple[str, list[dict]]]:
     """Anthropic's Messages API and OpenAI's Responses API (and Chat Completions, which carries no
-    reasoning), each answering request N with step N, every step with reasoning of its own.
-
-    Anthropic: a thinking block signed `sig-N` (its text empty, as Opus 5.5 gives it by default),
-    then the step's call or words. Responses: a reasoning item `rs_N`, with `encrypted_content`
-    `enc-N` only when the request asked for it (`include`), as OpenAI sends it. Both opaque values
-    are base64 on the wire, as the real ones are (`label` reads one back). The call is named as the
-    request offers the tool (Claude Code offers a client tool as `mcp__ag_ui__get_weather`). A
-    Messages request that offers no weather tool is a framework's side request (Claude Code titles
-    a session that way): answered in words, and neither a step nor in `requests`. Yields
-    `(base_url, requests)`: each request's path, body, headers and, if refused, the refusal.
+    reasoning), served by aimock (`aimock.py`) from `reasoning_fixtures(steps)`, strict: it refuses
+    a thinking block it never signed, changed, or sent after a changed conversation, and a stateless
+    Responses request that sends a reasoning item back without its encrypted content, as the real
+    APIs do. Yields `(base_url, requests)`: each request's path, body, headers and, if refused, the
+    refusal (`_Received`).
     """
-    requests: list[dict[str, Any]] = []
-    side: list[dict[str, Any]] = []
-    signed: set[str] = set()
-    app = FastAPI()
-
-    def sse(lines: list[str]):
-        async def stream():
-            for line in lines:
-                yield line
-
-        return StreamingResponse(stream(), media_type="text/event-stream")
-
-    async def record(request: Request, body: dict | None = None) -> tuple[dict, int]:
-        body = await request.json() if body is None else body
-        recorded = {
-            "path": request.url.path,
-            "body": body,
-            "headers": {key.lower(): value for key, value in request.headers.items()},
-        }
-        requests.append(recorded)
-        return recorded, len(requests) - 1
-
-    def step_at(index: int) -> dict[str, Any] | None:
-        return steps[index] if index < len(steps) else None
-
-    @app.post("/v1/messages")
-    async def messages(request: Request):
-        body = await request.json()
-        weather = offered_weather(body)
-        if weather is None:
-            side.append(body)
-            reply = {
-                "id": f"msg_side_{len(side)}",
-                "type": "message",
-                "role": "assistant",
-                "model": body.get("model", CLAUDE_MODEL),
-                "stop_sequence": None,
-                "content": [{"type": "text", "text": "Weather in Lima"}],
-                "stop_reason": "end_turn",
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            }
-            if not body.get("stream"):
-                return JSONResponse(reply)
-            start = {**reply, "content": [], "stop_reason": None}
-            side_events = [
-                ("message_start", {"type": "message_start", "message": start}),
-                ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
-                ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Weather in Lima"}}),
-                ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-                ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 1}}),
-                ("message_stop", {"type": "message_stop"}),
-            ]
-            return sse([f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in side_events])
-        recorded, index = await record(request, body)
-        for at, message in enumerate(recorded["body"].get("messages") or []):
-            if message.get("role") != "assistant" or not isinstance(message.get("content"), list):
-                continue
-            for place, block in enumerate(message["content"]):
-                if isinstance(block, dict) and block.get("type") == "thinking" and block.get("signature") not in signed:
-                    refusal = {
-                        "type": "error",
-                        "error": {
-                            "type": "invalid_request_error",
-                            "message": f"messages.{at}.content.{place}: Invalid `signature` in `thinking` block",
-                        },
-                    }
-                    recorded["refused"] = refusal
-                    return JSONResponse(refusal, status_code=400)
-        step = step_at(index)
-        if step is None:
-            return JSONResponse({"type": "error", "error": {"type": "api_error", "message": "no more steps"}}, status_code=500)
-        number = index + 1
-        signature = opaque(f"sig-{number}")
-        signed.add(signature)
-        # A step's reasoning text where it gives one (`thinking`), so a test can tell whether it was
-        # sent on as words: empty otherwise, as Opus 5.5 gives it by default.
-        content: list[dict[str, Any]] = [
-            {"type": "thinking", "thinking": step.get("thinking", ""), "signature": signature}
-        ]
-        if step.get("call"):
-            content.append({"type": "tool_use", "id": f"toolu_{number}", "name": weather, "input": {"city": "Lima"}})
-        else:
-            content.append({"type": "text", "text": step["text"]})
-        stop = "tool_use" if step.get("call") else "end_turn"
-        model = recorded["body"].get("model", CLAUDE_MODEL)
-        head = {"id": f"msg_{number}", "type": "message", "role": "assistant", "model": model, "stop_sequence": None}
-        usage = {"input_tokens": 10, "output_tokens": 5}
-        if not recorded["body"].get("stream"):
-            return JSONResponse({**head, "content": content, "stop_reason": stop, "usage": usage})
-        events: list[tuple[str, dict]] = [
-            ("message_start", {"type": "message_start", "message": {**head, "content": [], "stop_reason": None, "usage": {**usage, "output_tokens": 0}}}),
-        ]
-        for at, block in enumerate(content):
-            if block["type"] == "thinking":
-                events += [
-                    ("content_block_start", {"type": "content_block_start", "index": at, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}),
-                    *(
-                        [("content_block_delta", {"type": "content_block_delta", "index": at, "delta": {"type": "thinking_delta", "thinking": block["thinking"]}})]
-                        if block["thinking"]
-                        else []
-                    ),
-                    ("content_block_delta", {"type": "content_block_delta", "index": at, "delta": {"type": "signature_delta", "signature": block["signature"]}}),
-                ]
-            elif block["type"] == "tool_use":
-                events += [
-                    ("content_block_start", {"type": "content_block_start", "index": at, "content_block": {**block, "input": {}}}),
-                    ("content_block_delta", {"type": "content_block_delta", "index": at, "delta": {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}}),
-                ]
-            else:
-                events += [
-                    ("content_block_start", {"type": "content_block_start", "index": at, "content_block": {"type": "text", "text": ""}}),
-                    ("content_block_delta", {"type": "content_block_delta", "index": at, "delta": {"type": "text_delta", "text": block["text"]}}),
-                ]
-            events.append(("content_block_stop", {"type": "content_block_stop", "index": at}))
-        events += [
-            ("message_delta", {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 5}}),
-            ("message_stop", {"type": "message_stop"}),
-        ]
-        return sse([f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events])
-
-    @app.post("/v1/responses")
-    async def responses(request: Request):
-        recorded, index = await record(request)
-        body = recorded["body"]
-        if body.get("store") is False:
-            bare = next(
-                (
-                    item
-                    for item in body.get("input") or []
-                    if isinstance(item, dict) and item.get("type") == "reasoning" and not item.get("encrypted_content")
-                ),
-                None,
-            )
-            if bare is not None:
-                refusal = {
-                    "error": {
-                        "message": f"Item with id '{bare.get('id')}' not found. Items are not persisted when `store` is set to false. Try again with `store` set to true, or remove this item from your input.",
-                        "type": "invalid_request_error",
-                        "param": "input",
-                        "code": None,
-                    }
-                }
-                recorded["refused"] = refusal
-                return JSONResponse(refusal, status_code=404)
-        step = step_at(index)
-        if step is None:
-            return JSONResponse({"error": {"message": "no more steps", "type": "server_error"}}, status_code=500)
-        number = index + 1
-        encrypted = "reasoning.encrypted_content" in (body.get("include") or [])
-        reasoning = {
-            "id": f"rs_{number}",
-            "type": "reasoning",
-            "summary": [],
-            **({"encrypted_content": opaque(f"enc-{number}")} if encrypted else {}),
-        }
-        if step.get("call"):
-            last = {
-                "id": f"fc_{number}",
-                "type": "function_call",
-                "status": "completed",
-                "call_id": f"call_{number}",
-                "name": offered_weather(body) or "get_weather",
-                "arguments": json.dumps({"city": "Lima"}),
-            }
-        else:
-            last = {
-                "id": f"msg_{number}",
-                "type": "message",
-                "role": "assistant",
-                "status": "completed",
-                "content": [{"type": "output_text", "text": step["text"], "annotations": []}],
-            }
-        output = [reasoning, last]
-        response = {
-            "id": f"resp_{number}",
-            "object": "response",
-            "created_at": 0,
-            "model": body.get("model", GPT_MODEL),
-            "status": "completed",
-            "output": output,
-            "parallel_tool_calls": False,
-            "tool_choice": "auto",
-            "tools": [],
-            "store": body.get("store", True),
-            "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
-        }
-        if not body.get("stream"):
-            return JSONResponse(response)
-        events: list[dict[str, Any]] = [
-            {"type": "response.created", "response": {**response, "status": "in_progress", "output": []}},
-            {"type": "response.output_item.added", "output_index": 0, "item": {"id": reasoning["id"], "type": "reasoning", "summary": []}},
-            {"type": "response.output_item.done", "output_index": 0, "item": reasoning},
-        ]
-        if last["type"] == "function_call":
-            events += [
-                {"type": "response.output_item.added", "output_index": 1, "item": {**last, "arguments": "", "status": "in_progress"}},
-                {"type": "response.function_call_arguments.delta", "output_index": 1, "item_id": last["id"], "delta": last["arguments"]},
-                {"type": "response.function_call_arguments.done", "output_index": 1, "item_id": last["id"], "arguments": last["arguments"]},
-                {"type": "response.output_item.done", "output_index": 1, "item": last},
-            ]
-        else:
-            text = last["content"][0]["text"]
-            events += [
-                {"type": "response.output_item.added", "output_index": 1, "item": {**last, "content": [], "status": "in_progress"}},
-                {"type": "response.content_part.added", "output_index": 1, "item_id": last["id"], "content_index": 0, "part": {"type": "output_text", "text": "", "annotations": []}},
-                {"type": "response.output_text.delta", "output_index": 1, "item_id": last["id"], "content_index": 0, "delta": text},
-                {"type": "response.output_text.done", "output_index": 1, "item_id": last["id"], "content_index": 0, "text": text},
-                {"type": "response.content_part.done", "output_index": 1, "item_id": last["id"], "content_index": 0, "part": last["content"][0]},
-                {"type": "response.output_item.done", "output_index": 1, "item": last},
-            ]
-        events.append({"type": "response.completed", "response": response})
-        return sse(
-            [
-                f"event: {event['type']}\ndata: {json.dumps({**event, 'sequence_number': at})}\n\n"
-                for at, event in enumerate(events)
-            ]
-        )
-
-    @app.post("/v1/chat/completions")
-    async def chat(request: Request):
-        """Chat Completions, which hands no reasoning back: the step's call or words alone."""
-        recorded, index = await record(request)
-        step = step_at(index)
-        if step is None:
-            return JSONResponse({"error": {"message": "no more steps"}}, status_code=500)
-        number = index + 1
-        if step.get("call"):
-            message = {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [
-                    {"id": f"call_{number}", "type": "function", "function": {"name": offered_weather(recorded["body"]) or "get_weather", "arguments": json.dumps({"city": "Lima"})}}
-                ],
-            }
-            finish = "tool_calls"
-        else:
-            message = {"role": "assistant", "content": step["text"]}
-            finish = "stop"
-        head = {"id": f"chat_{number}", "created": 0, "model": recorded["body"].get("model", "model")}
-        usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
-        if not recorded["body"].get("stream"):
-            return JSONResponse({**head, "object": "chat.completion", "choices": [{"index": 0, "finish_reason": finish, "message": message}], "usage": usage})
-        delta = {key: value for key, value in message.items() if value is not None}
-        if "tool_calls" in delta:
-            delta["tool_calls"] = [{**call, "index": 0} for call in delta["tool_calls"]]
-        chunks = [
-            {**head, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-            {**head, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": finish}], "usage": usage},
-        ]
-        return sse([f"data: {json.dumps(chunk)}\n\n" for chunk in chunks] + ["data: [DONE]\n\n"])
-
-    with _serving(app) as base:
-        yield base, requests
+    with aimock(reasoning_fixtures(steps)) as mock:
+        received = _Received(mock)
+        try:
+            yield mock.url, received
+        finally:
+            # What it received stays readable once aimock has stopped.
+            received._read()
+            received._mock = None
 
 
 # --- The thread, as AG-UI's client keeps it ------------------------------------------------------
@@ -692,6 +587,26 @@ def sent_back(request: dict[str, Any]) -> list[str]:
     return []
 
 
+TEXT_PARTS = ("text", "input_text", "output_text")
+
+
+def unmarked(value: Any) -> Any:
+    """`value` as the provider reads it: without cache marks (`cache_control`), which say where to
+    cache and are not content the prefix check or the prompt cache compares, and with a message's
+    string content as the one text part it is shorthand for (both APIs document the string as that
+    shorthand)."""
+    if isinstance(value, list):
+        return [unmarked(item) for item in value]
+    if isinstance(value, dict):
+        if value.get("type") in TEXT_PARTS and set(value) <= {"type", "text", "cache_control"}:
+            return {"text": value.get("text")}
+        read = {key: unmarked(item) for key, item in value.items() if key != "cache_control"}
+        if "role" in read and isinstance(read.get("content"), str):
+            read["content"] = [{"text": read["content"]}]
+        return read
+    return value
+
+
 def check_reasoning_carry(app_for, family: str, **options: Any) -> dict[str, Any]:
     """Every step's reasoning goes back, unchanged and in order, on later steps and the next turn,
     and the thread holds it the AG-UI way, on each step's message.
@@ -702,7 +617,8 @@ def check_reasoning_carry(app_for, family: str, **options: Any) -> dict[str, Any
     content asked for), each step's reasoning item right before the call it planned.
     """
     result = run_two_turns(app_for, family, **options)
-    requests = result["requests"]
+    requests = list(result["requests"])
+    number_reasoning(requests)
     assert [r for r in requests if r.get("refused")] == [], [r["refused"] for r in requests if r.get("refused")]
     assert len(requests) == 4, [r["path"] for r in requests]
     wire = "/messages" if family == "anthropic" else "/responses"
@@ -714,7 +630,20 @@ def check_reasoning_carry(app_for, family: str, **options: Any) -> dict[str, Any
         [f"{mark}-1", f"{mark}-2"],
         [f"{mark}-1", f"{mark}-2", f"{mark}-3"],
     ], [sent_back(r) for r in requests]
+    # Every later request repeats the one before it as it was sent, and adds to its end: the
+    # thinking carried is bound to what came before it (Anthropic's prefix check), and the prompt
+    # cache keys on the same prefix on every provider. Cache marks say where to cache, not content.
+    history = "messages" if family == "anthropic" else "input"
+    for earlier, later in zip(requests, requests[1:]):
+        before = unmarked(earlier["body"].get(history) or [])
+        assert unmarked(later["body"].get(history) or [])[: len(before)] == before, (
+            f"{later['path']} changed the {history} it repeats",
+            before,
+            later["body"].get(history),
+        )
     if family == "anthropic":
+        # Sent back on the conversation it was made in: none of it dropped as a changed one's.
+        assert [r.get("dropped") for r in requests if r.get("dropped")] == [], [r.get("dropped") for r in requests]
         step = [m for m in requests[1]["body"]["messages"] if m.get("role") == "assistant"][-1]
         assert [b.get("type") for b in step["content"]] == ["thinking", "tool_use"], step
         for request in requests:
@@ -726,12 +655,12 @@ def check_reasoning_carry(app_for, family: str, **options: Any) -> dict[str, Any
         for request in requests:
             assert request["body"].get("store") is False, request["body"].get("store")
             assert "reasoning.encrypted_content" in (request["body"].get("include") or []), request["body"].get("include")
-        # A call by the `call_id` the fake gave it, or by its item id (`fc_N`), which LiteLLM's
-        # bridge sends it back under.
+        # A call by the `call_id` aimock gave it, or by its item id, which LiteLLM's bridge sends it
+        # back under (`number_reasoning`).
         order = [
             label(item.get("encrypted_content"))
             if item.get("type") == "reasoning"
-            else str(item.get("call_id")).replace("fc_", "call_", 1)
+            else label(item.get("call_id") or item.get("id"))
             for item in requests[2]["body"]["input"]
             if isinstance(item, dict) and item.get("type") in ("reasoning", "function_call")
         ]
