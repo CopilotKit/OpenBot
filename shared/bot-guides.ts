@@ -20,9 +20,9 @@ import { ACTING_LINES } from "./bot-prompt/computer";
 import { DOCUMENT_LINES } from "./bot-prompt/documents";
 import { asParagraphs } from "./bot-prompt/format";
 import { PAGE_API_GUIDE } from "./artifacts/page-api-guide";
+import { READ_GUIDE_TOOL } from "./read-guide";
 
-/** The tool a Bot reads a guide with. */
-export const READ_GUIDE_TOOL = "read_guide";
+export { READ_GUIDE_TOOL };
 
 export type GuideTopic = "computer" | "artifacts" | "documents";
 

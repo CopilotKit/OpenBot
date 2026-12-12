@@ -34,6 +34,7 @@ import {
 } from "./orchestration";
 import { UPDATE_PLAN_TOOL } from "./plan";
 import { READ_ATTACHMENT_TOOL } from "./read-attachment";
+import { READ_GUIDE_TOOL } from "./read-guide";
 import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
@@ -1639,6 +1640,15 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [CURRENT_TIME_TOOL]: {
     running: "Checking the time",
     done: "Checked the time",
+    answersTheModel: true,
+  },
+  /*
+   * Reading how to do a kind of work before doing it (`bot-guides.ts`): acting on a web page, making
+   * an artifact, building a document. What it reads is written for the model.
+   */
+  [READ_GUIDE_TOOL]: {
+    running: "Checking how to do this",
+    done: "Checked how to do this",
     answersTheModel: true,
   },
   [SEARCH_TOOLS]: {
