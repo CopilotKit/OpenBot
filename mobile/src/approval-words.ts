@@ -13,7 +13,10 @@
  * testable without React Native.
  */
 import { APPROVAL_CHOICES } from "./shared-copy/approval-choices";
-import { appName as sharedAppName } from "./shared-copy/tool-name";
+import {
+  formatDateTime,
+  appName as sharedAppName,
+} from "./shared-copy/tool-name";
 
 /** What an approval is about, as the API sends it. Only what is read here. */
 export type ApprovalActionWords = {
@@ -654,17 +657,20 @@ function messageTime(key: string, value: unknown): string | undefined {
     return undefined;
   const last = wordList(key).at(-1);
   if (last !== "ts" && last !== "timestamp") return undefined;
-  const at = new Date(Number.parseFloat(value) * 1000);
-  return Number.isNaN(at.getTime())
-    ? undefined
-    : at.toLocaleString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      });
+  // Through the one way a time is written (shared/time-text.ts), never broken inside.
+  return (
+    formatDateTime(Number.parseFloat(value) * 1000, MESSAGE_TIME, "en-US") ||
+    undefined
+  );
 }
+/** A message's time, as its card writes it: "Dec 12, 2026, 9:24 AM". */
+const MESSAGE_TIME: Intl.DateTimeFormatOptions = {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+};
 
 /** What a structured message carries for its shape, not its words: a block's `type`, a run's `style`. */
 const STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);

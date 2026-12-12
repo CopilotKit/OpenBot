@@ -6674,6 +6674,89 @@ var SEND_FILE_CONTENTS_TOOL_DESCRIPTION = `Send a file you made to the person, i
 
 var SUBAGENT_TOOL = "run_subagent";
 
+var NO_BREAK = " ";
+var DATE_FIELDS = [
+  "dateStyle",
+  "weekday",
+  "era",
+  "year",
+  "month",
+  "day"
+];
+var TIME_FIELDS = [
+  "timeStyle",
+  "dayPeriod",
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecondDigits"
+];
+var TIME_PARTS = new Set([
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecond",
+  "dayPeriod",
+  "timeZoneName"
+]);
+function unbreakable(text) {
+  return text.replace(/\s+/gu, NO_BREAK);
+}
+function glueParts(parts) {
+  const side = (part) => part ? TIME_PARTS.has(part.type) ? "time" : "date" : undefined;
+  let text = "";
+  parts.forEach((part, index) => {
+    if (part.type !== "literal") {
+      text += unbreakable(part.value);
+      return;
+    }
+    const before = side(parts.slice(0, index).reverse().find((p) => p.type !== "literal"));
+    const after = side(parts.slice(index + 1).find((p) => p.type !== "literal"));
+    const between = before && after && before !== after;
+    text += between ? part.value : unbreakable(part.value);
+  });
+  return text;
+}
+var formatters = new Map;
+function formatterFor(locale, options) {
+  const key = JSON.stringify([locale ?? null, options]);
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+function has(options, fields) {
+  return fields.some((field) => (field in options));
+}
+function write(at, options, locale) {
+  const date = at instanceof Date ? at : new Date(at);
+  if (!Number.isFinite(date.getTime()))
+    return "";
+  return glueParts(formatterFor(locale, options).formatToParts(date));
+}
+var NUMERIC_DATE = {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric"
+};
+var NUMERIC_TIME = {
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit"
+};
+function formatDateTime(at, options = {}, locale) {
+  const named = has(options, DATE_FIELDS) || has(options, TIME_FIELDS);
+  return write(at, named ? options : { ...NUMERIC_DATE, ...NUMERIC_TIME, ...options }, locale);
+}
+function formatDate(at, options = {}, locale) {
+  return write(at, has(options, DATE_FIELDS) ? options : { ...NUMERIC_DATE, ...options }, locale);
+}
+function formatTime(at, options = {}, locale) {
+  return write(at, has(options, TIME_FIELDS) ? options : { ...NUMERIC_TIME, ...options }, locale);
+}
+
 function nameInWords(label) {
   let words = label.toLowerCase().replace(/\bgraph ql\b/g, "graphql").replace(/\bab test/g, "a/b test").replace(/\bsend as\b/g, "send-as").split(/\s+/).filter(Boolean);
   words = withoutFindingByName(words);
@@ -9960,89 +10043,6 @@ function deviceTimeZone() {
     return;
   }
 }
-var NO_BREAK = " ";
-var DATE_FIELDS = [
-  "dateStyle",
-  "weekday",
-  "era",
-  "year",
-  "month",
-  "day"
-];
-var TIME_FIELDS = [
-  "timeStyle",
-  "dayPeriod",
-  "hour",
-  "minute",
-  "second",
-  "fractionalSecondDigits"
-];
-var TIME_PARTS = new Set([
-  "hour",
-  "minute",
-  "second",
-  "fractionalSecond",
-  "dayPeriod",
-  "timeZoneName"
-]);
-function unbreakable(text) {
-  return text.replace(/\s+/gu, NO_BREAK);
-}
-function glueParts(parts) {
-  const side = (part) => part ? TIME_PARTS.has(part.type) ? "time" : "date" : undefined;
-  let text = "";
-  parts.forEach((part, index) => {
-    if (part.type !== "literal") {
-      text += unbreakable(part.value);
-      return;
-    }
-    const before = side(parts.slice(0, index).reverse().find((p) => p.type !== "literal"));
-    const after = side(parts.slice(index + 1).find((p) => p.type !== "literal"));
-    const between = before && after && before !== after;
-    text += between ? part.value : unbreakable(part.value);
-  });
-  return text;
-}
-var formatters = new Map;
-function formatterFor(locale, options) {
-  const key = JSON.stringify([locale ?? null, options]);
-  let formatter = formatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(locale, options);
-    formatters.set(key, formatter);
-  }
-  return formatter;
-}
-function has(options, fields) {
-  return fields.some((field) => (field in options));
-}
-function write(at, options, locale) {
-  const date = at instanceof Date ? at : new Date(at);
-  if (!Number.isFinite(date.getTime()))
-    return "";
-  return glueParts(formatterFor(locale, options).formatToParts(date));
-}
-var NUMERIC_DATE = {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric"
-};
-var NUMERIC_TIME = {
-  hour: "numeric",
-  minute: "2-digit",
-  second: "2-digit"
-};
-function formatDateTime(at, options = {}, locale) {
-  const named = has(options, DATE_FIELDS) || has(options, TIME_FIELDS);
-  return write(at, named ? options : { ...NUMERIC_DATE, ...NUMERIC_TIME, ...options }, locale);
-}
-function formatDate(at, options = {}, locale) {
-  return write(at, has(options, DATE_FIELDS) ? options : { ...NUMERIC_DATE, ...options }, locale);
-}
-function formatTime(at, options = {}, locale) {
-  return write(at, has(options, TIME_FIELDS) ? options : { ...NUMERIC_TIME, ...options }, locale);
-}
-
 function resolve(clock = {}) {
   const now = clock.now ?? new Date;
   const device = clock.device === undefined ? deviceTimeZone() : clock.device ?? undefined;
