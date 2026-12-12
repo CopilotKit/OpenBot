@@ -1,26 +1,29 @@
 """Production AG-UI endpoint -> real model SDK -> controlled HTTP boundary.
 
-No provider credentials, auth stores, Docker or native UI are used. The response
-server is deterministic; these checks are protocol regressions, not live bot proof.
+No provider credentials, auth stores, Docker or native UI are used. Every model answer comes from
+aimock (`model_answers.py`), strict, from the fixtures each test writes for its own steps: a request
+no fixture answers is refused, so a run that asks the model something the test did not expect
+fails. What the model was sent is aimock's journal of it. OpenBot's own tool callback
+(`/api/agent-tools/call`), which is not a model, is a small local server here. These checks are
+protocol regressions, not live bot proof.
 """
 
 import asyncio
 import json
-import socket
-import struct
 import sys
 import time
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock, Thread
 from uuid import uuid4
 
 import httpx
-import httpx2
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from model_answers import answering, any_request, in_turn, reach_pinned_hosts, verbatim
 from src import main
 from test_provider_boundaries import (
     _install_loopback_socket_guard,
@@ -38,6 +41,64 @@ def tool(name):
             "required": ["value"],
         },
     }
+
+
+# The arguments every call in these tests is made with.
+ARGUMENTS = {"value": "public marker"}
+
+
+def call(name, call_id=None, arguments=ARGUMENTS):
+    """One call the model makes, as an aimock fixture's `toolCalls` entry."""
+    return {"id": call_id or "call-" + name, "name": name, "arguments": json.dumps(arguments)}
+
+
+def calls_then_answer(names, answer="Done with the tools.", *, called=None):
+    """A run asked with `names` as the person's message: the model calls each of `called` (every
+    one of `names` by default) at once, and once a result is back it answers in words."""
+    message = ",".join(names)
+    return [
+        {
+            "match": {"userMessage": message, "hasToolResult": False},
+            "response": {"toolCalls": [call(name) for name in called or names]},
+        },
+        {
+            "match": {"userMessage": message, "hasToolResult": True},
+            "response": {"content": answer},
+        },
+    ]
+
+
+def refusing(status, body):
+    """Every model request refused by the provider with `status` and `body`, exactly as it sends
+    them."""
+    return [{**fixture, "match": {}} for fixture in verbatim(status, body)]
+
+
+class Boundary(dict):
+    """The run's two outside parties: the model (aimock, once a test `serve`s its fixtures) and
+    OpenBot's tool callback (a local server).
+
+    `boundary["model"]`: the body of each request the model was sent, oldest first, from aimock's
+    journal. `boundary["callback"]`: each callback OpenBot received, `{"body", "token"}`. A test
+    sets `callback_status`, `callback_body` or `callback_authorize` for how OpenBot answers it.
+    """
+
+    def __init__(self, monkeypatch, stack):
+        super().__init__(callback=[], callback_status=200)
+        self._monkeypatch = monkeypatch
+        self._stack = stack
+        self.provider = None
+
+    def serve(self, fixtures):
+        """aimock answering the model's requests with `fixtures`, and the engine pointed at it."""
+        self.provider = self._stack.enter_context(answering(fixtures))
+        self._monkeypatch.setenv("OPENAI_BASE_URL", self.provider.url + "/v1")
+        return self.provider
+
+    def __getitem__(self, key):
+        if key == "model":
+            return [request["body"] for request in self.provider.requests] if self.provider else []
+        return super().__getitem__(key)
 
 
 @pytest.fixture
@@ -62,18 +123,20 @@ def boundary(monkeypatch):
         "MANAGED_AGENT_TOKEN": "synthetic-server-token",
     }.items():
         monkeypatch.setenv(name, value)
-    captured = {"model": [], "callback": [], "callback_status": 200, "force_call": None}
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if self.path == "/api/agent-tools/call":
-                captured["callback"].append(
-                    {"body": body, "token": self.headers.get("x-openbot-agent-token")}
-                )
+    with ExitStack() as stack:
+        captured = Boundary(monkeypatch, stack)
+
+        class Callback(BaseHTTPRequestHandler):
+            """OpenBot's `/api/agent-tools/call`: runs a deployment's tool for the Bot."""
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                token = self.headers.get("x-openbot-agent-token")
+                captured["callback"].append({"body": body, "token": token})
                 status = captured["callback_status"]
                 if authorize := captured.get("callback_authorize"):
-                    status = authorize(body, self.headers.get("x-openbot-agent-token"))
+                    status = authorize(body, token)
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -83,179 +146,23 @@ def boundary(monkeypatch):
                 self.wfile.write(
                     reply if isinstance(reply, bytes) else json.dumps(reply).encode()
                 )
-                return
-            captured["model"].append(body)
-            if refusal := captured.get("model_refusal"):
-                # A provider's own refusal, status and body exactly as it answers.
-                status, answer = refusal
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps(answer).encode())
-                return
-            if status := captured.get("model_status"):
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(
-                    json.dumps(
-                        {
-                            "error": {
-                                "message": "controlled provider refusal",
-                                "type": "authentication_error",
-                            }
-                        }
-                    ).encode()
-                )
-                return
-            messages = body["messages"]
-            # The person's latest words: not the app's reminder to say a line on a long task, which
-            # this model takes in the person's turn (progress_reminder.py).
-            user = next(
-                m["content"]
-                for m in reversed(messages)
-                if m["role"] == "user" and "hasn't heard from you" not in str(m["content"])
-            )
-            names = user.split(",")
-            requested_names = (
-                [captured["force_call"]] if captured["force_call"] else names
-            )
-            offered = {t["function"]["name"] for t in body.get("tools", [])}
-            done = sum(1 for m in messages if m["role"] == "tool")
-            if captured.get("steps") and done < captured["steps"]:
-                # A long task: one more call after each result, until it has taken its steps.
-                delta = {
-                    "role": "assistant",
-                    "tool_calls": [
-                        {
-                            "index": 0,
-                            "id": f"call-step-{done}",
-                            "type": "function",
-                            "function": {
-                                "name": names[0],
-                                "arguments": json.dumps({"value": f"step {done}"}),
-                            },
-                        }
-                    ],
-                }
-                finish = "tool_calls"
-            elif messages[-1]["role"] == "tool":
-                content = "Observed tool result: " + (
-                    " | ".join(m["content"] for m in messages if m["role"] == "tool")
-                    if captured.get("all_results")
-                    else messages[-1]["content"]
-                )
-                delta = {"role": "assistant", "content": content}
-                finish = "stop"
-            elif all(name in offered for name in names):
-                delta = {
-                    "role": "assistant",
-                    "tool_calls": [
-                        {
-                            "index": i,
-                            "id": "call-" + name,
-                            "type": "function",
-                            "function": {
-                                "name": name,
-                                "arguments": json.dumps({"value": "public marker"}),
-                            },
-                        }
-                        for i, name in enumerate(requested_names)
-                    ],
-                }
-                finish = "tool_calls"
-            else:
-                delta = {"role": "assistant", "content": "No tool was offered."}
-                finish = "stop"
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.end_headers()
-            parts = [delta]
-            if "tool_calls" in delta:
-                calls = delta["tool_calls"]
-                shape = captured.get("shape", "sequential")
-                if shape == "sequential":
-                    parts = [
-                        {"role": "assistant", "tool_calls": [call]} for call in calls
-                    ]
-                elif shape == "interleaved":
-                    parts = [
-                        {
-                            "role": "assistant",
-                            "tool_calls": [
-                                {
-                                    **call,
-                                    "function": {
-                                        "name": call["function"]["name"],
-                                        "arguments": "",
-                                    },
-                                }
-                            ],
-                        }
-                        for call in calls
-                    ]
-                    for fragment in ['{"value":', '"public marker"}']:
-                        for call in calls:
-                            parts.append(
-                                {
-                                    "tool_calls": [
-                                        {
-                                            "index": call["index"],
-                                            "function": {"arguments": fragment},
-                                        }
-                                    ]
-                                }
-                            )
-                if captured.get("text_with_tools"):
-                    parts[0]["content"] = "Using the computer."
-            cut = captured.get("cut")
-            frames = [*((part, None) for part in parts)]
-            if not cut:
-                frames.append(({}, finish))
-            for part, reason in frames:
-                chunk = {
-                    "id": "response-proof",
-                    "object": "chat.completion.chunk",
-                    "created": 0,
-                    "model": "protocol-proof",
-                    "choices": [{"index": 0, "delta": part, "finish_reason": reason}],
-                }
-                self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
-            if cut:
-                # The provider's stream breaks part way, after the call's arguments began: a TCP
-                # reset, as OpenBot Cloud's engine read one (`ECONNRESET`). No finish, no [DONE].
-                self.wfile.flush()
-                time.sleep(0.05)
-                self.connection.setsockopt(
-                    socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
-                )
-                self.connection.close()
-                self.close_connection = True
-                return
-            self.wfile.write(b"data: [DONE]\n\n")
 
-        def finish(self):
-            try:
-                super().finish()
-            except OSError:
-                pass  # A connection this handler reset on purpose (`cut`).
+            def log_message(self, *_args):
+                pass
 
-        def log_message(self, *_args):
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    base = f"http://127.0.0.1:{server.server_port}"
-    monkeypatch.setenv("OPENAI_BASE_URL", base + "/v1")
-    monkeypatch.setenv("OPENBOT_TOOL_URL", base + "/api/agent-tools/call")
-    monkeypatch.setenv("AGENT_TOOL_TOKEN", "synthetic-callback-token")
-    try:
-        yield captured
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Callback)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        monkeypatch.setenv(
+            "OPENBOT_TOOL_URL", f"http://127.0.0.1:{server.server_port}/api/agent-tools/call"
+        )
+        monkeypatch.setenv("AGENT_TOOL_TOKEN", "synthetic-callback-token")
+        try:
+            yield captured
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
 
 
 def run_input(
@@ -305,7 +212,12 @@ async def run_protocol(body, *, allow_error=False):
 async def test_only_provider_auth_status_emits_model_refresh_code(
     boundary, status, expected
 ):
-    boundary["model_status"] = status
+    boundary.serve(
+        refusing(
+            status,
+            {"error": {"message": "controlled provider refusal", "type": "authentication_error"}},
+        )
+    )
     events = await run_protocol(run_input([]), allow_error=True)
     errors = [event for event in events if event["type"] == "RUN_ERROR"]
     assert errors
@@ -334,7 +246,7 @@ OPENAI_TOO_MANY_TOOLS = (
 
 @pytest.mark.asyncio
 async def test_a_provider_refusal_is_marked_as_one_for_the_server_to_say_in_words(boundary):
-    boundary["model_refusal"] = OPENAI_TOO_MANY_TOOLS
+    boundary.serve(refusing(*OPENAI_TOO_MANY_TOOLS))
     events = await run_protocol(run_input([]), allow_error=True)
     assert events[-1]["type"] == "RUN_ERROR", "every run ends with a terminal event"
     # The provider's words, which the server keeps for its log and reads to notice a retired model,
@@ -382,7 +294,7 @@ OPENAI_NO_CREDITS = (
 async def test_a_provider_out_of_credit_is_told_as_that_never_as_sign_in_again(
     boundary, refusal, said
 ):
-    boundary["model_refusal"] = refusal
+    boundary.serve(refusing(*refusal))
     events = await run_protocol(run_input([]), allow_error=True)
     errors = [event for event in events if event["type"] == "RUN_ERROR"]
     assert events[-1]["type"] == "RUN_ERROR", "every run ends with a terminal event"
@@ -456,7 +368,7 @@ async def test_a_sign_in_refusal_keeps_google_words_and_the_kind_it_names(
     for the server to say. Google's free-tier quota is a limit that resets, never out of credit,
     however much its words mention billing.
     """
-    boundary["model_refusal"] = refusal
+    boundary.serve(refusing(*refusal))
     events = await run_protocol(run_input([]), allow_error=True)
     assert events[-1]["type"] == "RUN_ERROR", "every run ends with a terminal event"
     status, body = refusal
@@ -467,7 +379,7 @@ async def test_a_sign_in_refusal_keeps_google_words_and_the_kind_it_names(
 
 @pytest.mark.asyncio
 async def test_a_provider_type_that_is_not_a_category_sends_none(boundary):
-    boundary["model_refusal"] = OPENAI_TOO_MANY_TOOLS
+    boundary.serve(refusing(*OPENAI_TOO_MANY_TOOLS))
     events = await run_protocol(run_input([]), allow_error=True)
     assert events[-1]["code"] == "OPENBOT_MODEL_REFUSED"
     assert not events[-1].get("metadata")
@@ -492,6 +404,8 @@ async def test_a_model_address_with_nothing_listening_is_told_as_unreachable(
     nothing listening. The harness log said `openai.APIConnectionError` ("All connection attempts
     failed") and the person read only "The Bot stopped before it finished answering. Try again.",
     which says nothing about the model or where to change it."""
+    # A model that would answer, at an address the run is not given: nothing reaches it.
+    boundary.serve(any_request("never asked"))
     port = closed_port()
     monkeypatch.setenv("OPENAI_BASE_URL", f"http://synthetic-user:synthetic-secret@127.0.0.1:{port}/v1")
     events = await run_protocol(run_input([]), allow_error=True)
@@ -526,10 +440,22 @@ async def test_a_stream_that_breaks_part_way_through_a_call_says_the_connection_
     into a call's arguments when the provider's stream broke. The person read "The Bot stopped
     before it finished answering. Try again." with no way on. The connection dropped, and the run
     says so in the words the server tells as one, with Carry on (provider-refusal.ts)."""
-    boundary.update(text_with_tools=True, shape="interleaved", cut=True)
-    events = await run_protocol(
-        run_input(["GOOGLESLIDES_CREATE_SLIDES_MARKDOWN"]), allow_error=True
+    name = "GOOGLESLIDES_CREATE_SLIDES_MARKDOWN"
+    boundary.serve(
+        in_turn(
+            {
+                # The line, then the call, broken by a TCP reset after the first piece of its
+                # arguments (as OpenBot Cloud's engine read one, `ECONNRESET`): the role chunk,
+                # three of words, the call's name, one of arguments. No finish, no [DONE].
+                "response": {"content": "Using the computer.", "toolCalls": [call(name)]},
+                "chunkSize": 8,
+                "truncateAfterChunks": 6,
+                "interruptWith": "reset",
+            },
+            {"response": {"content": "Carried on."}},
+        )
     )
+    events = await run_protocol(run_input([name]), allow_error=True)
     types = [event["type"] for event in events]
     # What the person saw before it broke stays: the line and the call it was making.
     assert "TEXT_MESSAGE_CONTENT" in types and "TOOL_CALL_START" in types, types
@@ -542,11 +468,13 @@ async def test_a_stream_that_breaks_part_way_through_a_call_says_the_connection_
     )
     # Nothing ran: the call never finished, so it never reached OpenBot.
     assert not boundary["callback"]
+    # Not asked again here: the server carries the run on.
+    assert len(boundary["model"]) == 1
 
     # Carry on: the next run answers.
-    boundary["cut"] = False
     events = await run_protocol(run_input([]))
     assert events[-1]["type"] == "RUN_FINISHED"
+    assert len(boundary["model"]) == 2
 
 
 def test_a_model_that_never_answers_in_time_is_unreachable_too():
@@ -626,8 +554,23 @@ def snapshot(events):
     )
 
 
+def tool_results(request):
+    """The tool results a model request carried, in order: `(tool_call_id, content)`."""
+    return [
+        (message["tool_call_id"], message["content"])
+        for message in request["messages"]
+        if message["role"] == "tool"
+    ]
+
+
 @pytest.mark.asyncio
 async def test_a2ui_catalog_context_reaches_model_without_entering_history(boundary):
+    boundary.serve(
+        [
+            {"match": {"userMessage": "Draw a trip card"}, "response": {"content": "A card."}},
+            {"match": {"userMessage": "Continue"}, "response": {"content": "Carried on."}},
+        ]
+    )
     body = run_input(
         [],
         messages=[
@@ -661,6 +604,12 @@ async def test_a2ui_catalog_context_reaches_model_without_entering_history(bound
     ]
     assert any(catalog in content for content in system)
     assert any("Actions use event.name." in content for content in system)
+    # Context, never a turn of the conversation.
+    assert not any(
+        catalog in json.dumps(message["content"])
+        for message in model_messages
+        if message["role"] != "system"
+    )
     assert catalog not in json.dumps(snapshot(events))
     assert "synthetic-run-assertion" not in json.dumps(model_messages)
 
@@ -669,12 +618,27 @@ async def test_a2ui_catalog_context_reaches_model_without_entering_history(bound
     body["messages"] = [{"id": "context-next", "role": "user", "content": "Continue"}]
     body["context"] = []
     await run_protocol(body)
+    assert len(boundary["model"]) == 2
     assert catalog not in json.dumps(boundary["model"][-1]["messages"])
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", ["computer_navigate", "computer_run_command", "copilotkit_load_skill", "copilotkit_read_skill_file"])
 async def test_surface_tool_calls_end_then_consume_actual_client_result(boundary, name):
+    result = "actual client result: public marker 43"
+    boundary.serve(
+        [
+            {
+                "match": {"userMessage": name, "toolName": name, "hasToolResult": False},
+                "response": {"toolCalls": [call(name)]},
+            },
+            # Answered only when the last message is the result of the call the model made.
+            {
+                "match": {"toolCallId": "call-" + name, "toolResultContains": result},
+                "response": {"content": "Read the result."},
+            },
+        ]
+    )
     body = run_input([name])
     body["context"] = [{"description": "OpenBot learned skills", "value": "LEARNED_CATALOG_MARKER"}]
     first = await run_protocol(body)
@@ -693,20 +657,19 @@ async def test_surface_tool_calls_end_then_consume_actual_client_result(boundary
             "id": "result-public",
             "role": "tool",
             "toolCallId": "call-" + name,
-            "content": "actual client result: public marker 43",
+            "content": result,
         }
     )
     second = await run_protocol(
         run_input([name], thread=body["threadId"], messages=history)
     )
-    assert (
-        boundary["model"][-1]["messages"][-1]["content"]
-        == "actual client result: public marker 43"
-    )
-    assert any(
-        "actual client result: public marker 43" in m.get("content", "")
-        for m in snapshot(second)
-    )
+    assert len(boundary["model"]) == 2
+    assert tool_results(boundary["model"][-1]) == [("call-" + name, result)]
+    assert snapshot(second)[-1] == {
+        "id": snapshot(second)[-1]["id"],
+        "role": "assistant",
+        "content": "Read the result.",
+    }
     assert boundary["callback"] == []
 
 
@@ -714,6 +677,7 @@ async def test_surface_tool_calls_end_then_consume_actual_client_result(boundary
 async def test_deployment_tool_executes_only_via_signed_callback_and_continues(
     boundary,
 ):
+    boundary.serve(calls_then_answer(["granted_lookup"]))
     events = await run_protocol(
         run_input(["granted_lookup"], deployment=["granted_lookup"])
     )
@@ -721,47 +685,69 @@ async def test_deployment_tool_executes_only_via_signed_callback_and_continues(
         {
             "body": {
                 "name": "granted_lookup",
-                "args": {"value": "public marker"},
+                "args": ARGUMENTS,
                 "run": "synthetic-run-assertion",
             },
             "token": "synthetic-callback-token",
         }
     ]
     assert len(boundary["model"]) == 2
+    # What OpenBot answered is what the model is given, against the call it made.
+    assert tool_results(boundary["model"][-1]) == [
+        ("call-granted_lookup", "deployment result: public marker 43")
+    ]
     assert any(
-        "deployment result: public marker 43" in m.get("content", "")
+        m.get("role") == "tool" and m.get("content") == "deployment result: public marker 43"
         for m in snapshot(events)
     )
     assert "synthetic-run-assertion" not in json.dumps(events)
     assert "synthetic-callback-token" not in json.dumps(events)
+    assert "synthetic-callback-token" not in json.dumps(boundary["model"])
 
 
 @pytest.mark.asyncio
 async def test_a_turn_of_many_deployment_tool_steps_runs_to_its_answer(boundary):
     """No count ends a turn. The deployment's tools are answered here, so a long task is many steps
     in one run, and LangGraph's 25 graph steps ended it at its twelfth call with an error."""
-    boundary["steps"] = 30
+    steps = 30
+    boundary.serve(
+        in_turn(
+            *(
+                {
+                    "response": {
+                        "toolCalls": [
+                            call("granted_lookup", f"call-step-{step}", {"value": f"step {step}"})
+                        ]
+                    }
+                }
+                for step in range(steps)
+            ),
+            {"response": {"content": "Every step is done."}},
+        )
+    )
     events = await run_protocol(
         run_input(["granted_lookup"], deployment=["granted_lookup"])
     )
-    assert len(boundary["callback"]) == 30
-    assert len(boundary["model"]) == 31
-    assert any(
-        m.get("role") == "assistant" and "Observed tool result" in (m.get("content") or "")
-        for m in snapshot(events)
-    ), "the turn ends in the model's answer"
+    assert [each["body"]["args"] for each in boundary["callback"]] == [
+        {"value": f"step {step}"} for step in range(steps)
+    ]
+    assert len(boundary["model"]) == steps + 1
+    # Each step's model request carries every result so far, each against its own call.
+    assert [len(tool_results(request)) for request in boundary["model"]] == list(range(steps + 1))
+    final = snapshot(events)[-1]
+    assert (final["role"], final["content"]) == ("assistant", "Every step is done."), (
+        "the turn ends in the model's answer"
+    )
 
 
 @pytest.mark.asyncio
 async def test_mixed_surface_and_deployment_turn_yields_without_executing_either(
     boundary,
 ):
-    events = await run_protocol(
-        run_input(
-            ["computer_navigate", "granted_lookup"], deployment=["granted_lookup"]
-        )
-    )
-    assert len([e for e in events if e["type"] == "TOOL_CALL_START"]) == 2
+    names = ["computer_navigate", "granted_lookup"]
+    boundary.serve(calls_then_answer(names))
+    events = await run_protocol(run_input(names, deployment=["granted_lookup"]))
+    assert [e["toolCallName"] for e in events if e["type"] == "TOOL_CALL_START"] == names
     assert boundary["callback"] == []
     assert len(boundary["model"]) == 1
 
@@ -771,6 +757,7 @@ async def test_mixed_surface_and_deployment_turn_yields_without_executing_either
 async def test_callback_refuses_missing_signed_scope_without_network(
     boundary, monkeypatch, missing
 ):
+    boundary.serve(calls_then_answer(["granted_lookup"]))
     if missing == "token":
         monkeypatch.delenv("AGENT_TOOL_TOKEN")
     body = run_input(
@@ -780,16 +767,24 @@ async def test_callback_refuses_missing_signed_scope_without_network(
     )
     events = await run_protocol(body)
     assert boundary["callback"] == []
-    assert "Refused." in boundary["model"][-1]["messages"][-1]["content"]
-    assert "Refused." in json.dumps(snapshot(events))
+    [(call_id, content)] = tool_results(boundary["model"][-1])
+    assert call_id == "call-granted_lookup"
+    assert content.startswith("Refused.")
+    assert any(
+        m.get("role") == "tool" and m.get("content", "").startswith("Refused.")
+        for m in snapshot(events)
+    )
 
 
 @pytest.mark.asyncio
 async def test_http_refusal_is_not_reported_as_tool_success(boundary):
+    boundary.serve(calls_then_answer(["granted_lookup"]))
     boundary["callback_status"] = 403
     await run_protocol(run_input(["granted_lookup"], deployment=["granted_lookup"]))
-    assert "403" in boundary["model"][-1]["messages"][-1]["content"]
-    assert "deployment result" not in boundary["model"][-1]["messages"][-1]["content"]
+    assert len(boundary["callback"]) == 1
+    [(_, content)] = tool_results(boundary["model"][-1])
+    assert "403" in content
+    assert "deployment result" not in content
 
 
 @pytest.mark.asyncio
@@ -816,10 +811,11 @@ async def test_http_refusal_tells_the_model_the_deployments_reason(
     # `/api/agent-tools/call` answers a callback it will not run with the reason under `error`, and
     # the harness passes that reason on: without it the model knows only a status code, and cannot
     # tell the person why or repair its call.
+    boundary.serve(calls_then_answer(["granted_lookup"]))
     boundary["callback_status"] = status
     boundary["callback_body"] = reply
     await run_protocol(run_input(["granted_lookup"], deployment=["granted_lookup"]))
-    assert boundary["model"][-1]["messages"][-1]["content"] == expected
+    assert tool_results(boundary["model"][-1]) == [("call-granted_lookup", expected)]
 
 
 @pytest.mark.asyncio
@@ -846,6 +842,7 @@ async def test_computer_calls_made_together_run_one_at_a_time_in_order(boundary)
             spans[body["name"]] = (started, time.monotonic())
         return 200
 
+    boundary.serve(calls_then_answer(names))
     boundary["callback_authorize"] = authorize
     events = await run_protocol(run_input(names, deployment=names))
     called = [each["body"]["name"] for each in boundary["callback"]]
@@ -859,20 +856,28 @@ async def test_computer_calls_made_together_run_one_at_a_time_in_order(boundary)
         if name in computer
     )
     # The model reads each answer against the call it made, in the order it made them.
-    assert [
-        m["toolCallId"] for m in snapshot(events) if m.get("role") == "tool"
-    ] == ["call-" + name for name in names]
+    expected = ["call-" + name for name in names]
+    assert [m["toolCallId"] for m in snapshot(events) if m.get("role") == "tool"] == expected
+    assert [call_id for call_id, _ in tool_results(boundary["model"][-1])] == expected
 
 
 @pytest.mark.asyncio
 async def test_next_request_does_not_inherit_old_tool_offer(boundary):
+    boundary.serve(
+        in_turn(
+            {"response": {"toolCalls": [call("computer_navigate")]}},
+            {"response": {"content": "No tool was offered."}},
+        )
+    )
     body = run_input(["computer_navigate"])
     first = await run_protocol(body)
+    assert [t["function"]["name"] for t in boundary["model"][0]["tools"]] == ["computer_navigate"]
     history = snapshot(first)
     history.append({"id": "new-user", "role": "user", "content": "computer_navigate"})
     next_body = run_input([], thread=body["threadId"], messages=history)
     next_body["state"] = {"tools": [tool("computer_navigate")]}
     await run_protocol(next_body)
+    assert len(boundary["model"]) == 2
     assert not boundary["model"][-1].get("tools")
     assert boundary["callback"] == []
 
@@ -881,6 +886,10 @@ async def test_next_request_does_not_inherit_old_tool_offer(boundary):
 async def test_concurrent_requests_keep_tool_ownership_and_assertions_separate(
     boundary,
 ):
+    # Each run's model answers it alone, told apart by the person's message.
+    boundary.serve(
+        calls_then_answer(["computer_navigate"]) + calls_then_answer(["granted_lookup"])
+    )
     await asyncio.gather(
         run_protocol(run_input(["computer_navigate"])),
         run_protocol(
@@ -894,27 +903,39 @@ async def test_concurrent_requests_keep_tool_ownership_and_assertions_separate(
     assert len(boundary["callback"]) == 1
     assert boundary["callback"][0]["body"]["run"] == "other-synthetic-run"
     assert boundary["callback"][0]["body"]["name"] == "granted_lookup"
+    # The surface's call yielded at once; the deployment's ran and was answered.
+    assert len(boundary["model"]) == 3
 
 
 @pytest.mark.asyncio
 async def test_undeclared_model_tool_is_handed_back_without_callback(boundary):
     """A call to a tool this run was not offered is never run here, and never ends the run in an
     error: it is handed back for the caller to answer, as a call the surface owns is."""
-    boundary["force_call"] = "undeclared_tool"
+    boundary.serve(calls_then_answer(["granted_lookup"], called=["undeclared_tool"]))
     events = await run_protocol(
         run_input(["granted_lookup"], deployment=["granted_lookup", "undeclared_tool"]),
         allow_error=True,
     )
+    # The model was offered only what the run declared.
+    assert [t["function"]["name"] for t in boundary["model"][0]["tools"]] == ["granted_lookup"]
     assert not any(e["type"] == "RUN_ERROR" for e in events)
     assert events[-1]["type"] == "RUN_FINISHED"
     assert [
         e["toolCallName"] for e in events if e["type"] == "TOOL_CALL_START"
     ] == ["undeclared_tool"]
     assert boundary["callback"] == []
+    assert len(boundary["model"]) == 1
 
 
 @pytest.mark.asyncio
 async def test_same_thread_does_not_reuse_prior_deployment_ownership(boundary):
+    boundary.serve(
+        in_turn(
+            {"response": {"toolCalls": [call("granted_lookup")]}},
+            {"response": {"content": "Looked it up."}},
+            {"response": {"toolCalls": [call("granted_lookup", "call-granted_lookup-again")]}},
+        )
+    )
     first_body = run_input(["granted_lookup"], deployment=["granted_lookup"])
     first = await run_protocol(first_body)
     history = snapshot(first)
@@ -923,61 +944,16 @@ async def test_same_thread_does_not_reuse_prior_deployment_ownership(boundary):
         ["granted_lookup"], thread=first_body["threadId"], messages=history
     )
     second["forwardedProps"] = {}
-    await run_protocol(second)
+    events = await run_protocol(second)
     assert len(boundary["callback"]) == 1
     assert len(boundary["model"]) == 3
-
-
-def codex_events(output, response_id):
-    response = {
-        "id": response_id,
-        "object": "response",
-        "created_at": 0,
-        "model": "gpt-5.5",
-        "status": "completed",
-        "output": output,
-        "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
-    }
-    events = [
-        {
-            "type": "response.created",
-            "response": {**response, "status": "in_progress", "output": []},
-        }
+    # The second run's call is handed back, not run under the first run's grant.
+    assert [e["toolCallId"] for e in events if e["type"] == "TOOL_CALL_START"] == [
+        "call-granted_lookup-again"
     ]
-    for index, item in enumerate(output):
-        events.append(
-            {
-                "type": "response.output_item.added",
-                "output_index": index,
-                "item": {**item, "arguments": ""}
-                if item["type"] == "function_call"
-                else item,
-            }
-        )
-        if item["type"] == "function_call":
-            events.append(
-                {
-                    "type": "response.function_call_arguments.delta",
-                    "output_index": index,
-                    "item_id": item["id"],
-                    "delta": item["arguments"],
-                }
-            )
-        else:
-            events.append(
-                {
-                    "type": "response.output_text.delta",
-                    "output_index": index,
-                    "content_index": 0,
-                    "item_id": item["id"],
-                    "delta": item["content"][0]["text"],
-                }
-            )
-        events.append(
-            {"type": "response.output_item.done", "output_index": index, "item": item}
-        )
-    events.append({"type": "response.completed", "response": response})
-    return "".join("data: " + json.dumps(event) + "\n\n" for event in events).encode()
+
+
+CODEX_RESPONSES = "https://chatgpt.com/backend-api/codex/responses"
 
 
 @pytest.mark.asyncio
@@ -988,54 +964,23 @@ async def test_chatgpt_plan_sdk_emits_both_surface_calls_and_consumes_results(
     _write_synthetic_chatgpt_store(auth_file)
     monkeypatch.setenv("CHATGPT_AUTH_FILE", str(auth_file))
     monkeypatch.setenv("BOT_MODEL", "gpt-5.5")
-    captured = []
-
-    async def send(_client, request, **_kwargs):
-        assert request.url.host == "chatgpt.com"
-        payload = json.loads(request.content)
-        captured.append(payload)
-        if len(captured) == 1:
-            output = [
-                {
-                    "id": "fc-" + name,
-                    "type": "function_call",
-                    "status": "completed",
-                    "call_id": "call-" + name,
-                    "name": name,
-                    "arguments": json.dumps({"value": "public marker"}),
-                }
-                for name in ["computer_navigate", "computer_run_command"]
-            ]
-        else:
-            output = [
-                {
-                    "id": "msg-proof",
-                    "type": "message",
-                    "status": "completed",
-                    "role": "assistant",
-                    "content": [
-                        {
-                            "type": "output_text",
-                            "text": "Both client results: public marker 43",
-                            "annotations": [],
-                        }
-                    ],
-                }
-            ]
-        return httpx2.Response(
-            200,
-            content=codex_events(output, "resp-proof-" + str(len(captured))),
-            headers={"content-type": "text/event-stream"},
-            request=request,
-        )
-
-    monkeypatch.setattr(httpx2.AsyncClient, "send", send)
     names = ["computer_navigate", "computer_run_command"]
+    # The plan's Codex backend, answered by aimock: the client addresses chatgpt.com, and the
+    # request reaches aimock with its path. The base URL the boundary sets is the same aimock, so a
+    # request that went there instead would show on its own path.
+    backend = boundary.serve(
+        in_turn(
+            {"response": {"toolCalls": [call(name) for name in names]}},
+            {"response": {"content": "Both client results: public marker 43"}},
+        )
+    )
+    reach_pinned_hosts(monkeypatch, backend)
+
     body = run_input(names)
     first = await run_protocol(body)
+    captured = boundary["model"]
     assert [t["name"] for t in captured[0]["tools"]] == names
     assert [e["toolCallName"] for e in first if e["type"] == "TOOL_CALL_START"] == names
-    assert boundary["model"] == []
     assert boundary["callback"] == []
     history = snapshot(first)
     history.extend(
@@ -1050,14 +995,24 @@ async def test_chatgpt_plan_sdk_emits_both_surface_calls_and_consumes_results(
     second = await run_protocol(
         run_input(names, thread=body["threadId"], messages=history)
     )
+    assert backend.targeted == [CODEX_RESPONSES] * 2
+    assert [request["path"] for request in backend.requests] == [
+        "/backend-api/codex/responses"
+    ] * 2, "never the base URL's Chat Completions"
+    captured = boundary["model"]
     results = [
         part
         for part in captured[1]["input"]
         if part.get("type") == "function_call_output"
     ]
-    assert {part["call_id"] for part in results} == {"call-" + name for name in names}
-    assert all("public marker 43" in part["output"] for part in results)
-    assert "Both client results: public marker 43" in json.dumps(snapshot(second))
+    assert {part["call_id"]: part["output"] for part in results} == {
+        "call-" + name: "client " + name + " result: public marker 43" for name in names
+    }
+    final = snapshot(second)[-1]
+    assert (final["role"], final["content"]) == (
+        "assistant",
+        "Both client results: public marker 43",
+    )
     assert "synthetic-access" not in json.dumps(first + second)
     # Streamed owners and final history must describe the same messages. A
     # Responses API metadata-only chunk has the provider ID before text/tools.
