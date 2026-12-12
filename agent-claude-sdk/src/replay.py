@@ -874,24 +874,12 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
         if isinstance(input_data.forwarded_props, dict)
         else None
     )
-    # A thread that holds Claude's thinking resumes a session made from it, each step with its
-    # thinking back in place (`session.py`). Not the retry after a turn refused as too long, which
-    # is replayed with every result cut.
-    from .session import resumed_from_thread
-
-    resumed = None
-    if not fit_results:
-        options.cwd = options.cwd or os.getcwd()
-        resumed = await resumed_from_thread(
-            input_data.messages,
-            model=options.model,
-            model_only=model_only,
-            recall=recall,
-            budget=budget,
-            cwd=str(options.cwd),
-        )
+    # A new turn goes on in the Claude Code session the last one ended in, where that session still
+    # holds this thread: every step's thinking and the cached prefix with it (`session.py`). Not the
+    # retry after a turn refused as too long, which is replayed with every result cut.
+    resumed = None if fit_results else adapter._sessions.resume(thread, input_data.messages, model_only, options.model)
     if resumed is not None:
-        options.session_store, options.resume = resumed.store, resumed.session_id
+        options.resume = resumed[0]
     prompt_file = system_prompt_in_file(options)
     worker = SessionWorker(thread, options)
     adapter._workers[thread] = {
@@ -909,7 +897,7 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
             "session_id": thread,
             "message": {
                 "role": "user",
-                "content": resumed.prompt
+                "content": resumed[1]
                 if resumed is not None
                 else conversation_content(
                     input_data.messages,

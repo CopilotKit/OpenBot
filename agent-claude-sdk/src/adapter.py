@@ -71,7 +71,7 @@ from .replay import (
     system_instructions,
 )
 from .run_model_proxy import query_environment, refresh
-from .session import StepContent, thinking_family
+from .session import Sessions, StepContent, thinking_family
 
 logger = logging.getLogger(__name__)
 
@@ -529,6 +529,8 @@ class _Turn:
     not_held: set[str] = field(default_factory=set)
     # Each step's reasoning value this turn sent, by the step's message id (session.py).
     reasoning: dict[str, str] = field(default_factory=dict)
+    # The Claude Code session the turn ended in, once it ended cleanly (session.py).
+    session_id: str | None = None
 
     def result(self, tool_id):
         if tool_id not in self.results:
@@ -867,6 +869,8 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         self._model_only = model_only
         self._turns: dict[str, _Turn] = {}
         self._segment_locks: dict[str, _ThreadLock] = {}
+        # The Claude Code session each thread's last turn ended in, for its next turn (session.py).
+        self._sessions = Sessions()
 
     def build_options(self, input_data=None, thread_id=None):
         # Read before the model endpoint drops its forwarded props: the server's choice of model
@@ -1117,6 +1121,13 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                     turn = self._turns.get(thread_id)
                     if turn:
                         turn.settled = False
+                if (
+                    isinstance(message, ResultMessage)
+                    and not message.is_error
+                    and self._turns.get(thread_id) is not None
+                ):
+                    # The turn ended cleanly in this session; the next turn may go on in it.
+                    self._turns[thread_id].session_id = message.session_id
                 if isinstance(message, UserMessage) and isinstance(message.content, list):
                     turn = self._turns.get(thread_id)
                     for block in message.content:
@@ -1437,6 +1448,11 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
             event = self._keep_reasoning(
                 self._keep_failures(self._keep_saved_results(event, turn), turn), turn
             )
+            if event.type == EventType.MESSAGES_SNAPSHOT and turn.session_id:
+                # What the session the turn ended in holds: the thread as this snapshot leaves it.
+                self._sessions.ended(
+                    input_data.thread_id, turn.session_id, event.messages, self._model_only
+                )
             await turn.queue.put(event)
 
     async def run(self, input_data):
