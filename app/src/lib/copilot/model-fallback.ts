@@ -71,7 +71,7 @@ export function readModelFallback(value: unknown): ModelFallback | null {
  * A model as a person reads it: as the model picker names it, every provider's alike
  * (`lib/models/names.ts`, `modelNameIn`). "gpt-6.1-terra" is GPT-6.1 Terra, "claude-opus-4-8" Claude
  * Opus 4.8, and a model the provider retired, which the picker no longer offers, is named by the
- * same rule the picker's names come from ("gpt-5-mini" is GPT-5 Mini).
+ * same rule the picker's names come from (`gpt-5-mini` is GPT-5 Mini).
  */
 export function modelNameOf(id: string, catalogue?: ModelCatalogue): string {
   return modelNameIn(catalogue, id);
