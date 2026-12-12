@@ -860,6 +860,7 @@ jobs:
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
+            --env OPENBOT_APP_PR_SHOTS="$GITHUB_WORKSPACE/app-shots" \
             "$PLAYWRIGHT_IMAGE" \
             bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 --shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings "${files[@]}"
       # This shard's own durations, which the run wrote over the engine's record: download every
@@ -872,6 +873,19 @@ jobs:
         with:
           name: browser-timings-${{ env.BROWSER_ENGINE }}-${{ matrix.shard }}
           path: scripts/browser-timings/${{ env.BROWSER_ENGINE }}.json
+          retention-days: 14
+          if-no-files-found: ignore
+      # The screens the browser tests that opt in drew in this engine (OPENBOT_APP_PR_SHOTS), for a
+      # pull request to link: what a change looks like in Chromium and WebKit, from the run that
+      # checked it. Not OPENBOT_APP_SHOTS, which also turns on long screenshot-only cases elsewhere.
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-screens-${{ env.BROWSER_ENGINE }}-${{ matrix.shard }}
+          path: app-shots/
           retention-days: 14
           if-no-files-found: ignore
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
