@@ -51,7 +51,9 @@ import {
   type ContextRoom,
   type RoutePolicy,
 } from "./model-call-policy";
+import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
+import { SUBAGENT_TOOL } from "./subagent";
 import { SEARCH_TOOLS, TOOLS_FOUND_LINE } from "./tool-search";
 
 /** About what a provider charges for a picture: Anthropic's estimate for a 1,092-pixel square. */
@@ -64,7 +66,36 @@ export const IMAGE_TOKENS = 1_600;
  * FOUND IN THE ROOM'S LONG-RUN TEST: kept whole, a 300-step task's sixty searches came to about 50,000
  * tokens that nothing could ever take out.
  */
-export const NEVER_CLEARED: readonly string[] = [SEARCH_TOOLS];
+export const NEVER_CLEARED: readonly string[] = [
+  SEARCH_TOOLS,
+  // Every answer below too (`KEPT_WHOLE`).
+  SUBAGENT_TOOL,
+  "message_bot",
+  "ask_person",
+];
+
+/**
+ * Answers the room never clears, as Anthropic's `exclude_tools` keeps a tool's results: what costs a
+ * whole run or the person's own time to get again, a helper's answer (`run_subagent`), another Bot's
+ * (`message_bot`) and the person's (`ask_person`). FOUND ON CANDIDATE 1 (PX-52): a Bot read two long
+ * results part by part, the room cleared its two helpers' answers to make room for those parts, and
+ * the Bot, refused a second read-back of each, looped until the repeat stop.
+ */
+export const KEPT_WHOLE: readonly string[] = NEVER_CLEARED.filter(
+  (tool) => tool !== SEARCH_TOOLS,
+);
+
+/**
+ * Reads the store serves again at no cost, by handle: a cleared result read back
+ * (`recall_earlier_results`) and a part of a long one (`read_result_part`). Not among the newest
+ * results the room keeps whole, so the next stretch of clearing takes them with the rest, oldest
+ * first, and a run of part reads never pushes out what the Bot can't get back. The latest step's are
+ * kept, as every latest step's are.
+ */
+export const READ_AGAIN_BY_HANDLE: readonly string[] = [
+  RECALL_EARLIER_RESULTS,
+  READ_RESULT_PART,
+];
 
 /**
  * HOW THE ROOM TRAVELS OVER PLAIN AG-UI, SO EVERY BOT GETS IT.
@@ -457,8 +488,15 @@ export function planRoom(
   if (tokens <= rule.trigger) return unchanged;
 
   const latestCalls = new Set(latest?.calls ?? []);
+  // The newest results kept whole, not counting reads a handle serves again.
+  const keepable = results.filter((at) => {
+    const entry = entries[at];
+    return !(
+      entry?.kind === "result" && READ_AGAIN_BY_HANDLE.includes(entry.tool)
+    );
+  });
   const kept = new Set(
-    results.slice(Math.max(0, results.length - rule.keep)).concat(
+    keepable.slice(Math.max(0, keepable.length - rule.keep)).concat(
       results.filter((at) => {
         const entry = entries[at];
         return entry?.kind === "result" && latestCalls.has(entry.callId);
@@ -480,7 +518,7 @@ export function planRoom(
     if (!open(at) || kept.has(at)) continue;
     const entry = entries[at];
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
-    if (isRoomNote(entry.text)) continue;
+    if (isRoomNote(entry.text) || KEPT_WHOLE.includes(entry.tool)) continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
     const gain = entryChars(entry, undefined) - sentChars(note);
     if (gain <= 0) continue;

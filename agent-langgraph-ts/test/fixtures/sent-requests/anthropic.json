@@ -73,7 +73,12 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -198,7 +203,12 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -350,7 +360,12 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -543,7 +558,12 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -764,7 +784,12 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -1011,7 +1036,12 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -1285,7 +1315,12 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -1586,7 +1621,12 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -1895,7 +1935,12 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },

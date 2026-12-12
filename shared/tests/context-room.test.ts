@@ -7,6 +7,7 @@ import {
   isRoomNote,
   leftOutNote,
   levelOf,
+  NEVER_CLEARED,
   planRoom,
   type RoomPlan,
   previewNote,
@@ -303,6 +304,48 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     }
   });
 
+  /*
+   * FAILED BEFORE THIS CHANGE (candidate 1, PX-52): part reads of two long results filled the newest
+   * results kept whole, the room cleared the Bot's two helpers' answers for them, and the Bot, refused
+   * a second read-back of each, looped until the repeat stop. A helper's answer costs a whole run to
+   * get again; a part read costs nothing.
+   */
+  test("a helper's answer is never cleared, and part reads by handle go before the newest results", () => {
+    const step = (id: string, tool: string, text: string): RoomEntry[] => [
+      { kind: "other", chars: 40, callIds: [id] },
+      { kind: "result", callId: id, tool, text },
+    ];
+    const long = (label: string) => `${label} ${"row ".repeat(3_000)}`;
+    const entries: RoomEntry[] = [
+      { kind: "other", chars: 40, fromPerson: true, id: "ask-1" },
+      ...step("read-a", "notion__notion-fetch", long("READ-A")),
+      ...step("helper-1", "run_subagent", long("HELPER-1")),
+      ...step("helper-2", "run_subagent", long("HELPER-2")),
+      ...Array.from({ length: 8 }, (_, part) =>
+        step(`part-${part}`, "read_result_part", long(`PART-${part}`)),
+      ).flat(),
+    ];
+    const plan = planRoom(entries, undefined, {
+      ...roomRule(20_000, CONTEXT_ROOM),
+      clearAtLeast: 0,
+    });
+    const cleared = new Set(plan.added.map((each) => each.callId));
+    // What costs a run to get again stays whole, however the room fills.
+    expect(cleared.has("helper-1")).toBe(false);
+    expect(cleared.has("helper-2")).toBe(false);
+    // Part reads aren't among the newest kept whole: the old ones are cleared, the latest step's kept.
+    expect(cleared.has("part-0")).toBe(true);
+    expect(cleared.has("part-7")).toBe(false);
+    // Anthropic's own clearing is told the same list.
+    expect(
+      anthropicClearing(routePolicy("anthropic-api"), 150_000, 4)
+        ?.contextManagement.edits[0]?.exclude_tools,
+    ).toEqual([...NEVER_CLEARED]);
+    expect(NEVER_CLEARED).toEqual(
+      expect.arrayContaining(["search_tools", "run_subagent"]),
+    );
+  });
+
   test("taken in turn by three server copies, from the kept room alone, the run is the same", () => {
     const one = drive(thread, trigger, 1);
     const three = drive(thread, trigger, 3);
@@ -442,7 +485,7 @@ describe("the provider's own room", () => {
         type: "input_tokens",
         value: CONTEXT_ROOM.clear_at_least_tokens,
       },
-      exclude_tools: ["search_tools"],
+      exclude_tools: [...NEVER_CLEARED],
     });
     expect(stepsAside(route, { clearingSent: true, compactionOn: false })).toBe(
       "clearing",

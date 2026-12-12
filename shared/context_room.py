@@ -38,8 +38,22 @@ TOOLS_FOUND_LINE = "Tools found:"
 # About what a provider charges for a picture: Anthropic's estimate for a 1,092-pixel square.
 IMAGE_TOKENS = 1_600
 
+READ_RESULT_PART = "read_result_part"
+SUBAGENT_TOOL = "run_subagent"
+
 # Steps never left out, and results the provider's own clearing never clears (see the TypeScript).
-NEVER_CLEARED: tuple[str, ...] = (SEARCH_TOOLS,)
+NEVER_CLEARED: tuple[str, ...] = (
+    SEARCH_TOOLS,
+    SUBAGENT_TOOL,
+    "message_bot",
+    "ask_person",
+)
+# Answers the room never clears: what costs a run or the person's time to get again.
+KEPT_WHOLE: tuple[str, ...] = tuple(
+    tool for tool in NEVER_CLEARED if tool != SEARCH_TOOLS
+)
+# Reads a handle serves again at no cost: not among the newest results kept whole.
+READ_AGAIN_BY_HANDLE: tuple[str, ...] = (RECALL_EARLIER_RESULTS, READ_RESULT_PART)
 
 # How the room travels over plain AG-UI, so every Bot gets it (see the TypeScript).
 CONTEXT_ROOM_PROP = "openbotContextRoom"
@@ -366,7 +380,9 @@ def plan_room(
         return unchanged
 
     latest_calls = set(latest.calls if latest else [])
-    kept = set(results[max(0, len(results) - rule.keep) :])
+    # The newest results kept whole, not counting reads a handle serves again.
+    keepable = [at for at in results if entries[at]["tool"] not in READ_AGAIN_BY_HANDLE]
+    kept = set(keepable[max(0, len(keepable) - rule.keep) :])
     kept.update(at for at in results if entries[at]["callId"] in latest_calls)
 
     def open_(at: int) -> bool:
@@ -391,7 +407,7 @@ def plan_room(
         entry = entries[at]
         if entry["callId"] in notes:
             continue
-        if is_room_note(entry["text"]):
+        if is_room_note(entry["text"]) or entry["tool"] in KEPT_WHOLE:
             continue
         note = preview_note(entry, rule.preview_chars, rule.recall)
         gain = _entry_chars(entry, None) - sent_chars(note)
