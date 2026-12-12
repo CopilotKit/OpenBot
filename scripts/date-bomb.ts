@@ -39,11 +39,14 @@ import { spawn } from "node:child_process";
  *     with --image, inside that image, for a container of it (a database) to load.
  *
  *   bun scripts/date-bomb.ts run --days <n> [--at <HH:MM:SS>] [--label <leg>] [--out <result.json>]
- *       [--root <dir>] [--limit <minutes>] [--probe] -- <command...>
+ *       [--root <dir>] [--limit <minutes>] [--probe] [--expect-exit <code>] -- <command...>
  *     runs a command with the clock moved <n> days forward (0 runs it through the same path,
- *     unmoved). For a `bun test` command it writes what failed to <result.json>. With --probe the
+ *     unmoved). For a `bun test` command it writes what failed to <result.json>. With
+ *     --expect-exit the run is a proof that is meant to fail: it passes only when the command exits
+ *     <code> on its own (not stopped at its limit), and its expected failure raises no error
+ *     annotation, neither this script's nor its test runner's. With --probe the
  *     command is `bun scripts/date-bomb.ts probe` (directly, or inside `docker run`), and the run
- *     fails unless every clock the probe read was moved by <n> days. With --at, every test starts
+ *     fails unless every clock the probe read was moved by <n> days. With --at, every test file starts
  *     at that time of day (UTC) on the moved day (scripts/date-bomb-time-of-day.ts): a run moved by
  *     whole days keeps the time of day it ran at, so a test that only fails near midnight needs this.
  *
@@ -70,7 +73,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { legRealNow, timeOfDayOffset } from "./date-bomb-time-of-day";
+import {
+  legRealNow,
+  sharedMonotonic,
+  timeOfDayOffset,
+} from "./date-bomb-time-of-day";
 import { fetchWithRetry } from "./fetch-retry";
 import { identity, parseBunOutput, readableBunEnv } from "./flaky-tests";
 import { GitHub } from "./flaky-tests-watch";
@@ -199,7 +206,7 @@ export async function buildLibrary(
 }
 
 /** The variables that move the clock of a process and of everything it starts. */
-/** A leg pinned to a time of day before each test (`run --at`). */
+/** A leg pinned to a time of day before each test file (`run --at`). */
 export type TimeOfDay = { at: string; file: string; preload: string };
 
 /** The variables that move the clock of a process and of everything it starts. */
@@ -218,7 +225,7 @@ export function clockEnv(
     .filter((option) => option && !option.endsWith("date-bomb-time-of-day.ts"));
   return {
     LD_PRELOAD: [library, ...others].join(" "),
-    // The offset: a fixed number of days, or, at a time of day, the file each test rewrites (which
+    // The offset: a fixed number of days, or, at a time of day, the file each test file rewrites (which
     // libfaketime reads only when FAKETIME is not set).
     ...(timeOfDay
       ? {
@@ -244,10 +251,10 @@ export function clockEnv(
     FAKETIME_DISABLE_SHM: "1",
     // Files keep the times the kernel gave them, as Bun's own stat calls already read them.
     NO_FAKE_STAT: "1",
-    // The real time when the leg started, and the monotonic clock then (which no leg moves), so a
-    // process inside the leg can still tell the real time.
+    // The real time when the leg started, and the shared monotonic clock then (which no leg moves),
+    // so any process inside the leg can still tell the real time.
     DATE_BOMB_REAL_NOW: String(realNow),
-    DATE_BOMB_MONOTONIC: String(process.hrtime.bigint()),
+    DATE_BOMB_MONOTONIC: String(sharedMonotonic() ?? ""),
     DATE_BOMB_DAYS: String(days),
   };
 }
@@ -432,7 +439,7 @@ export type LegResult = {
   failures: Failure[];
   /** Why the leg is not a clean result when no test explains its failure. */
   reason?: string;
-  /** The time of day (UTC) each test started at, on a time-of-day leg (`run --at`). */
+  /** The time of day (UTC) each test file started at, on a time-of-day leg (`run --at`). */
   at?: string;
   /** Set when the leg ran past its time limit and was stopped: a tooling hang, not a date bomb. */
   hung?: { minutes: number; running: string[] };
@@ -516,6 +523,23 @@ export function legResult(
   return { label, days, exitCode, failures, ...(reason ? { reason } : {}) };
 }
 
+/**
+ * Why a proof that is meant to fail (`run --expect-exit <code>`) did not fail the way it should, or
+ * undefined when it did. Its caller reads the answer from this script's exit, so a step never has
+ * to hold on to a command's failure itself: under the runner's `bash -e` a bare command that fails
+ * ends the step before the line after it can read `$?`.
+ */
+export function proofVerdict(
+  expected: number,
+  leg: Pick<LegResult, "exitCode" | "hung">,
+): string | undefined {
+  if (leg.hung)
+    return `was stopped at its ${leg.hung.minutes} minute limit: a toolchain hung`;
+  if (leg.exitCode === expected) return undefined;
+  if (leg.exitCode === 0) return "passed: the clock did not move";
+  return `exited ${leg.exitCode}, not ${expected}`;
+}
+
 async function runLeg(own: string[], command: string[]): Promise<number> {
   const option = (name: string) => {
     const at = own.indexOf(name);
@@ -524,6 +548,17 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
   const days = Number(option("--days"));
   if (!Number.isInteger(days) || days < 0) {
     console.error("--days takes a whole number of days, 0 or more");
+    return 2;
+  }
+  const expectExit =
+    option("--expect-exit") === undefined
+      ? undefined
+      : Number(option("--expect-exit"));
+  if (
+    expectExit !== undefined &&
+    !(Number.isInteger(expectExit) && expectExit > 0 && expectExit < 256)
+  ) {
+    console.error("--expect-exit takes an exit code from 1 to 255");
     return 2;
   }
   const label = option("--label") ?? command.join(" ").slice(0, 80);
@@ -577,6 +612,9 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
     "DATE_BOMB_AT",
   ])
     if (env[name] === "") delete env[name];
+  // A proof's failure is the one it is meant to have: bun test annotates every failure in GitHub
+  // Actions (GITHUB_ACTIONS), which would show a deliberate one on the run as a real error.
+  if (expectExit !== undefined) delete env.GITHUB_ACTIONS;
   const probing = own.includes("--probe");
   // In a process group of its own, so a leg past its limit is stopped whole: the runner and every
   // process under it.
@@ -653,6 +691,19 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
   if (out) {
     mkdirSync(join(out, ".."), { recursive: true });
     writeFileSync(out, `${JSON.stringify(result)}\n`);
+  }
+  if (expectExit !== undefined) {
+    const wrong = proofVerdict(expectExit, result);
+    if (wrong) {
+      console.log(
+        `::error title=Date bomb::${label} at +${days} days ${wrong}.`,
+      );
+      return 1;
+    }
+    console.log(
+      `${label} failed at +${days} days with exit ${expectExit}, as it should.`,
+    );
+    return 0;
   }
   for (const failure of result.failures) {
     console.log(
@@ -748,7 +799,7 @@ function renderBody(night: Night, state: State, red: boolean): string {
   }
   const unfinished = unfinishedLegs(night);
   const lines = [
-    "The nightly Date bomb workflow runs the suites with the clock moved forward (scripts/date-bomb.ts). A test named here passes today and fails once that many days have passed: it judges a fixed or recorded date against the real clock. One that fails only at a time of day (each test started at that moment, UTC) fails when a run reaches it then: it reads the real clock and assumes it is not near midnight. Fix the test (pin its clock, or make its dates relative to the clock it reads), not the product's dates.",
+    "The nightly Date bomb workflow runs the suites with the clock moved forward (scripts/date-bomb.ts). A test named here passes today and fails once that many days have passed: it judges a fixed or recorded date against the real clock. One that fails only at a time of day (each test file started at that moment, UTC) fails when a run reaches it then: it reads the real clock and assumes it is not near midnight. Fix the test (pin its clock, or make its dates relative to the clock it reads), not the product's dates.",
     "",
     red
       ? `**Last night: red,** in [run ${night.id}](${night.url}).`
@@ -960,7 +1011,7 @@ if (import.meta.main) {
     case "run":
       if (!rest.length) {
         console.error(
-          "Usage: bun scripts/date-bomb.ts run --days <n> [--label <leg>] [--out <file>] [--root <dir>] [--probe] -- <command...>",
+          "Usage: bun scripts/date-bomb.ts run --days <n> [--label <leg>] [--out <file>] [--root <dir>] [--probe] [--expect-exit <code>] -- <command...>",
         );
         process.exit(2);
       }

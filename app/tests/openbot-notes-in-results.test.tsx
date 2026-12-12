@@ -378,6 +378,18 @@ const MORE_ANSWERS: { tool: string; result: string }[] = [
     }),
   },
   {
+    tool: "get_openbot_update",
+    result: read({
+      current: "1.2.10",
+      latest: "1.2.18",
+      updateAvailable: true,
+      security: true,
+      releaseNotesUrl: "https://open.bot/changelog",
+      checkedAt: "2026-12-11T09:00:00Z",
+      screens: [],
+    }),
+  },
+  {
     tool: "where_do_i_change",
     result: read({
       screens: [

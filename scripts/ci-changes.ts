@@ -44,8 +44,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildTestGraph,
@@ -1519,7 +1518,29 @@ type ApiJob = {
   conclusion: string | null;
   run_attempt?: number;
   id?: number;
+  steps?: { name?: string }[];
 };
+
+/**
+ * The step of ci.yml's `changes` whose name records the commit the run's checkout tested
+ * (`Tested checkout ${{ github.sha }}`): a pull request's run tests GitHub's merge of its head into
+ * the base, which the run API does not name (it names the head). The step's name, as the run's job
+ * list reports it, is that proof, so it costs no request of its own: the job list is read for the
+ * run's results anyway. It was an artifact, whose download took two REST requests a run read (the
+ * run's artifacts, then the archive), 12 Dec 2026.
+ */
+export const TESTED_CHECKOUT_STEP = "Tested checkout";
+
+/** The commit a run's `changes` job names as tested, from the run's job list; none when absent. */
+export function checkoutProof(jobs: ApiJob[]): string | undefined {
+  const prefix = `${TESTED_CHECKOUT_STEP} `;
+  for (const job of jobs) {
+    if (job.name !== "changes") continue;
+    const step = job.steps?.find((step) => step.name?.startsWith(prefix));
+    if (step?.name) return step.name.slice(prefix.length);
+  }
+  return undefined;
+}
 
 /** Every page and attempt: a partial rerun retains the jobs that did not rerun. */
 function jobsOf(
@@ -1591,6 +1612,12 @@ function liveDeps(
   repository: string,
   currentRun: number,
   trustedRepositories: string[],
+  /**
+   * GitHub's merge commit a pull request's CI run checked out: no run is ever listed under it (a
+   * pull request's runs are listed under its head, a push's under the branch's tip), so its
+   * listing, a REST request every pull request run made, is never made.
+   */
+  merge?: string,
 ): Deps {
   const trusted = trustedRepositories.map((name) => name.toLowerCase());
   const { remaining, run: historyCommand } = historyCommands(45_000);
@@ -1606,7 +1633,7 @@ function liveDeps(
     if (cached) return cached;
     const trees = new Map<string, Set<string>>();
     records.set(sha, trees);
-    if (remaining() <= 0) return trees;
+    if (sha === merge || remaining() <= 0) return trees;
     let runs: ApiRun[];
     try {
       runs = (
@@ -1629,29 +1656,15 @@ function liveDeps(
     for (const run of runs) {
       if (remaining() <= 0) break;
       let tree = testedCheckout(workflow, sha, run.event);
+      let jobs: ApiJob[] | undefined;
       if (workflow === "ci" && run.event === "pull_request") {
-        // Actions attributes this run to the PR head, but checkout tested its temporary merge.
-        // Runs before this proof existed, expired artifacts and unreachable trees never stand in.
-        const directory = mkdtempSync(join(tmpdir(), "openbot-ci-tree-"));
+        // Actions attributes this run to the PR head, but checkout tested its temporary merge, which
+        // `changes` names in a step (checkoutProof), read from the job list the results come from.
+        // Runs without that step (before it existed), an unreadable list and unreachable trees
+        // never stand in.
         try {
-          historyCommand([
-            ...GH,
-            "run",
-            "download",
-            String(run.id),
-            "--repo",
-            repository,
-            "--name",
-            `ci-tested-tree-${run.id}`,
-            "--dir",
-            directory,
-          ]);
-          tree = testedCheckout(
-            workflow,
-            sha,
-            run.event,
-            readFileSync(join(directory, "ci-tested-tree.txt"), "utf8"),
-          );
+          jobs = jobsOf(repository, run, historyCommand);
+          tree = testedCheckout(workflow, sha, run.event, checkoutProof(jobs));
           if (!tree) continue;
           const present = () => {
             try {
@@ -1676,14 +1689,12 @@ function liveDeps(
           }
         } catch {
           continue;
-        } finally {
-          rmSync(directory, { recursive: true, force: true });
         }
       }
       if (!tree) continue;
       try {
         const names = trees.get(tree) ?? new Set<string>();
-        const jobs = jobsOf(repository, run, historyCommand);
+        jobs ??= jobsOf(repository, run, historyCommand);
         // A fixed browser list cannot discharge a failed unlisted-file obligation. Failed-only
         // reruns retain older jobs, so only the latest partial result establishes that coverage.
         const partial = jobs
@@ -1958,6 +1969,7 @@ if (import.meta.main) {
           // This repository's runs, and the pull request's own when it comes from a fork, so one
           // fork's run never stands in for another's.
           [repository, pr?.headRepository ?? repository],
+          pr?.checkout && pr.checkout !== pr.head ? pr.checkout : undefined,
         ),
       );
     }
