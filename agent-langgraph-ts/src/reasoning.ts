@@ -34,7 +34,7 @@ import { ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { ChatOpenAI } from "@langchain/openai";
-import type { RoutePolicy } from "../../shared/model-call-policy.ts";
+import { familyOf, type RoutePolicy } from "../../shared/model-call-policy.ts";
 
 /** The format of this engine's reasoning values. A value of another format is not this engine's. */
 export const REASONING_FORMAT = "openbot.reasoning/1";
@@ -270,8 +270,18 @@ function readArtefact(value: unknown): Artefact | undefined {
   }
 }
 
-/** Two names for one model: a gateway's `provider:` or `org/` prefix and its dotted spelling aside. */
-function sameModel(a: string, b: string): boolean {
+/**
+ * WHETHER TWO MODELS ARE ONE MAKER'S, the only ones that may read each other's reasoning: GPT with
+ * GPT, Grok with Grok (both speak Responses, and never share), by the shared table's families
+ * (shared/model-call-policy.json `families`). Within a maker the reasoning goes back, and the
+ * provider drops what the new model can't read with no error: "When you switch model families, the
+ * API omits incompatible reasoning" (https://developers.openai.com/api/docs/guides/reasoning, read
+ * 12 Dec 2026), checked by hand on the ChatGPT plan route too. A model of no known family is its own
+ * maker: the same model only, a gateway's `provider:` or `org/` prefix and its dotted spelling aside.
+ */
+function sameMaker(a: string, b: string): boolean {
+  const family = (name: string) => familyOf(name);
+  if (family(a) || family(b)) return family(a) === family(b);
   const bare = (name: string) =>
     (name.trim().toLowerCase().split(/[:/]/).at(-1) ?? "").replace(
       /(\d)\.(\d)/g,
@@ -308,8 +318,8 @@ export function withReasoning(
       response_metadata: step.response_metadata,
     });
   }
-  // Encrypted reasoning is read only by the model that wrote it.
-  if (!sameModel(artefact.model, modelOf(model))) return step;
+  // Encrypted reasoning goes back only to a model of the maker that wrote it.
+  if (!sameMaker(artefact.model, modelOf(model))) return step;
   const items = artefact.parts.filter((part) => part.type === "reasoning");
   if (items.length === 0) return step;
   if (items.length === 1)
