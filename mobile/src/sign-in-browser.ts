@@ -20,12 +20,16 @@ import { BROWSER_OPTIONS } from "./link-company";
 /** Where a sign-in that never comes back to the app by itself ends: a provider's page the person closes. */
 export const APP_ADDRESS = "openbotmobile://";
 
-/** Open a sign-in, ending when the browser comes to `returnTo` or the person closes it. */
+/**
+ * Open a sign-in, ending when the browser comes to `returnTo` or the person closes it. Always BROWSER_OPTIONS, in the
+ * app's own task on Android (../link-company.ts says why), and never private.
+ */
 export function openSignIn(
   url: string,
   returnTo: string = APP_ADDRESS,
+  options: typeof BROWSER_OPTIONS = BROWSER_OPTIONS,
 ): Promise<WebBrowser.WebBrowserAuthSessionResult> {
-  return WebBrowser.openAuthSessionAsync(url, returnTo, BROWSER_OPTIONS);
+  return WebBrowser.openAuthSessionAsync(url, returnTo, options);
 }
 
 /**

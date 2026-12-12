@@ -14,7 +14,7 @@ import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
-import { BROWSER_OPTIONS, type LinkSteps } from "./link-company";
+import { BROWSER_OPTIONS, openWith } from "./link-company";
 import {
   authorizationUrl,
   base64ToBase64Url,
@@ -460,9 +460,7 @@ export const authClient = {
  * sign-in is entered where the person can see whose page it is. Resolves when it comes back to `returnTo` or is
  * closed. Linking the company account opens its single-use ticket here (../link-company.ts).
  */
-export const openInSystemBrowser: LinkSteps["open"] = async (url, returnTo) => {
-  await openSignIn(url, returnTo);
-};
+export const openInSystemBrowser = openWith(openSignIn);
 
 /**
  * Where each person's pick of organization is kept on this phone (../organization.ts): beside the sign-in, one place
