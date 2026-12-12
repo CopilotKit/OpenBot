@@ -14,6 +14,10 @@ import {
   adminSettingsToolCards,
 } from "./settings-tool-cards-admin";
 import {
+  agentSettingsApprovalBodies,
+  agentSettingsToolCards,
+} from "./settings-tool-cards-agents";
+import {
   authoringSettingsApprovalBodies,
   authoringSettingsToolCards,
 } from "./settings-tool-cards-authoring";
@@ -86,6 +90,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...authoringSettingsToolCards,
   ...githubSettingsToolCards,
   ...proactivityActivitySettingsToolCards,
+  ...agentSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
@@ -102,6 +107,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...authoringSettingsApprovalBodies,
   ...githubSettingsApprovalBodies,
   ...proactivityActivitySettingsApprovalBodies,
+  ...agentSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
