@@ -331,14 +331,20 @@ describe("the sampling settings a model takes", () => {
     name: string;
     model: string;
     api_version?: string;
-    sent: Record<string, number | null>;
+    route?: string;
+    sent: Record<string, unknown>;
     takes: string;
     drop: string[];
   };
   for (const c of cases.sampling as SamplingCase[]) {
     test(c.name, () => {
-      expect(samplingTaken(c.model, c.api_version).takes).toBe(c.takes);
-      expect(samplingToDrop(c.model, c.sent, c.api_version)).toEqual(c.drop);
+      expect(
+        samplingTaken(c.model, c.api_version, { sent: c.sent, route: c.route })
+          .takes,
+      ).toBe(c.takes);
+      expect(samplingToDrop(c.model, c.sent, c.api_version, c.route)).toEqual(
+        c.drop,
+      );
     });
   }
 
@@ -502,6 +508,19 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
     });
     expect(code).not.toBe(0);
     expect(said).toContain("sampling.families.llama names no family");
+  });
+
+  test("a route that takes no sampling, which no route row names", () => {
+    const { code, said } = loadWith((file) => {
+      const sampling = (
+        file as unknown as {
+          sampling: { routes: Record<string, unknown> };
+        }
+      ).sampling;
+      sampling.routes["chatgpt-pro"] = sampling.routes["chatgpt-plan"];
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain("sampling.routes.chatgpt-pro names no route");
   });
 
   test("an API version that is not a date", () => {

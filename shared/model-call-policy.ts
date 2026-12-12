@@ -687,7 +687,9 @@ export function marksApply(
  * THE SAMPLING SETTINGS A MODEL TAKES
  *
  * Claude 4.7 and later refuse `temperature`, `top_p` and `top_k` with a 400, and a request sent
- * as API version 2026-10-21 or later refuses them on every Claude model. A framework that sends a
+ * as API version 2026-10-21 or later refuses them on every Claude model. OpenAI's reasoning models
+ * (the o-series, GPT-5 and later) refuse `temperature` and `top_p` unless the request sets
+ * reasoning effort `none`, and a ChatGPT plan's Codex backend refuses them on every model. A framework that sends a
  * temperature on every call (Agno sends 0.7) and relies on its own list of models to leave it out
  * fails on the first model that list has not heard of. This is the one rule every caller reads,
  * written as a version rule so a model released tomorrow is covered today.
@@ -711,6 +713,10 @@ type FamilySampling = {
   readonly noneModels: RegExp | undefined;
   readonly noneFromApiVersion: string | undefined;
   readonly noneWhenUnread: boolean;
+  /** A reasoning effort the request sets itself that lets the model take its sampling. */
+  readonly unlessEffort: string | undefined;
+  /** Where in a request body its reasoning effort is said (`reasoning.effort` walks objects). */
+  readonly effortFields: readonly string[];
   readonly notTogether:
     | {
         readonly from: Version;
@@ -774,6 +780,18 @@ function readSampling(): ReadonlyMap<string, FamilySampling> {
       fail(`${where}.takes_none.from_api_version must be a date, YYYY-MM-DD.`);
     if (typeof none.when_version_unread !== "boolean")
       fail(`${where}.takes_none.when_version_unread must be true or false.`);
+    const unlessEffort = none.unless_effort;
+    const effortFields = none.effort_fields ?? [];
+    if (unlessEffort !== undefined && typeof unlessEffort !== "string")
+      fail(`${where}.takes_none.unless_effort must be an effort's name.`);
+    if (
+      !Array.isArray(effortFields) ||
+      !effortFields.every((field) => typeof field === "string" && field) ||
+      (unlessEffort !== undefined && effortFields.length === 0)
+    )
+      fail(
+        `${where}.takes_none.effort_fields must list where a request says its effort.`,
+      );
     const together = row.not_together;
     let notTogether: FamilySampling["notTogether"];
     if (together !== undefined) {
@@ -806,13 +824,56 @@ function readSampling(): ReadonlyMap<string, FamilySampling> {
         typeof none.models === "string" ? new RegExp(none.models) : undefined,
       noneFromApiVersion: typeof fromApi === "string" ? fromApi : undefined,
       noneWhenUnread: none.when_version_unread,
+      unlessEffort: typeof unlessEffort === "string" ? unlessEffort : undefined,
+      effortFields: effortFields as string[],
       notTogether,
     });
   }
   return out;
 }
 
+/** The routes that take no sampling whatever the model (a ChatGPT plan's Codex backend). */
+function readSamplingRoutes(): ReadonlySet<string> {
+  const routes = ((policyJson as unknown as JsonObject).sampling as JsonObject)
+    .routes;
+  if (routes === undefined) return new Set();
+  if (!isObject(routes)) fail("sampling.routes must be an object.");
+  const out = new Set<string>();
+  for (const [id, row] of Object.entries(routes)) {
+    if (id.startsWith("_")) continue;
+    const where = `sampling.routes.${id}`;
+    if (!(ROUTE_IDS as readonly string[]).includes(id))
+      fail(`${where} names no route.`);
+    if (!isObject(row) || row.takes_none !== true)
+      fail(`${where}.takes_none must be true.`);
+    if (!Array.isArray(row.sources) || row.sources.length === 0)
+      fail(`${where}.sources must say where each fact was read.`);
+    out.add(id);
+  }
+  return out;
+}
+
 const SAMPLING = readSampling();
+const SAMPLING_ROUTES = readSamplingRoutes();
+
+/** The reasoning effort a request sets itself, at the first of `fields` that holds one. */
+function effortIn(
+  sent: Readonly<Record<string, unknown>> | undefined,
+  fields: readonly string[],
+): string | undefined {
+  for (const field of fields) {
+    let value: unknown = sent;
+    for (const part of field.split(".")) {
+      value =
+        typeof value === "object" && value !== null
+          ? (value as Record<string, unknown>)[part]
+          : undefined;
+    }
+    if (typeof value === "string" && value.trim())
+      return value.trim().toLowerCase();
+  }
+  return undefined;
+}
 
 function atLeast(version: Version, floor: Version): boolean {
   return (
@@ -825,15 +886,26 @@ function apiVersionDate(apiVersion: string | undefined): string | undefined {
   return apiVersion?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
 }
 
+/** What else about a call decides its sampling, beside the model and API version. */
+export type SamplingCall = {
+  /** The request body, read for a reasoning effort it sets itself (OpenAI's `none`). */
+  readonly sent?: Readonly<Record<string, unknown>> | undefined;
+  /** The route the call takes (`routeFor`), where a route takes no sampling whatever the model. */
+  readonly route?: string | undefined;
+};
+
 /**
  * The sampling settings `model` takes, when called with `apiVersion` (the request's
  * `anthropic-version` header, or the `anthropic_version` in a Bedrock or Vertex body). A model of
- * a family the table says nothing about takes all three.
+ * a family the table says nothing about takes all three, unless its route takes none.
  */
 export function samplingTaken(
   model: string | undefined,
   apiVersion?: string | undefined,
+  call: SamplingCall = {},
 ): SamplingTaken {
+  if (call.route && SAMPLING_ROUTES.has(call.route))
+    return { takes: "none", why: `route ${call.route}` };
   const family = familyOf(model);
   const rule = family === undefined ? undefined : SAMPLING.get(family);
   if (!rule) return { takes: "all", why: "no rule for this family" };
@@ -841,6 +913,11 @@ export function samplingTaken(
   const date = apiVersionDate(apiVersion);
   if (rule.noneFromApiVersion && date && date >= rule.noneFromApiVersion)
     return { takes: "none", why: `API version ${date}` };
+  if (
+    rule.unlessEffort &&
+    effortIn(call.sent, rule.effortFields) === rule.unlessEffort
+  )
+    return { takes: "all", why: `reasoning effort ${rule.unlessEffort}` };
   if (rule.noneModels?.test(id)) return { takes: "none", why: "named model" };
   let version: Version | undefined;
   for (const pattern of rule.versionPatterns) {
@@ -876,12 +953,13 @@ export function samplingToDrop(
   model: string | undefined,
   sent: Readonly<Record<string, unknown>>,
   apiVersion?: string | undefined,
+  route?: string | undefined,
 ): SamplingParam[] {
   const present = SAMPLING_PARAMS.filter(
     (param) => sent[param] !== undefined && sent[param] !== null,
   );
   if (present.length === 0) return [];
-  const { takes } = samplingTaken(model, apiVersion);
+  const { takes } = samplingTaken(model, apiVersion, { sent, route });
   if (takes === "none") return present;
   if (takes === "not_together") {
     const family = familyOf(model);

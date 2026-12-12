@@ -76,8 +76,10 @@ SAMPLING_CASES = _ROUTES_FIXTURE["sampling"]
 def test_the_sampling_settings_a_model_takes(case):
     """The same calls the TypeScript reader is held to: Agno's temperature 0.7 to Claude Mythos 5.2
     went out because LiteLLM's model list did not know the model, and Anthropic refuses it."""
-    assert sampling_taken(case["model"], case.get("api_version"))["takes"] == case["takes"]
-    assert sampling_to_drop(case["model"], case["sent"], case.get("api_version")) == case["drop"]
+    taken = sampling_taken(case["model"], case.get("api_version"), case["sent"], case.get("route"))
+    assert taken["takes"] == case["takes"]
+    dropped = sampling_to_drop(case["model"], case["sent"], case.get("api_version"), case.get("route"))
+    assert dropped == case["drop"]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
@@ -237,6 +239,12 @@ def test_the_file_as_it_is_loads(tmp_path):
             ),
             "sampling.families.claude.takes_none.from_api_version must be a date",
         ),
+        (
+            lambda p: p["sampling"]["routes"].update(
+                {"chatgpt-pro": p["sampling"]["routes"]["chatgpt-plan"]}
+            ),
+            "sampling.routes.chatgpt-pro names no route",
+        ),
     ],
     ids=[
         "unknown route",
@@ -247,6 +255,7 @@ def test_the_file_as_it_is_loads(tmp_path):
         "sampling cites nothing",
         "sampling for no family",
         "api version not a date",
+        "sampling route unknown",
     ],
 )
 def test_a_wrong_file_stops_the_process_with_the_key_it_got_wrong(

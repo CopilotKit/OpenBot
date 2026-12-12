@@ -427,11 +427,90 @@
       "drop": []
     },
     {
-      "name": "A GPT model, which this table does not cover",
+      "name": "Agno's temperature to GPT-5.5, a reasoning model, with no effort sent",
       "model": "gpt-5.5",
       "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "GPT-6.3 Astra, newer than LiteLLM's list",
+      "model": "gpt-6.3-astra",
+      "sent": { "temperature": 0.7, "top_p": 1 },
+      "takes": "none",
+      "drop": ["temperature", "top_p"]
+    },
+    {
+      "name": "GPT-5.2 on Chat Completions at reasoning effort none",
+      "model": "gpt-5.2",
+      "sent": { "temperature": 0.2, "reasoning_effort": "none" },
       "takes": "all",
       "drop": []
+    },
+    {
+      "name": "GPT-5.2 on the Responses API at reasoning effort none",
+      "model": "gpt-5.2",
+      "sent": {
+        "temperature": 0.2,
+        "top_p": 0.9,
+        "reasoning": { "effort": "none" }
+      },
+      "takes": "all",
+      "drop": []
+    },
+    {
+      "name": "GPT-5.2 at reasoning effort low",
+      "model": "gpt-5.2",
+      "sent": { "temperature": 0.2, "reasoning_effort": "low" },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "GPT-6.1 Sol behind a router",
+      "model": "openai/gpt-6.1-sol",
+      "sent": { "top_p": 0.9 },
+      "takes": "none",
+      "drop": ["top_p"]
+    },
+    {
+      "name": "o4-mini, an o-series reasoning model",
+      "model": "o4-mini",
+      "sent": { "temperature": 0 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "gpt-oss, a GPT id no pattern reads",
+      "model": "openai.gpt-oss-120b-1:0",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "GPT-4.1 mini, not a reasoning model",
+      "model": "gpt-4.1-mini",
+      "sent": { "temperature": 0.7, "top_p": 0.9 },
+      "takes": "all",
+      "drop": []
+    },
+    {
+      "name": "GPT-4o",
+      "model": "gpt-4o",
+      "sent": { "temperature": 0 },
+      "takes": "all",
+      "drop": []
+    },
+    {
+      "name": "A ChatGPT plan takes none, even at reasoning effort none",
+      "model": "gpt-5.2",
+      "route": "chatgpt-plan",
+      "sent": {
+        "temperature": 0.2,
+        "top_p": 0.9,
+        "reasoning": { "effort": "none" }
+      },
+      "takes": "none",
+      "drop": ["temperature", "top_p"]
     },
     {
       "name": "A Gemini model",

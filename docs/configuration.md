@@ -427,7 +427,9 @@ tries named stands at once, and the run is tried once more from the start.
 `sampling` says which sampling settings (`temperature`, `top_p`, `top_k`) each model family takes.
 Claude 4.7 and later, Claude Mythos Preview, and any Claude model called with API version
 2026-10-21 or later refuse all three with a 400; Claude 4.1 to 4.6 refuse `temperature` and `top_p`
-together. The rule is written by version, not as a list of models, so a Claude model released
+together. OpenAI's reasoning models (the o-series, GPT-5 and later) refuse `temperature` and `top_p`
+unless the request sets reasoning effort `none` itself, and a ChatGPT plan refuses them on every
+model. The rule is written by version, not as a list of models, so a Claude model released
 tomorrow is covered today, and a Claude model id it can't read is taken to refuse them, since
 leaving a setting out costs nothing. `samplingToDrop` (`sampling_to_drop` in Python) names the
 settings a request carries that its model refuses, so the caller leaves them out rather than fail

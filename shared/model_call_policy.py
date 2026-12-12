@@ -443,6 +443,18 @@ def _load_sampling() -> dict[str, dict[str, Any]]:
             raise _fail(f"{where}.takes_none.from_api_version must be a date, YYYY-MM-DD.")
         if not isinstance(none.get("when_version_unread"), bool):
             raise _fail(f"{where}.takes_none.when_version_unread must be true or false.")
+        unless_effort = none.get("unless_effort")
+        effort_fields = none.get("effort_fields", [])
+        if unless_effort is not None and not isinstance(unless_effort, str):
+            raise _fail(f"{where}.takes_none.unless_effort must be an effort's name.")
+        if (
+            not isinstance(effort_fields, list)
+            or not all(isinstance(field, str) and field for field in effort_fields)
+            or (unless_effort is not None and not effort_fields)
+        ):
+            raise _fail(
+                f"{where}.takes_none.effort_fields must list where a request says its effort."
+            )
         together = row.get("not_together")
         not_together: dict[str, Any] | None = None
         if together is not None:
@@ -476,12 +488,52 @@ def _load_sampling() -> dict[str, dict[str, Any]]:
             "none_models": re.compile(none["models"]) if "models" in none else None,
             "none_from_api_version": from_api,
             "none_when_unread": none["when_version_unread"],
+            "unless_effort": unless_effort,
+            "effort_fields": list(effort_fields),
             "not_together": not_together,
         }
     return out
 
 
+def _load_sampling_routes() -> frozenset[str]:
+    """The routes that take no sampling whatever the model (a ChatGPT plan's Codex backend)."""
+    policy = json.loads(
+        Path(__file__).resolve().with_name("model-call-policy.json").read_text(encoding="utf-8")
+    )
+    routes = policy["sampling"].get("routes")
+    if routes is None:
+        return frozenset()
+    if not isinstance(routes, dict):
+        raise _fail("sampling.routes must be an object.")
+    out = set()
+    for route_id, row in routes.items():
+        if route_id.startswith("_"):
+            continue
+        where = f"sampling.routes.{route_id}"
+        if route_id not in ROUTE_IDS:
+            raise _fail(f"{where} names no route.")
+        if not isinstance(row, dict) or row.get("takes_none") is not True:
+            raise _fail(f"{where}.takes_none must be true.")
+        sources = row.get("sources")
+        if not isinstance(sources, list) or not sources:
+            raise _fail(f"{where}.sources must say where each fact was read.")
+        out.add(route_id)
+    return frozenset(out)
+
+
 _SAMPLING = _load_sampling()
+_SAMPLING_ROUTES = _load_sampling_routes()
+
+
+def _effort_in(sent: Any, fields: list[str]) -> str | None:
+    """The reasoning effort a request sets itself, at the first of `fields` that holds one."""
+    for field in fields:
+        value: Any = sent
+        for part in field.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        if isinstance(value, str) and value.strip():
+            return value.strip().lower()
+    return None
 
 
 def _api_version_date(api_version: str | None) -> str | None:
@@ -490,10 +542,18 @@ def _api_version_date(api_version: str | None) -> str | None:
     return found.group(0) if found else None
 
 
-def sampling_taken(model: str | None, api_version: str | None = None) -> dict[str, str]:
+def sampling_taken(
+    model: str | None,
+    api_version: str | None = None,
+    sent: Any = None,
+    route: str | None = None,
+) -> dict[str, str]:
     """The sampling settings `model` takes when called with `api_version`: `takes` is `all`,
-    `not_together` or `none`, and `why` says why in a few words. A family the table says nothing
-    about takes all three."""
+    `not_together` or `none`, and `why` says why in a few words. `sent` is the request body, read
+    for a reasoning effort it sets itself; `route` the route it takes (`route_for`). A family the
+    table says nothing about takes all three, unless its route takes none."""
+    if route and route in _SAMPLING_ROUTES:
+        return {"takes": "none", "why": f"route {route}"}
     family = family_of(model)
     rule = _SAMPLING.get(family) if family is not None else None
     if rule is None:
@@ -502,6 +562,8 @@ def sampling_taken(model: str | None, api_version: str | None = None) -> dict[st
     date = _api_version_date(api_version)
     if rule["none_from_api_version"] and date and date >= rule["none_from_api_version"]:
         return {"takes": "none", "why": f"API version {date}"}
+    if rule["unless_effort"] and _effort_in(sent, rule["effort_fields"]) == rule["unless_effort"]:
+        return {"takes": "all", "why": f"reasoning effort {rule['unless_effort']}"}
     if rule["none_models"] is not None and rule["none_models"].search(model_id):
         return {"takes": "none", "why": "named model"}
     version: tuple[int, int] | None = None
@@ -523,7 +585,7 @@ def sampling_taken(model: str | None, api_version: str | None = None) -> dict[st
 
 
 def sampling_to_drop(
-    model: str | None, sent: Any, api_version: str | None = None
+    model: str | None, sent: Any, api_version: str | None = None, route: str | None = None
 ) -> list[str]:
     """Which of the settings a request carries `model` refuses, so the caller leaves them out.
     `sent` is the request body, or any mapping keyed by the settings' names; a setting set to None
@@ -535,7 +597,7 @@ def sampling_to_drop(
     ]
     if not present:
         return []
-    takes = sampling_taken(model, api_version)["takes"]
+    takes = sampling_taken(model, api_version, sent, route)["takes"]
     if takes == "none":
         return present
     if takes == "not_together":
