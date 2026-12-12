@@ -4286,7 +4286,10 @@ export function ChannelChat({
    * said as that.
    */
   const personStopped = atRest && ask !== null && stoppedByPerson === ask;
-  const stoppedAsSuch: TurnEnding = { message: TURN_STOPPED, ending: "stopped" };
+  const stoppedAsSuch: TurnEnding = {
+    message: TURN_STOPPED,
+    ending: "stopped",
+  };
   const leftEnding: TurnEnding | null = left
     ? {
         message: left.message,
