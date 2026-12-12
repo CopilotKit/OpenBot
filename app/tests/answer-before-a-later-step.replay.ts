@@ -1,4 +1,5 @@
 import type { Message } from "@ag-ui/core";
+import { frameBrief } from "@openbot/shared/orchestration";
 
 /**
  * A turn that answers, takes one more step, and ends on a short correction, as a reload has it.
@@ -90,4 +91,10 @@ export const TURN: Message[] = [
     },
   ]),
   ...step(3, CORRECTION_WORDS, []),
+];
+
+/** The same turn in a task's thread, which opens with the Bot's brief: the same rule holds there. */
+export const TASK_TURN: Message[] = [
+  { id: "ask", role: "user", content: frameBrief(ASK) },
+  ...TURN.slice(1),
 ];

@@ -7,7 +7,7 @@ import { CodingTools } from "@/lib/copilot/coding-tools";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { TURN } from "./answer-before-a-later-step.replay";
+import { TASK_TURN, TURN } from "./answer-before-a-later-step.replay";
 import { approvalInboxResponse } from "./approvals-api";
 
 // The organization the fake server answers for, as every test starts in (tests/preload.ts).
@@ -58,7 +58,12 @@ if (root)
           <main className="flex h-svh flex-col bg-background text-foreground">
             <ChatTranscript
               busy={false}
-              messages={TURN}
+              // `?task` draws the same turn in a task's thread, which opens with the Bot's brief.
+              messages={
+                new URLSearchParams(location.search).has("task")
+                  ? TASK_TURN
+                  : TURN
+              }
               restoring={false}
               threadId="thread-1"
             />

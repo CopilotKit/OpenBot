@@ -126,6 +126,8 @@ async function open(
   engine: string,
   theme: Theme,
   window: { width: number; height: number },
+  /** `task`: the same turn in a task's thread (the fixture's `?task`). */
+  thread: "conversation" | "task" = "conversation",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -149,7 +151,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/answer.js"></script></body></html>`,
     });
   });
-  await page.goto(ORIGIN);
+  await page.goto(thread === "task" ? `${ORIGIN}/?task` : ORIGIN);
   await page
     .locator('[data-slot="worked-for"] summary')
     .first()
@@ -190,144 +192,151 @@ describe.skipIf(!asked)(
   () => {
     for (const engine of engines)
       for (const theme of THEMES)
-        for (const window of WINDOWS) {
-          const where = `in ${engine}, ${theme}, ${window.width}px`;
+        for (const window of WINDOWS)
+          for (const thread of ["conversation", "task"] as const) {
+            const where = `in a ${thread} thread, ${engine}, ${theme}, ${window.width}px`;
 
-          test(`the answer and the correction are on the page in order, each run of steps one closed line, ${where}`, async () => {
-            const page = await open(engine, theme, window);
-            try {
-              if (shots) {
-                mkdirSync(shots, { recursive: true });
-                await page.screenshot({
-                  path: join(
-                    shots,
-                    `answer-before-a-later-step-${engine}-${theme}-${window.width}.png`,
-                  ),
-                  fullPage: true,
-                });
-              }
-              const placed = await page.evaluate(
-                ([words]) => {
-                  const column = document.querySelector(
-                    "[data-transcript-column]",
-                  );
-                  if (!column) throw new Error("no transcript column");
-                  const columnBox = column.getBoundingClientRect();
-                  const said = words.map((text) => {
-                    const element = [
-                      ...column.querySelectorAll<HTMLElement>("p, strong"),
-                    ].find((one) => one.textContent?.includes(text));
-                    if (!element) throw new Error(`no "${text}"`);
-                    const box = element.getBoundingClientRect();
+            test(`the answer and the correction are on the page in order, each run of steps one closed line, ${where}`, async () => {
+              const page = await open(engine, theme, window, thread);
+              try {
+                if (shots) {
+                  mkdirSync(shots, { recursive: true });
+                  await page.screenshot({
+                    path: join(
+                      shots,
+                      `answer-before-a-later-step-${thread}-${engine}-${theme}-${window.width}.png`,
+                    ),
+                    fullPage: true,
+                  });
+                }
+                const placed = await page.evaluate(
+                  ([words]) => {
+                    const column = document.querySelector(
+                      "[data-transcript-column]",
+                    );
+                    if (!column) throw new Error("no transcript column");
+                    const columnBox = column.getBoundingClientRect();
+                    const said = words.map((text) => {
+                      const element = [
+                        ...column.querySelectorAll<HTMLElement>("p, strong"),
+                      ].find((one) => one.textContent?.includes(text));
+                      if (!element) throw new Error(`no "${text}"`);
+                      const box = element.getBoundingClientRect();
+                      return {
+                        top: box.top,
+                        height: box.height,
+                        // Behind a closed fold, a box is drawn with no size.
+                        folded: element.closest("details:not([open])") !== null,
+                        inLine:
+                          element.closest('[data-slot="worked-for"]') !== null,
+                        inside:
+                          box.left >= columnBox.left - 0.5 &&
+                          box.right <= columnBox.right + 0.5,
+                        colour: getComputedStyle(element).color,
+                      };
+                    });
+                    const lines = [
+                      ...column.querySelectorAll<HTMLDetailsElement>(
+                        '[data-slot="worked-for"] details',
+                      ),
+                      // A turn's own lines, not a step's fold inside one.
+                    ].filter((line) => !line.parentElement?.closest("details"));
+                    const summaries = lines.map((line) => {
+                      const summary = line.querySelector("summary");
+                      const box = summary?.getBoundingClientRect();
+                      return {
+                        open: line.open,
+                        text: summary?.textContent ?? "",
+                        top: box?.top ?? -1,
+                        height: box?.height ?? 0,
+                        inside: box
+                          ? box.left >= columnBox.left - 0.5 &&
+                            box.right <= columnBox.right + 0.5
+                          : false,
+                      };
+                    });
+                    const scroller = column.closest(
+                      '[data-slot="message-scroller-viewport"]',
+                    );
+                    // The reply's actions (Copy), and the bottom of everything else the turn draws.
+                    const actions = [
+                      ...column.querySelectorAll<HTMLElement>(
+                        "[data-reply-actions]",
+                      ),
+                    ].map((element) => {
+                      const box = element.getBoundingClientRect();
+                      return {
+                        top: box.top,
+                        height: box.height,
+                        left: box.left,
+                      };
+                    });
+                    const rowsAbove = [
+                      ...column.querySelectorAll<HTMLElement>(
+                        '[data-slot="message-scroller-item"]',
+                      ),
+                    ].map((row) => {
+                      const actionsIn = row.querySelector(
+                        "[data-reply-actions]",
+                      );
+                      const box = (
+                        actionsIn?.previousElementSibling ?? row
+                      ).getBoundingClientRect();
+                      return box.bottom;
+                    });
                     return {
-                      top: box.top,
-                      height: box.height,
-                      // Behind a closed fold, a box is drawn with no size.
-                      folded: element.closest("details:not([open])") !== null,
-                      inLine:
-                        element.closest('[data-slot="worked-for"]') !== null,
-                      inside:
-                        box.left >= columnBox.left - 0.5 &&
-                        box.right <= columnBox.right + 0.5,
-                      colour: getComputedStyle(element).color,
+                      said,
+                      summaries,
+                      actions,
+                      lowestRow: Math.max(...rowsAbove),
+                      columnLeft: columnBox.left,
+                      sideways: scroller
+                        ? scroller.scrollWidth - scroller.clientWidth
+                        : document.documentElement.scrollWidth - innerWidth,
                     };
-                  });
-                  const lines = [
-                    ...column.querySelectorAll<HTMLDetailsElement>(
-                      '[data-slot="worked-for"] details',
-                    ),
-                    // A turn's own lines, not a step's fold inside one.
-                  ].filter((line) => !line.parentElement?.closest("details"));
-                  const summaries = lines.map((line) => {
-                    const summary = line.querySelector("summary");
-                    const box = summary?.getBoundingClientRect();
-                    return {
-                      open: line.open,
-                      text: summary?.textContent ?? "",
-                      top: box?.top ?? -1,
-                      height: box?.height ?? 0,
-                      inside: box
-                        ? box.left >= columnBox.left - 0.5 &&
-                          box.right <= columnBox.right + 0.5
-                        : false,
-                    };
-                  });
-                  const scroller = column.closest(
-                    '[data-slot="message-scroller-viewport"]',
-                  );
-                  // The reply's actions (Copy), and the bottom of everything else the turn draws.
-                  const actions = [
-                    ...column.querySelectorAll<HTMLElement>(
-                      "[data-reply-actions]",
-                    ),
-                  ].map((element) => {
-                    const box = element.getBoundingClientRect();
-                    return { top: box.top, height: box.height, left: box.left };
-                  });
-                  const rowsAbove = [
-                    ...column.querySelectorAll<HTMLElement>(
-                      '[data-slot="message-scroller-item"]',
-                    ),
-                  ].map((row) => {
-                    const actionsIn = row.querySelector("[data-reply-actions]");
-                    const box = (
-                      actionsIn?.previousElementSibling ?? row
-                    ).getBoundingClientRect();
-                    return box.bottom;
-                  });
-                  return {
-                    said,
-                    summaries,
-                    actions,
-                    lowestRow: Math.max(...rowsAbove),
-                    columnLeft: columnBox.left,
-                    sideways: scroller
-                      ? scroller.scrollWidth - scroller.clientWidth
-                      : document.documentElement.scrollWidth - innerWidth,
-                  };
-                },
-                [[ANSWER_LEAD, CORRECTION.slice(0, 40)]] as const,
-              );
-              for (const words of placed.said) {
-                expect(words.folded).toBe(false);
-                expect(words.inLine).toBe(false);
-                expect(words.height).toBeGreaterThan(0);
-                expect(words.inside).toBe(true);
+                  },
+                  [[ANSWER_LEAD, CORRECTION.slice(0, 40)]] as const,
+                );
+                for (const words of placed.said) {
+                  expect(words.folded).toBe(false);
+                  expect(words.inLine).toBe(false);
+                  expect(words.height).toBeGreaterThan(0);
+                  expect(words.inside).toBe(true);
+                }
+                // In the order the Bot wrote them.
+                const [answer, correction] = placed.said;
+                expect(answer?.top).toBeLessThan(correction?.top ?? 0);
+                // The answer reads as a reply does, not in the steps' quieter colour.
+                expect(answer?.colour).toBe(correction?.colour);
+                // Two runs of steps, each one closed line, a line's height, in the column.
+                expect(placed.summaries).toHaveLength(2);
+                for (const line of placed.summaries) {
+                  expect(line.open).toBe(false);
+                  expect(line.text).not.toContain(ANSWER_LEAD);
+                  expect(line.height).toBeGreaterThan(12);
+                  expect(line.height).toBeLessThan(48);
+                  expect(line.inside).toBe(true);
+                }
+                // Each line sits where its steps ran: the searches above the answer, the read between
+                // the answer and the correction.
+                const [searches, read] = placed.summaries;
+                expect(searches?.top).toBeLessThan(answer?.top ?? 0);
+                expect(read?.top).toBeGreaterThan(answer?.top ?? 0);
+                expect(read?.top).toBeLessThan(correction?.top ?? 0);
+                // The reply's actions come last, once: under the correction, at the column's start.
+                expect(placed.actions).toHaveLength(1);
+                const [actions] = placed.actions;
+                expect(actions?.height).toBeGreaterThan(0);
+                expect(actions?.top).toBeGreaterThan(correction?.top ?? 0);
+                expect(actions?.top).toBeGreaterThanOrEqual(placed.lowestRow);
+                expect(
+                  Math.abs((actions?.left ?? 0) - placed.columnLeft),
+                ).toBeLessThan(24);
+                expect(placed.sideways).toBeLessThanOrEqual(0);
+              } finally {
+                await page.close();
               }
-              // In the order the Bot wrote them.
-              const [answer, correction] = placed.said;
-              expect(answer?.top).toBeLessThan(correction?.top ?? 0);
-              // The answer reads as a reply does, not in the steps' quieter colour.
-              expect(answer?.colour).toBe(correction?.colour);
-              // Two runs of steps, each one closed line, a line's height, in the column.
-              expect(placed.summaries).toHaveLength(2);
-              for (const line of placed.summaries) {
-                expect(line.open).toBe(false);
-                expect(line.text).not.toContain(ANSWER_LEAD);
-                expect(line.height).toBeGreaterThan(12);
-                expect(line.height).toBeLessThan(48);
-                expect(line.inside).toBe(true);
-              }
-              // Each line sits where its steps ran: the searches above the answer, the read between
-              // the answer and the correction.
-              const [searches, read] = placed.summaries;
-              expect(searches?.top).toBeLessThan(answer?.top ?? 0);
-              expect(read?.top).toBeGreaterThan(answer?.top ?? 0);
-              expect(read?.top).toBeLessThan(correction?.top ?? 0);
-              // The reply's actions come last, once: under the correction, at the column's start.
-              expect(placed.actions).toHaveLength(1);
-              const [actions] = placed.actions;
-              expect(actions?.height).toBeGreaterThan(0);
-              expect(actions?.top).toBeGreaterThan(correction?.top ?? 0);
-              expect(actions?.top).toBeGreaterThanOrEqual(placed.lowestRow);
-              expect(
-                Math.abs((actions?.left ?? 0) - placed.columnLeft),
-              ).toBeLessThan(24);
-              expect(placed.sideways).toBeLessThanOrEqual(0);
-            } finally {
-              await page.close();
-            }
-          }, 60_000);
-        }
+            }, 60_000);
+          }
   },
 );

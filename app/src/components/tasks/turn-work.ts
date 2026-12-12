@@ -226,15 +226,16 @@ export function foldTurnWork(
         continue;
       if (
         (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting)) ||
-        (item.kind === "tool" && isWorkStep(item)) ||
-        (scope === "task" && item.kind === "text" && item.role === "assistant")
+        (item.kind === "tool" && isWorkStep(item))
       )
         rows.push({ item, index });
     }
     /*
-     * WHAT THE BOT WRITES TO THE PERSON IS NEVER FOLDED AWAY: ONLY ITS STEPS FOLD. In a conversation,
-     * every word the Bot said stays in view, in the order it said it, while its turn runs and once it
-     * is over, and each run of steps between its words is a line of its own, where it ran.
+     * WHAT THE BOT WRITES TO THE PERSON IS NEVER FOLDED AWAY: ONLY ITS STEPS FOLD. In a conversation
+     * and in a task's thread alike, every word the Bot said stays in view, in the order it said it,
+     * while its turn runs and once it is over, and each run of steps between its words is a line of
+     * its own, where it ran. A task's thread used to fold what the Bot said before its last words into
+     * its "Worked for" row, as dots does, which hid an answer written before a later step there too.
      *
      * FOUND IN DOGFOODING: asked to total three receipts with a skill's script, a Bot wrote "Total:
      * 22.85 (12.50 + 7.25 + 3.10)", ran two more commands, said it would look for the script, read the
@@ -250,7 +251,7 @@ export function foldTurnWork(
      * tool call is filed as a bug there; Cursor folds completed tool activity into "Worked for"; Codex
      * users ask for commentary to stay visible after the final answer (read 12 Dec 2026).
      */
-    if (scope === "conversation") {
+    {
       let run: TurnWork["rows"] = [];
       const runs: TurnWork["rows"][] = [];
       for (const row of rows) {
@@ -283,18 +284,7 @@ export function foldTurnWork(
         folds.at.set(head.item.id, work);
         for (const row of steps) folds.inside.add(row.item.id);
       });
-      return;
     }
-    const first = rows[0];
-    if (!first) return;
-    const work: TurnWork = {
-      id: `work:${first.item.id}`,
-      askId: start.askId,
-      rows,
-      running: inFlight,
-    };
-    folds.at.set(first.item.id, work);
-    for (const row of rows) folds.inside.add(row.item.id);
   });
   return folds.at.size ? folds : NO_TURN_WORK;
 }

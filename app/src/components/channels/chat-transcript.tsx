@@ -3621,7 +3621,7 @@ export function ChatTranscript({
   const mended = mendedSends(visible);
   // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
   const recovered = recoveredSteps(visible, busy);
-  // Task threads fold narration too. Regular conversation only folds completed tool work.
+  // Task threads and conversations alike fold only steps: what the Bot writes stays in view.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
   // What waits on the person's approval stays out of the fold, its card with it.
