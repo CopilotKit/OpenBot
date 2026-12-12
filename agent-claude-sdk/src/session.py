@@ -84,6 +84,10 @@ PART_CHARS = 512 * 1024
 # this disk, so these are the only copy here. Bounded by size, the threads used longest ago let go.
 REMEMBERED_BYTES = 64 * 1024 * 1024
 
+# The AG-UI CUSTOM event that tells the caller a turn's reasoning could not be handed on, with
+# `value.reason` a word. OpenBot counts it for the agents' alert; any Bot may send it the same way.
+NOT_CARRIED_EVENT = "openbot.reasoning-not-carried"
+
 # What a signature is over, so a value signed for one purpose is never read as another.
 _PURPOSE = b"openbot.claude-code-session/1"
 # Signs this process's values when no server token is set (a test, a script): only this process
@@ -193,6 +197,21 @@ def fingerprint(rows):
     return [one(row) for row in rows]
 
 
+def held_rows(messages, model_only):
+    """The thread's rows as a session holds them: one result for each call. A turn that ends
+    cleanly restates the thread in its snapshot, one result a call; a turn that ended on an error
+    leaves the caller holding each result twice, as the browser sent it and as the run streamed it
+    back, which is still the one result Claude Code holds."""
+    rows, answered = [], set()
+    for row in conversation_rows(messages, model_only):
+        if row.role == "tool":
+            if row.tool_call_id in answered:
+                continue
+            answered.add(row.tool_call_id)
+        rows.append(row)
+    return rows
+
+
 def held_digest(rows):
     """One short value for the thread's rows a session holds (`fingerprint`)."""
     return hashlib.sha256(json.dumps(fingerprint(rows)).encode()).hexdigest()
@@ -241,6 +260,10 @@ class TranscriptStore:
         """Every entry Claude Code wrote to `session_id` in this query, in order."""
         return list(self._added.get(session_id, ()))
 
+    def session_id(self):
+        """The session this query went on in, or the one it started: None before Claude Code wrote."""
+        return next(iter(self._loaded), None) or next(iter(self._added), None)
+
 
 def _signing_key():
     """The key a part is signed with: one every replica of this harness holds and a caller doesn't
@@ -261,7 +284,8 @@ def _signature(thread_id, part):
 
 def session_parts(thread_id, session_id, turn, entries, rows, targets):
     """The turn's entries as signed parts, one for each of the last of `targets` (the turn's
-    messages, in order) it needs, by message id; or {} where they don't fit."""
+    messages, in order) it needs, by message id; {} where there is nothing to carry; None where
+    they don't fit."""
     if not entries or not targets:
         return {}
     data = base64.b64encode(zlib.compress(json.dumps(entries, separators=(",", ":")).encode("utf-8"), 9)).decode("ascii")
@@ -272,7 +296,7 @@ def session_parts(thread_id, session_id, turn, entries, rows, targets):
             len(data),
             len(targets),
         )
-        return {}
+        return None
     size = math.ceil(len(data) / count)
     parts = {}
     for at, message_id in enumerate(targets[-count:]):
@@ -387,23 +411,27 @@ class Sessions:
             _, oldest = self._remembered.popitem(last=False)
             self._remembered_bytes -= sum(len(value) for value in oldest.values())
 
-    def resume(self, thread_id, messages, model_only, model, replay=False):
+    def resume(self, thread_id, messages, model_only, replay=False):
         """`(session_id, prompt, store)` for a new query that goes on with this thread's own
         session, or `(None, None, store)` to replay the thread as before (always, with `replay`).
         Either way `store` is the query's `TranscriptStore`, which keeps what the turn adds.
 
-        Only on a route that carries Claude's thinking, only where the session holds exactly the
-        thread up to now, and only for what the person (or the conversation's own system rows) said
-        since: a call's result goes on in the query that asked for it, or is replayed.
+        On every route Claude Code runs on: the session is Claude Code's own, which it resumes on
+        Amazon Bedrock, Google Cloud and Microsoft Foundry as on Anthropic's API, and thinking is a
+        model capability on each ("Vision, PDF input, and extended thinking are model capabilities
+        rather than Claude Code features and work on every provider that offers the model",
+        https://code.claude.com/docs/en/feature-availability). Only where the session holds exactly
+        the thread up to now, and only for what the person (or the conversation's own system rows)
+        said since: a call's result goes on in the query that asked for it, or is replayed.
         """
         before = [message.id for message in messages]
         fresh = TranscriptStore(before=before)
-        if replay or thinking_family(model) is None:
+        if replay:
             return None, None, fresh
         carried = carried_session(thread_id, messages, self._remembered.get(thread_id))
         if carried is None:
             return None, None, fresh
-        rows = conversation_rows(messages, model_only)
+        rows = held_rows(messages, model_only)
         if len(rows) < carried.rows or held_digest(rows[: carried.rows]) != carried.held:
             return None, None, fresh
         since = rows[carried.rows :]
@@ -417,18 +445,36 @@ class Sessions:
 
     def ended(self, thread_id, session_id, store, messages, model_only, values, model):
         """A turn of `thread_id` on `model` ended cleanly in `session_id`, its thread now `messages`
-        (the turn's closing snapshot). `values` holds each of its steps' values, by message id. The
-        values of the turn's last messages, each with a part of what the turn added to the session,
-        by message id."""
+        (the turn's closing snapshot). `values` holds each of its steps' values, by message id.
+
+        `(values, carried)`: the values of the turn's last messages, each with a part of what the
+        turn added to the session, by message id; and False where that didn't fit, so the next turn
+        is replayed and the caller is told (`NOT_CARRIED_EVENT`)."""
         if not thread_id or not session_id or store is None:
-            return {}
+            return {}, True
+        return self._carry(thread_id, session_id, store, messages, model_only, values, model)
+
+    def failed(self, thread_id, store, messages, model_only, values, model):
+        """A turn of `thread_id` on `model` ended on an error, the thread as the caller holds it
+        `messages` (the last run's input: what the failed run streamed is not counted on). As
+        `ended`: the session goes on after an error as after a clean end, the Agent SDK's way
+        ("Recover from a limit ... resume", https://code.claude.com/docs/en/agent-sdk/sessions) and
+        Claude Code's own (the next message after an API error goes on in the same session). The
+        steps the caller holds carry it; a turn that failed before any did is replayed."""
+        if not thread_id or store is None or store.session_id() is None:
+            return {}, True
+        return self._carry(thread_id, store.session_id(), store, messages, model_only, values, model)
+
+    def _carry(self, thread_id, session_id, store, messages, model_only, values, model):
         targets = [
             message.id
             for message in messages
             if getattr(message, "role", None) == "assistant" and message.id not in store.before
         ]
-        rows = conversation_rows(messages, model_only)
+        rows = held_rows(messages, model_only)
         parts = session_parts(thread_id, session_id, store.turn, store.added(session_id), rows, targets)
+        if parts is None:
+            return {}, False
         changed = {message_id: with_session(values.get(message_id), model, part) for message_id, part in parts.items()}
         self.remember(thread_id, changed)
-        return changed
+        return changed, True

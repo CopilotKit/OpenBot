@@ -32,6 +32,7 @@ from dataclasses import dataclass, field, replace
 from typing import get_args
 
 from ag_ui.core import (
+    CustomEvent,
     EventType,
     ReasoningEncryptedValueEvent,
     RunErrorEvent,
@@ -71,7 +72,7 @@ from .replay import (
     system_instructions,
 )
 from .run_model_proxy import query_environment, refresh
-from .session import Sessions, StepContent, thinking_family
+from .session import NOT_CARRIED_EVENT, Sessions, StepContent, thinking_family
 
 logger = logging.getLogger(__name__)
 
@@ -1319,6 +1320,7 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                 )
                 return
             category = error.category if isinstance(error, ModelRefusedError) else None
+            await self._carry_after_error(input_data, turn)
             await turn.queue.put(
                 RunErrorEvent(
                     message=str(error),
@@ -1351,6 +1353,37 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                 with suppress(asyncio.CancelledError):
                     await super().clear_session(input_data.thread_id)
             await turn.queue.put(None)
+
+    async def _carry_after_error(self, input_data, turn):
+        """Before a turn's error: what it added to the session, on the steps the caller holds, so
+        the person's next message goes on in it whichever process takes it (session.py `failed`).
+        The query has ended by now, and the SDK has written every entry to the store."""
+        latest = turn.latest or input_data
+        values, carried = self._sessions.failed(
+            input_data.thread_id,
+            turn.transcript,
+            latest.messages,
+            self._model_only,
+            turn.reasoning,
+            turn.model,
+        )
+        for message_id, value in values.items():
+            turn.reasoning[message_id] = value
+            await turn.queue.put(
+                ReasoningEncryptedValueEvent(
+                    type=EventType.REASONING_ENCRYPTED_VALUE,
+                    subtype="message",
+                    entity_id=message_id,
+                    encrypted_value=value,
+                )
+            )
+        if not carried:
+            await turn.queue.put(self._not_carried())
+
+    @staticmethod
+    def _not_carried():
+        """Said, not only logged: OpenBot counts it for the agents' alert."""
+        return CustomEvent(type=EventType.CUSTOM, name=NOT_CARRIED_EVENT, value={"reason": "too_large"})
 
     @staticmethod
     def _named_as_offered(event, turn):
@@ -1452,17 +1485,18 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                 # What the turn added to the session it ended in goes out with its last messages,
                 # with the thread this snapshot leaves, so whichever process takes the next turn
                 # goes on in it (session.py).
-                turn.reasoning.update(
-                    self._sessions.ended(
-                        input_data.thread_id,
-                        turn.session_id,
-                        turn.transcript,
-                        event.messages,
-                        self._model_only,
-                        turn.reasoning,
-                        turn.model,
-                    )
+                values, carried = self._sessions.ended(
+                    input_data.thread_id,
+                    turn.session_id,
+                    turn.transcript,
+                    event.messages,
+                    self._model_only,
+                    turn.reasoning,
+                    turn.model,
                 )
+                turn.reasoning.update(values)
+                if not carried:
+                    await turn.queue.put(self._not_carried())
             await turn.queue.put(self._keep_reasoning(event, turn))
 
     async def run(self, input_data):

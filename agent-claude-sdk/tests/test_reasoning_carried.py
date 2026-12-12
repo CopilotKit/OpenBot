@@ -74,9 +74,10 @@ def app_for(monkeypatch, tmp_path):
     return build
 
 
-def turn(client, thread_id, messages, model="claude-opus-5-5", path="/model"):
+def turn(client, thread_id, messages, model="claude-opus-5-5", path="/model", seen=None):
     """One turn, carried as the server carries it: run, apply the events, answer the calls left,
-    run again. The thread after it. On the model endpoint unless `path` says the full Bot's."""
+    run again. The thread after it. On the model endpoint unless `path` says the full Bot's. Every
+    event the runs sent is added to `seen`, where given."""
     thread = messages
     for step in range(6):
         response = client.post(
@@ -94,6 +95,8 @@ def turn(client, thread_id, messages, model="claude-opus-5-5", path="/model"):
         )
         assert response.status_code == 200, response.text
         events = run_events(response.text)
+        if seen is not None:
+            seen.extend(events)
         assert [e for e in events if e.get("type") == "RUN_ERROR"] == []
         thread = thread_after(thread, events)
         pending = pending_calls(thread)
@@ -178,6 +181,64 @@ def test_the_next_turn_on_another_server_sends_claudes_thinking_back(app_for, pa
     assert value["session"]["turn"] == 0
 
 
+def test_a_route_off_the_messages_api_still_goes_on_in_its_session(app_for, monkeypatch):
+    """Claude Code on Amazon Bedrock, Google Cloud or Microsoft Foundry: no step value in the
+    Messages API's format for other engines, but the next turn on another server still goes on in
+    Claude Code's own session, which sends every step's thinking back itself (thinking is a model
+    capability on every provider, code.claude.com/docs/en/feature-availability). Stood in for by the
+    route check saying "not the Messages API"; the provider stand-in is the same."""
+    from src import adapter, session
+
+    monkeypatch.setattr(session, "thinking_family", lambda model: None)
+    monkeypatch.setattr(adapter, "thinking_family", lambda model: None)
+    with fake_reasoning_provider() as (base, requests):
+        environment = reasoning_environment("anthropic", base)
+        with TestClient(app_for(environment, server="one")) as client:
+            first = turn(client, "other-cloud", [ASKED])
+        with TestClient(app_for(environment, server="two")) as client:
+            turn(client, "other-cloud", [*first, FOLLOW_UP])
+    assert sent_back(requests[-1]) == ["sig-1", "sig-2", "sig-3"]
+    last = read_artefact([m for m in first if m.get("role") == "assistant"][-1].get("encryptedValue"))
+    assert last["parts"] == [] and last["session"]["turn"] == 0
+
+
+def test_the_turn_after_an_error_goes_on_in_the_session_on_another_server(app_for):
+    """A turn that ends on the provider's error (over capacity, after two steps) still hands the
+    session on with the steps the caller holds; the person's next message, on another server, goes
+    on in it with both steps' thinking, as Claude Code goes on after an API error and the Agent SDK
+    resumes after an error result."""
+    steps = [{"call": True}, {"call": True}, {"overloaded": True}, {"text": "Dry tomorrow."}]
+    with fake_reasoning_provider(steps) as (base, requests):
+        environment = reasoning_environment("anthropic", base)
+        thread = [ASKED]
+        with TestClient(app_for(environment, server="one")) as client:
+            for step in range(4):
+                response = client.post(
+                    "/model",
+                    headers=HEADERS,
+                    json={
+                        "threadId": "failed",
+                        "runId": f"failed-{step}",
+                        "state": {},
+                        "messages": thread,
+                        "tools": [WEATHER],
+                        "context": [],
+                        "forwardedProps": {"openbotModel": {"model": "claude-opus-5-5"}},
+                    },
+                )
+                events = run_events(response.text)
+                thread = thread_after(thread, events)
+                if any(e.get("type") == "RUN_ERROR" for e in events):
+                    break
+                pending = pending_calls(thread)
+                thread = [*thread, *({"id": f"result-{c}", "role": "tool", "toolCallId": c, "content": RESULT} for c in pending)]
+            assert any(e.get("type") == "RUN_ERROR" for e in events)
+        with TestClient(app_for(environment, server="two")) as client:
+            turn(client, "failed", [*thread, FOLLOW_UP])
+    assert sent_back(requests[-1]) == ["sig-1", "sig-2"]
+    assert "And tomorrow?" in json.dumps(requests[-1]["body"]["messages"][-1])
+
+
 def sessionless(thread):
     """The thread as a caller that keeps no values sends it back."""
     return [{k: v for k, v in m.items() if k != "encryptedValue"} for m in thread]
@@ -218,6 +279,27 @@ def test_a_session_this_harness_did_not_write_for_the_thread_is_replayed(app_for
     last = requests[-1]["body"]["messages"]
     assert assistant_steps(requests[-1]["body"]) == []
     assert "Continue this conversation" in json.dumps(last)
+
+
+def test_a_turn_too_large_to_carry_says_so(app_for, monkeypatch):
+    """A turn whose session doesn't fit its messages is not carried, and the caller is told so in
+    the AG-UI way, a CUSTOM event OpenBot counts for the agents' alert: never only a log line. Its
+    next turn is replayed, as before."""
+    from src import session
+
+    monkeypatch.setattr(session, "PART_CHARS", 16)
+    seen = []
+    with fake_reasoning_provider() as (base, requests):
+        environment = reasoning_environment("anthropic", base)
+        with TestClient(app_for(environment, server="one")) as client:
+            first = turn(client, "large", [ASKED], seen=seen)
+        with TestClient(app_for(environment, server="two")) as client:
+            turn(client, "large", [*first, FOLLOW_UP])
+    said = [e for e in seen if e.get("type") == "CUSTOM" and e.get("name") == "openbot.reasoning-not-carried"]
+    assert [e.get("value") for e in said] == [{"reason": "too_large"}]
+    # Nothing half-carried: no message holds a part, and the next turn was replayed.
+    assert all("session" not in (read_artefact(m.get("encryptedValue")) or {}) for m in first)
+    assert assistant_steps(requests[-1]["body"]) == []
 
 
 def test_a_turn_after_an_edit_is_replayed_from_the_thread(app_for):

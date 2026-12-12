@@ -879,7 +879,7 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
     # session, so any process can (`session.py`). Not the retry after a turn refused as too long,
     # which is replayed with every result cut.
     session_id, resumed, store = adapter._sessions.resume(
-        thread, input_data.messages, model_only, options.model, replay=fit_results
+        thread, input_data.messages, model_only, replay=fit_results
     )
     if session_id is not None:
         options.resume = session_id
