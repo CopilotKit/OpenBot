@@ -3,6 +3,6 @@
  */
 
 /**
- * Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone.
+ * Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone.
  */
 export type TaskListState = string;

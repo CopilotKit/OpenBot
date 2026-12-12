@@ -15,6 +15,8 @@ import { queryClient } from "@/query-client";
 import {
   ACTIVITY_CALLS,
   type ActivityCall,
+  RUNNING_LOOKS,
+  readResult,
 } from "./settings-tool-cards-proactivity-activity.calls";
 import { settleReactWork } from "./settle-react-work";
 
@@ -144,6 +146,36 @@ test("the looks, newest first: how each ended, what woke it and what it cost, an
   expect(looks.querySelector("[data-screen-link]")?.getAttribute("href")).toBe(
     "/settings/chief-of-staff",
   );
+});
+
+test("a look paused at its limit reads as waiting on the person, never as looking; one under way, or from an older server, as looking", async () => {
+  const view = draw([
+    {
+      id: "call-running",
+      tool: "get_proactivity_activity",
+      ask: "What are my Bots doing?",
+      args: {},
+      result: readResult({ looks: RUNNING_LOOKS, more: false }),
+    },
+  ]);
+  await view.findByText("What your Bots looked at");
+  const [looks] = cardsOf(view.container);
+  if (!looks) throw new Error("missing the card");
+  expect(
+    [...looks.querySelectorAll("[data-look]")].map((row) => {
+      const badge = row.querySelector("[data-ended]");
+      return [
+        row.getAttribute("data-look"),
+        badge?.getAttribute("data-ended"),
+        badge?.getAttribute("data-waiting"),
+        badge?.getAttribute("data-variant"),
+      ];
+    }),
+  ).toEqual([
+    ["look-paused", "running", "true", "warning"],
+    ["look-under-way", "running", "false", "in-progress"],
+    ["look-older-server", "running", "false", "in-progress"],
+  ]);
 });
 
 test("the day's looks: today and this week, each Bot's share of its allowance, and what woke them", async () => {

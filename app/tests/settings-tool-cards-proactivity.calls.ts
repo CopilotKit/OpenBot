@@ -8,8 +8,8 @@ import {
  * `manage_bot`'s Proactivity actions (a Bot's Proactivity page, done by asking a Bot) that
  * settings-tool-cards-proactivity.fixture.tsx draws in a conversation, with what the server answers
  * for each: waiting on the person with the approval's preview, done with the tool's output, or
- * refused with its sentence. The shapes and words are the server's (openbot-backend
- * server/src/plugins/builtin-settings/tools/bots-proactivity.ts), word for word.
+ * refused with its sentence. The shapes and words are the server's,
+ * word for word.
  *
  * Shared by the page, the component test and the browser test that serves its approvals.
  */

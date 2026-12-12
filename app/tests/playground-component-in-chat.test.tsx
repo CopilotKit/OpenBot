@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { BOT, INVOICE, PAYROLL } from "./playground-component-in-chat.data";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A component published in the Playground is drawn when its Bot calls it in a conversation, and one
@@ -143,7 +145,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Theme = "light" | "dark";
 
@@ -168,12 +170,12 @@ async function open(
     grantsServed = resolve;
   });
   let publishedAt: Promise<void> | undefined;
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/frame.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (PUBLISHED.test(path) && route.request().method() === "GET") {
@@ -247,7 +249,7 @@ function invoiceShows(page: Page, words: string) {
   return page
     .frameLocator(`[data-component=${INVOICE.name}] iframe`)
     .getByText(words)
-    .waitFor({ timeout: 8000 });
+    .waitFor();
 }
 
 /** Waits until the Bot's grants have been drawn: the component it is held back from is refused. */
@@ -257,7 +259,7 @@ function grantsDrawn(page: Page) {
       hasText: "not available to this Bot",
     })
     .first()
-    .waitFor({ timeout: 8000 });
+    .waitFor();
 }
 
 /** The refusals the conversation shows, as a person reads them. */
@@ -294,7 +296,7 @@ describe.skipIf(!asked)("a Playground component in a conversation", () => {
           "Invoice 1043 2 hours of design review, due Monday.",
         ]);
         const card = page.locator(`[data-component=${INVOICE.name}] iframe`);
-        expect(await card.count()).toBe(1);
+        await expectSettled(() => card.count()).toBe(1);
         expect((await card.boundingBox())?.height ?? 0).toBeGreaterThan(40);
       } finally {
         await page.close();
@@ -330,10 +332,7 @@ describe.skipIf(!asked)("a Playground component in a conversation", () => {
         }
         const { page } = await open(engine, "light", 1440, "?playground");
         try {
-          await page
-            .frameLocator("iframe")
-            .getByText("Invoice 1043")
-            .waitFor({ timeout: 8000 });
+          await page.frameLocator("iframe").getByText("Invoice 1043").waitFor();
           await styled(page);
           await page.screenshot({
             path: join(shots, `playground-component-preview-${engine}.png`),

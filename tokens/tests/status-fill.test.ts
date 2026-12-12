@@ -38,7 +38,7 @@ const TEXT = 4.5;
 const NON_TEXT = 3;
 
 /*
- * Where an alert stands. In light, not a muted row: light's muted is a lavender gray that turns a
+ * Where an alert stands. In light, not a muted row: light's muted is a blue gray that turns a
  * 10% red toward rose (340°), which still reads as red there and isn't what broke.
  */
 const GROUNDS: Record<Mode, Token[]> = {

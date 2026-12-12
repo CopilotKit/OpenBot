@@ -9,6 +9,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { LookingBadge } from "@/components/bot-proactivity/looking-badge";
+import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import { IconChevronRight, IconInbox } from "@/components/icons";
 import {
   PageEmpty,
@@ -164,17 +166,22 @@ export function ChiefOfStaffSettingsPage() {
   );
 }
 
-/** What a Bot's row says under its name: where what it raises goes, or that it isn't covered. */
+/**
+ * What a Bot's row says under its name: where what it raises goes, or that it isn't covered. Never
+ * whether it looks: covered or not is a choice of its own, and the badge beside its name says that
+ * from the Bot's own Proactivity (`useBotLooking`), as its tab does.
+ */
 function botLine(enabled: boolean, route: Route) {
   if (!enabled) return "Not covered";
   return route === "direct"
     ? "Reaches you directly"
-    : "Reports to your Chief of Staff · looks on its schedule";
+    : "Reports to your Chief of Staff";
 }
 
 /**
- * One Bot: its avatar, name and where what it raises goes, opening its own Proactivity tab, where
- * Reports to changes that; and a switch for covered or not, saved as it changes.
+ * One Bot: its avatar, name, whether it looks (the one answer its Proactivity tab gives) and where
+ * what it raises goes, opening its own Proactivity tab, where Reports to changes that; and a switch
+ * for covered or not, saved as it changes.
  */
 function BotRow({
   bot,
@@ -191,6 +198,7 @@ function BotRow({
   disabled: boolean;
   onEnabled: (enabled: boolean) => void;
 }) {
+  const looking = useBotLooking(bot.botId);
   return (
     <Item data-bot-id={bot.botId} data-row="coverage-row" size="sm">
       <Link
@@ -206,6 +214,7 @@ function BotRow({
         <ItemContent>
           <ItemTitle>
             <span className="truncate">{bot.name}</span>
+            <LookingBadge state={looking?.state ?? null} />
           </ItemTitle>
           <ItemDescription>{botLine(enabled, route)}</ItemDescription>
         </ItemContent>

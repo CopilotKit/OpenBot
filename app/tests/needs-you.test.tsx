@@ -63,7 +63,7 @@ import { settleReactWork } from "./settle-react-work";
  * Bots page's Needs you, the Bot's own page, and the OpenDuet skin's Tasks. All three are drawn at
  * once, in one cache, against a fake of OpenBot's API that keeps state the way the real routes do:
  * Dismiss takes an item off the open list, Work on it takes it off and opens a task, and a task's actions
- * move its status. The fake answers in the shapes `server/src/proactive/contracts.ts` promises.
+ * move its status. The fake answers in the shapes the server promises.
  */
 
 beforeAll(() => GlobalRegistrator.register());

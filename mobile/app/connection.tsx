@@ -50,6 +50,7 @@ import {
   missingSentence,
   needsReconnecting,
   onConnectionReturned,
+  type Returned,
   type ReturnTo,
   returnToFor,
   RETURN_ADDRESS,
@@ -147,6 +148,8 @@ export default function ConnectionScreen() {
     connect?: string;
     returned?: string;
     error?: string;
+    reason?: string;
+    code?: string;
   }>();
   const appId = params.appId ?? "";
   const { data: session, isPending } = authClient.useSession();
@@ -269,9 +272,9 @@ export default function ConnectionScreen() {
   run.current = action.run;
   /** Ask the app again, after the browser came back outside the sign-in session. */
   const confirmReturn = useCallback(
-    (error?: string) =>
+    (returned?: Returned) =>
       run.current("confirm", async () => {
-        if (error) throw new Error(returnSentence(error));
+        if (returned?.error) throw new Error(returnSentence(returned));
         await confirmed(appId);
         await refresh();
       }),
@@ -283,7 +286,7 @@ export default function ConnectionScreen() {
     if (arrived.current || !person || !appId) return;
     if (!params.returned && !params.error) return;
     arrived.current = true;
-    void confirmReturn(fromParams(params).error);
+    void confirmReturn(fromParams(params));
   }, [person, appId, params, confirmReturn]);
   // The same address while this screen is open.
   useEffect(
@@ -291,7 +294,7 @@ export default function ConnectionScreen() {
       onConnectionReturned((returned) => {
         if (returned.appId && returned.appId !== appId) return false;
         // This screen's own press reads the browser's answer itself.
-        if (!connecting.current) void confirmReturn(returned.error);
+        if (!connecting.current) void confirmReturn(returned);
         return true;
       }),
     [appId, confirmReturn],

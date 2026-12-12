@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * Every full-screen or expand control in the app is pressed by a browser test that proves it opens,
@@ -48,6 +51,11 @@ const PRESSED: Record<string, { test: string; finds: string }> = {
   "components/artifacts/viewer/page-frame-policy.ts": {
     test: "artifact-page-fullscreen-browser.test.ts",
     finds: '"Full screen"',
+  },
+  // A page's own Present, put full screen by the page runtime when the page itself doesn't.
+  "lib/artifacts/bridge/page-presenting.ts": {
+    test: "artifact-page-present-browser.test.ts",
+    finds: '"Exit presentation"',
   },
   // The icons themselves, and the route that opens an artifact full screen, draw no control.
   "components/icons/index.tsx": { test: "", finds: "" },

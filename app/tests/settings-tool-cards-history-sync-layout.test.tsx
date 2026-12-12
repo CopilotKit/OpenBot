@@ -3,11 +3,13 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { HISTORY_CALLS as ORG_CALLS } from "./settings-tool-cards-history-sync.calls";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * `manage_enterprise_history`'s card holds its layout in a conversation, and reads as the screens it
@@ -118,7 +120,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Screen = {
   name: string;
@@ -180,13 +182,13 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The page plays the server itself; anything it lets through is not served.
@@ -370,8 +372,8 @@ describe.skipIf(!asked)(
                   const name = screen.path.split("/").pop();
                   const calls = ORG_CALLS.filter((call) => call.scene === name);
                   // Each call that isn't waiting is drawn as its own card, in the transcript.
-                  expect(
-                    await page
+                  await expectSettled(() =>
+                    page
                       .locator(
                         "[data-slot=admin-change-card], [data-settings-card]",
                       )
@@ -386,10 +388,10 @@ describe.skipIf(!asked)(
                   const waits = calls.filter(
                     (call) => call.state === "waiting",
                   );
-                  expect(await waiting.count()).toBe(waits.length);
+                  await expectSettled(() => waiting.count()).toBe(waits.length);
                   if (waits.length > 0)
-                    expect(
-                      await waiting.getByTestId("before-after").count(),
+                    await expectSettled(() =>
+                      waiting.getByTestId("before-after").count(),
                     ).toBeGreaterThan(0);
                   // Each card opens its screens with the link every settings card uses.
                   const links = [
@@ -417,8 +419,8 @@ describe.skipIf(!asked)(
                     });
                   // Each source's vendor mark is drawn, as Enterprise history draws it.
                   if (name === "history-read")
-                    expect(
-                      await page
+                    await expectSettled(() =>
+                      page
                         .locator("[data-source] img[aria-hidden=true]")
                         .count(),
                     ).toBe(2);

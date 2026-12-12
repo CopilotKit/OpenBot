@@ -11,6 +11,7 @@ import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -64,7 +65,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** A conversation where the Bot made the deck, sent it, and then said `reply`. */
 function sentThenSaid(reply: string): Message[] {

@@ -7,7 +7,7 @@ import { ranResult } from "./settings-tool-cards-bots.calls";
  * as the approval preview cuts it), calls still running, calls that ran (the tool's structured output,
  * as the server writes it for the model), and calls that were refused or failed. The shapes are the
  * engine's (`SavePlan`, `SaveResult`, `CheckoutResult` in the backend's
- * server/src/github-code/ports.ts).
+ * the server).
  *
  * Two saves a person really makes: a branch rebased onto main, which replaces two commits on GitHub,
  * with its pull request moved from the release branch to main; and a new branch with a pull request

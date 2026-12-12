@@ -24,7 +24,7 @@ import {
   personTimeZone,
   zoneName,
 } from "./person-time-zone";
-import { formatDate, formatTime } from "./time-text";
+import { formatDate, formatTime, NO_BREAK } from "./time-text";
 
 /** Which clock a time is said on. */
 export type ScheduleClock = {
@@ -164,6 +164,9 @@ export function sayNext(iso: string, clock: ScheduleClock = {}): string {
  * A time as a status line says it, past or to come: the time of day when it is today ("10:02 AM"),
  * the short weekday before it when it isn't ("Tue 2:00 PM"), with the zone named when the device
  * keeps another clock. "Last looked 10:02 AM · Next at 2:00 PM".
+ *
+ * The short weekday and its time are one piece, held by a no-break space: on a phone "Fri" was left
+ * at the end of one line and "12:45 AM" started the next. The zone's name after it may still wrap.
  */
 export function sayClock(iso: string, clock: ScheduleClock = {}): string {
   const at = parse(iso);
@@ -172,7 +175,7 @@ export function sayClock(iso: string, clock: ScheduleClock = {}): string {
   const time = clockOf(at, resolved);
   return daysAhead(at, resolved) === 0
     ? time
-    : `${weekdayOf(at, resolved, "short")} ${time}`;
+    : `${weekdayOf(at, resolved, "short")}${NO_BREAK}${time}`;
 }
 
 /** Only the time of day ("9:48 PM"), with the zone named when the device keeps another clock. */

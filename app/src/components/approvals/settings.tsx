@@ -111,7 +111,7 @@ export function ApprovalSettings() {
         description={ALWAYS_ASKS_SHORT}
         learnMore={
           /*
-           * What asks whatever these settings say (server/src/approvals/policy.ts), in the same words
+           * What asks whatever these settings say (the server), in the same words
            * as onboarding's Welcome (ask-first-copy.ts). A Bot's own workspace is left out of what
            * always asks on purpose: deleting a file there is an ordinary change, as the last sentence
            * says. The full rule stays one press away rather than standing over the switches.

@@ -9,8 +9,8 @@ import { ranResult } from "./settings-tool-cards-admin.calls";
  * running (no answer yet), and a call that was refused (the refusal marker and its sentence).
  *
  * Shared by the page and the tests that serve its approvals, so they say the same thing. The outputs
- * follow the server's output schemas (organization-apps.ts, organization-admin.ts, admin-people.ts,
- * admin-teams.ts in openbot-backend).
+ * follow the server's output schemas for the organization's apps, its admin, its people and its
+ * teams.
  */
 
 export type OrgChange = {
@@ -265,7 +265,7 @@ const DEFAULT_AI: OrgChange = {
   changes: [
     {
       label: "Default AI",
-      before: "OpenAI · gpt-5",
+      before: "OpenAI · gpt-5.5",
       after: "Anthropic · claude-sonnet-4-5",
     },
   ],
@@ -670,7 +670,7 @@ export const ORG_CALLS: OrgCall[] = [
       connections: [
         {
           id: "conn_openai",
-          label: "OpenAI · gpt-5",
+          label: "OpenAI · gpt-5.5",
           provider: "openai",
           isDefault: true,
           ready: true,
@@ -765,7 +765,7 @@ export const ORG_CALLS: OrgCall[] = [
           title: "AI model",
           status: "ready",
           required: true,
-          detail: "Bots answer with OpenAI · gpt-5.",
+          detail: "Bots answer with OpenAI · gpt-5.5.",
           fix: null,
         },
         {

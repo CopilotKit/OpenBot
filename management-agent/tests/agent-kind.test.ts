@@ -41,6 +41,7 @@
  *   OPENBOT_AGENT_E2E_PULL=kind-registry:5000 the same registry as the cluster reaches it
  *   OPENBOT_AGENT_E2E_HOST=172.18.0.1         this machine as the cluster reaches it
  *   OPENBOT_AGENT_E2E_VALUES=/path/values.yaml  the bundle's own values (licence etc.), never committed
+ *   OPENBOT_AGENT_E2E_TEST_MS=900000    each test's deadline, below the limit of what runs this file
  *   OPENBOT_AGENT_E2E_OTLP_OUT=/path    optional: where the new collector's analytics exports go,
  *                                       unzipped, for the management service's own ingest check
  *
@@ -67,15 +68,30 @@ import {
   type DesiredState,
   releaseManifestDigest,
 } from "../../shared/management-contract";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import {
   FakeManagementService,
   makePki,
   type TestPki,
 } from "./fake-management-service";
 
-setDefaultTimeout(3_600_000);
 const env = process.env;
 const kubeconfig = env.OPENBOT_AGENT_E2E_KUBECONFIG;
+/**
+ * Each test's own deadline, which whoever runs this file sets below the limit of whatever runs it, so
+ * a test that hangs fails under its own name rather than the whole run being stopped around it. On
+ * CI on 2026-12-12 the last test waited out its 30-minute `until` past the CI step's 40 minutes, and
+ * the log named no test. A file's setDefaultTimeout wins over `bun test --timeout`, so it is read
+ * here; required when the test is switched on.
+ *
+ *   OPENBOT_AGENT_E2E_TEST_MS=900000
+ */
+const TEST_DEADLINE_MS = Number(env.OPENBOT_AGENT_E2E_TEST_MS);
+if (kubeconfig && !(TEST_DEADLINE_MS > 0))
+  throw new Error(
+    "OPENBOT_AGENT_E2E_TEST_MS must be each test's deadline in milliseconds, below the limit of what runs this file",
+  );
+setDefaultTimeout(TEST_DEADLINE_MS > 0 ? TEST_DEADLINE_MS : 5_000);
 const installId = "0b7f4f2e-3a49-4f61-9d2c-6c1d5a7e8f90";
 const SYSTEM = "openbot-system";
 const PRODUCT = "openbot";
@@ -108,23 +124,48 @@ async function shAsync(command: string, args: string[]) {
 const json = <T>(...args: string[]) =>
   JSON.parse(kubectl(...args, "-o", "json")) as T;
 
-async function until<T>(
+/** An outcome a wait can never turn into the one it waits for: `until` stops on it at once. */
+class Settled extends Error {}
+
+/**
+ * Waits for `check` to hold, asked every 5 seconds. A check that throws (a read of the cluster that
+ * failed, say) is asked again, unless it throws `Settled`: then the wait stops at once with why. The
+ * test's own deadline (TEST_DEADLINE_MS above) ends a wait that never holds, and the wait says what it waited
+ * for and the check's last error.
+ */
+function until<T>(
   what: string,
   check: () => T | undefined | false | Promise<T | undefined | false>,
-  minutes = 20,
 ) {
-  const deadline = Date.now() + minutes * 60_000;
   let last: unknown;
-  while (Date.now() < deadline) {
-    try {
-      const value = await check();
-      if (value) return value;
-    } catch (error) {
-      last = error;
-    }
-    await Bun.sleep(5_000);
-  }
-  throw new Error(`timed out waiting for ${what}${last ? `: ${last}` : ""}`);
+  return waitUntil(
+    async () => {
+      try {
+        return await check();
+      } catch (error) {
+        if (error instanceof Settled)
+          throw new Error(`stopped waiting for ${what}: ${error.message}`);
+        last = error;
+        return undefined;
+      }
+    },
+    () => `${what}${last ? ` (the last check threw: ${last})` : ""}`,
+    { every: 5_000 },
+  );
+}
+
+/**
+ * For a wait on `version` being installed: throws `Settled` once the agent has journaled that
+ * version as recovery-required, which only a person clears. Without it the wait ran on for its
+ * whole limit (found on CI 2026-12-12: 22 minutes, past the step's own, so the run ended with no
+ * test named and no reason given).
+ */
+function notFailed(version: string) {
+  const entry = agentJournal();
+  if (entry.toVersion === version && entry.phase === "recovery-required")
+    throw new Settled(
+      `the agent journaled ${version} as recovery-required: ${entry.error ?? "no reason given"}`,
+    );
 }
 
 interface Build {
@@ -235,6 +276,56 @@ function unsignedBuild(
   );
 }
 
+/**
+ * How long a broken build's server Deployment may go without progress before Kubernetes marks it
+ * failed (`ProgressDeadlineExceeded`, https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#failed-deployment).
+ * Its image never pulls, so it never progresses; kstatus then reads the Deployment as Failed and
+ * Helm stops waiting at once (Flux logs "failed early due to stalled resources"), as it does in a
+ * real install, after Kubernetes' default 600 seconds there.
+ */
+const BROKEN_PROGRESS_DEADLINE_SECONDS = 30;
+
+/** The server Deployment's template, inside a bundle chart. */
+const SERVER_TEMPLATE =
+  "openbot-bundle/charts/openbot/templates/server/deployment.yaml";
+/** Its own deadline, when the chart declares one. */
+const DECLARED_DEADLINE = /^ {2}progressDeadlineSeconds: .*$/m;
+
+/**
+ * Makes a broken build fail on its own, the way a real release whose image is missing fails, rather
+ * than by a product timeout shortened for the test. A short timeout also bounded every legitimate
+ * install that ran under it, and changing it back while Flux was still on the failed chart made
+ * helm-controller try that chart again under the long one: on CI on 2026-12-12 that retry waited
+ * 347 s for the Deployment's default deadline, and the failed first install took 240 s more.
+ */
+function failsOnItsOwn(source: string) {
+  const file = join(source, SERVER_TEMPLATE);
+  const template = readFileSync(file, "utf8");
+  const deadline = `  progressDeadlineSeconds: ${BROKEN_PROGRESS_DEADLINE_SECONDS}`;
+  if (DECLARED_DEADLINE.test(template))
+    writeFileSync(file, template.replace(DECLARED_DEADLINE, deadline));
+  else if (/^spec:$/m.test(template))
+    writeFileSync(file, template.replace(/^spec:$/m, `spec:\n${deadline}`));
+  else
+    throw new Error(`${file} has no top-level "spec:" to add a deadline under`);
+}
+
+/**
+ * Whether `build`'s chart declares the server's progress deadline itself. An upgrade back to it from
+ * a broken build then puts the chart's own back: Helm merges against the release last deployed, and
+ * a field that release never declared is left as the cluster has it, so the broken build's 30
+ * seconds would stay and could fail the return (https://github.com/helm/helm/blob/main/pkg/action/upgrade.go).
+ */
+function declaresDeadline(build: Build) {
+  const directory = join(env.OPENBOT_AGENT_E2E_RELEASES ?? "", build.version);
+  const chart = readdirSync(directory).find(
+    (file) => file.startsWith("openbot-bundle-") && file.endsWith(".tgz"),
+  );
+  return DECLARED_DEADLINE.test(
+    sh("tar", ["-xzOf", join(directory, chart ?? ""), SERVER_TEMPLATE]),
+  );
+}
+
 function repackaged(
   build: Build,
   directory: string,
@@ -264,6 +355,7 @@ function repackaged(
       `version: $1-${suffix}`,
     ),
   );
+  if (missingImages) failsOnItsOwn(source);
   sh("helm", [
     "package",
     join(source, "openbot-bundle"),
@@ -506,7 +598,6 @@ async function moreHeartbeats(count: number) {
   await until(
     `${count} more heartbeats`,
     () => service.heartbeats.length >= seen + count,
-    10,
   );
 }
 const agentState = () =>
@@ -596,8 +687,36 @@ function watchServing() {
     },
   };
 }
+/** The product timeout the agent is installed with, and the one a person raises it to later. */
+const INSTALL_TIMEOUT = "10m";
+const RAISED_TIMEOUT = "20m";
 /** How long Flux gives a product install or upgrade, through the agent chart's values: a person's
  * `helm upgrade` of the chart the agent runs now, keeping its values. */
+/** The product release's Helm history, oldest first. */
+const releaseHistory = () =>
+  JSON.parse(
+    sh("helm", ["history", "openbot", "-n", PRODUCT, "-o", "json"]),
+  ) as {
+    revision: number;
+    chart: string;
+  }[];
+/** The reason Kubernetes gives for the server Deployment's progress: ProgressDeadlineExceeded once it
+ * stalled. */
+const serverProgress = () =>
+  json<{
+    items: {
+      status?: {
+        conditions?: { type: string; status: string; reason?: string }[];
+      };
+    }[];
+  }>(
+    "-n",
+    PRODUCT,
+    "get",
+    "deployment",
+    "-l",
+    "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
+  ).items[0]?.status?.conditions?.find((c) => c.type === "Progressing")?.reason;
 const productTimeout = (value: string) =>
   shAsync("helm", [
     "upgrade",
@@ -733,8 +852,10 @@ run("management agent on a real cluster", () => {
         valuesFrom: [
           { kind: "Secret", name: "openbot-values", valuesKey: "values.yaml" },
         ],
-        // So the failed first install fails in minutes; the first test puts 20 minutes back.
-        timeout: "4m",
+        // Long enough for every real install here, so none is cut short by it: a broken build fails
+        // on its own deadline instead (failsOnItsOwn). The first test raises it to 20 minutes, as a
+        // person might, and the agent's self-upgrade must keep that.
+        timeout: INSTALL_TIMEOUT,
       },
       backup: {
         kind: "command",
@@ -792,7 +913,6 @@ run("management agent on a real cluster", () => {
     await until(
       "the agent's first heartbeat",
       () => service.heartbeats.length > 0,
-      5,
     );
     const failed = await until(
       "the failed first install journaled as recovery-required",
@@ -804,13 +924,15 @@ run("management agent on a real cluster", () => {
           entry
         );
       },
-      20,
     );
     expect(failed.fromVersion).toBe("none");
+    // What ended it: Kubernetes marked the server stalled (ProgressDeadlineExceeded), as with a real
+    // release whose image is missing, and Helm stopped there instead of waiting out the product
+    // timeout (240 s of the run before).
+    expect(serverProgress()).toBe("ProgressDeadlineExceeded");
     await until(
       "recovery-required in the heartbeat",
       () => latest()?.upgrade.state === "recovery-required",
-      5,
     );
     // Left as it failed: Flux on the failed chart and the release's server in the namespace, but no
     // server that answers /release, and no release accepted.
@@ -830,23 +952,18 @@ run("management agent on a real cluster", () => {
     expect(
       JSON.parse(agentState()["state.json"] ?? "{}").accepted ?? null,
     ).toBeNull();
-    await productTimeout("20m");
 
     // A person clears it and the desired version moves to the real first build. Outside the window
     // the agent says it waits for it, and leaves Flux where it is.
     clearJournal();
     await desire(from);
-    await until(
-      "waiting for the window to install the first build",
-      () => {
-        const last = latest();
-        return (
-          last?.upgrade.state === "waiting-window" &&
-          last.upgrade.targetVersion === from.version
-        );
-      },
-      5,
-    );
+    await until("waiting for the window to install the first build", () => {
+      const last = latest();
+      return (
+        last?.upgrade.state === "waiting-window" &&
+        last.upgrade.targetVersion === from.version
+      );
+    });
     expect(pinned()).toBe(broken.digest);
 
     // Inside the window it installs that build, with no backup, and /release reports it.
@@ -854,6 +971,7 @@ run("management agent on a real cluster", () => {
     const heartbeat = await until(
       `${from.version} installed and verified`,
       () => {
+        notFailed(from.version);
         const last = latest();
         return (
           last?.openbot.version === from.version &&
@@ -861,7 +979,6 @@ run("management agent on a real cluster", () => {
           last
         );
       },
-      30,
     );
     expect(heartbeat.flux.helmReleases[0]?.ready).toBe(true);
     expect(pinned()).toBe(from.digest);
@@ -886,6 +1003,40 @@ run("management agent on a real cluster", () => {
       MISSING_IMAGE,
     );
     expect(service.refused).toEqual([]);
+    // Flux tried the failed chart once. Changing the HelmRelease while it still named that chart
+    // made helm-controller try it again (CI, 2026-12-12: a second failed revision, 347 s).
+    expect(
+      releaseHistory().filter((entry) => entry.chart.includes("-broken")),
+    ).toHaveLength(1);
+
+    // A person raises the product timeout now the install is up: a plain `helm upgrade` of the
+    // agent's chart. The agent's self-upgrade keeps it (the token test checks).
+    await productTimeout(RAISED_TIMEOUT);
+    await until(
+      `the HelmRelease on a ${RAISED_TIMEOUT} timeout, settled`,
+      () => {
+        const release = json<{
+          metadata: { generation: number };
+          spec: { timeout?: string };
+          status?: {
+            observedGeneration?: number;
+            conditions?: { type: string; status: string }[];
+          };
+        }>(
+          "-n",
+          SYSTEM,
+          "get",
+          "helmreleases.helm.toolkit.fluxcd.io",
+          "openbot",
+        );
+        return (
+          release.spec.timeout === RAISED_TIMEOUT &&
+          release.status?.observedGeneration === release.metadata.generation &&
+          release.status.conditions?.find((c) => c.type === "Ready")?.status ===
+            "True"
+        );
+      },
+    );
     // The next test starts outside the window.
     service.window = outside();
   });
@@ -936,17 +1087,13 @@ run("management agent on a real cluster", () => {
     ).toString("base64");
 
     await desire(to);
-    await until(
-      "waiting-window",
-      () => {
-        const last = latest();
-        return (
-          last?.upgrade.state === "waiting-window" &&
-          last.upgrade.targetVersion === to.version
-        );
-      },
-      5,
-    );
+    await until("waiting-window", () => {
+      const last = latest();
+      return (
+        last?.upgrade.state === "waiting-window" &&
+        last.upgrade.targetVersion === to.version
+      );
+    });
     expect(pinned()).toBe(from.digest);
     expect(kubectl("-n", SYSTEM, "get", "jobs", "-o", "name")).not.toContain(
       "openbot-backup-",
@@ -968,18 +1115,14 @@ run("management agent on a real cluster", () => {
       const refused = unsignedBuild(to, pki.directory, signedWith);
       await desire(refused);
       service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
-      const heartbeat = await until(
-        `${refused.version} refused`,
-        () => {
-          const last = latest();
-          return (
-            last?.upgrade.journal?.includes(
-              `${refused.version} refused, nothing was changed`,
-            ) && last
-          );
-        },
-        10,
-      );
+      const heartbeat = await until(`${refused.version} refused`, () => {
+        const last = latest();
+        return (
+          last?.upgrade.journal?.includes(
+            `${refused.version} refused, nothing was changed`,
+          ) && last
+        );
+      });
       expect(heartbeat.upgrade.journal).toContain(refused.digest);
       expect(heartbeat.upgrade.journal).toContain(
         "does not verify with this install's chart key",
@@ -993,7 +1136,6 @@ run("management agent on a real cluster", () => {
       await until(
         "the signature check's source suspended",
         () => productSource("openbot-signature-check").spec.suspend === true,
-        2,
       );
       service.window = outside();
     }
@@ -1018,7 +1160,6 @@ run("management agent on a real cluster", () => {
     await until(
       "an export of the analytics gauge from the previous collector",
       () => exportsSince(0).some((entry) => carriesAnalytics(entry.text)),
-      5,
     );
     const before = exportsSince(0).filter((entry) =>
       carriesAnalytics(entry.text),
@@ -1035,7 +1176,6 @@ run("management agent on a real cluster", () => {
         release()?.chart === `openbot-agent-${agentCharts.next.version}` &&
         release()?.status === "deployed" &&
         service.agentCharts.at(-1) === agentCharts.next.version,
-      15,
     );
     expect(service.agentCharts).toContain(agentCharts.previousVersion);
     const upgradeJobs = () =>
@@ -1057,18 +1197,14 @@ run("management agent on a real cluster", () => {
       ).items;
     // Helm's wait ends once the new agent is ready, which can be a moment before the Job's own
     // status says it succeeded (the agent waits for that status too before it accepts).
-    const jobs = await until(
-      "the upgrade Job finished",
-      () => {
-        const items = upgradeJobs();
-        return (
-          items.every(
-            (job) => (job.status.succeeded ?? 0) + (job.status.failed ?? 0) > 0,
-          ) && items
-        );
-      },
-      2,
-    );
+    const jobs = await until("the upgrade Job finished", () => {
+      const items = upgradeJobs();
+      return (
+        items.every(
+          (job) => (job.status.succeeded ?? 0) + (job.status.failed ?? 0) > 0,
+        ) && items
+      );
+    });
     expect(jobs).toHaveLength(1);
     expect(jobs[0]?.status.succeeded).toBe(1);
     // From the archive Flux pulled by digest and verified with the install's key.
@@ -1092,7 +1228,7 @@ run("management agent on a real cluster", () => {
       ]),
     );
     expect(values.heartbeatIntervalSeconds).toBe(HEARTBEAT_SECONDS);
-    expect(values.product.timeout).toBe("20m");
+    expect(values.product.timeout).toBe(RAISED_TIMEOUT);
     expect(values.installId).toBe(installId);
     // The agent's Deployment and its collector's ConfigMap are the new chart's.
     const deployment = json<{ metadata: { labels: Record<string, string> } }>(
@@ -1127,7 +1263,6 @@ run("management agent on a real cluster", () => {
           (entry) =>
             carriesAnalytics(entry.text) && carriesTokenLabels(entry.text),
         ),
-      5,
     );
     // Kept for the management service's own ingest check, which decodes them as the service does
     // and keeps or drops the token row as it would.
@@ -1167,7 +1302,6 @@ run("management agent on a real cluster", () => {
           entry.toVersion === to.version && entry.phase === "failed" && entry
         );
       },
-      10,
     );
     expect(failed.error).toContain("failed");
     expect(failed.databaseMayHaveChanged).toBe(false);
@@ -1176,31 +1310,27 @@ run("management agent on a real cluster", () => {
     expect(failed.previousReplicas === undefined).toBe(
       !JSON.parse(to.manifest).upgrade.requiresDowntime,
     );
-    await until(
-      "the server back at its replicas",
-      () => {
-        const server = json<{
-          items: {
-            spec: { replicas?: number };
-            status: { readyReplicas?: number };
-          }[];
-        }>(
-          "-n",
-          PRODUCT,
-          "get",
-          "deployment",
-          "-l",
-          "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
-        ).items[0];
-        const replicas = failed.previousReplicas ?? server?.spec.replicas ?? 1;
-        return (
-          replicas > 0 &&
-          server?.spec.replicas === replicas &&
-          server.status.readyReplicas === replicas
-        );
-      },
-      10,
-    );
+    await until("the server back at its replicas", () => {
+      const server = json<{
+        items: {
+          spec: { replicas?: number };
+          status: { readyReplicas?: number };
+        }[];
+      }>(
+        "-n",
+        PRODUCT,
+        "get",
+        "deployment",
+        "-l",
+        "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
+      ).items[0];
+      const replicas = failed.previousReplicas ?? server?.spec.replicas ?? 1;
+      return (
+        replicas > 0 &&
+        server?.spec.replicas === replicas &&
+        server.status.readyReplicas === replicas
+      );
+    });
     const cronJobs = json<{
       items: { metadata: { name: string }; spec: { suspend?: boolean } }[];
     }>("-n", PRODUCT, "get", "cronjob").items;
@@ -1240,24 +1370,20 @@ run("management agent on a real cluster", () => {
     // From before Flux moves until the new release is verified, how many ready addresses the
     // server's Service has. The agent restarted at the end of the last test is still coming up.
     const serving = watchServing();
-    await until("the first sample", () => serving.samples.length > 0, 2);
+    // Stopped when the test ends, however it ends: a wait below that never ends never reaches a
+    // `finally`.
+    atTestEnd(() => serving.stop());
+    await until("the first sample", () => serving.samples.length > 0);
     const pinnedAtStart = pinned();
     service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
-    try {
-      await until(
-        `${to.version} installed and verified`,
-        () => {
-          const last = latest();
-          return (
-            last?.openbot.version === to.version &&
-            last.upgrade.state === "idle"
-          );
-        },
-        40,
+    await until(`${to.version} installed and verified`, () => {
+      notFailed(to.version);
+      const last = latest();
+      return (
+        last?.openbot.version === to.version && last.upgrade.state === "idle"
       );
-    } finally {
-      await serving.stop();
-    }
+    });
+    await serving.stop();
     expect(pinned()).toBe(to.digest);
 
     const state = json<{ data: Record<string, string> }>(
@@ -1354,10 +1480,8 @@ run("management agent on a real cluster", () => {
       kind: "rollback",
       args: {},
     });
-    const result = await until(
-      "the rollback's result",
-      () => service.results.find((entry) => entry.commandId === command.id),
-      5,
+    const result = await until("the rollback's result", () =>
+      service.results.find((entry) => entry.commandId === command.id),
     );
     expect(result.ok).toBe(false);
     expect(result.reason).toBe("policy: restore-backup needs a person");
@@ -1377,10 +1501,8 @@ run("management agent on a real cluster", () => {
       args: {},
     });
     // Both go out in one reply, so once this install's is answered, the other was read too.
-    const result = await until(
-      "this install's command answered",
-      () => service.results.find((entry) => entry.commandId === mine.id),
-      5,
+    const result = await until("this install's command answered", () =>
+      service.results.find((entry) => entry.commandId === mine.id),
     );
     expect(result.ok).toBe(true);
     expect(service.bound.at(-1)).toBe(true);
@@ -1391,6 +1513,9 @@ run("management agent on a real cluster", () => {
 
   test("after a failed upgrade and a person's recovery, Flux is pinned back to the accepted release", async () => {
     service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
+    // The return below resets the broken build's short deadline only if the accepted release's chart
+    // declares its own (declaresDeadline).
+    expect(declaresDeadline(to)).toBe(true);
     // A release whose image does not exist, upgradable from the accepted one.
     const broken = brokenBuild(to, pki.directory, (manifest) => {
       manifest.upgrade.fromVersions = [to.version];
@@ -1401,20 +1526,19 @@ run("management agent on a real cluster", () => {
     const version = broken.version;
     const missing = MISSING_IMAGE;
 
-    // So the failed upgrade fails in 90 seconds rather than after the bundle's 20 minutes. The
-    // return to the accepted release runs under it too: its images are already on the node, so it
-    // is ready well inside that.
-    const timeout = productTimeout;
-    await timeout("90s");
+    // The failed upgrade fails on its own (failsOnItsOwn), so the product timeout stays the person's
+    // 20 minutes, and the return to the accepted release runs under it too. That return waits on
+    // more than its images: each chart version moves the bundled PostgreSQL's pod template, so both
+    // upgrades restart the database, and Intelligence's migration Job, started beside it, can spend
+    // one try's connection on the old pod's address until the kernel gives up on it. Measured on CI
+    // on 2026-12-12: 134 s for that try, then 10 s of the Job's back-off and 3 s for the try that
+    // ran, 153 s in all; a 90 s timeout here failed the return, and the run with it.
 
     const state = agentState;
     const journal = agentJournal;
     const backups = backupJobs;
     const backupsBefore = backups().length;
-    const history = () =>
-      JSON.parse(
-        sh("helm", ["history", "openbot", "-n", PRODUCT, "-o", "json"]),
-      ) as { revision: number; chart: string }[];
+    const history = releaseHistory;
     // The failed first install left broken revisions of its own; only this upgrade's count here.
     const revisionBefore = Math.max(
       ...history().map((entry) => entry.revision),
@@ -1431,15 +1555,15 @@ run("management agent on a real cluster", () => {
           entry
         );
       },
-      30,
     );
     expect(failed.databaseMayHaveChanged).toBe(true);
+    // Failed on its own deadline, not by waiting out the product's 20 minutes.
+    expect(serverProgress()).toBe("ProgressDeadlineExceeded");
     expect(failed.backupReference).toMatch(/^openbot-/);
     expect(backups()).toHaveLength(backupsBefore + 1);
     await until(
       "recovery-required in the heartbeat",
       () => latest()?.upgrade.state === "recovery-required",
-      5,
     );
     // Flux attempted the failed chart once. A failure-count reset sent with the new digest made
     // helm-controller upgrade to it a second time straight after the first attempt failed. A few
@@ -1481,20 +1605,17 @@ run("management agent on a real cluster", () => {
       JSON.stringify([{ op: "remove", path: "/data/journal.json" }]),
     );
 
-    await until(
-      `Flux pinned back to ${to.version}, verified`,
-      () => {
-        const last = latest();
-        return (
-          pinned() === to.digest &&
-          journal().phase === "accepted" &&
-          last?.openbot.version === to.version &&
-          last.upgrade.state === "idle" &&
-          last.flux.helmReleases[0]?.ready === true
-        );
-      },
-      30,
-    );
+    await until(`Flux pinned back to ${to.version}, verified`, () => {
+      notFailed(to.version);
+      const last = latest();
+      return (
+        pinned() === to.digest &&
+        journal().phase === "accepted" &&
+        last?.openbot.version === to.version &&
+        last.upgrade.state === "idle" &&
+        last.flux.helmReleases[0]?.ready === true
+      );
+    });
     const restored = journal();
     expect(restored.fromVersion).toBe(`chart ${broken.digest}`);
     expect(restored.toVersion).toBe(to.version);
@@ -1576,7 +1697,7 @@ run("management agent on a real cluster", () => {
     expect(kubectl("-n", PRODUCT, "get", "pods", "-o", "json")).not.toContain(
       missing,
     );
-
-    await timeout("20m");
+    // The returned server runs on the chart's own deadline again, not the broken build's.
+    expect(serverProgress()).not.toBe("ProgressDeadlineExceeded");
   });
 });

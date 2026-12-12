@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   CONVERSATIONS_PATH,
   ORGANIZATION_PATH,
@@ -13,6 +14,7 @@ import {
 } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A first message shows the Bot working from the moment Send is pressed until its first words.
@@ -503,7 +505,7 @@ async function reply(request: Request): Promise<Response> {
   }
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -539,7 +541,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Theme = "light" | "dark";
 
@@ -655,10 +657,10 @@ async function watchFrames(page: Page, by: By) {
             line.textContent?.trim() === "Thinking" &&
             line.getClientRects().length > 0,
         );
-        // A conversation with one Bot writes its words into its log; a group, into the Bot's line.
-        const words = [
-          ...document.querySelectorAll('[role="log"], [data-speaker]'),
-        ].some((log) => log.textContent?.includes(firstWord));
+        // A conversation with one Bot and a group both write their words into the scroller's log.
+        const words = [...document.querySelectorAll('[role="log"]')].some(
+          (log) => log.textContent?.includes(firstWord),
+        );
         watch.frames.push({ at, path: location.pathname, thinking, words });
         requestAnimationFrame(frame);
       };
@@ -685,6 +687,7 @@ async function busyOnceThinking(page: Page, ms: number) {
       observer.disconnect();
       queueMicrotask(() => {
         const until = performance.now() + ms;
+        // Clock-bound on purpose: the page kept busy for a set time is the input under test.
         while (performance.now() < until) {
           // Busy on purpose.
         }
@@ -714,11 +717,12 @@ async function sendWatched(page: Page, by: By) {
   await page.keyboard.press("Enter");
 }
 
-/** The Bot's words, once drawn: in a conversation's log, or in a group's line for that Bot. */
+/**
+ * The Bot's words, once drawn, in the conversation's log: a conversation with one Bot and a group
+ * are both drawn in the message scroller, whose lines are one `log`.
+ */
 function answerShown(page: Page) {
-  return page
-    .locator('[role="log"], [data-speaker]')
-    .filter({ hasText: ANSWER });
+  return page.getByRole("log").filter({ hasText: ANSWER });
 }
 
 /** Pick a second Bot into To: beside the first, which makes the conversation a group. */
@@ -960,8 +964,8 @@ describe.skipIf(!asked)(
             .getByRole("alert")
             .filter({ hasText: "Conversations can't be made right now." })
             .waitFor();
-          expect(
-            await page.getByRole("textbox", { name: "Message" }).innerText(),
+          await expectSettled(() =>
+            page.getByRole("textbox", { name: "Message" }).innerText(),
           ).toBe(DRAFT);
           await page.getByRole("button", { name: STARTER }).waitFor();
           await shoot(

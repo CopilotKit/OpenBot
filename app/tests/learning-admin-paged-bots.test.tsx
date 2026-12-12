@@ -23,6 +23,7 @@ import {
   LEARNING,
   learningConfigurationBody,
   learningContract,
+  learningSettingsChanged,
   problem,
   requestOf,
   served,
@@ -72,7 +73,10 @@ function serve(organization: Bot[], settings: Record<string, unknown>) {
       if (request.path === LEARNING.settings) {
         if (request.method === "PATCH") {
           saved.push(request.body as Record<string, unknown>);
-          current = { ...current, ...(request.body as object) };
+          current = learningSettingsChanged(
+            current,
+            (request.body ?? {}) as Record<string, unknown>,
+          );
           return served(
             learningContract.UpdateLearningSettingsResponse,
             learningConfigurationBody({ settings: current }),
@@ -153,18 +157,14 @@ test("Bots with a setting come first, the rest a page at a time, and a search fi
   });
   expect(lists().at(-1)?.get("search")).toBe("zephyr");
 
-  // A Bot found by searching is set like any other, and Save sends the whole settings together.
+  // A Bot found by searching is set like any other, and Save sends that Bot's change alone.
   await user.click(zephyr);
   await user.click(
     await view.findByRole("option", { name: "Leave out of Learning" }),
   );
   fireEvent.click(view.getByRole("button", { name: "Save Learning settings" }));
   await waitFor(() =>
-    expect(saved.at(-1)).toEqual({
-      enabled: true,
-      defaultTarget: { containerId: "support" },
-      bots: { "ga-200": null, zephyr: null },
-    }),
+    expect(saved.at(-1)).toEqual({ botChanges: { zephyr: null } }),
   );
 });
 

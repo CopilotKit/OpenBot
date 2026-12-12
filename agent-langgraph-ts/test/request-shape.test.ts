@@ -450,7 +450,10 @@ test("Gemini key: streamGenerateContent with the key, systemInstruction, thinkin
         conversation({
           tools: [WEATHER_TOOL],
           forwardedProps: {
-            openbotModel: { model: "gemini-3.1-pro", reasoningEffort: "high" },
+            openbotModel: {
+              model: "gemini-3.1-pro-preview",
+              reasoningEffort: "high",
+            },
           },
         }),
       );
@@ -459,7 +462,7 @@ test("Gemini key: streamGenerateContent with the key, systemInstruction, thinkin
     const { path, headers, body } = provider.requests[0]!;
     assert.match(
       path,
-      /^\/v1beta\/models\/gemini-3\.1-pro:streamGenerateContent\?alt=sse$/,
+      /^\/v1beta\/models\/gemini-3\.1-pro-preview:streamGenerateContent\?alt=sse$/,
     );
     assert.equal(headers["x-goog-api-key"], "AIza-test");
     assert.ok(

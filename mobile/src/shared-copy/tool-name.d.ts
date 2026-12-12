@@ -231,3 +231,32 @@ export function formatTime(
 
 /** Every run of spaces as one no-break space, so the text never breaks across lines. */
 export function unbreakable(text: string): string;
+
+/** Whether a Bot looks for the person now, and when it doesn't, why (shared/bot-looking.ts). */
+export type BotLookingState = "off" | "off-for-all" | "paused" | "on";
+
+/** The one rule every screen, card and row that says whether a Bot looks reads (shared/bot-looking.ts). */
+export function botLookingState(input: {
+  on: boolean;
+  offForAll: boolean;
+  paused: boolean;
+}): BotLookingState;
+
+/** "Proactivity on", "Proactivity paused" or "Proactivity off" beside a Bot's name; null while off for all. */
+export function botLookingBadge(
+  state: BotLookingState,
+): { label: string; tone: "on" | "paused" | "off" } | null;
+
+/** A look's run, as much of it as says whether it waits on the person (shared/paused-look.ts). */
+export type LookRun = { outcome: string; pausedRunId?: string | null };
+
+/** Whether the look is paused at its limit, waiting on the person (shared/paused-look.ts). */
+export function lookWaitsOnYou(run: LookRun | null | undefined): boolean;
+
+/** Whether the look is under way now: running, and not waiting on the person (shared/paused-look.ts). */
+export function lookRunning(run: LookRun | null | undefined): boolean;
+
+/** An Activity look (`ProactivityLook`) as the same rule reads it (shared/paused-look.ts). */
+export function activityLookRun(look: {
+  outcome: { state: string; pausedRunId?: string | null };
+}): LookRun;

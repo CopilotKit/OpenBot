@@ -13,7 +13,7 @@
 # ONLY THIS CHECKOUT'S. Many checkouts run stacks on one machine at once (scripts/stack-own.sh), with
 # the same command lines and labels. So a process is stopped only when it runs from this checkout,
 # Docker is stopped only in this checkout's Compose project, and a Bot computer only when it is on
-# that project's network. Another worktree's stack, openbot-backend's, and OpenBot Desktop's are
+# that project's network. Another worktree's stack, another repository's, and OpenBot Desktop's are
 # left running.
 
 # Before anything else, and before the `set` line below, which is itself bash-only: this file is
@@ -101,11 +101,11 @@ identifies_as_openbot() {
   case "$name" in
     server)
       curl -fsS --max-time 3 "http://localhost:$port/api/copilotkit/info" 2>/dev/null \
-        | grep -q '"licenseStatus"'
+        | grep '"licenseStatus"' >/dev/null
       ;;
     app)
       curl -fsS --max-time 3 "http://localhost:$port/" 2>/dev/null \
-        | grep -qi '<title>[^<]*OpenBot'
+        | grep -i '<title>[^<]*OpenBot' >/dev/null
       ;;
   esac
 }
@@ -210,7 +210,9 @@ else
   docker rm -f $COMPUTERS >/dev/null 2>&1 || true
   green "  Bot computers: removed ($(printf '%s\n' "$COMPUTERS" | wc -l | tr -d ' '))"
 fi
-if docker compose ps --quiet 2>/dev/null | grep -q .; then
+# Read whole, never through `| grep -q`: grep stops at the first line, Compose dies writing the next
+# (SIGPIPE) and pipefail reads that as "nothing running", leaving the stack up.
+if [ -n "$(docker compose ps --quiet 2>/dev/null)" ]; then
   docker compose down >/dev/null 2>&1
   green "  compose services: stopped"
 else

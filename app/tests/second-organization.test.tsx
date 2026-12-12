@@ -401,7 +401,8 @@ test("a browser that came in through that OpenBot's entry address asks with its 
     expect(refused).toEqual([]);
   } finally {
     // biome-ignore lint/suspicious/noDocumentCookie: as above.
-    document.cookie = "openbot_install_entered=; path=/; max-age=0";
+    document.cookie =
+      "openbot_install_entered=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
   }
 });
 
@@ -427,7 +428,8 @@ test("with that cookie left over, a person signed in outside `default` is told n
     expect(refused).toEqual(["404 /api/v2/organizations/default/deployment"]);
   } finally {
     // biome-ignore lint/suspicious/noDocumentCookie: as above.
-    document.cookie = "openbot_install_entered=; path=/; max-age=0";
+    document.cookie =
+      "openbot_install_entered=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
   }
 });
 

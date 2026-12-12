@@ -134,6 +134,20 @@ export function cardedToolNames(): string[] {
 }
 
 /**
+ * Every settings and Routines tool drawn as a card here, by ref (`openbot-settings/add_custom_mcp`),
+ * for the run to declare (`lib/copilot/drawn-cards.ts`). A settings tool with no card is drawn as a
+ * plain line, and its result is never said to have one.
+ */
+export function drawnSettingsToolRefs(): string[] {
+  return [
+    ...Object.keys(CARDS).map((tool) => `${SETTINGS_REF_PREFIX}${tool}`),
+    ...Object.keys(routinesToolCards).map(
+      (tool) => `${ROUTINES_REF_PREFIX}${tool}`,
+    ),
+  ];
+}
+
+/**
  * The card for a call by this name, or null when it isn't a settings tool (or a Routines tool that
  * does what a Routines screen does) with one.
  */

@@ -8,6 +8,19 @@ import { useEffect } from "react";
 const BROKER_RETURN = ["status", "connected_account_id"];
 
 /**
+ * What the app's page says when the broker sent the person back saying the sign-in failed. That
+ * report used to be dropped unsaid, so a sign-in that failed at the app came back to a page reading
+ * "Not connected" with no word about what had happened.
+ */
+export const BROKER_SIGN_IN_FAILED =
+  "The sign-in didn't finish, so nothing was saved. It was cancelled, or the app turned it down. Connect again.";
+
+/** Whether the address the page came back to carries the broker's report that the sign-in failed. */
+export function brokerReportedFailure(searchStr: string): boolean {
+  return new URLSearchParams(searchStr).get("status") === "failed";
+}
+
+/**
  * Drops the broker's report from the address once the page is back.
  *
  * The page never trusts that report: it asks the broker whether the account is live on arrival,

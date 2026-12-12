@@ -39,12 +39,18 @@ function provide(provider: TimeoutProvider) {
  * `moveDate`: move `Date` with the clock too (Bun's `setSystemTime`), for code that times itself by
  * `Date.now()` as well as by TanStack's timers.
  */
+/** Where a `moveDate` clock starts: a fixed instant, not a real reading. */
+export const QUERY_CLOCK_START = Date.UTC(2026, 11, 10, 9, 0, 0);
+
 export function queryClock({ moveDate = false }: { moveDate?: boolean } = {}) {
-  const startedAt = Date.now();
   let now = 0;
   const tell = () => {
-    if (moveDate) setSystemTime(new Date(startedAt + now));
+    if (moveDate) setSystemTime(new Date(QUERY_CLOCK_START + now));
   };
+  // Pinned at once, to a constant, so the code and the test read one clock: pinned at a real reading
+  // instead, code that read the real clock a millisecond later saw each move a millisecond short
+  // (tests/real-clock-bounds.test.ts).
+  tell();
   let next = 0;
   const timers = new Map<number, Timer>();
   const add = (run: () => void, delay: number | undefined, every?: number) => {

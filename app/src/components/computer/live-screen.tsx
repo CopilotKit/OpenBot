@@ -13,7 +13,7 @@ import {
   FRAME_RECEIVED,
   type ScreenSocket,
 } from "@/lib/computers/screen-connection";
-import { keyOf } from "@/lib/hotkeys/hotkeys";
+import { keyOf, pressedKey } from "@/lib/hotkeys/hotkeys";
 import { apiSocketPath, socketUrl } from "@/lib/socket-url";
 import { currentPageVisible } from "./preview-visibility";
 import {
@@ -1273,7 +1273,8 @@ export function LiveScreen({
         canvas.focus({ preventScroll: true });
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!onScreen(event.target)) return;
+      // A browser's suggestion picked in a field sends a keydown no key made: nothing to send.
+      if (pressedKey(event) === null || !onScreen(event.target)) return;
       if (keyboard !== null && event.target === keyboard) {
         onKeyboardKey(event);
         return;

@@ -27,6 +27,7 @@ import type {
   ListConversationMessagesParams,
   ListConversationsParams,
   ListRefusedTurnsParams,
+  MarkConversationReadRequest,
   MidTurnMessageResponse,
   RefusedTurnPage,
   RouteMessageRequest,
@@ -324,19 +325,46 @@ export const getMarkConversationReadUrl = (
 };
 
 /**
- * Record that the caller has the conversation open now, so nothing in it counts as unread for them.
+ * Record that the caller has the conversation open now, so nothing in it counts as unread for them. With messageId, also where they read to, which the caller's list then gives as lastReadMessageId, so the conversation can open again at the first message after it. Without it, the list's lastReadMessageId becomes null. The body may be left out, as before messageId; a body that names no message reads as no messageId.
  * @summary Mark a conversation read
  */
 export const markConversationRead = async (
   organizationId: string,
   conversationId: string,
+  markConversationReadRequest?: MarkConversationReadRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
   return apiRequest<void>(
     getMarkConversationReadUrl(organizationId, conversationId),
     {
       ...options,
       method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(markConversationReadRequest),
     },
   );
 };

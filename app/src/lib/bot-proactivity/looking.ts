@@ -1,3 +1,4 @@
+import { botLookingBadge, botLookingState } from "@openbot/shared/bot-looking";
 import type { ProactiveSetting, ProactivityPause } from "@/lib/proactive";
 import { intervalLabel } from "@/lib/routines/merged";
 import { followsChiefOfStaff, isProactive, ownInterval } from "./queries";
@@ -34,10 +35,23 @@ export function botLooking({
   off: ProactivityOff;
   pause: ProactivityPause | null;
 }): BotLooking {
-  if (!isProactive(checks)) return { state: "off" };
-  if (off) return { state: "off-for-all", by: off };
-  if (pause) return { state: "paused", pause };
-  return { state: "on", checks };
+  // The one rule every reader asks (shared/bot-looking.ts), with what each state carries here.
+  switch (
+    botLookingState({
+      on: isProactive(checks),
+      offForAll: off !== null,
+      paused: pause !== null,
+    })
+  ) {
+    case "off":
+      return { state: "off" };
+    case "off-for-all":
+      return { state: "off-for-all", by: off ?? "self" };
+    case "paused":
+      return { state: "paused", pause: pause as ProactivityPause };
+    case "on":
+      return { state: "on", checks };
+  }
 }
 
 /** What a row says for proactivity turned off for all the person's Bots, by whom. */
@@ -50,7 +64,7 @@ export const OFF_FOR_ALL_LABEL = {
 export const PAUSED_LABEL = "Paused";
 
 /** What a Bot's row in the Bots list says for one whose Proactivity paused. */
-export const PROACTIVITY_PAUSED = "Proactivity paused";
+export const PROACTIVITY_PAUSED = botLookingBadge("paused")?.label ?? "";
 
 /**
  * The word a check's row says in place of when it looks next, while the Bot doesn't look for a

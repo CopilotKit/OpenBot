@@ -118,6 +118,12 @@ export type ChannelSummary = AgentChannel & {
   /** ISO-8601 when this member last had the channel open, or null for never. The caller's, only. */
   lastReadAt: string | null;
   /**
+   * The newest message this member had on screen at that read: where they left off, which a
+   * conversation with something new opens after (`opening-place.ts`). Null when the read named no
+   * message; absent from a server that predates it. Both read as not known.
+   */
+  lastReadMessageId?: string | null;
+  /**
    * Whether this member started the conversation and so may rename it. The server's answer, which
    * it enforces too. Absent from a server that predates renaming, which reads as no.
    */
@@ -517,6 +523,28 @@ export function channelQueryOptions(channelId: string) {
         ).conversation,
       ),
   });
+}
+
+/**
+ * The conversation's work as the server says it now, read afresh, or null when it can't say. A
+ * verdict about this moment, not kept: the conversation's own read stays the socket's to keep, so a
+ * read that lands after a newer event never puts an older list back on the screen.
+ */
+export async function conversationWorkNow(
+  channelId: string,
+): Promise<ChannelWork[] | null> {
+  try {
+    const { conversation } = await getConversation(
+      organizationId(),
+      channelId,
+      {
+        fallback: "Couldn't load this conversation.",
+      },
+    );
+    return channelOf(conversation).work ?? [];
+  } catch {
+    return null;
+  }
 }
 
 /**

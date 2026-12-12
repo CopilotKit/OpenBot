@@ -212,18 +212,24 @@ def test_a_plan_written_early_in_a_long_turn_survives_a_replay_past_the_budget()
     )
 
 
-def test_a_model_with_a_1m_window_replays_far_more_whole(sdk_client):
-    """The replay's budget follows the window of the model the run is on, where the server says it.
+def test_a_model_with_a_1m_window_replays_no_more_than_a_200k_one(sdk_client):
+    """A 1M window does not make every step of a long run send more.
 
-    100,000 tokens is sized for the smallest window Claude Code runs at, 200K. On a model with a 1M
-    window Claude Code keeps everything until about 367,000, so a thread of about 180,000 tokens as
-    the replay estimates it replays whole there: every result, the oldest included. With no window
-    said, as before.
+    FOUND ON OPENBOT CLOUD: the budget followed the window up to Claude Code's 400K `auto` window, so
+    a long run on a 1M model sent about 240,000 tokens and more on every step. Every engine now makes
+    room at 150,000 input tokens, Anthropic's default compaction trigger, whatever the window
+    (shared/context-window.ts), so a thread of about 180,000 tokens as the replay estimates it is cut
+    on a 1M window just as on an unknown one: the oldest results go first.
     """
     from src.adapter import OpenBotClaudeAgentAdapter
     from src.replay import replay_budget
 
-    assert replay_budget(None) == replay_budget(200_000) == REPLAY_BUDGET_TOKENS
+    assert (
+        replay_budget(None)
+        == replay_budget(200_000)
+        == replay_budget(1_000_000)
+        == REPLAY_BUDGET_TOKENS
+    )
     steps = 15
     messages = [message.model_dump(by_alias=True, exclude_none=True) for message in long_turn(6_000)]
     # The first 15 steps of the long turn: 45 results of 6,000 characters.
@@ -256,9 +262,10 @@ def test_a_model_with_a_1m_window_replays_far_more_whole(sdk_client):
     assert "RESULT_000_TAIL" not in unknown, "on an unknown window the oldest results are cut"
 
     large = asyncio.run(replayed_prompt(1_000_000))
-    for number in range(steps * BATCH):
+    assert "RESULT_000_TAIL" not in large, "on a 1M window the oldest results are cut too"
+    # The newest results stay whole on both.
+    for number in range(steps * BATCH - 10, steps * BATCH):
         assert f"RESULT_{number:03d}_TAIL" in large, f"result {number} whole on a 1M window"
-    assert "cut to make room" not in large and "were left out" not in large
 
 
 def test_a_long_turn_of_large_results_fits_on_the_too_long_retry():

@@ -1,0 +1,85 @@
+name: Release signing
+
+# A stable release's Desktop installers, signed at the cut instead of after the publish. Create
+# release PR starts this on the release PR's branch (`release/publish/vX.Y.Z`) as soon as the PR is
+# open, so the Mac and Windows builds are signed and notarized while the release's images are built
+# and published, and the publish only attaches them.
+#
+# One run, so one approval. It calls Desktop macOS signing and Desktop Windows signing, and every
+# job of theirs that waits for an approval (the two Mac builds, the Windows build and its updater
+# signature) needs no other job, so all of them wait from the start of this run, together, and the
+# reviewer approves them in one review (scripts/release-signing-approval.test.ts). The approval is
+# the same as before: each signing environment's own reviewers, who hold the keys.
+#
+# It attaches nothing, and marks nothing Latest: it has no release to attach to yet. Publish
+# release's `signed installers` looks for this run once the release exists, checks the release
+# commit is the very tree it signed (scripts/release-signed-at-cut.ts), and attaches its installers.
+# A release whose tree changed after the cut, or whose run here failed, is signed from its tag by
+# Publish release, as every release was before.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The stable release to sign, such as v1.2.19. Run on its release PR's branch.
+        type: string
+        required: true
+
+permissions: {}
+
+# One signing run per release PR branch; a second waits rather than cancelling a signing run.
+concurrency:
+  group: release-signing-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Run anywhere else, the run signs nothing, and says so here rather than passing quietly.
+  # scripts/release-build-kind.sh, in each signing job, holds package.json to the same version.
+  ref:
+    name: release PR branch
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a stable version. A candidate or beta is signed from its tag, after it is published."
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/heads/release/publish/$VERSION" ]; then
+            echo "::error::Run this on release/publish/$VERSION, not $GITHUB_REF."
+            exit 1
+          fi
+          echo "Signing $VERSION from $GITHUB_REF at $GITHUB_SHA."
+
+  mac:
+    name: mac
+    if: >-
+      github.ref == format('refs/heads/release/publish/{0}', inputs.version) &&
+      !contains(inputs.version, '-')
+    uses: $/.github/workflows/desktop-macos-signing.yml
+    # What the called workflow's jobs ask for: a called job cannot have more than its caller grants,
+    # and one that asked for more would stop the call from starting. The write ones are its attach
+    # job's (and its regressions' stop-on-failure, on a pull request only), skipped here: no
+    # `release-tag` is given.
+    permissions:
+      contents: write
+      actions: write
+    with:
+      signing-mode: developer-id
+
+  windows:
+    name: windows
+    if: >-
+      github.ref == format('refs/heads/release/publish/{0}', inputs.version) &&
+      !contains(inputs.version, '-')
+    uses: $/.github/workflows/desktop-signing.yml
+    # As for `mac`, and `id-token: write` for the signing job's sign-in to Azure Key Vault.
+    permissions:
+      contents: write
+      actions: write
+      id-token: write
+    with:
+      signing-mode: keyvault

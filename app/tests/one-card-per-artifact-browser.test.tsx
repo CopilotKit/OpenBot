@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import {
   ANSWER_LEAD,
@@ -125,7 +126,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -141,12 +142,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/card.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -250,7 +251,7 @@ describe.skipIf(!asked)("one card per artifact in a turn", () => {
             const reading = page.getByText("Reading an artifact", {
               exact: true,
             });
-            await reading.waitFor({ timeout: 10_000 });
+            await reading.waitFor();
             await shoot(page, name("live"));
             const running = await measure(page, ["Reading an artifact"]);
             expect(running.cards).toHaveLength(1);
@@ -266,10 +267,8 @@ describe.skipIf(!asked)("one card per artifact in a turn", () => {
             await page.evaluate(() =>
               (window as unknown as { finishTurn: () => void }).finishTurn(),
             );
-            await reading.waitFor({ state: "detached", timeout: 10_000 });
-            await page
-              .getByText(ANSWER_LEAD, { exact: true })
-              .waitFor({ timeout: 10_000 });
+            await reading.waitFor({ state: "detached" });
+            await page.getByText(ANSWER_LEAD, { exact: true }).waitFor();
             await settle(page);
             await shoot(page, name("finished"));
             const done = await measure(page, [ANSWER_LEAD]);
@@ -291,10 +290,7 @@ describe.skipIf(!asked)("one card per artifact in a turn", () => {
         test(`opened again, each turn has one card for its artifact, at the version the turn reached, ${where}`, async () => {
           const page = await open(engine, theme, window, "");
           try {
-            await page
-              .locator('[data-slot="artifact-card"]')
-              .nth(1)
-              .waitFor({ timeout: 10_000 });
+            await page.locator('[data-slot="artifact-card"]').nth(1).waitFor();
             await settle(page);
             await shoot(page, name("reloaded"));
             const placed = await measure(page, []);

@@ -5,6 +5,7 @@ import {
   beforeEach,
   expect,
   mock,
+  setDefaultTimeout,
   test,
 } from "bun:test";
 import type { Message } from "@ag-ui/core";
@@ -35,8 +36,12 @@ import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 const { StoppedConnectionNotice } = await import(
@@ -132,7 +137,7 @@ afterAll(async () => {
   await settleReactWork();
   setCurrentOrganization(undefined);
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function servePerson(role: "admin" | "member") {
   const person = getGetPersonResponseMock();

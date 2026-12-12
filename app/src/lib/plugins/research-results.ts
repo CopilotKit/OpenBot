@@ -68,7 +68,7 @@ export function readResearchSources(result: string): ResearchSource[] | null {
 }
 
 /**
- * What the server appends to a tool's answer it cut at its result cap (`server/src/plugins/mcp.ts`).
+ * What the server appends to a tool's answer it cut at its result cap (the server).
  *
  * A search's answer is usually past the cap, so the JSON stops part-way through a result and is not
  * JSON at all: parsed whole it fails and the step fell back to the raw text.

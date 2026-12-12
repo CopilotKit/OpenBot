@@ -3,8 +3,8 @@
  * draws in a conversation, with what the server answers for each: a call waiting on the person (an
  * approval request whose target carries the tool's preview), a call that ran (the tool's structured
  * output, as the server writes it for the model), and a call that was refused (the refusal marker
- * and its sentence). The shapes are the server's (openbot-backend
- * server/src/plugins/builtin-settings/tools/bots.ts), word for word.
+ * and its sentence). The shapes are the server's,
+ * word for word.
  *
  * Shared by the page, the component test and the browser test that serves its approvals, so the
  * three say the same thing.

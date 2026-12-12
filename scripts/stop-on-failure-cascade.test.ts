@@ -19,10 +19,13 @@
  * evaluator (@actions/expressions), with the status functions as GitHub documents them.
  * scripts/stop-on-failure-runs.test.ts runs the scripts that cancel against a fake `gh`.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const REPOSITORY = "CopilotKit/OpenBot";
@@ -52,9 +55,9 @@ const action = Bun.YAML.parse(
   read(".github/actions/stop-on-failure/action.yml"),
 ) as {
   inputs: Record<string, { default?: string }>;
-  runs: { steps: Step[] };
+  runs: { steps: (Step & { id?: string })[] };
 };
-const stopStep = action.runs.steps[0];
+const stopStep = action.runs.steps.find((step) => step.id === "stop") as Step;
 
 /** Whether a pull request's push (opened, synchronize) starts this workflow. */
 function onPush(file: string): boolean {
@@ -71,40 +74,60 @@ function onPush(file: string): boolean {
 }
 
 /**
- * The workflows whose result is an outside system's live state, which stop nothing (the action's
- * OPT_OUT, globs over `.github/workflows/<file>`).
+ * The workflows whose failure stops the head (the action's `required` list: every required check's
+ * workflow but one marked `"stops": false`). Every other workflow is advisory.
  */
-const OPT_OUT = (stopStep.env?.OPT_OUT ?? "").split(/\s+/).filter(Boolean);
-const optedOut = (file: string) =>
-  OPT_OUT.some((pattern) =>
-    new Bun.Glob(pattern).match(`${WORKFLOWS}/${file}`),
+const REQUIRED_FILE = action.inputs.required?.default ?? "";
+const CHECKS = (
+  JSON.parse(read(REQUIRED_FILE)) as {
+    checks: { context: string; workflow: string; stops?: boolean }[];
+  }
+).checks;
+const STOPPING = new Set(
+  CHECKS.filter((check) => check.stops !== false).map(
+    (check) => check.workflow,
+  ),
+);
+
+const isStop = (step?: Step) => step?.uses === STOP;
+const isGate = (step?: Step) => isStop(step) && step?.with?.at === "start";
+const carriesStop = (file: string) =>
+  Object.values(workflow(file).jobs).some((job) =>
+    (job.steps ?? []).some(isStop),
   );
 
-/** Every workflow a pull request's push starts, but those on the opt-out list. */
+/**
+ * Every workflow a pull request's push starts, but an advisory one that carries no stop at all (the
+ * model lock, the release note). A workflow whose failure stops the head is always held to it.
+ */
 const ALL_PUSHED = readdirSync(join(ROOT, WORKFLOWS))
   .filter((name) => /\.ya?ml$/.test(name))
   .filter(onPush)
   .sort();
-const PUSHED = ALL_PUSHED.filter((file) => !optedOut(file));
+const PUSHED = ALL_PUSHED.filter(
+  (file) => carriesStop(file) || STOPPING.has(file),
+);
 
-describe("the opt-out list holds only workflows of an outside system's live state", () => {
-  test("it is the model lock and any *-live workflow, and they carry no stop", () => {
-    expect(OPT_OUT).toEqual([
-      `${WORKFLOWS}/model-lock.yml`,
-      `${WORKFLOWS}/*-live.yml`,
-    ]);
-    const opted = ALL_PUSHED.filter(optedOut);
-    expect(opted).toContain("model-lock.yml");
-    for (const file of opted)
-      for (const [id, job] of Object.entries(workflow(file).jobs))
-        expect(
-          `${file}: ${id}: ${(job.steps ?? []).some((step) => step.uses === STOP)}`,
-        ).toBe(`${file}: ${id}: false`);
+describe("only a required workflow's failure stops a pull request's checks", () => {
+  test("the action reads the repository's required checks, and each workflow that stops is one a pull request starts", () => {
+    expect(REQUIRED_FILE).toBe(".github/required-checks.json");
+    expect(stopStep.env?.OPT_OUT).toBeUndefined();
+    expect(STOPPING.size).toBeGreaterThan(0);
+    for (const file of STOPPING) expect(ALL_PUSHED).toContain(file);
+  });
+
+  test("a workflow that carries no stop never stops the head: the model lock, and the release note (which reads the description, not the code)", () => {
+    const without = ALL_PUSHED.filter((file) => !carriesStop(file));
+    expect(without).toEqual(
+      expect.arrayContaining(["model-lock.yml", "release-note.yml"]),
+    );
+    for (const file of without)
+      expect({ file, stops: STOPPING.has(file) }).toEqual({
+        file,
+        stops: false,
+      });
   });
 });
-
-const isStop = (step?: Step) => step?.uses === STOP;
-const isGate = (step?: Step) => isStop(step) && step?.with?.at === "start";
 
 // ---------------------------------------------------------------------------------------------
 // The status functions, as https://docs.github.com/en/actions/reference/workflows-and-actions/expressions
@@ -457,6 +480,30 @@ describe("a cancellation, or a failure another job already stopped on, stops not
       expect(stops(job, state)).toBe(false);
     },
   );
+});
+
+// The stop asks Stop a run to cancel its own run's other jobs: one request, and a run of Stop a run.
+// A run with one job on a pull request (a repository's Guards on main's tip: 53 of the 103 stops of
+// 12 Dec 2026's busy hour) has none, so its stop says so (`only-job`) and asks nothing; a run with
+// more must ask. The workflows whose failure stops the head: an advisory one's stop asks nothing.
+describe("a run with no other job asks nothing of Stop a run", () => {
+  test.each(PUSHED.filter((file) => STOPPING.has(file)))("%s", (file) => {
+    const jobs = workflow(file).jobs;
+    const ids = Object.keys(jobs);
+    const onPull = ids.filter((id) => {
+      const job = jobs[id] as Job;
+      return starts(job, passing(job, ids));
+    });
+    const wrong: string[] = [];
+    for (const id of onPull)
+      for (const step of jobs[id]?.steps ?? []) {
+        if (!isStop(step) || isGate(step)) continue;
+        const alone = step.with?.["only-job"] === "true";
+        if (alone !== (onPull.length === 1))
+          wrong.push(`${id}: only-job ${alone}, ${onPull.length} jobs`);
+      }
+    expect(wrong).toEqual([]);
+  });
 });
 
 // What the action's script and Stop a run (stop-run.yml) cancel: scripts/stop-on-failure-runs.test.ts.

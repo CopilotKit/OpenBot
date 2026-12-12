@@ -80,6 +80,17 @@ describe("the sizes of the providers OpenBot Cloud offers", () => {
     ]);
   });
 
+  // GPT-6.3 Astra, released 2026-12-11 and listed newest first, is Extra large once it's offered.
+  test("OpenAI: a new Astra takes Extra large the day it is listed", () => {
+    const listed = [
+      model("gpt-6.3-astra", "openai", EFFORTS, "low"),
+      ...OPENAI,
+    ];
+    expect(read(sizeLadder(listed, "gpt-6.1-terra"))?.at(-1)).toBe(
+      "xlarge: gpt-6.3-astra · xhigh",
+    );
+  });
+
   test("Anthropic: Haiku, Sonnet, Opus and Fable, the newest of each", () => {
     expect(read(sizeLadder(ANTHROPIC, "claude-sonnet-5-5"))).toEqual([
       "xsmall: claude-haiku-5-5 · low",
@@ -234,7 +245,7 @@ describe("no two sizes run the same", () => {
 
   test("a largest line that thinks only low or high has no Extra large", () => {
     const gemini = [
-      model("gemini-3.1-pro", "google", ["low", "high"]),
+      model("gemini-3.1-pro-preview", "google", ["low", "high"]),
       model("gemini-3.8-flash", "google"),
       model("gemini-3.5-flash-lite", "google"),
     ];
@@ -242,7 +253,7 @@ describe("no two sizes run the same", () => {
       "xsmall: gemini-3.5-flash-lite · low",
       "small: gemini-3.5-flash-lite · medium",
       "medium: gemini-3.8-flash · medium",
-      "large: gemini-3.1-pro · high",
+      "large: gemini-3.1-pro-preview · high",
     ]);
   });
 

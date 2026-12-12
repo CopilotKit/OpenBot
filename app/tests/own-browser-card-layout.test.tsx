@@ -8,8 +8,10 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's steps in the person's own signed-in browser, as a conversation opened again draws them, in
@@ -262,7 +264,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -272,7 +274,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -299,7 +301,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function style(page: Page) {
   const classes = await page.evaluate(() =>
@@ -344,8 +346,10 @@ describe.skipIf(!asked)("a Bot's steps in the person's own browser", () => {
             expect(text).toContain("Opened a page in your browser");
             // The Button draws as the page's link (`render`), named for the page it opens.
             const open = card.getByLabel(`Open ${PAGE_TITLE}`);
-            expect(await open.getAttribute("href")).toBe(PAGE_URL);
-            expect(await open.getAttribute("target")).toBe("_blank");
+            await expectSettled(() => open.getAttribute("href")).toBe(PAGE_URL);
+            await expectSettled(() => open.getAttribute("target")).toBe(
+              "_blank",
+            );
 
             // The refused click says what was tried, in the person's browser, and why.
             const refused = page.getByText("Blocked: Click in your browser");

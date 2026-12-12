@@ -21,7 +21,7 @@ import type {
  * real transports (webrtc.ts, websocket.ts) do. Time is Bun's fake clock, pinned before the call
  * reads it and moved forward by the test, so the call and the test read one clock. (Pinning it at a
  * real reading taken before the call started left the call a millisecond short: 3,059 seconds
- * against 3,060 in the merge queue. tests/real-clock-bounds.test.ts fails that shape.)
+ * against 3,060 in one CI run. tests/real-clock-bounds.test.ts fails that shape.)
  */
 
 type Leg = {

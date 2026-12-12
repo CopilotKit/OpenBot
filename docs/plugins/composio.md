@@ -436,6 +436,12 @@ try — while pressing that button is the only thing in the product that could e
 the record. A key that has just failed a check keeps its button, because that is the person most
 likely to have gone and fixed something.
 
+**A Bot can press it for the person.** Asked "is my Jira key still working?", a Bot calls
+`manage_my_connections` with `check_key`: the same operation the button calls, in the person's own
+account, one read-only call, with a card that says so. It destroys nothing, so it follows the
+person's own approval settings rather than asking every time, and a routine may run it with the
+card. A key the app turns down comes back in the same words the page shows after Re-check.
+
 ### Disconnecting a key does not end it at the vendor
 
 Disconnect promises that an account ends at Composio and not only here, and for a consent app that
@@ -632,7 +638,7 @@ page and a card in a conversation say the same thing a call would find:
 | `not_connected`        | Enabled and granted; used under each person's account, and theirs is not connected | **Connect**, the Connections flow |
 | `reconnect`            | Connected once; the credential was withdrawn, or the vendor refused the key at the last check | **Reconnect** |
 | `shared_not_connected` | A Shared app whose team account is not connected, or whose key was refused | **Request access**                |
-| `shared_not_approved`  | A Shared app whose team account is connected, on a Bot that reaches more people than an administrator approved for that account | None: only an administrator can approve it, and a refused call files that request itself |
+| `shared_not_approved`  | A Shared app whose team account is connected, on a Bot that reaches more people than an administrator approved for that account | For the Bot's owner, **Request approval**, which asks an administrator when pressed (`createSharedUseRequest`); a refused call files that request itself, and the card then says it waits for an admin. Nobody else can ask |
 | `disabled`             | Switched off: no row, no `COMPOSIO_API_KEY`, or something only an administrator can supply is missing | **Request access** |
 | `not_granted`          | Enabled, and this Bot holds none of its actions                            | **Request access**                |
 | `owner_grantable`      | Enabled, this Bot holds none of its actions, and the person looking owns the Bot and the app lets owners give it | **Give** the app to the Bot, connecting first where needed |
@@ -681,9 +687,12 @@ the refusal ends that. The card is drawn in the transcript, never folded into th
 `GET /api/v2/organizations/{organizationId}/bots/{botId}/apps` lists every app the Bot holds,
 including a grant whose app is gone; `.../bots/{botId}/apps/{appId}` answers for one app by key or
 by name, held or not.
-Both answer only for a Bot the person may use. Connections lists only enabled apps on its own tab;
-the directory (**Browse apps**) is readable by anybody signed in, and while the organization's apps
-are open anybody may add what they find there.
+Both answer only for a Bot the person may use. Connections lists only enabled apps on its own tab
+(**Your apps**), and every one of them, connected or not: an app an admin added for everybody is on
+each member's **Your apps** at once, saying **Not connected** with **Connect** until they sign in, and
+one press starts the sign-in. A Bot names the ones still to connect too (`manage_my_connections`
+`list`, `toConnect`). The directory (**Browse apps**) is readable by anybody signed in, and while the
+organization's apps are open anybody may add what they find there.
 
 ### Requesting access
 

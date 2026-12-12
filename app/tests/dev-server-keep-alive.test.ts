@@ -15,6 +15,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { reservePort } from "../../tests/support/reserved-port";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 
 /** Past the 6 s after which the dev server closed an idle connection, with room for its timer. */
 const PAST_THE_OLD_CLOSE_MS = 9_000;
@@ -51,18 +52,17 @@ beforeAll(async () => {
     stdout: "ignore",
     stderr: "ignore",
   });
-  const deadline = Date.now() + 60_000;
-  for (;;) {
-    try {
-      const answer = await fetch(`http://127.0.0.1:${appPort}/api/ready`);
-      if (answer.ok) break;
-    } catch {
-      // Not listening yet.
-    }
-    if (Date.now() > deadline)
-      throw new Error("The dev server never answered.");
-    await Bun.sleep(200);
-  }
+  await waitUntil(
+    async () => {
+      try {
+        return (await fetch(`http://127.0.0.1:${appPort}/api/ready`)).ok;
+      } catch {
+        return false; // Not listening yet.
+      }
+    },
+    "the dev server to answer",
+    { every: 200 },
+  );
 }, 90_000);
 
 afterAll(async () => {
@@ -76,6 +76,8 @@ function keptConnection() {
   let received = "";
   let closed = false;
   const socket: Socket = connect(appPort, "127.0.0.1");
+  // Destroyed when the test ends, however it ends: a wait that never ends never reaches the test's own `destroy()`.
+  atTestEnd(() => socket.destroy());
   socket.on("data", (chunk: Buffer) => {
     received += chunk.toString();
   });
@@ -90,15 +92,20 @@ function keptConnection() {
     socket.write(
       `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${appPort}\r\nConnection: keep-alive\r\n\r\n`,
     );
-    const deadline = Date.now() + 10_000;
-    while (Date.now() < deadline && !closed) {
-      const answer = received.slice(before);
-      const head = answer.indexOf("\r\n\r\n");
-      const length = /content-length: (\d+)/i.exec(answer)?.[1];
-      if (head !== -1 && length && answer.length >= head + 4 + Number(length))
-        return answer;
-      await Bun.sleep(25);
-    }
+    await waitUntil(
+      () => {
+        if (closed) return true;
+        const answer = received.slice(before);
+        const head = answer.indexOf("\r\n\r\n");
+        const length = /content-length: (\d+)/i.exec(answer)?.[1];
+        return (
+          head !== -1 && !!length && answer.length >= head + 4 + Number(length)
+        );
+      },
+      () =>
+        `the whole answer to ${path}, or the connection closed (so far: ${JSON.stringify(received.slice(before))})`,
+      { every: 25 },
+    );
     return received.slice(before);
   };
   return { socket, ready, ask, closed: () => closed };

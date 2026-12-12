@@ -1,6 +1,6 @@
 /**
  * The tool a Bot calls to offer the person a check-in on one thing they just looked at together,
- * and what the card it draws reads from the call. The server runs it (server/src/proactive/offer-tool.ts);
+ * and what the card it draws reads from the call. The server runs it (the server);
  * the app draws its card (app/src/lib/copilot/check-in-offer-tool.tsx).
  */
 export const OFFER_CHECK_IN_TOOL = "offer_check_in";

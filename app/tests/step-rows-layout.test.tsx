@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's step lines sit in the conversation as their neighbours do, running or done.
@@ -143,7 +145,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -159,12 +161,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/steps.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -335,12 +337,12 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
             expect(placed.lines).toBeLessThanOrEqual(3);
             expect(placed.chevronOffIcons).toBeLessThan(1);
             expect(placed.firstLineOffIcons).toBeLessThan(1.5);
-            expect(
-              await running
-                .locator('[data-message-id="on-the-way"]')
-                .isVisible(),
+            await expectSettled(() =>
+              running.locator('[data-message-id="on-the-way"]').isVisible(),
             ).toBe(false);
-            expect(await singleLine(running).isVisible()).toBe(false);
+            await expectSettled(() => singleLine(running).isVisible()).toBe(
+              false,
+            );
 
             // Done: the line says what it did, the answer is under it, and what the Bot said on the
             // way is inside it with its steps, in order, once it is opened.
@@ -349,19 +351,19 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
               .filter({
                 hasText: COMPLETED,
               });
-            expect(await summary.count()).toBe(1);
-            expect(
-              await done.locator('[data-message-id="on-the-way"]').isVisible(),
+            await expectSettled(() => summary.count()).toBe(1);
+            await expectSettled(() =>
+              done.locator('[data-message-id="on-the-way"]').isVisible(),
             ).toBe(false);
             await summary.click();
-            expect(
-              await done
+            await expectSettled(() =>
+              done
                 .locator('[data-slot="worked-for"]')
                 .getByText("press release", { exact: false })
                 .isVisible(),
             ).toBe(true);
-            expect(
-              await done
+            await expectSettled(() =>
+              done
                 .locator(
                   '[data-slot="worked-for"] ol[aria-label="Tool steps"] li',
                   { hasText: SINGLE },

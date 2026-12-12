@@ -28,11 +28,12 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
+import { artifactTheme, designAttribute } from "./designs";
 import { ArtifactMarkdown } from "./markdown";
 import { useArtifactMedium } from "./medium";
 import { MetricFigure } from "./metric";
 import { ArtifactTable } from "./table";
-import { ArtifactThemeScope, mergeThemes } from "./theme";
+import { ArtifactThemeScope } from "./theme";
 import { ScaledThumbnail } from "./thumbnail";
 import type { KindViewProps } from "./types";
 
@@ -249,7 +250,7 @@ export function DashboardView({
   theme,
   mode,
 }: KindViewProps<DashboardContent>) {
-  const merged = mergeThemes(content.theme, theme);
+  const { theme: merged, inDefault } = artifactTheme(content.theme, theme);
   // Paper can't be filtered: the filters' defaults apply, and the print page says what they are.
   const onPaper = useArtifactMedium() === "print";
   const [state, setState] = useState<FilterState>(() =>
@@ -288,7 +289,7 @@ export function DashboardView({
   if (thumbnail) {
     return (
       <UnboxedFrames.Provider value>
-        <ArtifactThemeScope theme={merged}>
+        <ArtifactThemeScope design={designAttribute(inDefault)} theme={merged}>
           <ScaledThumbnail kind="dashboard">
             <div className="@container">{grid}</div>
           </ScaledThumbnail>
@@ -301,6 +302,7 @@ export function DashboardView({
     <UnboxedFrames.Provider value>
       <ArtifactThemeScope
         className={onPaper ? undefined : "px-2 py-4 sm:px-6"}
+        design={designAttribute(inDefault)}
         surfaceClassName="rounded-xl bg-background"
         theme={merged}
       >

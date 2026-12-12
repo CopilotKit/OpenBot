@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * The cards over a conversation's composer never cover the conversation, and nothing stray is drawn
@@ -134,7 +136,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Until nothing on the page is moving, endless shimmers aside. */
 async function still(page: Page) {
@@ -211,12 +213,12 @@ async function open(
         get: () => "default",
       });
   });
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/conversation.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -235,7 +237,7 @@ async function open(
     await page.evaluate(() => document.fonts.ready);
     await still(page);
     const view = page.locator('[data-slot="message-scroller-viewport"]');
-    const box = await view.boundingBox();
+    const box = await steadyBox(view);
     if (!box) throw new Error("no transcript view");
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, -60);

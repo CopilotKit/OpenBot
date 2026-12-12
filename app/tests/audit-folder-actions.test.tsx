@@ -20,7 +20,7 @@ import { settleReactWork } from "./settle-react-work";
 /*
  * Seen on Windows with folder access on: every folder call a Bot made showed in Settings > Activity
  * as "Change a setting / Configuration changed". They are a computer's actions now
- * (`server/src/host-access/tools.ts`), and read as one: what was done, to which file or with which
+ * (the server), and read as one: what was done, to which file or with which
  * command, and what came of it, a person's Deny as Blocked.
  */
 

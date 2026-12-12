@@ -2,6 +2,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   spyOn,
@@ -34,14 +35,13 @@ afterAll(() => GlobalRegistrator.unregister());
 
 const clients: QueryClient[] = [];
 let warned: ReturnType<typeof spyOn<Console, "warn">>;
-beforeAll(() => {
+// Each test's own spy, restored after it (tests/support/each-test-starts-clean.ts).
+beforeEach(() => {
   warned = spyOn(console, "warn").mockImplementation(() => {});
 });
-afterAll(() => warned.mockRestore());
 afterEach(() => {
   removeDesktopShell();
   for (const client of clients.splice(0)) client.clear();
-  warned.mockClear();
 });
 
 function client() {

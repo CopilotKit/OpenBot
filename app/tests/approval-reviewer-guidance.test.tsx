@@ -33,7 +33,7 @@ import { answerBotsList } from "./bots-api";
  * Guidance for auto-review on Admin → Approvals: written, checked by a reading that sees only the
  * words, tested on recent decisions after the screen says how many model calls that makes, and saved
  * only by Save. The server is a fake answering with what the real routes answered in
- * server/tests/reviewer-guidance.integration.test.ts, over the model's recorded answers.
+ * the server's tests, over the model's recorded answers.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -343,7 +343,7 @@ test("words that try to switch safety off are refused, and an edit after a check
 });
 
 test("a guidance save reads on Audit as what was saved and how it was read, and a removal as what went", () => {
-  // The payloads the store writes, as server/tests/reviewer-guidance.integration.test.ts reads them back.
+  // The payloads the store writes, as the server's own test reads them back.
   const saveRow: AuditEvent = {
     id: "audit-1",
     actorUserId: "user-admin",

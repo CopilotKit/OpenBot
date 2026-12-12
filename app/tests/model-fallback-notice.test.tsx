@@ -16,6 +16,7 @@ import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
 import {
+  modelFallbackLine,
   modelNameOf,
   readModelFallback,
   useModelFallbacks,
@@ -242,8 +243,88 @@ test("a model as a person reads it, from the ids runs name it by", () => {
   expect(modelNameOf("us.anthropic.claude-opus-4-8-v1:0")).toBe(
     "Claude Opus 4.8",
   );
-  // Any other model keeps its id, as the app shows a model no listing names.
-  expect(modelNameOf("gpt-5.5")).toBe("gpt-5.5");
+  // OpenAI's ids, as the picker spells them out (OpenAI publishes no display names).
+  expect(modelNameOf("gpt-5.5")).toBe("GPT-5.5");
+  expect(modelNameOf("gpt-5-mini")).toBe("GPT-5 Mini");
+  expect(modelNameOf("gpt-6.1-terra")).toBe("GPT-6.1 Terra");
+  expect(modelNameOf("openai/gpt-6-luna")).toBe("GPT-6 Luna");
+  expect(modelNameOf("gpt-4.1-2025-04-14")).toBe("GPT-4.1 (2025-04-14)");
+  // The o-series keep OpenAI's own spelling.
+  expect(modelNameOf("o3")).toBe("o3");
+  expect(modelNameOf("o3-pro")).toBe("o3-pro");
+  // A model the picker offers is named exactly as the picker names it.
+  const catalogue = {
+    provider: "openai",
+    default: "gpt-6.1-terra",
+    models: [{ id: "gpt-6.1-terra", label: "GPT-6.1 Terra (fast)" }],
+  } as unknown as Parameters<typeof modelNameOf>[1];
+  expect(modelNameOf("gpt-6.1-terra", catalogue)).toBe("GPT-6.1 Terra (fast)");
+  expect(modelNameOf("openai/gpt-6.1-terra", catalogue)).toBe(
+    "GPT-6.1 Terra (fast)",
+  );
+  // A gateway's own name is the one its operator chose.
+  expect(modelNameOf("acme/fast-model")).toBe("acme/fast-model");
+});
+
+/*
+ * A MODEL ITS PROVIDER RETIRED IS SAID AS RETIRED, BY NAME.
+ * OpenAI shut down gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-pro, o3 and o3-pro on 11 Dec 2026. The
+ * server moves a run on one to the provider's named successor for the rest of the conversation, as
+ * ChatGPT moves a retired model's conversations to its successor
+ * (help.openai.com/en/articles/20001051), and says so with the same event, `category` "retired".
+ * The note read "gpt-5-nano couldn't answer this, so gpt-6-luna answered instead.": raw ids, and a
+ * refusal's words for a model that is gone.
+ */
+test("a run moved off a model its provider retired says so, naming both models as the picker does", async () => {
+  const retired = (ids: { threadId: string; runId: string }) =>
+    switchedRun(ids).map((event) =>
+      event.type === EventType.CUSTOM
+        ? ({
+            ...event,
+            value: {
+              from: "gpt-5-nano",
+              to: "gpt-6-luna",
+              category: "retired",
+              forConversation: true,
+            },
+          } as BaseEvent)
+        : event,
+    );
+  const view = await openAndRun(new ScriptedBot(retired));
+  const note = await waitFor(() =>
+    view.getByRole("note", { name: "Note from OpenBot" }),
+  );
+  expect(note.getAttribute("data-row")).toBe("model-fallback");
+  expect(note.textContent).toBe(
+    "OpenAI retired GPT-5 Nano, so GPT-6 Luna answered instead. This conversation stays on GPT-6 Luna until you pick another model.",
+  );
+  const answer = await waitFor(() =>
+    view.getByText("Here is the port check script."),
+  );
+  expect(
+    note.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+test("a retired model whose id names no maker is still said as retired", () => {
+  expect(
+    modelFallbackLine({
+      from: "acme/fast-model",
+      to: "claude-opus-4-8",
+      category: "retired",
+    }),
+  ).toBe(
+    "acme/fast-model has been retired, so Claude Opus 4.8 answered instead.",
+  );
+  expect(
+    modelFallbackLine({
+      from: "claude-sonnet-4-5",
+      to: "claude-sonnet-5",
+      category: "retired",
+    }),
+  ).toBe(
+    "Anthropic retired Claude Sonnet 4.5, so Claude Sonnet 5 answered instead.",
+  );
 });
 
 /*

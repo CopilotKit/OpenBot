@@ -20,6 +20,7 @@ import {
 } from "@/lib/bot-proactivity/queries";
 import type { ProactiveSetting } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
+import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 
 /**
  * Recent looks: this Bot's slice of the proactivity activity log, newest first, as Notion lists an
@@ -41,6 +42,7 @@ export function RecentLooks({
         id: look.id,
         title: lookTitle(look),
         description: lookDescription(look),
+        waiting: lookWaitsOnYou(activityLookRun(look)),
       }));
   return (
     <PageSection title="Recent looks">
@@ -53,7 +55,7 @@ export function RecentLooks({
           {rows.map((row, index) => (
             <Fragment key={row.id}>
               {index > 0 ? <Separator /> : null}
-              <Item data-row="recent-look" size="sm">
+              <Item data-row="recent-look" data-waiting={row.waiting} size="sm">
                 <ItemContent>
                   <ItemTitle>{row.title}</ItemTitle>
                   <ItemDescription className="line-clamp-2">
@@ -79,6 +81,7 @@ function lastLooks(checks: readonly ProactiveSetting[]) {
         id: check.id,
         title: check.subject || "Everything it can read",
         description: line,
+        waiting: lookWaitsOnYou(check.lastRun),
       },
     ];
   });
@@ -94,6 +97,9 @@ export function lookDescription(look: ProactivityLook): string {
   const { outcome } = look;
   const read = lookReadSentence(look);
   const ended = (() => {
+    // Paused at its limit: its state reads running, and it waits on the person's answer.
+    if (lookWaitsOnYou(activityLookRun(look)))
+      return "Paused at its limit, waiting for you in Tasks.";
     switch (outcome.state) {
       case "running":
         return "Looking now.";

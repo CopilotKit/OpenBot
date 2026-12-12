@@ -1521,7 +1521,7 @@ test("a saved Google sign-in says it ended and its button opens Gemini's API key
   const { recordedModel } = await import("./ProviderPicker");
   const held: HeldConfiguration = {
     OPENAI_BASE_URL: "http://127.0.0.1:3001/api/model-provider/v1",
-    BOT_MODEL: "gemini-3-pro",
+    BOT_MODEL: "gemini-3.1-pro-preview",
     saved: { model: "google-oauth", modelSessions: { google: true } },
   };
   expect(recordedModel(held)).toBeNull();

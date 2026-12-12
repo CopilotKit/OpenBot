@@ -1,6 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ArtifactMarkdown } from "@/components/artifacts/kinds/markdown";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
@@ -13,6 +13,7 @@ import {
   markdownComponents,
   markdownPlugins,
 } from "@/lib/markdown";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A Bot's table, as a page of its own for table-export-browser.test.tsx to bundle and load in a
@@ -105,7 +106,7 @@ const OPENBOT_LOOK = `
   td { vertical-align: top; }
 `;
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

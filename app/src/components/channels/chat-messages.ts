@@ -12,6 +12,7 @@ import {
   REACTIONS,
   readTaskReport,
 } from "@openbot/shared/orchestration";
+import { personsOwnContent } from "@openbot/shared/persons-words";
 import { leftOutOfTranscript } from "@openbot/shared/tool-steps";
 import { classifyAttachment } from "@/lib/channels/attachments";
 import { readBack } from "@/lib/copilot/live-window";
@@ -303,7 +304,7 @@ function readUrlSource(part: { type: string }): {
  * only to say that the sentence it replaces is wrong, since two review rounds read it as current.
  *
  * `classifyAttachment` RATHER THAN `mimeType.startsWith("image/")`, and this is the load-bearing
- * choice. It is the same function `server/src/channels/attachment-parts.ts` gates on, so a picture
+ * choice. It is the same function the server gates on, so a picture
  * is drawn to the person exactly when a picture was put in front of the Bot; the two sides cannot
  * drift because they ask one question. It also settles HEIC correctly — an image by media type that
  * no `<img>` here can render, whose honest tile is the card naming the file.
@@ -456,7 +457,7 @@ function isReadableMessage(message: unknown): message is Readonly<Message> {
  * The id OpenBot's server gives a note it sends a Bot for its next run only: "Please continue." after
  * an answer that came back empty, a turn carried on after it was cut off, work the Bot still owes.
  * The server takes them out of what it stores and sends on (`SEND_BACK_ID_PREFIX` in the backend's
- * `toolkit/src/send-back.ts`, the same string); the transcript never draws one that got through, so
+ * the server, the same string); the transcript never draws one that got through, so
  * the person never reads words they didn't write as theirs.
  */
 export const SEND_BACK_ID_PREFIX = "openbot-send-back:";
@@ -649,7 +650,11 @@ export function toVisibleChatItems(
       return [];
     }
 
-    const { text, attachments } = filesAndWordsOf(message.id, message.content);
+    // The person's own words, never a note written onto them for the Bot (`persons-words.ts`).
+    const { text, attachments } = filesAndWordsOf(
+      message.id,
+      personsOwnContent(message, message.content),
+    );
 
     /*
      * ATTACHMENTS FIRST, THEN THE CAPTION, which is the order they are read in and the order every
@@ -716,7 +721,7 @@ function filesAndWordsOf(
      * APPLIES TO THE SAME PART.
      *
      * This used to require `part.type` to be `image` or `document`, and
-     * `attachmentIdFor` in `server/src/channels/attachment-parts.ts` deliberately does the
+     * `attachmentIdFor` in the server deliberately does the
      * opposite — its comment names gating on those two as "the alternative and is worse". AG-UI's
      * part union is `text | image | audio | video | document | binary`, and a client writing its
      * own message content can send any of the six naming one of our urls. The server therefore

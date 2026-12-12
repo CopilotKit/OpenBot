@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { markChannelReadMutationOptions } from "@/lib/channels/mutations";
@@ -10,6 +10,9 @@ import {
   noContent,
 } from "./bots-api";
 import { deferred } from "./press-at-once.harness";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * Opening a conversation marks it read, and that is done when the server has the mark. The Bots
@@ -59,11 +62,9 @@ test("a conversation marked read is done on the server's answer, with the badge'
     .getMutationCache()
     .build(client, markChannelReadMutationOptions(client));
   const done = write.execute("conversation-1").then(() => "done");
-  const settled = await Promise.race([
-    done,
-    Bun.sleep(1_000).then(() => "still waiting"),
-  ]);
-  expect(settled).toBe("done");
+  // The badge's read is held until the test lets it go, below: a mark that waited on it would never
+  // be done, and meets the test's own timeout. No timer of ours races it.
+  expect(await done).toBe("done");
   // The badge is read again all the same, after the mark.
   expect(asked.filter((line) => line === `GET ${BOT_ATTENTION_PATH}`)).toEqual([
     `GET ${BOT_ATTENTION_PATH}`,

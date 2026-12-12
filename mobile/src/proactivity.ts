@@ -24,12 +24,16 @@ import type {
   ProactivityWake,
 } from "./api/generated/model";
 import {
+  activityLookRun,
+  botLookingBadge,
+  botLookingState,
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
   formatDate,
   formatTime,
   lookSentences,
+  lookWaitsOnYou,
   lookWakeSentence,
   withoutOpenBotNotes,
   zoneName,
@@ -400,6 +404,9 @@ export function lastRunLine(
    */
   if (checkStopped(run))
     return run.why ? `Stopped ${when}. ${run.why}` : `Stopped ${when}.`;
+  // Paused at its limit: its outcome reads running, and it waits on the person's answer.
+  if (lookWaitsOnYou(run))
+    return `Started ${when}. Paused at its limit, waiting for you in Tasks.`;
   switch (run.outcome) {
     case "running":
       return `Started ${when}.`;
@@ -444,14 +451,21 @@ export function usedLine(
 }
 
 /**
- * Whether a covered Bot's row says "Proactivity on": only when the Bot has it on of its own and proactivity isn't off for
- * the person. While their admin or they turned it off, no Bot of theirs looks, so the notice above says why, once.
+ * What a covered Bot's row says of its proactivity beside its name: "Proactivity on", "Proactivity paused" or
+ * "Proactivity off", from the one rule its Proactivity screen and the web app read (shared/bot-looking.ts). Nothing
+ * while their admin or they turned proactivity off for all their Bots: the notice above says why, once.
  */
-export function showsProactivityOn(
-  bot: Pick<ChiefOfStaffCoveredBot, "proactive">,
+export function coveredBotLooking(
+  bot: Pick<ChiefOfStaffCoveredBot, "proactive" | "paused">,
   off: string | null,
-): boolean {
-  return bot.proactive && off === null;
+): { label: string; tone: "on" | "paused" | "off" } | null {
+  return botLookingBadge(
+    botLookingState({
+      on: bot.proactive,
+      offForAll: off !== null,
+      paused: bot.paused === true,
+    }),
+  );
 }
 
 /** The longest learned note the server keeps, in characters. */
@@ -565,10 +579,14 @@ export function wakeWords(wake: ProactivityWake): string {
 }
 
 /** How a look came out, in a sentence. A state this app doesn't know says nothing more. */
-function outcomeWords({ outcome }: ProactivityLook): string | null {
+function outcomeWords(look: ProactivityLook): string | null {
+  const { outcome } = look;
   const why = outcome.why?.trim();
   const things = (count: number) =>
     count === 1 ? "1 thing" : `${count} things`;
+  // Paused at its limit: its state reads running, and it waits on the person's answer (shared/paused-look.ts).
+  if (lookWaitsOnYou(activityLookRun(look)))
+    return "Paused at its limit, waiting for you in Tasks.";
   switch (outcome.state) {
     case "running":
       return "Looking now.";

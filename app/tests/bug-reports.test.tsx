@@ -301,6 +301,52 @@ test("a report with no file sends what the person wrote, where they were, and th
 });
 
 /*
+ * FOUND IN DOGFOODING (11 Dec 2026): a person looking for their version to put in a report. Inside
+ * OpenBot Desktop the window shows the desktop app's own version beside their name, but a report
+ * from it named only the release of the OpenBot the window showed. A report now names the version
+ * the person sees: here OpenBot Desktop 1.2.8 connected to an OpenBot on 1.2.10, which the server
+ * adds to the report itself.
+ */
+test("a report from OpenBot Desktop names the desktop app's own version, the one beside the person's name", async () => {
+  const release = document.createElement("meta");
+  release.name = "openbot:release";
+  release.content = "1.2.10";
+  document.head.append(release);
+  const shell = window as unknown as Record<string, unknown>;
+  // The desktop app around the page, answering as desktop/src-tauri/src/desktop_page.rs does.
+  shell.__TAURI_INTERNALS__ = {
+    transformCallback: () => 0,
+    invoke: async (command: string) => {
+      if (command.endsWith("|update_offer"))
+        return {
+          version: null,
+          current: "1.2.8",
+          installing: null,
+          updatesItself: true,
+          ready: null,
+        };
+      throw `Command ${command} not found`;
+    },
+  };
+  try {
+    const { view, user } = draw("/report-a-bug");
+    await user.type(
+      await view.findByLabelText("What went wrong"),
+      "The update banner offered an older version.",
+    );
+    await user.click(view.getByRole("button", { name: "Send report" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(JSON.parse(String(sent[0]?.form.get("client")))).toMatchObject({
+      appVersion: "1.2.8",
+      platform: "desktop",
+    });
+  } finally {
+    delete shell.__TAURI_INTERNALS__;
+    release.remove();
+  }
+});
+
+/*
  * FOUND ON A DOGFOOD OF 1.2.14: "After clicking on the 'report a bug' tool tip below the chat, I have
  * no way of closing it." The screen a reply's Report a problem opened had only Send report: the person
  * had to pick something in the sidebar to leave it, and lost their place in the conversation. Every
