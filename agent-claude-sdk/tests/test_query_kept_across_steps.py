@@ -21,79 +21,46 @@ Measured live on the API (claude-opus-5-5), one built-in Bot turn of three steps
 found tool, answer) holding 60 app tools: before, three queries, 89,942 tokens written to the cache
 and none read; after, one query, 9,923 written and 19,260 read.
 
-These run the real Claude Code this harness ships, through the harness's own routes, against a local
-stand-in for the Messages API that plays the model from a script and keeps every request.
+These run the real Claude Code this harness ships, through the harness's own routes, against aimock
+(`shared/aimock.py`), strict, which plays the model from each test's fixtures and keeps every
+request. A fixture that calls a tool names it exactly as offered (`toolName`), so the model calls
+only a tool the request holds.
 """
 
 import asyncio
+import contextlib
 import importlib
 import json
 import sys
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock  # noqa: E402
 
 TOKEN = "valid-test-token"
 QUESTION = "Set up a routine that says 'Routine tick' every 15 minutes."
 ANSWER = "Your routine is set."
 SEARCH = "search_tools"
+SEARCH_IN_CLAUDE = f"mcp__ag_ui__{SEARCH}"
 FOUND = "mcp__routines__create_routine"
 FOUND_IN_CLAUDE = f"mcp__ag_ui__{FOUND}"
 SEARCH_ANSWER = f"Tools found: {FOUND}\nYou can call them from your next step."
 READ = "read_page"
+READ_IN_CLAUDE = f"mcp__ag_ui__{READ}"
+# Claude Code's own side requests (a title for the session, say) offer none of the Bot's tools.
+SIDE = {"match": {}, "response": {"content": "Routine setup"}}
 
 
-def _events(lines):
-    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in lines)
-
-
-def _reply(model, blocks):
-    events = [
-        {
-            "type": "message_start",
-            "message": {
-                "id": "msg_test",
-                "type": "message",
-                "role": "assistant",
-                "model": model,
-                "content": [],
-                "stop_reason": None,
-                "stop_sequence": None,
-                "usage": {"input_tokens": 10, "output_tokens": 1},
-            },
-        }
-    ]
-    stop = "end_turn"
-    for index, block in enumerate(blocks):
-        if block["type"] == "text":
-            start = {"type": "text", "text": ""}
-            delta = {"type": "text_delta", "text": block["text"]}
-        else:
-            stop = "tool_use"
-            start = {"type": "tool_use", "id": block["id"], "name": block["name"], "input": {}}
-            delta = {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}
-        events += [
-            {"type": "content_block_start", "index": index, "content_block": start},
-            {"type": "content_block_delta", "index": index, "delta": delta},
-            {"type": "content_block_stop", "index": index},
-        ]
-    return events + [
-        {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 5}},
-        {"type": "message_stop"},
-    ]
-
-
-def text(words):
-    return [{"type": "text", "text": words}]
+def words(text):
+    return {"content": text}
 
 
 def call(call_id, name, arguments=None):
-    return [{"type": "tool_use", "id": call_id, "name": name, "input": arguments or {}}]
+    return {"toolCalls": [{"id": call_id, "name": name, "arguments": json.dumps(arguments or {})}]}
 
 
 def upfront(body):
@@ -117,63 +84,36 @@ def sent(body):
 
 
 @pytest.fixture
-def model():
-    """A local Messages API that answers each request with `script(body)` and keeps every one."""
-    asked = []
-    play = {"script": lambda body: text(ANSWER)}
+def play(monkeypatch, tmp_path):
+    """`play(fixtures)`: aimock playing the model from `fixtures` (then words for any side request),
+    and the harness's app pointed at it. Returns the app and `asked()`: every Messages request
+    aimock received, each body as Claude Code sent it."""
+    stack = contextlib.ExitStack()
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
+    def start(fixtures):
+        mock = stack.enter_context(aimock([*fixtures, SIDE]))
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-test-key")
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", mock.url)
+        monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+        monkeypatch.delenv("ENABLE_TOOL_SEARCH", raising=False)
+        monkeypatch.setenv("CLAUDE_CODE_MAX_RETRIES", "0")
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / ".claude"))
+        monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
+        from src import main
 
-        def _send(self, status, payload, kind):
-            self.send_response(status)
-            self.send_header("content-type", kind)
-            self.send_header("content-length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+        def asked():
+            return [
+                entry["requestBody"]
+                for entry in mock.journal()
+                if str(entry.get("path") or "").split("?")[0].endswith("/messages")
+                and isinstance(entry.get("requestBody"), dict)
+            ]
 
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
-            if not self.path.startswith("/v1/messages"):
-                self._send(404, b"{}", "application/json")
-                return
-            if "count_tokens" in self.path:
-                self._send(200, json.dumps({"input_tokens": len(json.dumps(body)) // 4}).encode(), "application/json")
-                return
-            asked.append(body)
-            blocks = play["script"](body)
-            name = body.get("model", "claude-test")
-            if body.get("stream"):
-                self._send(200, _events(_reply(name, blocks)).encode(), "text/event-stream")
-            else:
-                message = {**_reply(name, blocks)[0]["message"], "content": blocks, "stop_reason": "end_turn"}
-                self._send(200, json.dumps(message).encode(), "application/json")
+        return importlib.reload(main).app, asked
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}", asked, play
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-@pytest.fixture
-def app(monkeypatch, tmp_path, model):
-    url, _, _ = model
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-test-key")
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
-    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
-    monkeypatch.delenv("ENABLE_TOOL_SEARCH", raising=False)
-    monkeypatch.setenv("CLAUDE_CODE_MAX_RETRIES", "0")
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / ".claude"))
-    monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
-    from src import main
-
-    return importlib.reload(main).app
+    with stack:
+        yield start
 
 
 def tool(name, description=None):
@@ -283,38 +223,39 @@ def tool_results(body):
     }
 
 
-def turn_requests(asked):
-    """The requests of the Bot's own turn, less Claude Code's side requests about the session (a
-    title for it, say), which quote the conversation inside `<session>`."""
-    return [
-        request
-        for request in asked
-        if not json.dumps(request["messages"][0]["content"]).startswith('[{"type": "text", "text": "<session>')
-    ]
+def offered(body):
+    """Every tool a request names in its `tools`, whole or behind the tool search."""
+    return {tool["name"] for tool in body.get("tools") or []}
 
 
-def one_query(asked):
+def turn_requests(asked, holding):
+    """The requests of the Bot's own turn: those that offer its tool `holding`. Claude Code's side
+    requests about the session (a title for it, say) offer none of the Bot's tools."""
+    return [request for request in asked() if holding in offered(request)]
+
+
+def one_query(asked, holding):
     """Whether every request of the turn opens with the same first message: one query, carried on."""
-    turn = turn_requests(asked)
+    turn = turn_requests(asked, holding)
     return len(turn) > 1 and len({json.dumps(request["messages"][0]) for request in turn}) == 1
 
 
 @pytest.mark.parametrize("path", ["/model", "/"])
-def test_a_step_sent_a_tool_the_search_found_carries_on_its_query(app, model, path):
-    _, asked, play = model
-
-    def script(request):
-        if "toolu_found" in sent(request):
-            return text(ANSWER)
-        if "Tools found:" in sent(request):
-            if FOUND_IN_CLAUDE in upfront(request):
-                return call("toolu_found", FOUND_IN_CLAUDE)
-            return text("I don't hold that tool.")
-        if f"mcp__ag_ui__{SEARCH}" in upfront(request):
-            return call("toolu_search", f"mcp__ag_ui__{SEARCH}", {"query": "create routine"})
-        return text("I hold no search.")
-
-    play["script"] = script
+def test_a_step_sent_a_tool_the_search_found_carries_on_its_query(play, path):
+    app, asked = play(
+        [
+            # The found tool's result: the answer.
+            {"match": {"toolCallId": "toolu_found"}, "response": words(ANSWER)},
+            # The search's result: call the tool it found, which only a request holding it can.
+            {
+                "match": {"toolCallId": "toolu_search", "toolName": FOUND_IN_CLAUDE},
+                "response": call("toolu_found", FOUND_IN_CLAUDE),
+            },
+            {"match": {"toolCallId": "toolu_search"}, "response": words("I don't hold that tool.")},
+            # The question: search.
+            {"match": {"toolName": SEARCH_IN_CLAUDE}, "response": call("toolu_search", SEARCH_IN_CLAUDE, {"query": "create routine"})},
+        ]
+    )
 
     def with_search_result(done):
         assert errors(done[0]) == []
@@ -345,31 +286,31 @@ def test_a_step_sent_a_tool_the_search_found_carries_on_its_query(app, model, pa
     assert said(done[2]) == ANSWER
 
     # The found tool was held by the query when it was called.
-    asking_for_it = next(request for request in turn_requests(asked) if "Tools found:" in sent(request))
+    asking_for_it = next(request for request in turn_requests(asked, SEARCH_IN_CLAUDE) if "Tools found:" in sent(request))
     assert FOUND_IN_CLAUDE in upfront(asking_for_it)
     # One query from the first step to the answer: the search's result reached the model as the
     # result of its call, not as a line of a replayed thread.
-    assert one_query(asked), "a step that added a tool started a new query and replayed the thread"
+    assert one_query(asked, SEARCH_IN_CLAUDE), "a step that added a tool started a new query and replayed the thread"
     assert "toolu_search" in tool_results(asking_for_it)
-    assert "Continue this conversation as the assistant" in json.dumps(turn_requests(asked)[0]["messages"][0])
+    assert "Continue this conversation as the assistant" in json.dumps(turn_requests(asked, SEARCH_IN_CLAUDE)[0]["messages"][0])
 
 
-def test_the_last_step_answers_from_the_same_query_and_calls_nothing(app, model):
+def test_the_last_step_answers_from_the_same_query_and_calls_nothing(play):
     """`openbotAnswerOnly`: the step after which the server takes no more calls."""
-    _, asked, play = model
-    reader = f"mcp__ag_ui__{READ}"
-
-    def script(request):
-        if "toolu_again" in sent(request):
-            return text(ANSWER)
-        if "toolu_read" in sent(request) and reader in upfront(request):
+    app, asked = play(
+        [
+            {"match": {"toolCallId": "toolu_again"}, "response": words(ANSWER)},
             # The model reaches for its tool once more on the step that may call none.
-            return call("toolu_again", reader, {"query": "the page again"})
-        if reader in upfront(request):
-            return call("toolu_read", reader, {"query": "the release notes"})
-        return text(ANSWER)
-
-    play["script"] = script
+            {
+                "match": {"toolCallId": "toolu_read", "toolName": READ_IN_CLAUDE},
+                "response": call("toolu_again", READ_IN_CLAUDE, {"query": "the page again"}),
+            },
+            {
+                "match": {"toolName": READ_IN_CLAUDE, "hasToolResult": False},
+                "response": call("toolu_read", READ_IN_CLAUDE, {"query": "the release notes"}),
+            },
+        ]
+    )
 
     def answer_only(done):
         assert calls(done[0]) == [("toolu_read", READ)]
@@ -386,24 +327,24 @@ def test_the_last_step_answers_from_the_same_query_and_calls_nothing(app, model)
     assert errors(last) == []
     assert said(last) == ANSWER
     assert calls(last) == [], "the step that may call nothing handed the server a call"
-    assert one_query(asked), "the last step started a new query and replayed the thread"
-    refused = next(request for request in turn_requests(asked) if "toolu_again" in sent(request))
+    assert one_query(asked, READ_IN_CLAUDE), "the last step started a new query and replayed the thread"
+    refused = next(request for request in turn_requests(asked, READ_IN_CLAUDE) if "toolu_again" in sent(request))
     again = tool_results(refused)["toolu_again"]
     assert again.get("is_error") is True
     assert "answer" in json.dumps(again["content"]).lower()
 
 
-def test_the_model_endpoint_looks_its_app_tools_up(app, model):
+def test_the_model_endpoint_looks_its_app_tools_up(play):
     """A step holding many app tools sends their definitions only when the model looks for them."""
-    _, asked, _ = model
+    app, asked = play([{"match": {"toolName": SEARCH_IN_CLAUDE}, "response": words(ANSWER)}])
     tools = [tool(SEARCH), *app_tools(127)]
     done = runs(app, "/model", body("/model", "run-1", [question()], tools))
     assert errors(done[0]) == []
     assert said(done[0]) == ANSWER
-    first = turn_requests(asked)[0]
+    first = turn_requests(asked, SEARCH_IN_CLAUDE)[0]
     names = {entry["name"] for entry in first.get("tools") or []}
     assert "ToolSearch" in names, "the model endpoint was sent every tool up front"
     assert not [name for name in upfront(first) if "__composio-slack__" in name]
     # OpenBot's own tool is still held up front.
-    assert f"mcp__ag_ui__{SEARCH}" in upfront(first)
+    assert SEARCH_IN_CLAUDE in upfront(first)
     assert len(json.dumps(first)) < len(json.dumps(tools)) // 2

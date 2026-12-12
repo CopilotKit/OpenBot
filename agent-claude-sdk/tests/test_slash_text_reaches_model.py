@@ -12,26 +12,29 @@ it answers "Unknown command" itself. The replay sends each part of a message tha
 person's own words, starting with the command, were that last block. The server now sends words as
 one string; these hold the harness to it for any message that still arrives as parts.
 
-These run the real Claude Code this harness ships, through the harness's own routes, against a
-local stand-in for the Messages API that records what the model is asked.
+These run the real Claude Code this harness ships, through the harness's own routes, against aimock
+(`shared/aimock.py`), strict. It answers `REPLY` only to a request that carries both the skill's
+instructions and the person's words, command and all: a turn the model was never asked, or asked
+without either, gets other words or none.
 """
 
 import asyncio
 import importlib
 import json
 import sys
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock  # noqa: E402
 
 TOKEN = "valid-test-token"
 REPLY = "High water at the lighthouse is at 06:12."
 SKILL = "Answer with the tide times for the place named, as a table."
+TYPED = "/tide-report lighthouses"
 # What the server writes for a picked skill (`pickedSkillGuidance` in the server).
 GUIDANCE = (
     'The person picked the skill "Tide report" (/tide-report) for their latest message. '
@@ -39,76 +42,26 @@ GUIDANCE = (
 )
 
 
-def _events(lines):
-    """One streamed Messages API reply, as the API sends it."""
-    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in lines)
-
-
-def _reply(model):
-    return [
-        {
-            "type": "message_start",
-            "message": {
-                "id": "msg_tide",
-                "type": "message",
-                "role": "assistant",
-                "model": model,
-                "content": [],
-                "stop_reason": None,
-                "stop_sequence": None,
-                "usage": {"input_tokens": 10, "output_tokens": 1},
-            },
-        },
-        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
-        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": REPLY}},
-        {"type": "content_block_stop", "index": 0},
-        {
-            "type": "message_delta",
-            "delta": {"stop_reason": "end_turn", "stop_sequence": None},
-            "usage": {"output_tokens": 12},
-        },
-        {"type": "message_stop"},
-    ]
-
-
 @pytest.fixture
 def messages_api():
-    """A local Messages API that answers every request with `REPLY` and keeps what it was sent."""
-    asked = []
+    """aimock: `REPLY` to the request with the skill's instructions and the person's words, and to
+    any other (Claude Code's own side requests, a title for the session, say) words of its own.
+    Yields its address and what it was asked: each request's body as Claude Code sent it."""
+    fixtures = [
+        {"match": {"systemMessage": SKILL, "userMessage": TYPED}, "response": {"content": REPLY}},
+        {"match": {}, "response": {"content": "Tide report"}},
+    ]
+    with aimock(fixtures) as mock:
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
+        def asked():
+            return [
+                entry["requestBody"]
+                for entry in mock.journal()
+                if str(entry.get("path") or "").split("?")[0].endswith("/messages")
+                and isinstance(entry.get("requestBody"), dict)
+            ]
 
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
-            if not self.path.startswith("/v1/messages") or "count_tokens" in self.path:
-                self.send_response(404)
-                self.end_headers()
-                return
-            asked.append(body)
-            model = body.get("model", "claude-test")
-            if body.get("stream"):
-                payload = _events(_reply(model)).encode()
-                self.send_response(200)
-                self.send_header("content-type", "text/event-stream")
-            else:
-                message = {**_reply(model)[0]["message"], "content": [{"type": "text", "text": REPLY}]}
-                payload = json.dumps({**message, "stop_reason": "end_turn"}).encode()
-                self.send_response(200)
-                self.send_header("content-type", "application/json")
-            self.send_header("content-length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}", asked
-    finally:
-        server.shutdown()
-        server.server_close()
+        yield mock.url, asked
 
 
 @pytest.fixture
@@ -152,7 +105,7 @@ def _run(app, path, body):
 
 def _asked_with(asked, instruction):
     """The request that carried the Bot's own instructions: the one the run asked the model."""
-    found = [body for body in asked if instruction in json.dumps(body.get("system"))]
+    found = [body for body in asked() if instruction in json.dumps(body.get("system"))]
     assert found, "the model was never asked with the Bot's instructions"
     return found[-1]
 

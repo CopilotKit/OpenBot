@@ -14,8 +14,8 @@ gave up before it closed stdin or sent a signal, and nothing tried again. Claude
 on its tool call with stdin open, waited for ever. A run whose request closed did not end its query
 at all: the cleanup stopped at its first await.
 
-These run the real Claude Code this harness ships, through the harness's own routes, against a
-local stand-in for the Messages API, and count the Claude Code processes this test process started.
+These run the real Claude Code this harness ships, through the harness's own routes, against aimock
+(`shared/aimock.py`), and count the Claude Code processes this test process started.
 """
 
 import asyncio
@@ -28,7 +28,6 @@ import subprocess
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import anyio
@@ -37,12 +36,15 @@ import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock  # noqa: E402
 
 TOKEN = "valid-test-token"
 CLI = os.path.realpath(Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude")
-# Asks the stand-in API to call the run's first tool.
+# Asks the model to call the card tool, which Claude Code offers as a tool of the `ag_ui` server.
 CALL_A_TOOL = "Show me the card."
-# Asks the stand-in API to hold its answer until the test ends: a model still working.
+CARD = "mcp__ag_ui__showCard"
+# Asks the model to take longer than the test: a model still working when the run is ended.
 TAKE_YOUR_TIME = "Think about it for a long while."
 # The longest a run's end may take to remove its process: the SDK's own close (5 seconds for a stuck
 # tool's MCP server, 5 for Claude Code to exit after stdin closes), with room for a loaded machine.
@@ -93,90 +95,34 @@ async def left_after(seconds=GONE_WITHIN):
     return left
 
 
-def _events(lines):
-    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in lines)
-
-
-def _reply(model, block, stop_reason):
-    if block["type"] == "text":
-        content = [
-            {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
-            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": block["text"]}},
-        ]
-    else:
-        content = [
-            {"type": "content_block_start", "index": 0, "content_block": {**block, "input": {}}},
-            {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{}"}},
-        ]
-    return [
-        {
-            "type": "message_start",
-            "message": {
-                "id": "msg_card",
-                "type": "message",
-                "role": "assistant",
-                "model": model,
-                "content": [],
-                "stop_reason": None,
-                "stop_sequence": None,
-                "usage": {"input_tokens": 10, "output_tokens": 1},
-            },
-        },
-        *content,
-        {"type": "content_block_stop", "index": 0},
-        {"type": "message_delta", "delta": {"stop_reason": stop_reason, "stop_sequence": None}, "usage": {"output_tokens": 5}},
-        {"type": "message_stop"},
-    ]
-
-
 @pytest.fixture
 def released():
-    """Set when the test ends, to let go of everything the stand-ins are holding."""
+    """Set when the test ends, to let go of everything the stuck tool is holding."""
     event = threading.Event()
     yield event
     event.set()
 
 
 @pytest.fixture
-def messages_api(released):
-    """A local Messages API: calls the offered tool when asked to, holds when asked to, else answers."""
-
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
-            if not self.path.startswith("/v1/messages") or "count_tokens" in self.path:
-                self.send_response(404)
-                self.end_headers()
-                return
-            asked = json.dumps(body.get("messages"))
-            tools = [tool["name"] for tool in body.get("tools", []) if tool["name"].startswith("mcp__ag_ui__")]
-            if TAKE_YOUR_TIME in asked:
-                released.wait(120)
-            if tools and CALL_A_TOOL in asked and "tool_result" not in asked:
-                block, stop = {"type": "tool_use", "id": f"toolu_{time.monotonic_ns()}", "name": tools[0]}, "tool_use"
-            else:
-                block, stop = {"type": "text", "text": "Here it is."}, "end_turn"
-            payload = _events(_reply(body.get("model", "claude-test"), block, stop)).encode()
-            try:
-                self.send_response(200)
-                self.send_header("content-type", "text/event-stream")
-                self.send_header("content-length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-            except (BrokenPipeError, ConnectionResetError):
-                pass  # Claude Code was ended while this answer was on its way.
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
+def messages_api():
+    """aimock, strict: the model calls the card tool when asked to and offered it (once: not after
+    its result), takes longer than any test when asked to take its time (a model still working: the
+    first token comes after two minutes), and answers in words otherwise. Yields its address."""
+    fixtures = [
+        {
+            "match": {"userMessage": TAKE_YOUR_TIME},
+            "response": {"content": "Here it is."},
+            "streamingProfile": {"ttft": 120_000},
+        },
+        {
+            "match": {"userMessage": CALL_A_TOOL, "toolName": CARD, "hasToolResult": False},
+            "response": {"toolCalls": [{"id": "toolu_card", "name": CARD, "arguments": "{}"}]},
+        },
+        # Every other request: the answer after the card, and Claude Code's own side requests.
+        {"match": {}, "response": {"content": "Here it is."}},
+    ]
+    with aimock(fixtures) as mock:
+        yield mock.url
 
 
 @pytest.fixture
