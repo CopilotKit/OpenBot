@@ -120,7 +120,8 @@ def test_a_run_reaches_the_model_the_setup_screen_chose(monkeypatch, provider, c
 # The Claude models the picker lists that take a temperature or a `top_p` but not both. Agno sends
 # both on every request (0.7 and 1.0), so every run on one of them was refused before this Bot
 # answered. Anthropic answers 400 "`temperature` and `top_p` cannot both be specified for this
-# model.", so what is checked is the request as it was sent.
+# model.", and so does aimock (strict, from 1.52.5): the request is checked as the provider takes
+# it, answered and not refused, and as it was sent.
 CLAUDE_TAKING_ONE_SAMPLING_PARAM = [
     "claude-haiku-4-5",
     "claude-opus-4-5",
@@ -149,6 +150,8 @@ def test_a_claude_model_is_sent_a_temperature_and_no_top_p(monkeypatch, provider
     assert '"RUN_ERROR"' not in response.text
     assert '"RUN_FINISHED"' in response.text
     assert seen == [("anthropic", model)]
+    # Answered: aimock refuses both together, 400, as Anthropic does.
+    assert [entry["response"]["status"] for entry in provider.journal()] == [200]
     assert bodies[0]["temperature"] == 0.7
     assert "top_p" not in bodies[0]
 
