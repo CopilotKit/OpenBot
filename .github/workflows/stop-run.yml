@@ -80,9 +80,14 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ inputs.run_id }}
           JOB: ${{ inputs.job }}
-          # Seconds between looks at the failed job, and how many looks at most.
-          EVERY: "3"
-          LOOKS: "100"
+          # Seconds before the second look at the failed job, doubling up to MAX_EVERY, and how many
+          # looks at most (about 3 minutes in all): at most 10 requests a stop, the run, the looks and
+          # the cancel, and usually 3 or 4, since a failed job ends within seconds. It used to look
+          # every 3 seconds, up to 100 times, each look a request against the token's hourly quota:
+          # on 12 Dec about 100 stops in an hour made it a repository's biggest spender.
+          EVERY: "10"
+          MAX_EVERY: "30"
+          LOOKS: "8"
         run: |
           set -uo pipefail
           # gh, tried again as scripts/gh.sh tries it (a called workflow checks nothing out, so the script is not
@@ -126,14 +131,34 @@ jobs:
             echo "Run $RUN_ID is already over."
             exit 0
           fi
-          # The jobs with a failed step that have not ended yet. Cancelled while still running, one
-          # would be recorded as cancelled.
+          # The run's failed jobs, from the same look that waits for them: a job with a failed step, or
+          # one that ended failed or timed out. A run in which no job has failed is never cancelled,
+          # whatever asked: a stop that reached the wrong run, or one whose job passed after all,
+          # stops nothing. Every look that can be read says which jobs failed; one that cannot is
+          # looked at again, and a run whose jobs were never read is not cancelled either.
+          every="$EVERY"
+          failed=""
+          read_once=""
           for ((look = 1; look <= LOOKS; look++)); do
-            running=$(retry gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
-              --jq '.jobs[] | select(.status != "completed" and any(.steps[]?; .conclusion == "failure")) | .name') || running="?"
-            [ -z "$running" ] && break
-            sleep "$EVERY"
+            if jobs=$(retry gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
+              --jq '.jobs[] | select(any(.steps[]?; .conclusion == "failure") or .conclusion == "failure" or .conclusion == "timed_out") | [.status, .name] | @tsv'); then
+              read_once=yes
+              failed="$jobs"
+              [ -z "$failed" ] && break
+              # Those still running, which a cancel now would record as cancelled.
+              grep -qv "^completed"$'\t' <<< "$failed" || break
+            fi
+            sleep "$every"
+            every=$((every * 2 > MAX_EVERY ? MAX_EVERY : every * 2))
           done
+          if [ -z "$read_once" ]; then
+            echo "::warning::Could not read run $RUN_ID's jobs, so it is not cancelled: nothing shows a job failed in it."
+            exit 0
+          fi
+          if [ -z "$failed" ]; then
+            echo "::warning::No job in run $RUN_ID has failed, so it is not cancelled (asked for ${JOB:-a job})."
+            exit 0
+          fi
           # One request ("Cancel a workflow run"); `gh run cancel` reads the run and its workflow
           # first, three requests of the Actions token's hour for one cancel.
           if retry gh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/cancel" --silent; then

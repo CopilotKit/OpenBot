@@ -6,7 +6,16 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
 ## Cutting one
 
 1. Before cutting, [check the notes against the code](#check-the-notes-against-the-code).
-2. Run **Create release PR** from the Actions tab, choosing `patch`, `minor` or `major`, with
+2. Run the behaviour check, on your own machine with your own key:
+   `bun scripts/behaviour-check.ts --env-file .env`, adding `--model <id>` for each model the
+   release adds or makes the default. It runs a small fixed set of real tasks (reading every source,
+   keeping retries and tools out of the answer, Sam's four rules for chat or artifact, and known
+   misses) on the real model with the working rules every Bot is sent, grades each with plain checks
+   and a second model, and prints pass or fail per task. A fail is a fault to fix, or to name in the
+   notes, before you cut. It refuses to run in CI and nothing schedules it:
+   [no check calls a model provider](#no-check-calls-a-model-provider). A new fault found in a
+   release goes in as a task.
+3. Run **Create release PR** from the Actions tab, choosing `patch`, `minor` or `major`, with
    `dry_run` first: it shows the version and the notes without opening anything. The notes are
    written by the release, from the pull requests it ships (see
    [Where the notes come from](#where-the-notes-come-from)). Nothing is generated from commit
@@ -14,14 +23,14 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    for the person deciding whether to upgrade. Anything the API deprecated since the last release
    must be in the notes, under "Before upgrading", with its sunset; the release refuses to write a
    changelog that doesn't list one ([api/README.md](../api/README.md#deprecating)).
-3. Cut it with one command, as yourself: `bash scripts/release-cut.sh patch` (or `minor`, `major`).
+4. Cut it with one command, as yourself: `bash scripts/release-cut.sh patch` (or `minor`, `major`).
    It runs Create release PR without `dry_run` (`kind` stays `stable`), starts the release PR's
    checks as you by closing and reopening it (a pull request a workflow opens starts none), turns
    on auto-merge as you, and stays until the release PR has merged. It has to be you, not a
    workflow: a merge made with a workflow's token starts no workflow, and the publish runs on that
    merge. By hand it is the same four steps: run Create release PR, close and reopen the pull
    request it opens, `gh pr merge <number> --auto --squash`, and wait.
-4. Review the pull request it opens. It updates `package.json`, writes the notes into
+5. Review the pull request it opens. It updates `package.json`, writes the notes into
    [CHANGELOG.md](../CHANGELOG.md) under `## X.Y.Z`, below an empty `## Unreleased`, moves the
    desktop Cargo package/lockfile to the same version, and pins `backend-images.env` to `vX.Y.Z`, so a checkout of the release runs the
    OpenBot server, computer and supervisor images of that release. Those images must be published
@@ -32,7 +41,7 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    passes the moment they are there; if they take longer than it waits, Release freeze runs it again
    once they are, and the release PR's Desktop upgrade too. Nobody can merge it before them, admins
    included.
-5. It merges itself once every required check passes. That is the publish. Auto-merge does not
+6. It merges itself once every required check passes. That is the publish. Auto-merge does not
    wait for the smoke journey on the pull request's checklist: run it while the images are being
    published. After a stable release, the publish workflow opens a PR that puts
    `main` back in `backend-images.env`, so main runs the images built from main again. A PR opened
@@ -1296,75 +1305,73 @@ plan's backend a fixed Codex client version (`DEFAULT_CLIENT_VERSION` in
 with. A provider can refuse a new model to an older client while the picker keeps offering it:
 "Claude Code 2.1.259 does not support this model; version 2.1.290 or newer is required".
 
-**Model compatibility** (`.github/workflows/model-compat.yml`) checks for that daily, and by hand
-from the Actions tab. One job per harness in `.github/published-images.json` runs
-[`scripts/model-compat.ts`](../scripts/model-compat.ts), which:
+### No check calls a model provider
+
+No test, check or workflow calls a real model provider, and none reads a provider key: not on pull
+requests, not on `main`, not on a schedule. Every model answer a check needs is the provider's own,
+recorded once outside CI by a person with keys, and replayed in CI by
+[aimock](https://aimock.copilotkit.dev), CopilotKit's mock LLM server, which speaks each provider's
+wire format and keeps it matched to the real APIs with its own daily drift tests.
+[`scripts/no-live-model-providers.test.ts`](../scripts/no-live-model-providers.test.ts) fails CI when
+a workflow reads a provider key or names a provider's API, when a test opts into calling one
+(a `*.live.test.*` or `*_live.py` file, or an `OPENBOT_LIVE_*` switch that names a provider, model or
+plan), or when the replay stops answering a model the lock verifies.
+
+Until 2026-12-11 the model checks below called the providers with the repository's keys. That day
+they spent about 5,800 Gemini requests on pull requests, hit Google's daily limit and turned
+unrelated pull requests red. The repository secrets `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and
+`GEMINI_API_KEY` are no longer read by any workflow.
+
+### Refreshing the lock, on your own machine
+
+[`scripts/model-compat.ts`](../scripts/model-compat.ts) `--live` is the full check against the real
+providers. It refuses to run in CI. It:
 
 - lists each provider's models from the same source, with the same filter, as the picker (see
   [The model list](configuration.md#the-model-list));
-- starts the harness image on each provider the way the Desktop configures it, and sends one AG-UI
+- starts each harness image on each provider the way the Desktop configures it, and sends one AG-UI
   run per model, so the harness's own client makes the call. It checks `latest`, the published
-  image people run, and `source`, the image built from this commit;
+  image people run, and `source`, the image built from your checkout;
 - compares the LangGraph harness's Codex client version with the minimum each ChatGPT plan model
-  needs, from openai/codex's published model catalogue. A plan sign-in cannot run in CI. A Claude
-  plan runs through the same Claude Code CLI as an Anthropic key, so the key's rows cover it.
+  needs, from openai/codex's published model catalogue. A Claude plan runs through the same Claude
+  Code CLI as an Anthropic key, so the key's rows cover it.
 
-It writes a pass, fail or skipped row per harness, image, provider and model, with the provider's
-own words, to the run's summary. It runs only on a schedule or by hand on `main`, never on a pull
-request.
+Run it when a provider releases models, or when a harness's client moves, then write the lock and
+record the answers the replay serves (needs Docker, and keys in the environment or an env file:
+`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`):
 
-The run is red only on what needs a fix in `main`: a model the provider serves that a harness built
-from `main` can't run, or a harness that didn't run. Then it opens or updates one issue, **Model
-compatibility check failing**, and the first green run closes it. These are listed but don't turn it
-red:
+```sh
+bun scripts/model-compat.ts --live --env-file .env --out results.json
+bun scripts/model-compat.ts lock --lifecycle lifecycle.json --changes changes.md results.json
+bun scripts/model-replay.ts record --env-file .env
+bun scripts/model-lifecycle.ts record --env-file .env
+```
 
-- a model the provider doesn't serve on the endpoint the harnesses call: retired, Interactions API
-  only, or not a chat model (`gemini-decision-1`, `genie-4`, the omni previews). One harness's
-  provider-worded refusal and no answer anywhere is enough; the lock refuses it;
-- a refusal about the check's own key, a rate limit or a model this account can't see (not checked);
-- a failure only the published image has: fixed on `main`, released next.
+`--harness`, `--provider` and `--model <regex>` narrow the run, `--tags latest` skips building from
+source. `model-replay.ts record` sends the check's prompt once per model the lock verifies, through
+aimock's recorder, and rewrites `scripts/fixtures/model-replay/<provider>.json` from the answers; it
+fails on a model the provider no longer answers, which means the lock is stale. Open one pull
+request with the lock and both recordings.
 
-It was red every night from 19 November to 11 December 2026 on those alone, so a real break, the
-CrewAI Bot on Gemini, went unread. It posts one line with the run's link to #staging-alerts
-(`STAGING_ALERTS_SLACK_WEBHOOK`) for what needs a person: a red run, a model the lock verifies that stopped
-answering through `main`'s client but still answers through the published one (the same guard a
-client change is held to), or a lock that would change, which means merging **Refresh the model
-lock**. That pull request is opened with `GITHUB_TOKEN`, so its checks wait for a maintainer to
-press **Approve and run** on it (GitHub holds every bot-opened pull request's runs; a GitHub App
-token, `OPENBOT_UPGRADE_APP_CLIENT_ID` and `OPENBOT_UPGRADE_APP_PRIVATE_KEY`, would lift that).
-
-Each provider needs its key as a repository secret: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
-`GEMINI_API_KEY` (Google, also used for Antigravity) and `XAI_API_KEY`. A provider without one is
-reported as skipped, not failed, and the summary names the missing secrets. OpenRouter and
-TrustedRouter, gateways in front of many providers, are excluded from this check. So is
-Privatemode AI, whose model list needs a key, and LiteLLM, a proxy at the person's own address.
-
-**When it fails**, read the provider's words in the table:
+**When a model fails**, read the provider's words in the table:
 
 - A version refusal (a model "not supported" by the client's version, or a ChatGPT plan model that
   needs a newer Codex) means bumping the pinned client: `claude-agent-sdk` in
   `agent-claude-sdk/requirements.in` (each release bundles a newer Claude Code CLI), or
   `DEFAULT_CLIENT_VERSION` in `agent-langgraph-agui/src/chatgpt_models.py`, or the harness's
   provider SDK in its `requirements.in` or `package.json`. A Python harness then needs its lock
-  compiled again, `scripts/python-locks.sh <harness>` (see Python lockfiles, below). Run the check
-  by hand: the `source` rows show whether the bump fixed it before a release ships it, and the
-  `latest` rows stay red until one does.
+  compiled again, `scripts/python-locks.sh <harness>` (see Python lockfiles, below).
 - A refused parameter or endpoint (a model that takes tools only through `/v1/responses`, or
   refuses a `temperature`) means that harness builds its request in a way the model no longer
   accepts: fix how the harness sets up its model, or bump the framework if a newer one does.
 - Billing, rate limits or a refused key are the key's problem, not a client's: fix the key.
 
-To run it locally (needs Docker), with keys in the environment or an env file:
-
-```sh
-bun scripts/model-compat.ts --env-file .env --harness agent-claude-sdk --provider anthropic
-```
-
-`--model <regex>` narrows the models, `--tags latest` skips building from source.
+OpenRouter and TrustedRouter, gateways in front of many providers, are excluded. So is Privatemode
+AI, whose model list needs a key, and LiteLLM, a proxy at the person's own address.
 
 ### Model lock
 
-The picker offers a model only when this check has proven it on the Bot's harness.
+The picker offers a model only when the check has proven it on the Bot's harness.
 `shared/model-lock.json` holds, per harness, the model clients its `source` image carried and, per
 provider, the models that answered and the ones refused, in the provider's words. The server's model
 catalogue reads it (`shared/model-lock.ts` has the rule): a live model the lock doesn't verify for
@@ -1374,69 +1381,71 @@ the harness is hidden, and a conversation already set to one runs on the default
   `agent-langgraph-agui`, and with a key, the harness picked in setup when it takes OpenBot's model
   choice.
 - **What is locked.** Only an engine and provider pair that has been checked. A pair never checked (a
-  provider with no key here, such as xAI today) stays open, and a gateway is never locked.
+  provider nobody has a key for, such as xAI today) stays open, and a gateway is never locked.
 - **A new engine** can be locked before its first release, by giving it empty pairs for the
-  providers it runs on. Nothing is offered on it until a run proves a model, including on a
-  provider the check has no key for. The check runs every engine the lock names, published or not
-  yet, from its `source` image (`bun scripts/model-compat.ts harnesses` lists them). An engine new
-  Bots run on by default (`DEFAULT_ENGINES` in `shared/model-lock.ts`, today the LangGraph
-  (TypeScript) engine, `agent-langgraph-ts`) must verify at least one model on every provider it is
-  locked for, or `scripts/model-lock.test.ts` fails: write its entry from a run, never empty. The
-  lock can't reach main before an engine it names has its row in `shared/harnesses.json`.
-- **A new model** stays hidden until a daily run proves it. The run then opens or updates one pull
-  request, **Refresh the model lock**, on the branch `model-lock/refresh`, listing the models that
-  started and stopped answering and the clients that moved. Merging it lets the picker offer them.
-  Every failure is asked once more before it counts. A failure that says nothing about the client
-  keeps what the lock said before: the harness never started, a timeout, a rate limit, or a bare
-  404 for a model the check's key can't see. A model the provider retires ("no longer available to
-  new users", or "no longer available") is refused, so a person set to it is told, and it never
-  fails a pull request. It stays refused even when the check's key, from an older Google project,
-  still gets an answer. So is a model the provider's own catalogue says is retired or closed to new
-  users (Model lifecycle, below): CI's keys are older accounts, which a provider may keep answering
-  after it has closed a model to everyone new.
-- **A client bump** is held to the lock: a pull request from this repository that changes a
-  harness's `requirements.in` or `requirements.txt`, `package.json`, `bun.lock`, `Dockerfile` or
-  the Codex client version runs the **Model lock** workflow, which builds that harness, sends every listed model a request
-  through it and through the published image, and fails when a model the lock verifies no longer
-  answers through the change's image but still does through the published one. Models the bump
-  newly fixes are added by the next daily refresh. A fork's pull request gets no keys, so the
-  check is skipped there; the same check runs again on `main` for the harnesses each push
-  changed, and a failure posts one line to #staging-alerts.
+  providers it runs on. Nothing is offered on it until a run proves a model. The check runs every
+  engine the lock names, published or not yet, from its `source` image (`bun
+  scripts/model-compat.ts harnesses` lists them). An engine new Bots run on by default
+  (`DEFAULT_ENGINES` in `shared/model-lock.ts`, today the LangGraph (TypeScript) engine,
+  `agent-langgraph-ts`) must verify at least one model on every provider it is locked for, or
+  `scripts/model-lock.test.ts` fails. The lock can't reach main before an engine it names has its
+  row in `shared/harnesses.json`.
+- **A new model** stays hidden until a `--live` refresh proves it (above). Every failure is asked
+  once more before it counts. A failure that says nothing about the client keeps what the lock said
+  before. A model the provider retires is refused, so a person set to it is told, and so is a model
+  the provider's own catalogue says is retired or closed to new users (Model lifecycle, below).
+- **A client bump** is held to the lock: a pull request that changes a harness's `requirements.in`
+  or `requirements.txt`, `package.json`, `bun.lock`, `Dockerfile` or the Codex client version, or
+  the lock, the check or the recordings, runs the **Model lock** workflow
+  (`.github/workflows/model-lock.yml`). It builds that harness and replays every model the lock
+  verifies for it through the change's image and the published one, with aimock as the provider
+  (strict: a request nobody recorded is refused), and fails when a verified model no longer answers
+  through the change's image but still does through the published one. No key is read, so a
+  fork's pull request runs it too. It runs again on `main` for the harnesses each push changed, and
+  a failure posts one line to #staging-alerts. A replay proves the harness starts, reads the
+  provider's address and key as a deployment writes them, takes the right path for each model and
+  turns the provider's recorded answer into a reply. It does not prove the provider still serves
+  the model today: that is Model lifecycle, and the next `--live` refresh.
 - **The lock matches the pins.** The lock records the clients it was proven on, and
   `scripts/model-lock.test.ts` fails when a harness pins a different version (an exact
-  `requirements.in` pin, `agent-mastra/bun.lock`, or the Codex client version): a lock proven on
-  other clients may hide models that now work. Write it again from the change's own **Model lock**
-  run, whose results each harness uploads as `model-lock-<harness>`: download them and run `lock`.
+  `requirements.in` pin, `agent-mastra/bun.lock`, or the Codex client version): write it again
+  from a `--live` run on the change.
 
 ### Model lifecycle
 
 A provider retires models on its own schedule, and an older key may keep getting answers after a
-new person's can't. **Model lifecycle** (`.github/workflows/model-lifecycle-live.yml`) runs
+new person's can't. **Model lifecycle** (`.github/workflows/model-lifecycle.yml`) runs
 [`scripts/model-lifecycle.ts`](../scripts/model-lifecycle.ts) daily, and on a pull request that
-changes the lock or a default. It asks each provider's own catalogue about every model ID OpenBot
-ships (every model the lock verifies, and every default: `shared/model-providers.json`, the named
-address rows in `shared/ai-providers.ts`, the Desktop's learning model, the sign-in model and the
-example Bots):
+changes the lock, a default or the recording. It checks every model ID OpenBot ships (every model the
+lock verifies, and every default: `shared/model-providers.json`, the named address rows in
+`shared/ai-providers.ts`, the Desktop's learning model, the sign-in model and the example Bots)
+against:
 
-- Anthropic, `GET /v1/models`: `lifecycle`, `deprecated_at`, `retires_at`. `deprecated` means
-  closed to new adopters. Its deprecations page
-  (`https://platform.claude.com/docs/en/about-claude/model-deprecations.md`) gives each retired
-  model's date and recommended replacement, including models the list no longer shows.
-- OpenAI, `GET /v1/models`: `shutdown_date`. Its deprecations page
-  (`https://developers.openai.com/api/docs/deprecations.md`) gives each model's shutdown date and
-  recommended replacement.
-- Google: its model list, which still shows models it has closed, so also its published
-  deprecations schedule (`https://aistudio.google.com/docs/deprecations.md`) and a free
-  `countTokens` per Gemini ID, which answers 404 "no longer available (to new users)".
-- xAI, `GET /v1/language-models`, when `XAI_API_KEY` is set.
+- each provider's published deprecations page, read live on every run, with no key:
+  Anthropic's (`https://platform.claude.com/docs/en/about-claude/model-deprecations.md`), OpenAI's
+  (`https://developers.openai.com/api/docs/deprecations.md`) and Google's
+  (`https://aistudio.google.com/docs/deprecations.md`), which give each model's shutdown date and
+  recommended replacement;
+- each provider's catalogue as last recorded, in `scripts/fixtures/model-lifecycle/catalogues.json`:
+  Anthropic's `GET /v1/models` (`lifecycle`, `deprecated_at`, `retires_at`; `deprecated` means
+  closed to new adopters), OpenAI's `GET /v1/models` (`shutdown_date`), Google's model list and a
+  `countTokens` per Gemini ID (404 "no longer available (to new users)"), and xAI's
+  `GET /v1/language-models`. These need a key, so CI never reads them: `bun
+  scripts/model-lifecycle.ts record --env-file .env` refreshes the file on your machine, and the
+  report names the day it was recorded. A provider with no recording is checked against its
+  deprecations page alone, and the report says so.
+
+So a shutdown a provider announces on its deprecations page turns the daily run red the same day.
+A change that shows only in a keyed catalogue (a model closed to new users with no page entry, as
+Google did to gemini-2.5-flash on 2026-12-01) is seen at the next recording. `--live` reads the
+catalogues today with your keys instead; it refuses to run in CI.
 
 It fails when a shipped ID is retired, closed to new users or missing from its provider's
-catalogue, when a default has a shutdown date, or when a catalogue or deprecations page with a key
+catalogue, when a default has a shutdown date, or when a deprecations page or recorded catalogue
 couldn't be read or no longer parses. A model only the lock offers with a future shutdown date is
 listed as a warning: people may pick it until then, and the lock refresh refuses it the day it's
 retired. A failing daily run posts one line naming the IDs, with the run's link, to
-#staging-alerts. To fix one, move the default to the provider's replacement and merge **Refresh the
-model lock**. Run it locally with `bun scripts/model-lifecycle.ts --env-file .env`.
+#staging-alerts. To fix one, move the default to the provider's replacement and refresh the lock.
 
 Where the provider names a replacement, the verdict ends `replacement: \`<id>\``, and the lock's
 refused reason carries it. `replacementOf(reason)` in `shared/model-lock.ts` reads it back (it
@@ -1446,16 +1455,16 @@ a retired model reads the same replacement the provider named.
 Model IDs hard-coded somewhere OpenBot can't read, such as another repository's or a deployment's
 own, are checked as defaults with `--defaults <file.json>` (repeatable): a JSON array of
 `{ "model": "openai/gpt-6.1-terra", "where": "src/sign-in.ts: fallback" }`. A scheduled shutdown of
-any of them fails the check before the provider starts answering 404. A name no provider checked
-here serves, such as a gateway's own, is listed under "Not checked".
+any of them on a provider's deprecations page fails the check before the provider starts answering
+404, with no key and no recording. A name no provider checked here serves, such as a gateway's own,
+is listed under "Not checked".
 
 Hard-coded IDs in this repository are held at pull-request time by
 [`scripts/retired-model-ids.test.ts`](../scripts/retired-model-ids.test.ts): any tracked source
 file that quotes a model ID the lock refuses as retired or closed fails it, with the provider's
 replacement named. Files that name a retired ID on purpose (tests of the retirement rules
 themselves) are listed in it, each with its reason, and a listed file that no longer names one
-fails it too, so the list only shrinks. Since the lock learns of a retirement the day it happens,
-an ID that is retired after it was written fails the next pull request.
+fails it too, so the list only shrinks.
 
 ### Python lockfiles
 

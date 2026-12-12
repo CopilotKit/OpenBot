@@ -15,6 +15,8 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * A Bot that waits on the person says so with its orb in the Bots panel: two short arcs of the
@@ -376,7 +378,7 @@ const POINTS = {
  * browser paints it (transparent on an orb that has none).
  */
 async function around(page: Page, target: Locator) {
-  const box = await target.boundingBox();
+  const box = await steadyBox(target);
   if (!box) throw new Error("no orb");
   /*
    * Cut on whole pixels, with the orb's middle measured from the cut: an orb inside a half-pixel
@@ -655,13 +657,13 @@ describe.skipIf(!asked)(
                   count++;
               return count;
             }, gutter.toString("base64"));
-            expect({
+            await expectSettled(async () => ({
               engine,
               theme,
               dots: await rows.locator('[data-slot="unread-dot"]').count(),
               bold: where.weight >= 600,
               beforeTheTitle: drawn,
-            }).toEqual({
+            })).toEqual({
               engine,
               theme,
               dots: 0,
@@ -785,7 +787,7 @@ describe.skipIf(!asked)(
             await page.mouse.move(900, 600);
             await still(page);
             const routine = row("Flights for next week").locator(".bot-orb");
-            expect({
+            await expectSettled(async () => ({
               engine,
               theme,
               startedBy: await routine.getAttribute("data-started-by"),
@@ -793,14 +795,14 @@ describe.skipIf(!asked)(
               others: await conversations
                 .locator(".bot-orb[data-started-by]")
                 .count(),
-            }).toEqual({
+            })).toEqual({
               engine,
               theme,
               startedBy: "routine",
               state: "waiting",
               others: 1,
             });
-            const box = await routine.boundingBox();
+            const box = await steadyBox(routine);
             if (!box) throw new Error("no orb");
             const clip = {
               x: box.x - MARGIN,

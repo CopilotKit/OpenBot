@@ -112,7 +112,20 @@ _drop_blank_base_urls()
 # Claude models with preserved thinking check each block sent back against what came before it.
 reasoning_carry.install_thinking_binding(_binds_thinking)
 # A word now and then on a long job: see reminders.py.
-agent = Agent(_model_id(), capabilities=[ProgressReminder()], model_settings=_model_settings())
+#
+# `framing_announcement="always"`: what a `<system>` block means is said at the head of the system
+# prompt on every request from the first, so the system prompt never changes. A model with no system
+# role mid-conversation (Claude Haiku and Sonnet 5.5, as Pydantic AI measures them) gets the reminder
+# as a `<system verified>` block, and by default ("when_needed") the explanation joined the system
+# prompt at the first reminder. Claude 5.5 binds each thinking block to everything before it, so it
+# refused that request and every later one, "The block is bound to a different conversation" (found
+# live through OpenBot's server on Claude Haiku 5.5, 12 Dec 2026). Pydantic AI's own advice for an
+# AG-UI app (ModelSettings.framing_announcement, pydantic-ai-slim 2.78.0): "use 'always'".
+agent = Agent(
+    _model_id(),
+    capabilities=[ProgressReminder()],
+    model_settings={**_model_settings(), "framing_announcement": "always"},
+)
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)

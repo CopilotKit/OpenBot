@@ -4,11 +4,13 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Send now into a conversation the backend still holds, through the backend's event store, in a
@@ -539,6 +541,9 @@ describe.skipIf(!asked)(
             viewport: window,
             reducedMotion: "reduce",
           });
+          // Closed once the test ends, however it ends: a wait that never comes true never
+          // reaches the `finally` below. A page already closed closes again quietly.
+          atTestEnd(() => page.close());
           page.on("pageerror", (error) => console.error(error));
           const name = (step: string) =>
             `queued-locked-${step}-${engine}-${window.width}`;
@@ -559,9 +564,10 @@ describe.skipIf(!asked)(
               .click();
 
             // The Stop goes to the run on the socket.
-            const until = Date.now() + 5_000;
-            while (scene.stopRuns === 0 && Date.now() < until)
-              await page.waitForTimeout(50);
+            await waitUntil(
+              () => scene.stopRuns > 0,
+              "the Stop sent to the run on the socket",
+            );
             expect(scene.stopRuns).toBe(1);
 
             // Waiting, with nothing said about why.
@@ -571,26 +577,26 @@ describe.skipIf(!asked)(
             // does not carry the stopped turn on.
             expect(scene.stopRoutes).toBe(1);
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
 
             // Once the thread is free, it goes by itself, once.
             await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
             await page
               .getByRole("button", { name: `Remove queued message: ${FOLLOW}` })
-              .waitFor({ state: "detached", timeout: 5_000 });
+              .waitFor({ state: "detached" });
             await page.waitForTimeout(1_000);
             await shoot(page, name("2-answered"));
             expect(scene.refused).toBeGreaterThan(0);
             expect(scene.runs.map((run) => run.last)).toEqual([ASKED, FOLLOW]);
-            expect(await page.getByText(FOLLOW, { exact: true }).count()).toBe(
-              1,
-            );
+            await expectSettled(() =>
+              page.getByText(FOLLOW, { exact: true }).count(),
+            ).toBe(1);
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
             expect(
               await page.evaluate(
                 () => document.documentElement.scrollWidth > innerWidth,
