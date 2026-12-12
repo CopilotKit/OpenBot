@@ -16,6 +16,11 @@ test("each step says what it did, never the tool's own name", () => {
   expect(said("update_check_in")).toBe("Changed a check-in");
   expect(said("delete_check_in", true)).toBe("Removing a check-in");
   expect(said("run_check_in")).toBe("Started a look");
+  expect(said("update_trigger")).toBe("Changed a trigger");
+  expect(said("list_github_event_sources")).toBe("Checked GitHub repositories");
+  expect(said("disconnect_github_events", true)).toBe(
+    "Disconnecting a repository",
+  );
 });
 
 test("an approval asks by what it acts on, as the preview names it", () => {
@@ -38,6 +43,15 @@ test("an approval asks by what it acts on, as the preview names it", () => {
   expect(asks("run_check_in", "Chief of Staff")).toBe(
     "have “Chief of Staff” look now",
   );
+  expect(asks("update_trigger", "Triage new issues")).toBe(
+    "change a trigger on the goal “Triage new issues”",
+  );
+  expect(asks("disconnect_github_events", "acme/storefront")).toBe(
+    "stop “acme/storefront” sending events to your goals",
+  );
   // Without a name, still in plain words, never "Delete goal on Routines".
   expect(asks("delete_goal")).toBe("delete a goal");
+  expect(asks("disconnect_github_events")).toBe(
+    "stop a repository sending events to your goals",
+  );
 });

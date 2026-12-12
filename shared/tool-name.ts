@@ -189,6 +189,16 @@ const ROUTINES_SCREEN_TOOLS: Readonly<
   },
   // Look now on the Chief of Staff's page, or Run now on any proactive check.
   run_check_in: { running: "Starting a look", done: "Started a look" },
+  // Triggers on a goal's page, and Repositories on GitHub's page in Apps.
+  update_trigger: { running: "Changing a trigger", done: "Changed a trigger" },
+  list_github_event_sources: {
+    running: "Checking GitHub repositories",
+    done: "Checked GitHub repositories",
+  },
+  disconnect_github_events: {
+    running: "Disconnecting a repository",
+    done: "Disconnected a repository",
+  },
 };
 
 /**
@@ -660,6 +670,16 @@ function routinesAsk(tool: string, target: unknown): string | undefined {
       return name ? `remove the check-in ${name}` : "remove a check-in";
     case "run_check_in":
       return name ? `have ${name} look now` : "have a check-in look now";
+    // Named by the goal the trigger is on, as its Triggers section sits on that goal's page.
+    case "update_trigger":
+      return name
+        ? `change a trigger on the goal ${name}`
+        : "change a goal's trigger";
+    // Named by the repository, owner/name, as its row under Repositories is.
+    case "disconnect_github_events":
+      return name
+        ? `stop ${name} sending events to your goals`
+        : "stop a repository sending events to your goals";
     default:
       return undefined;
   }

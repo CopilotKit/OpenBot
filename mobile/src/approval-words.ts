@@ -272,6 +272,14 @@ function routinesAsk(tool: string, target: unknown): string | undefined {
       return name ? `change the check-in ${name}` : "change a check-in";
     case "delete_check_in":
       return name ? `remove the check-in ${name}` : "remove a check-in";
+    case "update_trigger":
+      return name
+        ? `change a trigger on the goal ${name}`
+        : "change a goal's trigger";
+    case "disconnect_github_events":
+      return name
+        ? `stop ${name} sending events to your goals`
+        : "stop a repository sending events to your goals";
     default:
       return undefined;
   }
