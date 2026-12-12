@@ -370,6 +370,11 @@ def install_thinking_binding(should_bind) -> None:
     `should_bind()` says whether this process's route binds (`binds_thinking`). A proxy that refuses
     the control is remembered for the life of the process, and the call is sent again without it.
     Idempotent.
+
+    Call it at import, where the Bot is built, never lazily at a first request: a test that
+    monkeypatches `AsyncClient.send` after it would have the wrapper replaced and then restored
+    over, and the process would lose the control for good. A module that stands in for `httpx`
+    without both `Client` and `AsyncClient` (a test's stub) is left as it is.
     """
     global _installed
     if _installed:
@@ -408,7 +413,9 @@ def _bound(module, request, should_bind):
 
 
 def _patch(module, should_bind) -> None:
-    client, async_client = module.Client, module.AsyncClient
+    client, async_client = getattr(module, "Client", None), getattr(module, "AsyncClient", None)
+    if client is None or async_client is None:
+        return
     sync_send, async_send = client.send, async_client.send
 
     def send(self, request, *args, **kwargs):
