@@ -618,7 +618,11 @@ export function buildCases() {
     {
       callId: "f11",
       tool: "x",
-      text: JSON.stringify({ successful: true, error: null, data: "y".repeat(400) }),
+      text: JSON.stringify({
+        successful: true,
+        error: null,
+        data: "y".repeat(400),
+      }),
     },
   ].flatMap((entry) =>
     [true, false].map((recall) => ({

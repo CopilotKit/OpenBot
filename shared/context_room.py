@@ -407,9 +407,7 @@ def failure_of(entry: dict[str, Any]) -> str | None:
         said = _TOOL_USE_ERROR.sub("", body, count=1).split("\n", 1)[0]
     flat = _squeezed(said)
     head = _head_of(flat, _FAILED_SAID_CHARS)
-    words = re.sub(
-        r"\.+\Z", "", f"{head}…" if _units(head) < _units(flat) else head
-    )
+    words = re.sub(r"\.+\Z", "", f"{head}…" if _units(head) < _units(flat) else head)
     # In quotes: what an app said is its words, never OpenBot's (see the TypeScript).
     return f'{status}: "{words}"' if words else status
 

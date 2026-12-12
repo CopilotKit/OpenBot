@@ -76,9 +76,9 @@ describe("a call that failed stays failed, whatever is cleared", () => {
     }
     const plan = planRoom(entries, undefined, roomRule(50_000));
     expect(plan.leftOutAdded.length).toBeGreaterThan(400);
-    expect(plan.leftOutAdded.filter((id) => Number(id.slice(2)) % 40 === 0)).toEqual(
-      [],
-    );
+    expect(
+      plan.leftOutAdded.filter((id) => Number(id.slice(2)) % 40 === 0),
+    ).toEqual([]);
   });
 
   test("a result that only mentions an error is not a failure", () => {

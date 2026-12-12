@@ -208,7 +208,12 @@ def cleared_note(message, tool, recall, args=None):
 
 def _result_entry(message, tool, args):
     """A tool result as the one context room reads it: AG-UI's own `error` says the call failed."""
-    entry = {"kind": "result", "callId": message.tool_call_id, "tool": tool, "text": message.content}
+    entry = {
+        "kind": "result",
+        "callId": message.tool_call_id,
+        "tool": tool,
+        "text": message.content,
+    }
     if getattr(message, "error", None):
         entry["failed"] = True
     if args is not None:
