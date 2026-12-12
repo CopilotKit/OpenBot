@@ -79,10 +79,7 @@ export const CHROMIUM_ONLY: ReadonlySet<string> = new Set([
  * Browser tests no job runs, each with why. A file here that a change touches still runs in
  * `tests (changed files)` (scripts/ci-changes.ts keeps it owed). Only shrinks.
  */
-export const IN_NO_JOB: Readonly<Record<string, string>> = {
-  "app/tests/artifact-print-browser.test.ts":
-    "loads the built print page the export worker serves: it waits for a build step in its job",
-};
+export const IN_NO_JOB: Readonly<Record<string, string>> = {};
 
 /** An app test that opens only the engines its run selects (app/tests/browser-engines.ts). */
 const choosesEngines = (source: string | undefined) =>
