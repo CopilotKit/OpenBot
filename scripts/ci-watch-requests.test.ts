@@ -181,11 +181,18 @@ const setupWindow: Issue = {
 /**
  * The issues of the jobs these runs have over budget, already open. The test shards among them:
  * these runs are from before each shard ran its files side by side, at about 6 minutes a shard
- * against today's budget of 3.
+ * against today's budget of 3. The browser jobs too: these runs are from before a long browser
+ * file ran its tests side by side (#3587), at about 6 minutes against today's 4.
  */
 const overIssues: Issue[] = [
   webkit,
   setupWindow,
+  {
+    number: 3004,
+    title: "CI over budget: CI / app (real browser)",
+    state: "open",
+    labels: ["ci-budget"],
+  },
   {
     number: 3003,
     title: "CI over budget: CI / tests (shard N of N)",

@@ -21,6 +21,7 @@
     "scripts/test-floor.ts",
     "scripts/test-timings.json",
     "scripts/browser-timings/**",
+    "scripts/browser-files.ts",
     "scripts/browser-test-timeout.ts",
     "scripts/flaky-tests*",
     "scripts/generate-app-config.ts",

@@ -23,12 +23,32 @@
       "!**/*.yml"
     ]
   },
+  "plugins": [
+    {
+      "path": "./biome-plugins/key-read-through-pressed-key.grit",
+      "includes": [
+        "app/src/**",
+        "desktop/src/**",
+        "extension/src/**",
+        "mobile/app/**",
+        "mobile/src/**",
+        "!**/tests/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx"
+      ]
+    }
+  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space"
   },
   "linter": {
-    "enabled": true
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "complexity": { "noUselessLoneBlockStatements": "warn" },
+      "style": { "useTemplate": "warn" }
+    }
   },
   "css": {
     "parser": {

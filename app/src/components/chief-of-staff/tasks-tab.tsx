@@ -65,8 +65,9 @@ type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
  * Read from the person's Tasks list (`listTaskListEntries`, api/openapi/tasks.yaml), which the server
  * ranks: the tab draws it in that order and never sorts it again.
  *
- * - NEEDS YOU: items a Bot raised, approvals, questions, tasks to review, answer or try again, and
- *   stalled hand-offs. Now entries first, marked Now: only those were pushed. Its count is the
+ * - NEEDS YOU: items a Bot raised, approvals, questions, cards a run is stopped on in a conversation
+ *   (a run paused at its limit among them), tasks to review, answer or try again, and stalled
+ *   hand-offs. Now entries first, marked Now: only those were pushed. Its count is the
  *   sidebar's: both count the Needs you group (`groupTasksList`).
  * - BEING HANDLED: what Bots are working on, and what each waits on.
  * - DONE: what was finished today, folded.
@@ -219,6 +220,20 @@ const WAITING_WORDS: Record<string, string> = {
   approval: "Finishing the rest, approval set aside",
 };
 
+/**
+ * What an entry that stops a Bot asks of the person, or null for one that doesn't: an approval, a
+ * question, or a card a run is stopped on in a conversation (an approval card, a choice, a form, a run
+ * paused at its limit), which asks for an approval or an answer as its `ask` says. Each is answered
+ * where it was asked, so its row is tinted as waiting and its button opens that conversation.
+ */
+function stopsOn(entry: TaskListEntry): "approval" | "answer" | null {
+  if (entry.kind === "approval") return "approval";
+  if (entry.kind === "question") return "answer";
+  if (entry.kind === "card")
+    return entry.ask === "approval" ? "approval" : "answer";
+  return null;
+}
+
 /** The icon on an entry's square, by what it is: the app's first letter for an item read in one. */
 function entryIcon(entry: TaskListEntry): ReactNode {
   switch (entry.kind) {
@@ -226,6 +241,12 @@ function entryIcon(entry: TaskListEntry): ReactNode {
       return <IconShieldCheck />;
     case "question":
       return <IconMessageQuestion />;
+    case "card":
+      return stopsOn(entry) === "approval" ? (
+        <IconShieldCheck />
+      ) : (
+        <IconMessageQuestion />
+      );
     case "task":
       return <IconChecklist />;
     case "handoff":
@@ -249,7 +270,7 @@ const settleList = () =>
 
 /**
  * One entry: its bottom line, why it is here, where it came from (the Bots, their orbs, the app) and
- * when, and the answers it takes. Approvals and questions open where they are answered; a task opens
+ * when, and the answers it takes. Approvals, questions and cards open where they are answered; a task opens
  * its conversation; an item takes Work on it, Useful / Not useful and dismiss, as everywhere a Bot's
  * find is shown. A task a Bot says looks finished asks the person, who alone marks it done.
  */
@@ -259,12 +280,15 @@ function EntryRow({ entry }: { entry: TaskListEntry }) {
   const site = entry.link ? sourceSite(entry.link) : null;
   const ask = ASK_WORDS[entry.ask];
   const waiting = entry.waitingOn ? WAITING_WORDS[entry.waitingOn] : undefined;
+  // A Bot is stopped on the person's answer: the row is tinted as waiting.
+  const stopped = entry.state === "needs_you" && stopsOn(entry) !== null;
   return (
     <div
       data-entry={entry.id}
       data-entry-kind={entry.kind}
       data-entry-state={entry.state}
       data-speed={entry.speed}
+      data-stopped={stopped ? "" : undefined}
       data-slot="task-list-entry"
     >
       <BoardRow
@@ -308,10 +332,7 @@ function EntryRow({ entry }: { entry: TaskListEntry }) {
         ]}
         state={entry.state}
         title={entry.title}
-        waiting={
-          entry.state === "needs_you" &&
-          (entry.kind === "approval" || entry.kind === "question")
-        }
+        waiting={stopped}
       />
     </div>
   );
@@ -345,15 +366,12 @@ function EntryActions({ entry }: { entry: TaskListEntry }) {
     return <TaskActions entry={entry} />;
   if (entry.state !== "needs_you")
     return <OpenButton entry={entry} label="Open" />;
+  const stops = stopsOn(entry);
   return (
     <OpenButton
       entry={entry}
       label={
-        entry.kind === "approval"
-          ? "Review"
-          : entry.kind === "question"
-            ? "Answer"
-            : "Open"
+        stops === "approval" ? "Review" : stops === "answer" ? "Answer" : "Open"
       }
     />
   );

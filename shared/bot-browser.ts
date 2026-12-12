@@ -59,7 +59,156 @@ export const botBrowserComputerPaths = {
    * Needs no wheel: signing out is the person's at any time. Answers `BotBrowserComputerSignedOut`.
    */
   signOut: "/bot-browser/sign-out",
+  /**
+   * GET, query `BotBrowserConsoleQuery`: the browser's console log (see A BOT BROWSER'S LOG below). Needs no wheel:
+   * whoever may watch the screen may read it. Answers `BotBrowserConsoleAnswer`; a closed browser answers none.
+   */
+  console: "/bot-browser/console",
+  /** GET, query `BotBrowserNetworkQuery`: the browser's network log. Needs no wheel. Answers `BotBrowserNetworkAnswer`. */
+  network: "/bot-browser/network",
+  /**
+   * GET, query `BotBrowserNetworkRequestQuery`: one request with its headers and, when asked, its body. Needs no wheel.
+   * Answers `BotBrowserNetworkRequestDetail`, or 404 when the id is unknown or has fallen out of the log.
+   */
+  networkRequest: "/bot-browser/network-request",
 } as const;
+
+/*
+ * A BOT BROWSER'S LOG: what its pages wrote to the console (with uncaught page errors) and the network requests they
+ * made, read by the person's Developer tools panel and by every Bot's read tools through the same routes. Kept per tab,
+ * in memory only, the last `BOT_BROWSER_LOG_LIMIT` of each; clearing or closing the browser drops it. Text and addresses
+ * are masked (secret-masking) and cut to `BOT_BROWSER_LOG_TEXT_MAX` characters; headers that carry credentials are
+ * answered as `BOT_BROWSER_REDACTED`. These shapes are the REST answers' (listBotBrowserConsoleMessages,
+ * listBotBrowserNetworkRequests, getBotBrowserNetworkRequest in api/openapi/browsers.yaml), so the server relays them
+ * unchanged.
+ */
+
+/** How many console messages, and how many requests, the log keeps per tab. */
+export const BOT_BROWSER_LOG_LIMIT = 500;
+/** The longest console text or request address the log keeps, in characters. */
+export const BOT_BROWSER_LOG_TEXT_MAX = 2048;
+/** The most of a response body a request's detail answers, in characters. */
+export const BOT_BROWSER_LOG_BODY_MAX = 65536;
+/** The value a credential header's value is answered as. */
+export const BOT_BROWSER_REDACTED = "[redacted]";
+
+/** A console level. Open: read one you don't know as `log`. */
+export type BrowserConsoleLevel =
+  | "log"
+  | "info"
+  | "warning"
+  | "error"
+  | "debug"
+  | (string & {});
+
+/** The levels a reader may filter by. */
+export const BROWSER_CONSOLE_LEVELS = [
+  "log",
+  "info",
+  "warning",
+  "error",
+  "debug",
+] as const;
+
+export type BrowserConsoleMessage = {
+  /** The message's id, for `since`. */
+  id: string;
+  tabId: string;
+  /** When the page wrote it, ISO 8601. */
+  at: string;
+  level: BrowserConsoleLevel;
+  /** Masked, at most `BOT_BROWSER_LOG_TEXT_MAX` characters. */
+  text: string;
+  /** The script it came from, masked. */
+  url?: string | null;
+  /** The line in that script, counted from 1. */
+  line?: number | null;
+};
+
+/** What a request fetched, as Chrome names it. Open: read one you don't know as `other`. */
+export type BrowserResourceType =
+  | "document"
+  | "stylesheet"
+  | "image"
+  | "media"
+  | "font"
+  | "script"
+  | "texttrack"
+  | "xhr"
+  | "fetch"
+  | "eventsource"
+  | "websocket"
+  | "manifest"
+  | "other"
+  | (string & {});
+
+export type BrowserNetworkRequest = {
+  /** The request's id, for `since` and the detail route. */
+  id: string;
+  tabId: string;
+  /** When it was sent, ISO 8601. */
+  at: string;
+  method: string;
+  /** Masked, at most `BOT_BROWSER_LOG_TEXT_MAX` characters. */
+  url: string;
+  resourceType: BrowserResourceType;
+  /** The answer's HTTP status; null while pending or when it failed. */
+  status?: number | null;
+  mimeType?: string | null;
+  /** The answer's body in bytes, when known. */
+  size?: number | null;
+  durationMs?: number | null;
+  /** Chromium's error text when it got no answer, e.g. `net::ERR_NAME_NOT_RESOLVED`. */
+  failure?: string | null;
+};
+
+export type BrowserHttpHeader = { name: string; value: string };
+
+export type BrowserNetworkRequestDetail = BrowserNetworkRequest & {
+  /** Credential headers' values are `BOT_BROWSER_REDACTED`. */
+  requestHeaders: BrowserHttpHeader[];
+  /** Empty while pending or when it failed. */
+  responseHeaders: BrowserHttpHeader[];
+  /** Only when asked for, text kinds only: the first `BOT_BROWSER_LOG_BODY_MAX` characters, masked. */
+  body?: { text: string; truncated: boolean } | null;
+};
+
+export type BotBrowserConsoleAnswer = {
+  /** Newest last. */
+  messages: BrowserConsoleMessage[];
+  /** How many fell out of the log since the oldest one answered (or since `since`); 0 when none did. */
+  dropped: number;
+};
+
+export type BotBrowserNetworkAnswer = {
+  /** Newest last. */
+  requests: BrowserNetworkRequest[];
+  /** How many fell out of the log since the oldest one answered (or since `since`); 0 when none did. */
+  dropped: number;
+};
+
+/** The console route's query, as the REST operation's. Every field optional; `limit` 1..500, default 100. */
+export type BotBrowserConsoleQuery = {
+  tabId?: string;
+  level?: (typeof BROWSER_CONSOLE_LEVELS)[number];
+  since?: string;
+  limit?: number;
+};
+
+/** The network route's query, as the REST operation's. Every field optional; `limit` 1..500, default 100. */
+export type BotBrowserNetworkQuery = {
+  tabId?: string;
+  since?: string;
+  limit?: number;
+  failedOnly?: boolean;
+  resourceType?: string;
+};
+
+/** The network-request route's query: the request's `id`, and whether to read its body (default false). */
+export type BotBrowserNetworkRequestQuery = {
+  id: string;
+  body?: boolean;
+};
 
 /*
  * SIGNING OUT OF ONE SITE: what Sign out on a site in the Bot's Signed in list does (listBotBrowserSignIns). Every cookie

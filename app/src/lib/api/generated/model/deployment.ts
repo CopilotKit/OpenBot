@@ -30,6 +30,8 @@ export interface Deployment {
   conversationBotChange?: boolean;
   /** Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them. */
   partialBotChanges?: boolean;
+  /** Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them. */
+  partialAppChanges?: boolean;
   /** Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone. */
   conversationSearchWords?: boolean;
   /** Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then. */
@@ -66,6 +68,8 @@ export interface Deployment {
   botComputers: boolean;
   /** Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered. */
   botBrowserSignIns?: boolean;
+  /** Whether this OpenBot keeps the console and network log of a Bot's browser and answers listBotBrowserConsoleMessages, listBotBrowserNetworkRequests and getBotBrowserNetworkRequest. Absent from a server older than it, where none is offered. */
+  botBrowserLogs?: boolean;
   /** Whether a person who took over a Bot's browser to sign in can go back to the private sign-in form (backToSignInForm). Absent from a server older than it, where the take-over is answered only by signing in by hand or cancelling. */
   signInBackToForm?: boolean;
   /** The event sources whose events this OpenBot matches to a goal's subscriptions: what a screen may offer under "When something happens". Events from any other source reach a goal only through a trigger registered on it (createGoalTrigger), or not at all, so a subscription to one never wakes the goal. Absent from a server older than it, where only github is matched. */

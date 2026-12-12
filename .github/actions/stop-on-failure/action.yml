@@ -12,14 +12,14 @@ inputs:
     description: >-
       `failure` (the default): the job failed, so stop the pull request's checks. `start`: this run
       is just starting; with `cancel-older-heads`, stop the older heads' runs, and this one if the
-      head already failed elsewhere. Without it, `start` makes no API request.
+      head already failed elsewhere. Without it, `start` makes no API call.
     required: false
     default: failure
   cancel-older-heads:
     description: >-
       "true" in the one workflow that starts on every pull request head (CI): `at: start` lists the
       pull request's runs once and cancels the older heads'. Every other workflow leaves it unset, so
-      its start costs no API request and does not race the others to cancel the same runs.
+      their starts cost no API request and do not race each other to cancel the same runs.
     required: false
     default: ""
   job:
@@ -39,7 +39,8 @@ inputs:
     description: >-
       The calling repository's required checks (`{"checks": [{"context", "workflow", "job"}]}`, the
       list its ruleset requires), read from the pull request's head through the API, so a sparse
-      checkout needs no copy of it. Only a failure in one of their workflows stops anything; a check
+      checkout needs no copy of it, and only when the action needs it (never on a start without
+      `cancel-older-heads`). Only a failure in one of their workflows stops anything; a check
       marked `"stops": false` is required but stops nothing.
     required: false
     default: .github/required-checks.json
@@ -65,25 +66,25 @@ inputs:
 # system's live state, anything not required) can fail without blocking a merge, so its failure
 # cancels nothing, and the start check ignores it. On 10 Dec 2026 an advisory check failed on every
 # pull request and cancelled the required end-to-end tests with it. A list that cannot be read makes
-# every workflow's failure stop the head, as this action did before the list.
+# every workflow's failure stop the head, as this action did before the list. The list is read once
+# a run, and only when the action needs it.
 #
-# THE TOKEN'S HOUR. Every workflow of a repository shares the Actions token's 1,000 REST requests an
-# hour. `at: start` used to run in the first job of every pull request workflow and read every other
-# run's jobs, a request each; every one of those workflows listed and cancelled the same older-head
-# runs; and the stop listed twice. In another repository that runs this action, that spent the hour
-# before it was out (11 Dec 2026). Now a start costs nothing but in CI, which lists the pull
-# request's runs once (cancel-older-heads) and reads the required list only when a run of its head
-# ended failed. The stop lists once and cancels only runs not yet completed, and lists again only
-# when it cancelled a run still waiting to start (a cancel GitHub may not apply). Each cancel is one
-# request: `gh run cancel` reads the run and its workflow first. The dispatch of Stop a run stays
-# `gh workflow run`, which checks its inputs against the workflow as GitHub does
-# (scripts/github-requests.test.ts).
+# THE TOKEN'S HOUR. Every workflow of a repository shares the Actions token's 1,000 REST requests an hour. On
+# 11 Dec 2026 `at: start` ran in the first job of every pull request workflow and read every other
+# run's jobs, one request each (about 170 requests a pushed head, 1,600-2,400 an hour), and five
+# workflows each listed and cancelled the same older-head runs; the stop listed twice. The hour ran
+# out about 50 minutes in. Now a start costs nothing but in CI, which lists the pull request's runs
+# once (cancel-older-heads); the stop lists once and cancels only runs not yet completed, and lists
+# again only when it cancelled a run still waiting to start (a cancel GitHub may not apply). Each
+# cancel and the dispatch of Stop a run is one request: `gh run cancel` read the run and its
+# workflow first (three for one cancel), and `gh workflow run` looked the workflow up first.
 #
 # A run that only starts after the failure (GitHub created it late, or it was queued behind a
-# concurrency group) runs. A run's own conclusion cannot tell a head that failed elsewhere, since
-# the stop cancels the failing run too and it ends `cancelled`, and reading each run's jobs is what
-# spent the hour. CI's start still stops itself when a run of its head ended `failure` (a stop that
-# could not cancel it), from the same listing.
+# concurrency group) runs: a run's own conclusion cannot tell a head that failed elsewhere, since
+# the stop cancels the failing run too and it ends `cancelled` (run 48740078712, 11 Dec: its
+# `tests` failed, the run concluded cancelled), and reading each run's jobs is what spent the hour.
+# CI's start still stops itself when a run of its head ended `failure` (a stop that could not
+# cancel it), from the same listing.
 #
 # The failing job is never cancelled: it ends as failed, with its own failing test in its log,
 # summary and annotations. Cancelling a run cancels every job in it, and GitHub has no call that
@@ -110,7 +111,7 @@ inputs:
 # request whose head is the same commit keeps its runs.
 #
 # Only on a pull request from this repository. A fork's token is read-only, so it could not cancel,
-# and its checks run to the end as before. A merge group, a push to main, a nightly run and a
+# and its checks run to the end as before. A merge group, a push to main, a scheduled run and a
 # release's own call of CI (a push or a dispatch) run everything, as they always have.
 #
 # Why an action and not a `run:` step: OpenBot's upstream upgrade (scripts/integrate-upstream.ts)
@@ -137,10 +138,10 @@ runs:
         CANCEL_OLDER_HEADS: ${{ inputs.cancel-older-heads }}
         # Where Stop a run (stop-run.yml) is dispatched from: a dispatch runs that branch's file.
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        # The runner for Stop a run, when the caller names one.
-        STOP_RUNNER: ${{ inputs.runner }}
         # Seconds before the stop's second listing, when it has one.
         RELIST_AFTER: "10"
+        # The runner for Stop a run, when the caller names one.
+        STOP_RUNNER: ${{ inputs.runner }}
         # The calling repository's required checks: only a failure in one of their workflows stops
         # anything (one marked `"stops": false` excepted: the release note, which reads the
         # description, not the code, and is fixed by an edit that runs it alone).
@@ -150,20 +151,15 @@ runs:
         GH_SH: ${{ github.action_path }}/../../../scripts/gh.sh
       run: |
         set -uo pipefail
-        # Every workflow's start but CI's: no API request.
-        if [ "$AT" = start ] && [ "$CANCEL_OLDER_HEADS" != true ]; then
-          exit 0
-        fi
         workflow=".github/workflows/${WORKFLOW_REF#*/.github/workflows/}"
         workflow="${workflow%%@*}"
-        # The workflows that stop, from the list as the pull request's head has it, read once and
-        # only when needed. A list that cannot be read, or holds no checks, makes every workflow one
-        # that stops.
+        # The workflows that stop, from the list as the pull request's head has it: one request, made
+        # the first time it is needed. A list that cannot be read, or holds no checks, makes every
+        # workflow one that stops.
         stopping=""
-        stopping_read=""
-        read_stopping() {
-          [ -z "$stopping_read" ] || return 0
-          stopping_read=yes
+        read_required() {
+          [ -n "${required_read:-}" ] && return 0
+          required_read=yes
           stopping=$(bash "$GH_SH" api "repos/$REPOSITORY/contents/$REQUIRED?ref=$HEAD_SHA" \
             -H "Accept: application/vnd.github.raw+json" 2>/dev/null \
             | jq -ce '[.checks[] | select(.stops != false) | .workflow] | select(length > 0)' 2>/dev/null) || stopping=""
@@ -173,15 +169,16 @@ runs:
         }
         # Advisory: a workflow a readable list does not name as one that stops.
         advisory() {
-          read_stopping
+          read_required
           [ -n "$stopping" ] && ! jq -e --arg file "${1#.github/workflows/}" 'index($file) != null' <<< "$stopping" >/dev/null 2>&1
         }
         # One request each ("Cancel a workflow run"): 202, or 409 when the run is over already.
+        # `gh run cancel` reads the run and its workflow first: three requests for one cancel.
         cancel_run() {
           bash "$GH_SH" api -X POST "repos/$REPOSITORY/actions/runs/$1/cancel" --silent
         }
         if [ "$AT" != start ] && advisory "$workflow"; then
-          echo "::notice::$workflow is advisory (no required check of $REQUIRED stops on it), so its failure stops nothing."
+          echo "::notice::$workflow is advisory (not a required check, $REQUIRED), so its failure stops nothing."
           exit 0
         fi
         # This pull request's other runs, every workflow and every status (queued, waiting, pending,
@@ -196,7 +193,9 @@ runs:
         }
 
         if [ "$AT" = start ]; then
-          # ONE request: the pull request's branch, every head, every workflow.
+          # Every workflow's start but CI's: no API request (CANCEL_OLDER_HEADS unset).
+          [ "$CANCEL_OLDER_HEADS" = true ] || exit 0
+          # ONE REST request: the pull request's branch, every head, every workflow.
           runs=$(bash "$GH_SH" api -X GET "repos/$REPOSITORY/actions/runs" \
             -f branch="$HEAD_REF" -f event=pull_request -f per_page=100 \
             --jq ".workflow_runs[] | select(.id != $RUN_ID and .head_branch == \"$HEAD_REF\" and .head_repository.full_name == \"$REPOSITORY\") | \"\(.id) \(.status) \(.conclusion) \(.head_sha) \(.path | split(\"@\")[0])\"") \
@@ -205,23 +204,22 @@ runs:
           failed=""
           while read -r id status conclusion sha path; do
             [ -n "${id:-}" ] || continue
-            # The pull request's runs of an older head, in every workflow. Each workflow's
-            # concurrency group cancels its own older run only when the new head starts that
-            # workflow again; a path-filtered one the new head does not touch never starts, and its
-            # older run went on (seen on 10 Dec 2026). Only runs GitHub created before this one (a
-            # lower id), so a re-run of an older head never cancels a newer one.
+            # The pull request's runs of an older head, in every workflow. Each workflow's concurrency
+            # group cancels its own older run only when the new head starts that workflow again; a
+            # path-filtered one the new head does not touch never starts, and its older run went on
+            # (seen on 10 Dec 2026). Only runs GitHub created before this one (a lower id), so a re-run
+            # of an older head never cancels a newer one.
             if [ "$sha" != "$HEAD_SHA" ]; then
               if ((id < RUN_ID)) && [ "$status" != completed ] && cancel_run "$id" >/dev/null 2>&1; then
                 echo "Cancelled run $id ($path): its head is no longer the pull request's."
               fi
               continue
             fi
-            # This head's run of a required workflow that ended failed: a job of it failed and no
-            # stop cancelled it (a cancelled run, by a stop, a newer push or by hand, ends
-            # cancelled). Not this workflow's own: one this run replaced (a re-run) is not this head
-            # failing elsewhere. The required list is read only for such a run.
-            if [ -z "$failed" ] && [ "$status" = completed ] && [ "$conclusion" = failure ] && [ "$path" != "$workflow" ] && ! advisory "$path"; then
-              failed="$id ($path)"
+            # This head's run of a required workflow that ended failed: a job of it failed and no stop
+            # cancelled it (a cancelled run, by a stop, a newer push or by hand, ends cancelled). Not
+            # this workflow's own: one this run replaced (a re-run) is not this head failing elsewhere.
+            if [ "$status" = completed ] && [ "$conclusion" = failure ] && [ "$path" != "$workflow" ] && ! advisory "$path"; then
+              failed="${failed:-$id ($path)}"
             fi
           done <<< "$runs"
           if [ -n "$failed" ]; then
@@ -256,9 +254,9 @@ runs:
               *" $id "*)
                 # Cancelled on the first pass and still waiting to start: GitHub can accept a cancel
                 # of a run that is waiting for a runner and never apply it, and the run then starts
-                # later (seen on 10 Dec 2026). Force-cancel is GitHub's answer to a run
-                # that does not respond to cancel; a run that never started has no always() job it
-                # could skip. One that started is cancelling, and is left to finish its always() jobs.
+                # later (seen on 10 Dec 2026). Force-cancel is GitHub's answer to a run that does not
+                # respond to cancel; a run that never started has no always() job it could skip. One
+                # that started is cancelling, and is left to finish its always() jobs.
                 case "$status" in
                   queued | waiting | pending | requested)
                     if bash "$GH_SH" api -X POST "repos/$REPOSITORY/actions/runs/$id/force-cancel" --silent; then
@@ -284,13 +282,15 @@ runs:
         # This run's other jobs. Cancelling a run cancels every job in it, this one too, and GitHub
         # has no call that cancels one job, so cancelling it from here would record this job as
         # cancelled rather than failed. Stop a run (stop-run.yml) cancels it once this job is over,
-        # recorded as failed. A dispatch is the one event this job's token can start a run with.
-        # The runner only when one is named: a Stop a run that does not take the input yet refuses
-        # a dispatch that passes it.
+        # recorded as failed. A dispatch is the one event this job's token can start a run with, and
+        # one request ("Create a workflow dispatch event"); `gh workflow run` looks the workflow up
+        # first. The runner only when one is named: a Stop a run that does not take the input yet
+        # refuses a dispatch that passes it.
         runner_input=()
-        [ -n "${STOP_RUNNER:-}" ] && runner_input=(-f runner="$STOP_RUNNER")
-        if bash "$GH_SH" workflow run stop-run.yml --repo "$REPOSITORY" --ref "$DEFAULT_BRANCH" \
-          -f run_id="$RUN_ID" -f job="$JOB" ${runner_input[@]+"${runner_input[@]}"}; then
+        [ -n "${STOP_RUNNER:-}" ] && runner_input=(-f "inputs[runner]=$STOP_RUNNER")
+        if bash "$GH_SH" api -X POST "repos/$REPOSITORY/actions/workflows/stop-run.yml/dispatches" \
+          -f ref="$DEFAULT_BRANCH" -f "inputs[run_id]=$RUN_ID" -f "inputs[job]=$JOB" \
+          ${runner_input[@]+"${runner_input[@]}"} --silent; then
           echo "Asked Stop a run to cancel this run ($workflow) once $JOB is over."
         else
           echo "::warning::Could not ask Stop a run to cancel this run, so its other jobs run to the end."

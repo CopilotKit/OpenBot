@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
 
 /**
  * A private sign-in handed to the person, in a real browser, in the app's stylesheet: the card in
@@ -133,7 +134,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => {
     // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
@@ -215,239 +216,246 @@ async function driving(page: Page, name: string, step: string) {
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 
-describe.skipIf(!asked)("A private sign-in handed to the person", () => {
-  for (const engine of engines)
-    for (const theme of ["light", "dark"] as const)
-      for (const width of ["desktop", "phone"] as const) {
-        const name = `${engine}-${theme}-${width}`;
+describe.concurrent.skipIf(!asked)(
+  "A private sign-in handed to the person",
+  () => {
+    for (const engine of engines)
+      for (const theme of ["light", "dark"] as const)
+        for (const width of ["desktop", "phone"] as const) {
+          const name = `${engine}-${theme}-${width}`;
 
-        test(`taken over for Google: the card keeps its control, and the Bot's browser opens beside the conversation, in ${name}`, async () => {
-          const page = await open(engine, theme, width, "taken");
-          try {
-            const openForm = page.getByRole("button", {
-              name: "Open private sign-in",
-            });
-            await openForm.waitFor({ timeout: 15_000 });
-            await style(page);
-            await shoot(page, "card", name);
-            expect(await sideways(page)).toBe(false);
+          test(`taken over for Google: the card keeps its control, and the Bot's browser opens beside the conversation, in ${name}`, async () => {
+            const page = await open(engine, theme, width, "taken");
+            try {
+              const openForm = page.getByRole("button", {
+                name: "Open private sign-in",
+              });
+              await openForm.waitFor({ timeout: 15_000 });
+              await style(page);
+              await shoot(page, "card", name);
+              expect(await sideways(page)).toBe(false);
 
-            await openForm.click();
-            const dialog = page.getByRole("dialog");
-            await dialog
-              .getByRole("button", { name: "I've signed in" })
-              .waitFor({ timeout: 10_000 });
-            await style(page);
-            await shoot(page, "dialog", name);
-            expect(await dialog.getByText(GOOGLE).count()).toBe(1);
-            for (const control of [
-              "Cancel",
-              "Open the Bot's browser",
-              "I've signed in",
-            ])
-              expect(
-                await dialog.getByRole("button", { name: control }).isVisible(),
-              ).toBe(true);
-
-            await dialog
-              .getByRole("button", { name: "Open the Bot's browser" })
-              .click();
-            await driving(page, name, "browser-open");
-          } finally {
-            await page.close();
-          }
-        }, 90_000);
-
-        /*
-         * Sam (10 December, OpenBot Desktop): "Take over to sign in" went to a step of its own, and from there to a
-         * small picture with "Take control" still to press. One press now: the Bot's browser full size, the person
-         * at its wheel, and "I've signed in" on it.
-         */
-        test(`Take over to sign in opens the Bot's browser full size with the person at the wheel, in ${name}`, async () => {
-          const page = await open(engine, theme, width, "login");
-          try {
-            const openForm = page.getByRole("button", {
-              name: "Open private sign-in",
-            });
-            await openForm.click({ timeout: 15_000 });
-            const dialog = page.getByRole("dialog");
-            await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
-            await style(page);
-            await shoot(page, "login", name);
-            await dialog
-              .getByRole("button", { name: "Take over to sign in" })
-              .click();
-            const screen = await driving(page, name, "taken-over");
-            // Saying so there hands the wheel back, which finishes the sign-in, and goes back to the conversation.
-            await screen
-              .getByRole("button", { name: "I've signed in" })
-              .click();
-            await screen.waitFor({ state: "hidden", timeout: 10_000 });
-            await page
-              .getByRole("complementary", { name: "Computer" })
-              .getByRole("button", { name: "Take control" })
-              .waitFor({ timeout: 10_000 });
-            await style(page);
-            await shoot(page, "handed-back", name);
-          } finally {
-            await page.close();
-          }
-        }, 90_000);
-
-        test(`a refused login is said once in the dialog, in ${name}`, async () => {
-          const page = await open(engine, theme, width, "refused");
-          try {
-            await page
-              .getByRole("button", { name: "Open private sign-in" })
-              .click({ timeout: 15_000 });
-            const dialog = page.getByRole("dialog");
-            await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
-            // Styled before the press: unstyled, the dialog's inert layer lies over its buttons.
-            await style(page);
-            await dialog.getByLabel("Password").fill("wrong-password");
-            await dialog.getByRole("button", { name: /^Sign in$/ }).click();
-            // The refusal under the form comes back with the submit. The request already carries the
-            // same words as its outcome, so a second copy over the form would be drawn by then.
-            await dialog
-              .locator("form")
-              .getByRole("alert")
-              .waitFor({ timeout: 10_000 });
-            await style(page);
-            await shoot(page, "refused", name);
-            expect(await dialog.getByText(REFUSED).count()).toBe(1);
-          } finally {
-            await page.close();
-          }
-        }, 90_000);
-
-        /*
-         * W.build's Outlook sign-in (9 December): nothing refused yet, the person presses Sign in, the
-         * server refuses and keeps the refusal as the request's outcome. The dialog showed it twice,
-         * over the form and under it. Pressed again, and left open past a poll, it is still once.
-         */
-        test(`a first refusal is said once, however often it is pressed and read again, in ${name}`, async () => {
-          const page = await open(engine, theme, width, "fresh");
-          try {
-            await page
-              .getByRole("button", { name: "Open private sign-in" })
-              .click({ timeout: 15_000 });
-            const dialog = page.getByRole("dialog");
-            await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
-            await style(page);
-            await shoot(page, "fresh-before", name);
-            for (const attempt of [1, 2]) {
-              await dialog.getByLabel("Password").fill(`wrong-${attempt}`);
-              await dialog.getByRole("button", { name: /^Sign in$/ }).click();
+              await openForm.click();
+              const dialog = page.getByRole("dialog");
               await dialog
-                .getByText(REFUSED)
-                .first()
+                .getByRole("button", { name: "I've signed in" })
                 .waitFor({ timeout: 10_000 });
+              await style(page);
+              await shoot(page, "dialog", name);
+              expect(await dialog.getByText(GOOGLE).count()).toBe(1);
+              for (const control of [
+                "Cancel",
+                "Open the Bot's browser",
+                "I've signed in",
+              ])
+                expect(
+                  await dialog
+                    .getByRole("button", { name: control })
+                    .isVisible(),
+                ).toBe(true);
+
               await dialog
-                .getByRole("button", { name: /^Sign in$/ })
-                .waitFor({ timeout: 10_000 });
-              // Past the form's own poll of the request, which brings the outcome back.
-              await page.waitForTimeout(3_500);
-              expect(await dialog.getByText(REFUSED).count()).toBe(1);
-              expect(await dialog.getByRole("alert").count()).toBe(1);
+                .getByRole("button", { name: "Open the Bot's browser" })
+                .click();
+              await driving(page, name, "browser-open");
+            } finally {
+              await page.close();
             }
-            await style(page);
-            await shoot(page, "fresh-refused", name);
-          } finally {
-            await page.close();
-          }
-        }, 90_000);
+          }, 90_000);
 
-        /*
-         * THE WAY BACK FROM A TAKE-OVER. Taking over was a one-way door: once pressed, the person
-         * could only sign in by hand or cancel. Here they take over, go back, and sign in on the
-         * private form after all, on a phone's touch screen with taps and on a desktop with a mouse.
-         */
-        test(`a take-over goes back to the private sign-in, which then signs in, in ${name}`, async () => {
-          const touch = width === "phone";
-          const page = await open(engine, theme, width, "back", touch);
-          const press = (target: ReturnType<Page["getByRole"]>) =>
-            touch ? target.tap() : target.click();
-          const presses = () =>
-            page.evaluate(
-              () =>
-                (window as unknown as { signInPresses: string[] })
-                  .signInPresses,
-            );
-          try {
-            const openForm = page.getByRole("button", {
-              name: "Open private sign-in",
-            });
-            await openForm.waitFor({ timeout: 15_000 });
-            await style(page);
-            await press(openForm);
-            const dialog = page.getByRole("dialog");
-            await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
-            await style(page);
-            await press(
-              dialog.getByRole("button", { name: "Take over to sign in" }),
-            );
-
-            // One press into the Bot's browser (#3444); the way back is on that screen, beside why they hold it.
-            const screen = await driving(page, name, "back-taken-over");
-            const back = screen.getByRole("button", {
-              name: "Back to private sign-in",
-            });
-            expect(await back.isVisible()).toBe(true);
-            expect(
+          /*
+           * Sam (10 December, OpenBot Desktop): "Take over to sign in" went to a step of its own, and from there to a
+           * small picture with "Take control" still to press. One press now: the Bot's browser full size, the person
+           * at its wheel, and "I've signed in" on it.
+           */
+          test(`Take over to sign in opens the Bot's browser full size with the person at the wheel, in ${name}`, async () => {
+            const page = await open(engine, theme, width, "login");
+            try {
+              const openForm = page.getByRole("button", {
+                name: "Open private sign-in",
+              });
+              await openForm.click({ timeout: 15_000 });
+              const dialog = page.getByRole("dialog");
+              await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+              await style(page);
+              await shoot(page, "login", name);
+              await dialog
+                .getByRole("button", { name: "Take over to sign in" })
+                .click();
+              const screen = await driving(page, name, "taken-over");
+              // Saying so there hands the wheel back, which finishes the sign-in, and goes back to the conversation.
               await screen
                 .getByRole("button", { name: "I've signed in" })
-                .isVisible(),
-            ).toBe(true);
-            expect(await sideways(page)).toBe(false);
+                .click();
+              await screen.waitFor({ state: "hidden", timeout: 10_000 });
+              await page
+                .getByRole("complementary", { name: "Computer" })
+                .getByRole("button", { name: "Take control" })
+                .waitFor({ timeout: 10_000 });
+              await style(page);
+              await shoot(page, "handed-back", name);
+            } finally {
+              await page.close();
+            }
+          }, 90_000);
 
-            // Back: the screen closes, and the private sign-in opens again at the login.
-            await press(back);
-            await screen.waitFor({ state: "hidden", timeout: 10_000 });
-            await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
-            await style(page);
-            await shoot(page, "back-form-again", name);
-            expect(
+          test(`a refused login is said once in the dialog, in ${name}`, async () => {
+            const page = await open(engine, theme, width, "refused");
+            try {
+              await page
+                .getByRole("button", { name: "Open private sign-in" })
+                .click({ timeout: 15_000 });
+              const dialog = page.getByRole("dialog");
+              await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+              // Styled before the press: unstyled, the dialog's inert layer lies over its buttons.
+              await style(page);
+              await dialog.getByLabel("Password").fill("wrong-password");
+              await dialog.getByRole("button", { name: /^Sign in$/ }).click();
+              // The refusal under the form comes back with the submit. The request already carries the
+              // same words as its outcome, so a second copy over the form would be drawn by then.
               await dialog
-                .getByRole("button", { name: "I've signed in" })
-                .count(),
-            ).toBe(0);
-            expect(await sideways(page)).toBe(false);
+                .locator("form")
+                .getByRole("alert")
+                .waitFor({ timeout: 10_000 });
+              await style(page);
+              await shoot(page, "refused", name);
+              expect(await dialog.getByText(REFUSED).count()).toBe(1);
+            } finally {
+              await page.close();
+            }
+          }, 90_000);
 
-            await dialog
-              .getByRole("textbox", { name: "Username or email" })
-              .fill("me@example.com");
-            await dialog.getByLabel("Password").fill("the-password");
-            await press(dialog.getByRole("button", { name: /^Sign in$/ }));
-            await page
-              .getByLabel("Password")
-              .waitFor({ state: "detached", timeout: 10_000 });
-            await style(page);
-            await shoot(page, "back-signed-in", name);
-            expect(await presses()).toEqual([
-              "take-over",
-              "back-to-form",
-              "submit",
-            ]);
-          } finally {
-            await page.close();
-          }
-        }, 90_000);
+          /*
+           * W.build's Outlook sign-in (9 December): nothing refused yet, the person presses Sign in, the
+           * server refuses and keeps the refusal as the request's outcome. The dialog showed it twice,
+           * over the form and under it. Pressed again, and left open past a poll, it is still once.
+           */
+          test(`a first refusal is said once, however often it is pressed and read again, in ${name}`, async () => {
+            const page = await open(engine, theme, width, "fresh");
+            try {
+              await page
+                .getByRole("button", { name: "Open private sign-in" })
+                .click({ timeout: 15_000 });
+              const dialog = page.getByRole("dialog");
+              await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+              await style(page);
+              await shoot(page, "fresh-before", name);
+              for (const attempt of [1, 2]) {
+                await dialog.getByLabel("Password").fill(`wrong-${attempt}`);
+                await dialog.getByRole("button", { name: /^Sign in$/ }).click();
+                await dialog
+                  .getByText(REFUSED)
+                  .first()
+                  .waitFor({ timeout: 10_000 });
+                await dialog
+                  .getByRole("button", { name: /^Sign in$/ })
+                  .waitFor({ timeout: 10_000 });
+                // Past the form's own poll of the request, which brings the outcome back.
+                await page.waitForTimeout(3_500);
+                expect(await dialog.getByText(REFUSED).count()).toBe(1);
+                expect(await dialog.getByRole("alert").count()).toBe(1);
+              }
+              await style(page);
+              await shoot(page, "fresh-refused", name);
+            } finally {
+              await page.close();
+            }
+          }, 90_000);
 
-        test(`a sign-in no longer open says it ended, with nothing left waiting, in ${name}`, async () => {
-          const page = await open(engine, theme, width, "ended");
-          try {
-            // Once the card has read the list, a request that is no longer open ends it.
-            await page.getByText("Sign-in ended").waitFor({ timeout: 15_000 });
-            await style(page);
-            await shoot(page, "ended", name);
-            expect(await page.getByText("Sign-in ended").count()).toBe(1);
-            expect(
-              await page.getByText("Waiting for you to sign in").count(),
-            ).toBe(0);
-            expect(await sideways(page)).toBe(false);
-          } finally {
-            await page.close();
-          }
-        }, 90_000);
-      }
-});
+          /*
+           * THE WAY BACK FROM A TAKE-OVER. Taking over was a one-way door: once pressed, the person
+           * could only sign in by hand or cancel. Here they take over, go back, and sign in on the
+           * private form after all, on a phone's touch screen with taps and on a desktop with a mouse.
+           */
+          test(`a take-over goes back to the private sign-in, which then signs in, in ${name}`, async () => {
+            const touch = width === "phone";
+            const page = await open(engine, theme, width, "back", touch);
+            const press = (target: ReturnType<Page["getByRole"]>) =>
+              touch ? target.tap() : target.click();
+            const presses = () =>
+              page.evaluate(
+                () =>
+                  (window as unknown as { signInPresses: string[] })
+                    .signInPresses,
+              );
+            try {
+              const openForm = page.getByRole("button", {
+                name: "Open private sign-in",
+              });
+              await openForm.waitFor({ timeout: 15_000 });
+              await style(page);
+              await press(openForm);
+              const dialog = page.getByRole("dialog");
+              await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+              await style(page);
+              await press(
+                dialog.getByRole("button", { name: "Take over to sign in" }),
+              );
+
+              // One press into the Bot's browser (#3444); the way back is on that screen, beside why they hold it.
+              const screen = await driving(page, name, "back-taken-over");
+              const back = screen.getByRole("button", {
+                name: "Back to private sign-in",
+              });
+              expect(await back.isVisible()).toBe(true);
+              expect(
+                await screen
+                  .getByRole("button", { name: "I've signed in" })
+                  .isVisible(),
+              ).toBe(true);
+              expect(await sideways(page)).toBe(false);
+
+              // Back: the screen closes, and the private sign-in opens again at the login.
+              await press(back);
+              await screen.waitFor({ state: "hidden", timeout: 10_000 });
+              await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+              await style(page);
+              await shoot(page, "back-form-again", name);
+              expect(
+                await dialog
+                  .getByRole("button", { name: "I've signed in" })
+                  .count(),
+              ).toBe(0);
+              expect(await sideways(page)).toBe(false);
+
+              await dialog
+                .getByRole("textbox", { name: "Username or email" })
+                .fill("me@example.com");
+              await dialog.getByLabel("Password").fill("the-password");
+              await press(dialog.getByRole("button", { name: /^Sign in$/ }));
+              await page
+                .getByLabel("Password")
+                .waitFor({ state: "detached", timeout: 10_000 });
+              await style(page);
+              await shoot(page, "back-signed-in", name);
+              expect(await presses()).toEqual([
+                "take-over",
+                "back-to-form",
+                "submit",
+              ]);
+            } finally {
+              await page.close();
+            }
+          }, 90_000);
+
+          test(`a sign-in no longer open says it ended, with nothing left waiting, in ${name}`, async () => {
+            const page = await open(engine, theme, width, "ended");
+            try {
+              // Once the card has read the list, a request that is no longer open ends it.
+              await page
+                .getByText("Sign-in ended")
+                .waitFor({ timeout: 15_000 });
+              await style(page);
+              await shoot(page, "ended", name);
+              expect(await page.getByText("Sign-in ended").count()).toBe(1);
+              expect(
+                await page.getByText("Waiting for you to sign in").count(),
+              ).toBe(0);
+              expect(await sideways(page)).toBe(false);
+            } finally {
+              await page.close();
+            }
+          }, 90_000);
+        }
+  },
+);

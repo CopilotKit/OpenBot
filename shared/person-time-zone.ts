@@ -18,6 +18,16 @@ import cldrTimeZones from "cldr-bcp47/bcp47/timezone.json";
 export const PERSON_TIME_ZONE_PROP = "openbotTimeZone";
 
 /**
+ * The header every OpenBot app names the device's IANA zone in, on every request it sends, not only
+ * a chat's run: `OpenBot-Time-Zone: America/Los_Angeles`. The server keeps it as the person's zone
+ * while they have none (a device's UTC excepted), so their morning brief and every run nobody's
+ * browser starts read their clock. Until then their brief has no time: on 11 December 2026 most
+ * people had no zone kept and were briefed at 08:00 UTC, midnight in California, because only a chat
+ * in the web app carried one. Optional: a server that doesn't read it ignores it.
+ */
+export const TIME_ZONE_HEADER = "OpenBot-Time-Zone";
+
+/**
  * Longer than any zone the IANA database names; anything past it is not one. The API's
  * `TimeZoneName` schema holds the same limit (api/openapi-time-zones.test.ts keeps them one rule).
  */
@@ -62,6 +72,20 @@ const CURRENT_ZONE_NAMES: ReadonlyMap<string, string> = (() => {
     if (!current) continue;
     for (const name of all) names.set(name, current);
   }
+  /*
+   * And the four System V zones, which CLDR still lists as zones of their own. IANA keeps them only
+   * in its `backward` file, "for backward compatibility with Unix System V (1983)", and says "New
+   * software should use settings like TZ='America/New_York' instead" (tz `backward`, 2026). So a
+   * database without that file, PostgreSQL on Debian 13 among them, refuses them as it refused
+   * Asia/Calcutta. Each keeps the US rules of the place IANA names, the same clock since 2007.
+   */
+  for (const [old, current] of [
+    ["EST5EDT", "America/New_York"],
+    ["CST6CDT", "America/Chicago"],
+    ["MST7MDT", "America/Denver"],
+    ["PST8PDT", "America/Los_Angeles"],
+  ] as const)
+    names.set(old, current);
   return names;
 })();
 
@@ -105,7 +129,13 @@ export function personTimeZone(value: unknown): string | undefined {
   )
     return undefined;
   const known = intlZone(zone);
-  return known === undefined ? undefined : currentZoneName(known);
+  if (known !== undefined) return currentZoneName(known);
+  // A name this engine doesn't take but IANA does, under a current name it takes: the System V
+  // zones, which Bun on Linux takes and on macOS doesn't. Every engine reads them as one zone.
+  const current = CURRENT_ZONE_NAMES.get(zone);
+  return current !== undefined && intlZone(current) !== undefined
+    ? currentZoneName(current)
+    : undefined;
 }
 
 /** The person's time zone a run carries, checked. Undefined when it carries none or a bad one. */

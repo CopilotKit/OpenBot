@@ -4,18 +4,22 @@
  * flags and why), with what it scans and its allow-list in .github/real-clock-bounds.json; and the
  * guard's own controls, each shape planted in files on disk.
  */
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   check,
+  endFields,
   offencesIn,
   report,
   scanTree,
   testFiles,
   unmatched,
 } from "../scripts/real-clock-bounds";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const REPO = join(import.meta.dir, "..");
 
@@ -331,11 +335,210 @@ test("the tool tells the time on the test's own clock", async () => {
 });
 `,
   );
+  // The shape of a certificate warning's test before its fix: an injected clock started off the
+  // real clock, stepped a minute at a time, and "once a day" asserted. Red twice around 00:01 UTC
+  // on 11 Dec 2026, when the start fell at 23:58.
+  fixture(
+    "sameday/ca-warning.test.ts",
+    `const DAY = 86_400_000;
+test("a CA that enters its last month of issuing says so then, once a day", async () => {
+  const at = Date.now();
+  const { clock, issue, said } = await issuerOn(at, 365 + 40);
+  clock.now = at + 10 * DAY + 60_000;
+  await issue();
+  expect(said()).toEqual([LEAD]);
+  clock.now += 60_000;
+  await issue();
+  expect(said()).toEqual([LEAD]);
+  clock.now = at + 11 * DAY;
+  await issue();
+  expect(said()).toEqual([LEAD, LEAD]);
+});
+
+test("one boundary, in whole seconds", async () => {
+  const at = Math.floor(Date.now() / 1000) * 1000;
+  const refusedFrom = at + 5 * DAY;
+  const clock = { now: refusedFrom };
+  clock.now = refusedFrom + 1000;
+  expect(said()).toEqual([LEAD]);
+});
+`,
+  );
+  // The same tests as their fix left them, the time of day named: a start floored to the day, then
+  // midday or 23:58:30. A start that keeps the real time of day but is stepped by whole days only,
+  // and a clock stepped by minutes in a file that counts no days: nothing.
+  fixture(
+    "clean/ca-warning-midday.test.ts",
+    `const DAY = 86_400_000;
+const today = Math.floor(Date.now() / DAY) * DAY;
+test("said then, once a day", async () => {
+  const at = today + DAY / 2;
+  const { clock, issue, said } = await issuerOn(at, 365 + 40);
+  clock.now = at + 10 * DAY + 60_000;
+  await issue();
+  clock.now += 60_000;
+  expect(said()).toEqual([LEAD]);
+});
+
+test("a minute that crosses midnight UTC is a new day", async () => {
+  const at = today + DAY - 90_000;
+  const { clock, issue, said } = await issuerOn(at, 365 + 40);
+  clock.now = at + 10 * DAY + 60_000;
+  clock.now += 60_000;
+  expect(said()).toEqual([LEAD, LEAD]);
+});
+
+test("a day later, at the same time of day", async () => {
+  const at = Date.now();
+  const { clock, said } = await issuerOn(at, 400);
+  clock.now = at + DAY;
+  clock.now += 2 * DAY;
+  expect(said()).toEqual([LEAD]);
+});
+`,
+  );
+  fixture(
+    "clean/ttl.test.ts",
+    `test("a token lives a minute", () => {
+  const at = Date.now();
+  const clock = { now: at };
+  clock.now = at + 60_000;
+  expect(expired(clock)).toBe(true);
+});
+`,
+  );
   fixture(
     "clean/tests/titled.test.tsx",
     `const conversation = { title: "Last year", createdAt: "2025-10-01T10:00:00.000Z" };
 test("a conversation shows its title", async () => {
   expect(await draw(conversation).findByText("Last year")).toBeTruthy();
+});
+`,
+  );
+  /*
+   * A provider's model listing, recorded for the tests, with the shutdown dates it gave that day; and
+   * a recorded answer with no end date in it. The shape that went red at 00:00 UTC on 11 Dec 2026,
+   * when a recorded `"shutdown_date": "2026-12-11"` came due: the recording read raw and handed to
+   * the code that drops a model past its date, on the real clock.
+   */
+  const LISTING = `{
+  "object": "list",
+  "data": [
+    { "id": "model-a", "object": "model", "shutdown_date": "2026-12-11" },
+    { "id": "model-b", "object": "model", "shutdown_date": "2027-01-14" },
+    { "id": "model-c", "object": "model" }
+  ]
+}
+`;
+  const CAPABILITIES = `{ "model-a": { "tools": true }, "model-b": { "tools": false } }\n`;
+  for (const at of ["expiry", "clean"]) {
+    fixture(`${at}/tests/fixtures/listings/models.json`, LISTING);
+    fixture(`${at}/tests/fixtures/listings/capabilities.json`, CAPABILITIES);
+  }
+  fixture(
+    "expiry/tests/catalogue.test.ts",
+    `const LISTINGS = \`\${import.meta.dir}/fixtures/listings/\`;
+const listing = await Bun.file(\`\${LISTINGS}models.json\`).json();
+const capabilities = await Bun.file(\`\${LISTINGS}capabilities.json\`).json();
+test("the models a key may use are offered", async () => {
+  const offered = await catalogue({ fetch: async () => Response.json(listing), capabilities }).list();
+  expect(offered.map((model) => model.id)).toContain("model-a");
+});
+`,
+  );
+  fixture(
+    "expiry/tests/routes.test.ts",
+    `const FIXTURES = \`\${import.meta.dir}/fixtures/listings/\`;
+const fixture = (name: string) => Bun.file(FIXTURES + name).json();
+test("each provider's listing is read", async () => {
+  const routes = { [OPENAI]: await fixture("models.json") };
+  expect(await offeredFrom(routes)).toContain("model-b");
+});
+`,
+  );
+  fixture(
+    "expiry/tests/endpoint.ts",
+    `import { readFileSync } from "node:fs";
+const LISTING = new URL("./fixtures/listings/models.json", import.meta.url);
+export function startEndpoint() {
+  return Bun.serve({
+    port: 0,
+    fetch(request) {
+      if (new URL(request.url).pathname === "/v1/models")
+        return new Response(readFileSync(LISTING));
+      return new Response("not found", { status: 404 });
+    },
+  });
+}
+`,
+  );
+  fixture(
+    "expiry/tests/picker.test.ts",
+    `import listing from "./fixtures/listings/models.json";
+test("the picker offers what the key may use", () => {
+  expect(picker(listing).map((model) => model.id)).toContain("model-a");
+});
+`,
+  );
+  fixture(
+    "expiry/tests/retired.test.ts",
+    `import listing from "./fixtures/listings/models.json";
+test("no model offered is past its date", () => {
+  const gone = listing.data.filter((m) => m.shutdown_date && Date.parse(m.shutdown_date) < Date.now());
+  expect(gone).toEqual([]);
+});
+`,
+  );
+  // The same recording, each way that holds on any day: the clock pinned; read through a loader that
+  // moves its dates with the clock; judged as of a day written out; only its names picked out; and
+  // a recorded answer with no end date, read raw.
+  fixture(
+    "clean/tests/catalogue-pinned.test.ts",
+    `import { setSystemTime } from "bun:test";
+const listing = await Bun.file(\`\${import.meta.dir}/fixtures/listings/models.json\`).json();
+test("the models a key may use are offered, on the day it was recorded", async () => {
+  setSystemTime(new Date("2026-12-10T12:00:00Z"));
+  expect(await offered(listing)).toContain("model-a");
+  setSystemTime();
+});
+`,
+  );
+  fixture(
+    "clean/tests/catalogue-as-of.test.ts",
+    `const LISTINGS = \`\${import.meta.dir}/fixtures/listings/\`;
+const listing = asOfRecording(await Bun.file(\`\${LISTINGS}models.json\`).json());
+test("the models a key may use are offered", async () => {
+  expect(await offered(Response.json(listing))).toContain("model-a");
+});
+`,
+  );
+  fixture(
+    "clean/tests/lifecycle.test.ts",
+    `import { readFileSync } from "node:fs";
+import { join } from "node:path";
+const FIXTURES = join(import.meta.dir, "fixtures/listings");
+const NOW = Date.parse("2026-12-10T12:00:00Z");
+const json = (name: string) => JSON.parse(readFileSync(join(FIXTURES, name), "utf8"));
+const listing = json("models.json");
+test("a model is judged as of a day written out", () => {
+  expect(classify(listing, "model-a", NOW).status).toBe("deprecated");
+});
+`,
+  );
+  fixture(
+    "clean/tests/ids.test.ts",
+    `import listing from "./fixtures/listings/models.json";
+const ids = listing.data.map((model) => model.id);
+test("every model is named", () => {
+  expect(ids).toContain("model-a");
+});
+`,
+  );
+  fixture(
+    "clean/tests/capabilities.test.ts",
+    `const capabilities = await Bun.file(\`\${import.meta.dir}/fixtures/listings/capabilities.json\`).json();
+test("a model's tools are read", () => {
+  expect(supports(capabilities, "model-a")).toBe(true);
 });
 `,
   );
@@ -413,7 +616,34 @@ test("a time made off the real clock, written out by a formatter and asserted on
   ]);
 });
 
-test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll's sleep, a race of events, a page's script and a constant pin are nothing", () => {
+test("a clock started off the real clock and stepped by less than a day, in a test that counts days, is seen at each step", () => {
+  const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("sameday/"));
+  expect(hits.map((o) => [o.line, o.role, o.expression])).toEqual([
+    [5, "same-day", "clock.now=at+10*DAY+60_000"],
+    [8, "same-day", "clock.now+=60_000"],
+    [20, "same-day", "clock.now=refusedFrom+1000"],
+  ]);
+});
+
+test("a recorded answer's end dates read raw and handed to code on the real clock are seen: inline, through a helper, in a server's handler, imported, and read by the test itself", () => {
+  const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("expiry/"));
+  expect(hits.map((o) => [o.file, o.line, o.role, o.matcher])).toEqual([
+    ["expiry/tests/catalogue.test.ts", 2, "fixture-date", "models.json"],
+    ["expiry/tests/endpoint.ts", 8, "fixture-date", "models.json"],
+    ["expiry/tests/picker.test.ts", 1, "fixture-date", "models.json"],
+    ["expiry/tests/retired.test.ts", 1, "fixture-date", "models.json"],
+    ["expiry/tests/routes.test.ts", 2, "fixture-date", "models.json"],
+  ]);
+  // The fields that carry an end date, by any provider's name for them; a field merely named so, or
+  // a date that ends nothing, is not one.
+  expect(
+    endFields(
+      `{ "shutdown_date": "2026-12-11", "retires_at": "2027-01-22T00:00:00Z", "deprecated": true, "created": 1790000000, "expires_at": 1796083200 }`,
+    ),
+  ).toEqual(["shutdown_date", "retires_at", "expires_at"]);
+});
+
+test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day and a recording judged as of a fixed day are nothing", () => {
   expect(
     report(
       scanTree(FIXTURES).filter(
@@ -422,29 +652,44 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
           !o.file.startsWith("racing/") &&
           !o.file.startsWith("pinned/") &&
           !o.file.startsWith("dated/") &&
-          !o.file.startsWith("around/"),
+          !o.file.startsWith("around/") &&
+          !o.file.startsWith("sameday/") &&
+          !o.file.startsWith("expiry/"),
       ),
     ),
   ).toEqual([]);
   expect(testFiles(FIXTURES).map((f) => f.slice(FIXTURES.length + 1))).toEqual([
     "around/time-text.test.ts",
+    "clean/ca-warning-midday.test.ts",
     "clean/expected-alike.test.ts",
     "clean/fixed-now.test.ts",
     "clean/pinned.test.ts",
     "clean/steady.test.ts",
+    "clean/tests/capabilities.test.ts",
     "clean/tests/cards-from-now.test.tsx",
     "clean/tests/cards-pinned.test.tsx",
     "clean/tests/cards.calls.ts",
+    "clean/tests/catalogue-as-of.test.ts",
+    "clean/tests/catalogue-pinned.test.ts",
+    "clean/tests/ids.test.ts",
+    "clean/tests/lifecycle.test.ts",
     "clean/tests/titled.test.tsx",
     "clean/time-text-pinned.test.ts",
+    "clean/ttl.test.ts",
     "clean/waits.test.ts",
     "dated/tests/cards.calls.ts",
     "dated/tests/cards.test.tsx",
     "deep/flaky.test.ts",
+    "expiry/tests/catalogue.test.ts",
+    "expiry/tests/endpoint.ts",
+    "expiry/tests/picker.test.ts",
+    "expiry/tests/retired.test.ts",
+    "expiry/tests/routes.test.ts",
     "fake/clock.test.ts",
     "pinned/tests/clock-helper.ts",
     "pinned/two-clocks.test.ts",
     "racing/limits.test.ts",
+    "sameday/ca-warning.test.ts",
   ]);
 });
 

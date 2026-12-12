@@ -121,6 +121,15 @@ this the same way for every Bot, built in or connected.
 A Bot that ends its turn with nothing at all to say is asked once to carry on. If it says nothing
 again, the turn ends with a notice that says so.
 
+## When a provider retires a model
+
+Providers shut old models down: OpenAI retired GPT-5, GPT-5 Mini, GPT-5 Nano, GPT-5 Pro, o3 and
+o3-pro on 11 December 2026. On a Bot whose model OpenBot runs, a conversation on a retired model
+moves to the model its provider names as the successor on your next message, and a note above the answer says so, naming both models as
+the model picker does: "OpenAI retired GPT-5 Mini, so GPT-6.1 Terra answered instead. This
+conversation stays on GPT-6.1 Terra until you pick another model." Pick any model in the picker to
+change it.
+
 ## When your AI can't answer
 
 Your Bots run on an AI connection: your own, or your organization's (Settings, under **AI
@@ -280,6 +289,20 @@ be sent, and what OpenBot adds, before anything goes. It asks you every time, be
 leaves your organization. It goes the same way as the screen's report: to OpenBot by CopilotKit
 only, within the same ten reports an hour. A Bot can't send one from a routine or a goal, and where
 bug reporting is turned off it says so and sends nothing.
+
+### See which version you're on
+
+- **In a browser and in OpenBot Desktop,** press your picture at the bottom of the sidebar. The
+  version is beside your name, such as v1.2.17. In OpenBot Desktop it is the desktop app's own
+  version.
+- **In OpenBot Mobile,** open **Account** and scroll to the bottom. Under the OpenBot you're signed
+  in to, it says the version and the build, such as "OpenBot Mobile v1.2.17 · build 1.0.1 (42)".
+  Touch and hold it to copy it.
+
+You don't need to add it to a bug report yourself. Report a bug sends the version, whether it's the
+web app or OpenBot Desktop, and your browser and system with every report, and OpenBot adds its own
+version. In OpenBot Mobile, **Report a problem** on Account shares the version, the build and your
+phone's model and system, ready to paste into a report.
 
 ## Save code changes to GitHub
 

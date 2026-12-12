@@ -9,14 +9,12 @@
  * - `api repos/R/actions/runs/ID` is "Get a workflow run"; `.../ID/jobs` is "List jobs for a workflow
  *   run". A job with `ends_at_look` is in progress until that many looks at its run's jobs, then
  *   completed with its conclusion: a failed job's steps that keep the logs take a while.
- *   Each listed run carries its conclusion as GitHub gives it (`conclusionOf`).
  * - `api -X POST .../runs/ID/cancel` cancels the run as GitHub does: there is no call that cancels
  *   one job, so every job not yet completed is completed as cancelled, every completed one keeps its
  *   conclusion, and the run is completed as cancelled; a run already over answers 409.
  *   A run with `ignores_cancel` answers the cancel and stays as it is, as a run waiting for a runner
  *   did on 10 Dec 2026; `api -X POST .../force-cancel` cancels it.
- * - `workflow run FILE -f k=v` (or `api -X POST .../workflows/FILE/dispatches -f ref=REF
- *   -f inputs[k]=v`) records the dispatch.
+ * - `api -X POST .../workflows/FILE/dispatches -f ref=REF -f inputs[k]=v` records the dispatch.
  * - `api repos/R/contents/PATH` is "Get repository content" with the raw media type: the file the
  *   test gave (`files`), or a 404.
  * --jq is applied with jq, as gh does.
@@ -45,17 +43,17 @@ const jobsOf = (run) => (run.jobs ?? []).map((job) => {
   const over = job.ends_at_look === undefined || (state.looks[run.id] ?? 0) >= job.ends_at_look;
   return { ...job, status: over ? "completed" : "in_progress", conclusion: over ? job.conclusion : null };
 });
+// A run's conclusion as GitHub lists it: none until it completes; a cancelled run (a stop, a newer
+// push, by hand) is cancelled whatever its jobs say, even its failed ones (run 48740078712, 11 Dec
+// 2026: its tests job failed, the run concluded cancelled); else failure when a job failed.
+const conclusionOf = (run) => run.status !== "completed" ? null
+  : run.conclusion ?? (jobsOf(run).some((job) => job.conclusion === "failure") ? "failure" : "success");
 const cancel = (run) => {
   run.jobs = jobsOf(run).map((job) => job.status === "completed" ? job : { ...job, conclusion: "cancelled", steps: job.steps.map((s) => ({ ...s, conclusion: s.conclusion ?? "cancelled" })) });
   for (const job of run.jobs) delete job.ends_at_look;
   run.status = "completed";
   run.conclusion = "cancelled";
 };
-// A run's conclusion as GitHub lists it: none until it completes; a cancelled run (a stop, a newer
-// push, by hand) is cancelled whatever its jobs say, even its failed ones; else failure when a job
-// failed.
-const conclusionOf = (run) => run.status !== "completed" ? null
-  : run.conclusion ?? (jobsOf(run).some((job) => job.conclusion === "failure") ? "failure" : "success");
 // "Cancel a workflow run": 202, or 409 when the run is over already. A run waiting for a runner can
 // accept a cancel (202) and never apply it.
 const cancelled = /\\/actions\\/runs\\/(\\d+)\\/cancel$/.exec(args.find((a) => /\\/runs\\/\\d+\\/cancel$/.test(a)) ?? "");
@@ -76,14 +74,6 @@ if (args[0] === "api" && forced) {
   const run = state.runs.find((r) => String(r.id) === forced[1]);
   state.forceCancelled.push(forced[1]);
   if (run) cancel(run);
-  save();
-  process.exit(0);
-}
-// gh workflow run FILE -f k=v: the dispatch as CI sends it (scripts/github-requests.test.ts).
-if (args[0] === "workflow" && args[1] === "run") {
-  const inputs = {};
-  for (let i = 2; i < args.length; i++) if (args[i] === "-f") { const [k, ...v] = args[++i].split("="); inputs[k] = v.join("="); }
-  state.dispatched.push({ workflow: args[2], inputs });
   save();
   process.exit(0);
 }
