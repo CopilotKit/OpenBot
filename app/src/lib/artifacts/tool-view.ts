@@ -254,6 +254,10 @@ export function artifactToolView({
       artifact: answer.artifact,
       from: answer.renamed.from,
     };
+  // An answer that names no artifact the person can open (a delete, a request for access) has no
+  // card to pin to a version: one this view doesn't draw says what happened in the fold.
+  if (!("artifact" in answer))
+    return { view: "failed", label: done, failedLabel, why: answerText };
 
   // The card is pinned to the version the answer names, read through the contract like every other
   // answer. What changed is the answer's note when it gives one, else the note the Bot wrote.

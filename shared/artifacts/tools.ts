@@ -41,6 +41,13 @@ export const ARTIFACT_SHARE_TOOL = "artifact_share";
  * tool whose name it already holds, and the artifact tools named before the rule keep theirs.
  */
 export const ARTIFACT_PIN_TOOL = "openbot_artifact_pin";
+/**
+ * What the Artifacts screen and the artifact's own menu do to a whole artifact, beside editing and
+ * sharing it: delete it, make a private copy, ask its owner for access, and, for whoever can share it,
+ * read and turn down the requests for access. One tool with an `action` for each, in OpenBot's own
+ * namespace. Saying yes to a request is `artifact_share`, as on the screen.
+ */
+export const ARTIFACT_MANAGE_TOOL = "openbot_artifact_manage";
 
 /** Every artifact tool, in the order a Bot is offered them. */
 export const ARTIFACT_TOOLS = [
@@ -56,6 +63,7 @@ export const ARTIFACT_TOOLS = [
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_SHARE_TOOL,
   ARTIFACT_PIN_TOOL,
+  ARTIFACT_MANAGE_TOOL,
 ] as const;
 
 export type ArtifactToolName = (typeof ARTIFACT_TOOLS)[number];
@@ -347,11 +355,119 @@ export const artifactShareParameters = z.object({
     ),
 });
 
+/** What `openbot_artifact_manage` does, one action at a time. */
+export const ARTIFACT_MANAGE_ACTIONS = [
+  "delete",
+  "duplicate",
+  "request_access",
+  "requests",
+  "decline_request",
+] as const;
+
+export type ArtifactManageAction = (typeof ARTIFACT_MANAGE_ACTIONS)[number];
+
+/**
+ * The Artifacts screen's own operations, one per action: `deleteArtifact`, `duplicateArtifact`,
+ * `requestArtifactAccess`, `getArtifactSharing` (its requests) and `dismissArtifactAccessRequest`.
+ * Each argument says which action takes it; the server refuses one an action needs and was not sent.
+ */
+export const artifactManageParameters = z.object({
+  action: z
+    .enum(ARTIFACT_MANAGE_ACTIONS)
+    .describe(
+      "delete: delete the artifact, every version of it and its comments, for everyone it is shared with (only its owner can). duplicate: make a private copy for the person. request_access: ask the artifact's owner for access, when the person can't open it or can only view it. requests: list who asked for access (owners and editors only). decline_request: turn down one of those requests without telling the person who asked.",
+    ),
+  id: artifactId,
+  title: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      'duplicate only: the copy\'s name. "<its name> (copy)" when absent.',
+    ),
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      "duplicate only: an earlier version to copy. The current one when absent.",
+    ),
+  role: shareRole
+    .optional()
+    .describe(
+      "request_access only: viewer to open it, editor to change it too. viewer when absent.",
+    ),
+  message: z
+    .string()
+    .max(1000)
+    .optional()
+    .describe(
+      "request_access only: a short note for the owner, in the person's words.",
+    ),
+  request_id: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("decline_request only: the request's id, from action requests."),
+});
+
 /**
  * How OpenBot asks before a Bot changes who can open an artifact: the approval gate's tool ref, which
  * the server asks under and the approval card names (`approvalPhrase` in tool-name.ts).
  */
 export const ARTIFACT_SHARE_TOOL_REF = "openbot/artifact_share";
+
+/**
+ * How OpenBot asks before a Bot deletes, copies, asks for access to or turns down a request for an
+ * artifact: the approval gate's tool ref for `openbot_artifact_manage`.
+ */
+export const ARTIFACT_MANAGE_TOOL_REF = `openbot/${ARTIFACT_MANAGE_TOOL}`;
+
+/** "view" or "edit", for a role a request asks for. */
+function accessWord(role: unknown): string {
+  return role === "editor" ? "edit" : "view";
+}
+
+/**
+ * What the approval card asks for `openbot_artifact_manage`, from its arguments and the artifact and
+ * the people its preview names (`target`): "delete “Q4 launch plan” and every version of it", "make a
+ * private copy of “Q4 launch plan”", "ask Dana Reyes for edit access to “Q4 launch plan”", "turn down
+ * Sam Lee's request for “Q4 launch plan”". The card's own sentence says what follows from it.
+ */
+export function artifactManageAsk(args: unknown, target: unknown): string {
+  const given = (args && typeof args === "object" ? args : {}) as {
+    action?: unknown;
+    role?: unknown;
+  };
+  const aimed = (target && typeof target === "object" ? target : {}) as {
+    artifact?: { title?: unknown };
+    owner?: unknown;
+    requester?: unknown;
+  };
+  const title =
+    typeof aimed.artifact?.title === "string" && aimed.artifact.title.trim()
+      ? `“${aimed.artifact.title.trim()}”`
+      : "an artifact";
+  const named = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.trim() : null;
+  switch (given.action) {
+    case "delete":
+      return `delete ${title} and every version of it`;
+    case "duplicate":
+      return `make a private copy of ${title}`;
+    case "request_access":
+      return `ask ${named(aimed.owner) ?? "its owner"} for ${accessWord(given.role)} access to ${title}`;
+    case "decline_request": {
+      const who = named(aimed.requester);
+      return `turn down ${who ? `${who}'s` : "a"} request for ${title}`;
+    }
+    default:
+      return `change ${title}`;
+  }
+}
 
 /** "a", "a and b", "a, b and c". */
 function listed(items: readonly string[]): string {
@@ -462,6 +578,8 @@ export const ARTIFACT_TOOL_DESCRIPTIONS: Record<ArtifactToolName, string> = {
     "Change who can open an artifact: make it visible to the organization or to anyone with its link, or back to private, and share it with people or teams as viewers or editors, or take them off. OpenBot asks the person before anything changes, so don't ask them first. Answers with who can open it now.",
   [ARTIFACT_PIN_TOOL]:
     "Pin an artifact for the person you work for, or unpin it with pinned false. A pin is theirs alone: the artifact goes on their Pinned list on the Artifacts page, nobody else sees it pinned, and its content, versions and who can open it stay as they are. Use it only when the person asks to pin or unpin something, never on your own. Answers with the artifact and whether it is pinned now.",
+  [ARTIFACT_MANAGE_TOOL]:
+    "Do to a whole artifact what the Artifacts page does, as the person you work for: delete it (its owner only; it goes for everyone it is shared with, with every version and comment), duplicate it as a private copy of theirs, ask its owner for access, list the requests for access to one they can share, or turn one down (the person who asked isn't told; to say yes, share it with them with artifact_share). Use it only when the person asks for that, never on your own. OpenBot asks the person before anything changes, and a delete asks every time, so don't ask them first. Answers with what was done.",
 };
 
 /** The parameters of every tool, by name. */
@@ -478,6 +596,7 @@ export const ARTIFACT_TOOL_PARAMETERS = {
   [ARTIFACT_EXPORT_TOOL]: artifactExportParameters,
   [ARTIFACT_SHARE_TOOL]: artifactShareParameters,
   [ARTIFACT_PIN_TOOL]: artifactPinParameters,
+  [ARTIFACT_MANAGE_TOOL]: artifactManageParameters,
 } as const satisfies Record<ArtifactToolName, z.ZodType>;
 
 /* ------------------------------------------------------------------------------------------------
@@ -573,7 +692,43 @@ export type ArtifactAnswer =
       artifact: ArtifactRef;
       shared: { visibility: string; people: ArtifactShareEntry[] };
     }
+  /** manage, delete: the artifact that is gone, by what it was. It has no link any more. */
+  | { ok: true; deleted: ArtifactDeleted }
+  /** manage, duplicate: the copy, and what it was copied from. */
+  | { ok: true; artifact: ArtifactRef; duplicatedFrom: ArtifactCopiedFrom }
+  /** manage, request_access: what was asked for. Says nothing about the artifact the person can't open. */
+  | { ok: true; requested: ArtifactAccessAsked }
+  /** manage, requests: who asked for access to it, oldest first. */
+  | { ok: true; artifact: ArtifactRef; requests: ArtifactAccessRequestEntry[] }
+  /** manage, decline_request: the request turned down. */
+  | { ok: true; artifact: ArtifactRef; declined: ArtifactAccessRequestEntry }
   | ArtifactRefusal;
+
+export type ArtifactDeleted = { id: string; title: string; kind: string };
+
+export type ArtifactCopiedFrom = { id: string; title: string; version: number };
+
+/**
+ * A request for access, as `openbot_artifact_manage` asked it: the artifact's name and owner only
+ * where the person can already open it, since asking reveals nothing about one they can't.
+ */
+export type ArtifactAccessAsked = {
+  id: string;
+  role: "viewer" | "editor";
+  title: string | null;
+  owner: string | null;
+};
+
+/** One request for access to an artifact (the API's `ArtifactAccessRequest`). */
+export type ArtifactAccessRequestEntry = {
+  id: string;
+  /** The person's name, or their email address when they have none. */
+  who: string;
+  email: string;
+  role: "viewer" | "editor";
+  message: string | null;
+  createdAt: string;
+};
 
 export type ArtifactRefusal = {
   ok: false;
@@ -587,6 +742,11 @@ export type ArtifactRefusal = {
   failedOperation?: { index: number | null };
   /** The person declined, or OpenBot's policy refused it. */
   refused?: true;
+  /**
+   * Refused because nobody asked for it in a conversation: a delete in a routine, a goal, a proactive
+   * check or a hand-off, which only happens when the person asks for it themselves.
+   */
+  unattended?: true;
   /** The artifact, where the refusal is about one the Bot can open. */
   artifact?: ArtifactRef;
 };
@@ -673,6 +833,7 @@ export function readArtifactAnswer(text: unknown): ArtifactAnswer | null {
     )
       refusal.failedOperation = { index: failedOperation.index };
     if (answer.refused === true) refusal.refused = true;
+    if (answer.unattended === true) refusal.unattended = true;
     const artifact = readArtifactRef(answer.artifact);
     if (artifact) refusal.artifact = artifact;
     return refusal;
@@ -685,8 +846,70 @@ export function readArtifactAnswer(text: unknown): ArtifactAnswer | null {
         .filter((ref): ref is ArtifactRef => ref !== null),
     };
   }
+  // A delete and a request for access name no artifact the person can open: read before the rest.
+  const deleted = parsedObject(answer.deleted);
+  if (deleted) {
+    if (
+      typeof deleted.id !== "string" ||
+      typeof deleted.title !== "string" ||
+      typeof deleted.kind !== "string"
+    )
+      return null;
+    return {
+      ok: true,
+      deleted: { id: deleted.id, title: deleted.title, kind: deleted.kind },
+    };
+  }
+  const requested = parsedObject(answer.requested);
+  if (requested) {
+    if (
+      typeof requested.id !== "string" ||
+      (requested.role !== "viewer" && requested.role !== "editor")
+    )
+      return null;
+    return {
+      ok: true,
+      requested: {
+        id: requested.id,
+        role: requested.role,
+        title: typeof requested.title === "string" ? requested.title : null,
+        owner: typeof requested.owner === "string" ? requested.owner : null,
+      },
+    };
+  }
   const artifact = readArtifactRef(answer.artifact);
   if (!artifact) return null;
+  const copiedFrom = parsedObject(answer.duplicatedFrom);
+  if (copiedFrom) {
+    if (
+      typeof copiedFrom.id !== "string" ||
+      typeof copiedFrom.title !== "string" ||
+      typeof copiedFrom.version !== "number"
+    )
+      return null;
+    return {
+      ok: true,
+      artifact,
+      duplicatedFrom: {
+        id: copiedFrom.id,
+        title: copiedFrom.title,
+        version: copiedFrom.version,
+      },
+    };
+  }
+  if (Array.isArray(answer.requests))
+    return {
+      ok: true,
+      artifact,
+      requests: answer.requests.flatMap((entry) => {
+        const request = readAccessRequest(entry);
+        return request ? [request] : [];
+      }),
+    };
+  if ("declined" in answer) {
+    const declined = readAccessRequest(answer.declined);
+    return declined ? { ok: true, artifact, declined } : null;
+  }
   if (Array.isArray(answer.versions)) {
     return {
       ok: true,
@@ -793,6 +1016,28 @@ export function readArtifactAnswer(text: unknown): ArtifactAnswer | null {
       ? { restoredFrom: answer.restoredFrom }
       : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
+
+/** One request for access as an answer names it, or null when the value is not one. */
+function readAccessRequest(value: unknown): ArtifactAccessRequestEntry | null {
+  const request = parsedObject(value);
+  if (
+    !request ||
+    typeof request.id !== "string" ||
+    typeof request.who !== "string" ||
+    typeof request.email !== "string" ||
+    (request.role !== "viewer" && request.role !== "editor") ||
+    typeof request.createdAt !== "string"
+  )
+    return null;
+  return {
+    id: request.id,
+    who: request.who,
+    email: request.email,
+    role: request.role,
+    message: typeof request.message === "string" ? request.message : null,
+    createdAt: request.createdAt,
   };
 }
 
