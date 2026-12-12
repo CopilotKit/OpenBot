@@ -41,7 +41,9 @@
  * WHAT IS FLAGGED. A bound matcher (`toBeLessThan`, `toBeLessThanOrEqual`, `toBeGreaterThan`,
  * `toBeGreaterThanOrEqual`, `toBeCloseTo`) on a value derived from a real clock read (`Date.now()`,
  * `performance.now()`, `new Date().getTime()`, `Bun.nanoseconds()`, `process.hrtime`), inline or
- * through a variable assigned in the same file:
+ * through a variable assigned in the same file, in brackets scaled or rounded (`(Date.now() -
+ * started) / 1000`, `Math.round(performance.now() - t0)`), or as an object's property read back
+ * under its key (`return { seconds: (Date.now() - started) / 1000 }`, then `run.seconds`):
  *   - REMAINING (a clock read on the spot is subtracted: `at - Date.now()`): every bound. Against a
  *     clock the test read into a name before acting (`at - before`) it is the exact bracket, and
  *     is not flagged.
@@ -321,10 +323,15 @@ export function offencesIn(file: string, source: string): Offence[] {
   // difference involving one, with its role.
   const clockNames = new Set<string>();
   const derived = new Map<string, Role>();
-  const roleOf = (expr: string): Role | null => {
+  const mentions = (s: string) =>
+    CLOCK.test(s) || [...clockNames].some((n) => word(n).test(s));
+  /**
+   * `nested`: the expression sits inside brackets of a larger one, where only a difference between
+   * two clock readings counts (`(Date.now() - started) / 1000`), not a time made off one
+   * (`iso(NOW - 60_000)`, a fixture's date).
+   */
+  const roleOf = (expr: string, nested = false): Role | null => {
     const e = expr.trim();
-    const mentions = (s: string) =>
-      CLOCK.test(s) || [...clockNames].some((n) => word(n).test(s));
     if (/\bMath\.abs\s*\(/.test(e) && CLOCK.test(e)) return "two-sided";
     let inner = e;
     while (inner.startsWith("(") && closerOf(inner, 0) === inner.length - 1)
@@ -332,11 +339,24 @@ export function offencesIn(file: string, source: string): Offence[] {
     const parts = topLevelMinus(inner);
     if (parts) {
       const [left, right] = parts;
-      if (mentions(left)) return "elapsed";
+      if (mentions(left) && (!nested || mentions(right))) return "elapsed";
       // `at - Date.now()` read after the fact is remaining time. `at - before`, against a clock
       // read the test took BEFORE the action, is the exact bracket and is left alone.
       if (CLOCK.test(right)) return "remaining";
     }
+    // The same difference inside brackets, scaled or handed to a call: `(Date.now() - started) /
+    // 1000`, `Math.round(performance.now() - from)`, `(at.getTime() - Date.now()) / 60_000`. Load
+    // moves it just the same. FOUND (12 Dec 2026): `(Date.now() - started) / 1000`, carried out as
+    // `readySeconds` and bounded below 4, went red on a busy runner, and no rule here saw it.
+    for (let i = 0; i < inner.length; i++) {
+      if (inner[i] !== "(" && inner[i] !== "[") continue;
+      const close = closerOf(inner, i);
+      if (close < 0) break;
+      const role = roleOf(inner.slice(i + 1, close), true);
+      if (role) return role;
+      i = close;
+    }
+    if (nested) return null;
     // A name derived from one, used again: `took / 1000`, `wait`, or carried out in an object
     // under its own name and read back as a property (`return { answerMs }`, `opening.answerMs`).
     for (const [name, role] of derived)
@@ -354,6 +374,14 @@ export function offencesIn(file: string, source: string): Offence[] {
       continue;
     }
     const role = roleOf(expr);
+    if (role) derived.set(m[1], role);
+  }
+  // And a property an object literal gives one, read back under its key: `return { seconds:
+  // (Date.now() - started) / 1000 }`, then `expect(run.seconds)`. Only a difference between two
+  // clock readings, as inside brackets: a fixture's `{ startedAt: now - 2_000 }` is a date.
+  for (const m of code.matchAll(/[{,]\s*([A-Za-z_$][\w$]*)\s*:(?!:)/g)) {
+    const from = (m.index as number) + m[0].length;
+    const role = roleOf(code.slice(from, expressionEnd(code, from)), true);
     if (role) derived.set(m[1], role);
   }
 
