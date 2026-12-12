@@ -22,7 +22,9 @@ sys.path.insert(0, str(SHARED))
 from model_call_policy import (
     CONTEXT_ROOM,
     MODEL_CALL_ROUTES,
+    MODEL_WINDOWS,
     family_of,
+    maker_of,
     marks_apply,
     min_cacheable_tokens,
     model_family,
@@ -30,11 +32,31 @@ from model_call_policy import (
     refusal_in_answer,
     refusal_in_error,
     route_for,
+    same_maker,
+    table_window,
 )
 
 REFUSALS = json.loads(
     (SHARED / "fixtures" / "model-refusals.json").read_text(encoding="utf-8")
 )
+MAKERS = json.loads(
+    (SHARED / "fixtures" / "model-makers.json").read_text(encoding="utf-8")
+)
+
+
+def test_each_model_id_however_served_names_its_maker():
+    for model, maker in MAKERS["makers"].items():
+        assert (model, maker_of(model)) == (model, maker)
+    assert maker_of("") is None
+    assert maker_of(None) is None
+
+
+@pytest.mark.parametrize(
+    "switch", MAKERS["switches"], ids=[switch["why"] for switch in MAKERS["switches"]]
+)
+def test_reasoning_across_a_model_switch(switch):
+    """Never to another maker, always within one (shared/fixtures/model-makers.json)."""
+    assert same_maker(switch["from"], switch["to"]) is switch["sent"]
 
 
 @pytest.mark.parametrize(
@@ -191,6 +213,14 @@ def test_the_file_as_it_is_loads(tmp_path):
             lambda p: p["routes"]["openai-api"].update({"hosts": ["(api.openai.com"]}),
             "routes.openai-api.hosts[0] is not a regular expression",
         ),
+        (
+            lambda p: p["windows"]["models"][0].update({"tokens": 922.5}),
+            "windows.models[0].tokens must be a whole number of tokens",
+        ),
+        (
+            lambda p: p["windows"]["models"][0].pop("source"),
+            "windows.models[0].source must be said",
+        ),
     ],
     ids=[
         "unknown route",
@@ -198,6 +228,8 @@ def test_the_file_as_it_is_loads(tmp_path):
         "unknown wire",
         "marks nowhere",
         "bad host pattern",
+        "a window that is no number of tokens",
+        "a window with no source",
     ],
 )
 def test_a_wrong_file_stops_the_process_with_the_key_it_got_wrong(
@@ -206,3 +238,32 @@ def test_a_wrong_file_stops_the_process_with_the_key_it_got_wrong(
     result = _load_with(tmp_path, change)
     assert result.returncode != 0
     assert said in result.stderr
+
+
+# EVERY MODEL'S WINDOW, WHERE ITS LISTING NAMES NONE: the same real ids the TypeScript reader is held
+# to (fixtures/model-windows.json, shared/tests/model-windows.test.ts), so a Python Bot and the
+# server never clear the same model at different points.
+WINDOWS = json.loads((SHARED / "fixtures" / "model-windows.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", WINDOWS["cases"], ids=[case["name"] for case in WINDOWS["cases"]])
+def test_a_models_window_read_from_its_listing_else_the_shared_table(case):
+    from context_window import clear_trigger_for, context_window_for
+
+    window = context_window_for(case["model"], case.get("listed"))
+    assert window == case["window"]
+    assert clear_trigger_for(window) == case["trigger"]
+
+
+def test_every_family_has_a_verified_window():
+    verified = {entry["family"] for entry in MODEL_WINDOWS if entry.get("verified") is not False}
+    named = {entry["family"] for entry in MODEL_WINDOWS}
+    policy = json.loads((SHARED / "model-call-policy.json").read_text(encoding="utf-8"))
+    for family in (name for name in policy["families"] if not name.startswith("_")):
+        assert family in verified, family
+    for row in MODEL_CALL_ROUTES.values():
+        if row.get("family"):
+            assert row["family"] in verified, row["id"]
+    for family in MODEL_CALL_ROUTES["bedrock-other"]["model_families"]:
+        assert family["family"] in named, family["family"]
+    assert table_window("google/gemini-3.6-flash") is None, "an entry not verified is unknown"
