@@ -24,7 +24,7 @@ import { settleReactWork } from "./settle-react-work";
  * The events that wake a person's check-in, drawn in the conversation by `manage_event_wake_ups`'s
  * own card, as the Bot's Proactivity tab lists them under Wakes when: a condition set on one waiting
  * on the person with the line it reads now struck through under the line it will read, then the same
- * row once it ran; the list with each switch; a test against recent emails as Add event's Test
+ * row once it ran; the list, each saying whether it is on; a test against recent emails as Add event's Test
  * results reads; a refusal in the server's words; and one removed. The transcript draws the same
  * thing live and from history after a reload, so a card drawn twice from the same messages is the
  * same card.
@@ -123,8 +123,8 @@ const cardsOf = (container: HTMLElement) => [
   ...container.querySelectorAll<HTMLElement>("[data-settings-card]"),
 ];
 
-const switchOf = (row: Element | null | undefined) =>
-  row?.querySelector("[data-switch-look]")?.getAttribute("data-switch-look");
+const enabledOf = (row: Element | null | undefined) =>
+  row?.getAttribute("data-enabled");
 
 test("a condition set on an event waits on the person as the row will read, then reads as Wakes when's row, and the rest read as Proactivity and Add event draw them", async () => {
   const view = draw(CALLS);
@@ -149,10 +149,11 @@ test("a condition set on an event waits on the person as the row will read, then
     ),
   ).toEqual(["done", "done", "done", "refused", "done"]);
 
-  // Every event that wakes it, each with its switch: the Slack one is off.
+  // Every event that wakes it, each saying whether it is on: the Slack one reads Off, as on
+  // Proactivity.
   const rows = list?.querySelectorAll("[data-row=wake-up]") ?? [];
   expect(rows.length).toBe(2);
-  expect([...rows].map(switchOf)).toEqual(["on", "off"]);
+  expect([...rows].map(enabledOf)).toEqual(["true", "false"]);
   expect(
     within(list as HTMLElement)
       .getByText("Open Proactivity")
@@ -160,11 +161,11 @@ test("a condition set on an event waits on the person as the row will read, then
       ?.getAttribute("href"),
   ).toBe("/bots/bot-scout/proactivity");
 
-  // Changed: the new line, the old one struck through, the switch still on.
+  // Changed: the new line, the old one struck through, still on.
   const row = changed?.querySelector("[data-wake-up=ewu-gmail]");
   expect(row?.textContent).toContain("only emails from my boss");
   expect(row?.querySelector("[data-was]")).toBeTruthy();
-  expect(switchOf(row)).toBe("on");
+  expect(enabledOf(row)).toBe("true");
 
   // Tested: which of the last emails would wake it, read from Gmail.
   const results = within(tested as HTMLElement).getByRole("region", {
@@ -181,10 +182,10 @@ test("a condition set on an event waits on the person as the row will read, then
     "That's already how it is: nothing to change.",
   );
 
-  // Removed: the row it was, with no switch left to turn.
+  // Removed: the row it was, no longer on or off.
   const gone = removed?.querySelector("[data-wake-up=ewu-slack]");
   expect(gone).toBeTruthy();
-  expect(gone?.querySelector("[data-switch-look]")).toBeNull();
+  expect(enabledOf(gone)).toBeNull();
 });
 
 test("a change still running says what it is, and a card drawn again from history is the same card", async () => {
