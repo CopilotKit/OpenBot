@@ -111,6 +111,134 @@ const BACKLOG = new Set<string>([
   "shared/progress_reminder_contract.py",
 ]);
 
+/**
+ * EVERY aimock A TEST STARTS IS STRICT. Only strict aimock refuses what the real APIs refuse: a
+ * request no fixture answers (503 rather than a made-up answer), a Claude thinking block it never
+ * signed or that came back changed, and a stateless Responses request that sends a reasoning item
+ * back without the encrypted content it was given (OpenAI's 404, "Items are not persisted when
+ * `store` is set to false") or with content it never issued (400 `invalid_encrypted_content`).
+ * With strict off aimock logs a warning and answers anyway, so a test that drops a model's
+ * reasoning passes. So every start is strict: `new LLMock({ strict: true, ... })`, the command
+ * line's `--strict`, and no request header turning it off (`X-AIMock-Strict: false`). A recorder
+ * (`.enableRecording(...)`) is exempt: there the real API is the judge.
+ */
+const LLMOCK = /\bnew LLMock\(/g;
+
+/** The text of a call's arguments, from its opening parenthesis to the one that closes it. */
+function argumentsAt(source: string, open: number): string {
+  let depth = 0;
+  for (let at = open; at < source.length; at += 1) {
+    const char = source[at];
+    if (char === "(") depth += 1;
+    else if (char === ")") {
+      depth -= 1;
+      if (depth === 0) return source.slice(open + 1, at);
+    }
+  }
+  return source.slice(open + 1);
+}
+
+/** Each way `source` starts aimock leniently, described; none when every start is strict. */
+export function lenientStarts(source: string): string[] {
+  const found: string[] = [];
+  for (const match of source.matchAll(LLMOCK)) {
+    const start = match.index ?? 0;
+    const args = argumentsAt(source, start + match[0].length - 1);
+    if (/\bstrict\s*:\s*true\b/.test(args)) continue;
+    const named = /(?:const|let|var)\s+(\w+)\s*=\s*$/.exec(
+      source.slice(source.lastIndexOf("\n", start) + 1, start),
+    )?.[1];
+    if (named && source.includes(`${named}.enableRecording(`)) continue;
+    const line = source.slice(0, start).split("\n").length;
+    found.push(`line ${line}: new LLMock without strict: true`);
+  }
+  if (/["']--fixtures["']/.test(source) && !/["']--strict["']/.test(source))
+    found.push("aimock's command line without --strict");
+  if (/x-aimock-strict["']?\s*[:=,]\s*["']?(?:false|0)\b/i.test(source))
+    found.push("X-AIMock-Strict turned off");
+  return found;
+}
+
+/** Every tracked source file that starts aimock or sets its strict header. */
+function aimockStarters(): string[] {
+  const listed = Bun.spawnSync(
+    [
+      "git",
+      "ls-files",
+      "-z",
+      "--",
+      "*.py",
+      "*.ts",
+      "*.tsx",
+      "*.mts",
+      "*.js",
+      "*.mjs",
+      "*.sh",
+    ],
+    { cwd: ROOT },
+  );
+  return listed.stdout
+    .toString()
+    .split("\0")
+    .filter(Boolean)
+    .filter((file) => file !== SELF)
+    .filter((file) => {
+      const text = readFileSync(join(ROOT, file), "utf8");
+      return /\bnew LLMock\(|["']--fixtures["']|x-aimock-strict/i.test(text);
+    });
+}
+
+describe("every aimock a test starts is strict", () => {
+  test("there are aimock starts to read", () => {
+    expect(aimockStarters().length).toBeGreaterThan(2);
+  });
+
+  test("no file starts aimock leniently", () => {
+    const lenient = Object.fromEntries(
+      aimockStarters()
+        .map((file) => [
+          file,
+          lenientStarts(readFileSync(join(ROOT, file), "utf8")),
+        ])
+        .filter(([, found]) => found.length > 0),
+    );
+    expect(lenient).toEqual({});
+  });
+
+  test("the rule tells a strict start from a lenient one", () => {
+    expect(
+      lenientStarts("const mock = new LLMock({ port: 0, strict: true });"),
+    ).toEqual([]);
+    expect(
+      lenientStarts(
+        'const mock = new LLMock({\n  host: "0.0.0.0",\n  strict: true,\n});',
+      ),
+    ).toEqual([]);
+    expect(
+      lenientStarts(
+        "const recorder = new LLMock({ port: 0 });\nrecorder.enableRecording({ providers });",
+      ),
+    ).toEqual([]);
+    expect(
+      lenientStarts('[node, cli, "--fixtures", path, "--strict"]'),
+    ).toEqual([]);
+    expect(
+      lenientStarts(
+        'const mock = new LLMock({ host: "127.0.0.1", port: 0 } as never);',
+      ),
+    ).toEqual(["line 1: new LLMock without strict: true"]);
+    expect(
+      lenientStarts("const mock = new LLMock({ port: 0, strict: false });"),
+    ).toHaveLength(1);
+    expect(lenientStarts('[node, cli, "--fixtures", path]')).toEqual([
+      "aimock's command line without --strict",
+    ]);
+    expect(lenientStarts('headers: { "X-AIMock-Strict": "false" }')).toEqual([
+      "X-AIMock-Strict turned off",
+    ]);
+  });
+});
+
 describe("no test serves a model provider's route itself", () => {
   test("there is test code to read", () => {
     expect(testCode().length).toBeGreaterThan(100);
