@@ -354,6 +354,7 @@ async function drawn(page: Page, at: Case) {
   await page.getByRole("button", { name: /Sofía/ }).waitFor();
   if (at.desktop?.offered)
     await page.getByRole("complementary", { name: "OpenBot update" }).waitFor();
+  // clock: a look for something that may not come, so it stops looking after this long.
   await page
     .locator('[data-slot="strip"] [data-slot="openbot-version"]')
     .first()

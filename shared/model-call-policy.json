@@ -78,6 +78,44 @@
       },
       "price_cliffs": [],
       "step_budget": { "default_max_output_tokens": null },
+      "refusals": {
+        "answers": [
+          {
+            "path": "choices[].finish_reason",
+            "values": ["content_filter"],
+            "category": "content_filter"
+          },
+          {
+            "path": "incomplete_details.reason",
+            "values": ["content_filter"],
+            "category": "content_filter"
+          },
+          {
+            "path": "response.incomplete_details.reason",
+            "values": ["content_filter"],
+            "category": "content_filter"
+          }
+        ],
+        "errors": [
+          {
+            "status": [400],
+            "code": "invalid_prompt",
+            "category": "usage_policy",
+            "retry": ["as_sent", "without_reasoning"]
+          },
+          {
+            "status": [400],
+            "message": "flagged as potentially violating (?:our )?usage polic",
+            "category": "usage_policy",
+            "retry": ["as_sent", "without_reasoning"]
+          }
+        ],
+        "sources": [
+          "developers.openai.com/api/reference/resources/chat: finish_reason \"content_filter\" when content was omitted by the content filter; Responses API incomplete_details.reason \"content_filter\" (read 2026-12-12)",
+          "OpenAI's 400 invalid_request_error, code invalid_prompt, \"Invalid prompt: your prompt was flagged as potentially violating our usage policy\": recorded on OpenBot staging through a ChatGPT plan on 12 Dec 2026 (run 7f01396a, PX-51), and reported on GPT-5 and GPT-6 at community.openai.com/t/your-prompt-was-flagged-as-potentially-violating-our-usage-policy/1060163 (read 2026-12-12); the same conversation was not flagged when sent again",
+          "The retries (sent again as it was, then once without the reasoning carried from earlier steps): OpenBot staging candidate 2, 12 Dec 2026, 3 flagged in 816 ChatGPT-plan calls against 0 in 4,809 before reasoning was carried on that route, each refused request the previous accepted one plus one step; community.openai.com/t/invalid-prompt-your-prompt-was-flagged-as-potentially-violating-our-usage-policy/1391512 (the same 400 on ordinary prompts in Codex with new models; staff: it covers classifier triggers); help.openai.com/articles/20001326 (a flag is not a finding of a violation; contact support if a legitimate request keeps being blocked) (read 2026-12-12)"
+        ]
+      },
       "sources": [
         "developers.openai.com/api/docs/guides/prompt-caching: min 1,024 tokens on GPT-5.6+, prompt_cache_options.ttl 30m default or 12h, instructions after input on GPT-6.2+ (read 2026-12-11)",
         "developers.openai.com/api/docs/guides/reasoning: stateless reasoning items carry encrypted_content; prefix_mismatch drops them on GPT-6.2+ (read 2026-12-11)",
@@ -193,6 +231,32 @@
         }
       ],
       "step_budget": { "default_max_output_tokens": 32000 },
+      "refusals": {
+        "answers": [
+          {
+            "path": "stop_reason",
+            "values": ["refusal"],
+            "category_path": "stop_details.category",
+            "explanation_path": "stop_details.explanation"
+          },
+          {
+            "path": "delta.stop_reason",
+            "values": ["refusal"],
+            "category_path": "delta.stop_details.category",
+            "explanation_path": "delta.stop_details.explanation"
+          }
+        ],
+        "errors": [
+          {
+            "message": "Output blocked by content filtering policy",
+            "category": "content_filter"
+          }
+        ],
+        "sources": [
+          "platform.claude.com/docs/en/build-with-claude/refusals-and-fallback: stop_reason \"refusal\" with stop_details.category and stop_details.explanation, whole or in a stream's message_delta (read 2026-12-12)",
+          "code.claude.com/docs/en/errors: \"API Error: Output blocked by content filtering policy\", the API's output content filter; Claude Code re-sends such a request once, within the retry budget, before showing it (read 2026-12-12)"
+        ]
+      },
       "sources": [
         "platform.claude.com/docs/en/build-with-claude/prompt-caching: up to 4 breakpoints, 20-block lookback, 5-minute or 1-hour life, minimums 512/1,024/2,048/4,096 by model, automatic top-level cache_control (read 2026-12-11)",
         "platform.claude.com/docs/en/build-with-claude/thinking: pass every thinking block back unmodified with its signature; on Opus/Sonnet/Haiku 5.5 any change before a block fails the prefix check (read 2026-12-11)",
@@ -217,7 +281,9 @@
       "extends": "anthropic-api",
       "label": "Claude on Amazon Bedrock",
       "provider": "bedrock",
-      "hosts": ["^bedrock-runtime(-fips)?\\.[a-z0-9-]+\\.amazonaws\\.com$"],
+      "hosts": [
+        "^(?:[a-z0-9-]+\\.)?bedrock-runtime(-fips)?\\.[a-z]{2}(?:-[a-z]+)+-\\d+\\.(?:vpce\\.)?amazonaws\\.com(?:\\.cn)?$"
+      ],
       "family": "claude",
       "wire": "bedrock.invoke_anthropic",
       "cache": {
@@ -229,8 +295,8 @@
           "max": 4,
           "field": "cache_control",
           "places": ["tools", "system", "previous_step", "moving_end"],
-          "automatic_top_level": false,
-          "automatic_top_level_verified": false,
+          "automatic_top_level": true,
+          "automatic_top_level_verified": true,
           "lookback_blocks": 20
         },
         "instructions_placement": "system",
@@ -250,6 +316,7 @@
       "betas_in": "body.anthropic_beta",
       "betas_accepted": {
         "advanced-tool-use-2025-11-20": "tool-search-tool-2025-10-19",
+        "claude-code-20250219": "claude-code-20250219",
         "compact-2026-01-12": "compact-2026-01-12",
         "compact-2026-09-04": "compact-2026-09-04",
         "computer-use-2025-01-24": "computer-use-2025-01-24",
@@ -260,6 +327,7 @@
         "effort-2025-11-24": "effort-2025-11-24",
         "fine-grained-tool-streaming-2025-05-14": "fine-grained-tool-streaming-2025-05-14",
         "inline-tools-2026-09-15": "inline-tools-2026-09-15",
+        "interleaved-thinking-2025-05-14": "interleaved-thinking-2025-05-14",
         "mid-conversation-output-config-2026-07-01": "mid-conversation-output-config-2026-07-01",
         "mid-conversation-tool-changes-2026-07-01": "mid-conversation-tool-changes-2026-07-01",
         "server-side-fallback-2026-06-01": "server-side-fallback-2026-06-01",
@@ -267,7 +335,7 @@
         "thinking-display-updates-2026-08-18": "thinking-display-updates-2026-08-18",
         "tool-search-tool-2025-10-19": "tool-search-tool-2025-10-19"
       },
-      "betas_accepted_verified": false,
+      "betas_accepted_verified": true,
       "always_send_max_tokens": true,
       "context": {
         "native_clearing": {
@@ -280,18 +348,52 @@
         },
         "native_compaction": null
       },
+      "refusals": {
+        "answers": [
+          {
+            "path": "stop_reason",
+            "values": ["refusal"],
+            "category_path": "stop_details.category",
+            "explanation_path": "stop_details.explanation"
+          },
+          {
+            "path": "delta.stop_reason",
+            "values": ["refusal"],
+            "category_path": "delta.stop_details.category",
+            "explanation_path": "delta.stop_details.explanation"
+          },
+          {
+            "path": "amazon-bedrock-guardrailAction",
+            "values": ["INTERVENED"],
+            "category": "guardrail"
+          }
+        ],
+        "errors": [
+          {
+            "message": "Output blocked by content filtering policy",
+            "category": "content_filter"
+          }
+        ],
+        "sources": [
+          "The Anthropic API's refusal shapes, the same request over InvokeModel",
+          "docs.aws.amazon.com/bedrock/latest/userguide/guardrails-test.html: InvokeModel's body carries amazon-bedrock-guardrailAction INTERVENED or NONE (read 2026-12-12)"
+        ]
+      },
       "sources": [
         "docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: Claude caches only with explicit marks, 4 checkpoints, 5-minute or 1-hour life, minimum 4,096 on Opus 4.7 (read 2026-12-11)",
-        "platform.claude.com/docs/en/build-with-claude/prompt-caching: a top-level cache_control is a 400 on bedrock-runtime; AWS says it is supported: unresolved, so off until a live probe (read 2026-12-11)",
-        "platform.claude.com/docs/en/api/beta-headers: InvokeModel reads betas from the body's anthropic_beta (read 2026-12-11)",
-        "betas_accepted: github.com/BerriAI/litellm litellm/anthropic_beta_headers_config.json, key 'bedrock' (InvokeModel): only mapped non-null betas are forwarded, advanced-tool-use renamed to tool-search-tool; Claude Code's other betas (claude-code-*, interleaved-thinking, token-efficient-tools, output-128k, web-search, files-api, ...) are refused by Bedrock as an invalid beta flag (docs.litellm.ai/blog/claude-code-beta-headers-incident) (read 2026-12-11). Unlisted betas are dropped; not yet probed live",
+        "automatic_top_level: platform.claude.com/docs/en/build-with-claude/prompt-caching says a top-level cache_control is a 400 on bedrock-runtime and AWS says it is supported (read 2026-12-11). Live probe 12 Dec 2026, InvokeModel, global.anthropic.claude-sonnet-5-5, us-east-1: taken (200), 12,815 tokens written, then the same 12,815 read on the next call. So on, as on the Anthropic API",
+        "platform.claude.com/docs/en/api/beta-headers: InvokeModel reads betas from the body's anthropic_beta (read 2026-12-11). Live 12 Dec 2026: context_management with the context-management beta in the anthropic-beta header is a 400 'context_management: Extra inputs are not permitted'; the same beta in the body is a 200",
+        "betas_accepted: github.com/BerriAI/litellm litellm/anthropic_beta_headers_config.json, key 'bedrock' (InvokeModel): only mapped non-null betas are forwarded, advanced-tool-use renamed to tool-search-tool; Claude Code's other betas were refused by Bedrock as an invalid beta flag (docs.litellm.ai/blog/claude-code-beta-headers-incident) (read 2026-12-11). Live 12 Dec 2026 (Sonnet and Opus 5.5, us-east-1): every value in the map taken (200), claude-code-20250219 and interleaved-thinking-2025-05-14 among them (added on that probe: dropping a beta Bedrock takes would change what a Claude Agent SDK engine asks for). The map stays an allowlist: a beta not probed is dropped, never sent on a guess",
+        "Thinking on InvokeModel, live 12 Dec 2026 (Sonnet, Opus, Haiku 5.5): adaptive by default, skipped on steps the model finds simple; thinking text omitted by default (empty text, signature only); carried every step with the cache marks moving each step and no binding refusal; 'disabled' refused (Sonnet: send between_tools; Opus: use adaptive with output_config.effort); max_tokens required ('max_tokens: Field required')",
         "Tool search works on InvokeModel, not Converse (platform.claude.com tool-search-tool, read 2026-12-11); on-demand compaction on bedrock-runtime unclear, so off"
       ]
     },
     "bedrock-other": {
       "label": "Other models on Amazon Bedrock",
       "provider": "bedrock",
-      "hosts": ["^bedrock-runtime(-fips)?\\.[a-z0-9-]+\\.amazonaws\\.com$"],
+      "hosts": [
+        "^(?:[a-z0-9-]+\\.)?bedrock-runtime(-fips)?\\.[a-z]{2}(?:-[a-z]+)+-\\d+\\.(?:vpce\\.)?amazonaws\\.com(?:\\.cn)?$"
+      ],
       "wire": "bedrock.converse",
       "cache": {
         "mode": "explicit_marks",
@@ -394,6 +496,30 @@
           "checked": "docs"
         }
       ],
+      "refusals": {
+        "answers": [
+          {
+            "path": "stopReason",
+            "values": ["content_filtered"],
+            "category": "content_filter"
+          },
+          {
+            "path": "stopReason",
+            "values": ["guardrail_intervened"],
+            "category": "guardrail"
+          },
+          {
+            "path": "amazon-bedrock-guardrailAction",
+            "values": ["INTERVENED"],
+            "category": "guardrail"
+          }
+        ],
+        "errors": [],
+        "sources": [
+          "docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html: stopReason content_filtered or guardrail_intervened (read 2026-12-12)",
+          "docs.aws.amazon.com/bedrock/latest/userguide/guardrails-test.html: amazon-bedrock-guardrailAction INTERVENED (read 2026-12-12)"
+        ]
+      },
       "sources": [
         "docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: cachePoint on Converse for the models AWS lists (read 2026-12-11)",
         "model_families: every tool-capable family on Bedrock, probed live on Converse in us-east-1 on 11 Dec 2026 (checked 'live') or read from AWS's model cards where the model was not offered to the test account (checked 'docs'): which cache each takes (Nova a cachePoint; GPT 5.6+ caches automatically and AWS says Converse takes no explicit marks for it; the rest refuse a cachePoint with a 403), whether its reasoning comes back signed (Grok) or unsigned (gpt-oss, MiniMax) and that none needs it back, and that every family took tool_choice auto, any and tool (docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html, docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html, read 2026-12-11). Claude is the bedrock-claude row; Gemma made no tool call, and Cohere Command and AI21 Jamba were not offered in us-east-1",
@@ -456,6 +582,35 @@
       "speed_tier": null,
       "price_cliffs": [],
       "step_budget": { "default_max_output_tokens": null },
+      "refusals": {
+        "answers": [
+          {
+            "path": "candidates[].finishReason",
+            "values": ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"],
+            "category": "safety"
+          },
+          {
+            "path": "candidates[].finish_reason",
+            "values": ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"],
+            "category": "safety"
+          },
+          {
+            "path": "promptFeedback.blockReason",
+            "values": [
+              "SAFETY",
+              "OTHER",
+              "BLOCKLIST",
+              "PROHIBITED_CONTENT",
+              "IMAGE_SAFETY"
+            ],
+            "category": "safety"
+          }
+        ],
+        "errors": [],
+        "sources": [
+          "ai.google.dev/api/generate-content: FinishReason SAFETY, PROHIBITED_CONTENT, BLOCKLIST, SPII; promptFeedback.blockReason SAFETY, OTHER, BLOCKLIST, PROHIBITED_CONTENT, IMAGE_SAFETY (read 2026-12-12)"
+        ]
+      },
       "sources": [
         "aistudio.google.com/docs/caching: implicit caching on by default for Gemini 2.5+, 4,096-token minimum on Gemini 4 and 3.x, static content (tools, system instruction, thinking level) first; explicit cache objects only on Gemini 3 and 2.5 generateContent (read 2026-12-11)",
         "aistudio.google.com/docs/thought-signatures: return thought signatures with the parts they came on (read 2026-12-11)",
@@ -467,7 +622,7 @@
     "xai-api": {
       "label": "xAI (Grok)",
       "provider": "xai",
-      "hosts": ["^api\\.x\\.ai$", "^us\\.api\\.x\\.ai$"],
+      "hosts": ["^(?:[a-z0-9-]+\\.)?api\\.x\\.ai$"],
       "sign_in": "xai",
       "wire": "openai.responses",
       "cache": {
@@ -512,6 +667,27 @@
         }
       ],
       "step_budget": { "default_max_output_tokens": null },
+      "refusals": {
+        "answers": [
+          {
+            "path": "choices[].finish_reason",
+            "values": ["content_filter"],
+            "category": "content_filter"
+          }
+        ],
+        "errors": [
+          {
+            "status": [400],
+            "code": "content_policy_violation",
+            "category": "usage_policy",
+            "verified": false
+          }
+        ],
+        "sources": [
+          "xAI's Chat Completions and Responses follow OpenAI's shapes (docs.x.ai, read 2026-12-12)",
+          "A 400 with content_policy_violation is reported by a third party for Grok Imagine (dev.to, read 2026-12-12), not in xAI's own docs: verified false, read as unknown"
+        ]
+      },
       "sources": [
         "docs.grok.com/developers/advanced-api-usage/prompt-caching/maximizing-cache-hits: x-grok-conv-id works identically to prompt_cache_key on Responses and Chat Completions; prompt_cache_key wins when both are set (read 2026-12-11)",
         "docs.grok.com/developers/advanced-api-usage/troubleshooting-reasoning: carry reasoning.encrypted_content; lost reasoning returns 200 and worse results (read 2026-12-11)",
@@ -554,6 +730,38 @@
       "speed_tier": null,
       "price_cliffs": [],
       "step_budget": { "default_max_output_tokens": null },
+      "refusals": {
+        "answers": [
+          {
+            "path": "choices[].finish_reason",
+            "values": ["content_filter"],
+            "category": "content_filter"
+          }
+        ],
+        "errors": [
+          {
+            "status": [400],
+            "code": "invalid_prompt",
+            "category": "usage_policy",
+            "retry": ["as_sent", "without_reasoning"]
+          },
+          {
+            "status": [400],
+            "message": "flagged as potentially violating (?:our )?usage polic",
+            "category": "usage_policy",
+            "retry": ["as_sent", "without_reasoning"]
+          },
+          {
+            "status": [400],
+            "code": "content_filter",
+            "category": "content_filter"
+          }
+        ],
+        "sources": [
+          "OpenAI's own shapes, which routers and compatible servers pass on",
+          "learn.microsoft.com/azure/ai-foundry/openai/concepts/content-filter: a prompt the filter blocks is an HTTP 400 with code \"content_filter\"; a filtered answer finish_reason \"content_filter\" (read 2026-12-12)"
+        ]
+      },
       "sources": [
         "openrouter.ai/docs/features/prompt-caching: sticky routing by body session_id, then the x-session-id header, then prompt_cache_key (read 2026-12-11)",
         "docs.fireworks.ai/guides/prompt-caching: the x-session-affinity header or prompt_cache_key or user routes to the same replica (read 2026-12-11)",

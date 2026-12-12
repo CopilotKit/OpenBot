@@ -3,8 +3,8 @@
  * system prompt and the request's own top-level mark for the conversation, on every step; nothing on
  * any other provider; and a proxy that refuses the field asked again without it, for good.
  *
- * test/prompt-cache.live.test.ts measures the same requests on Anthropic's own API, where the second
- * step of a turn reads its whole prefix back from the cache.
+ * test/prompt-cache-anthropic.test.ts holds the same requests against Anthropic's own answers,
+ * recorded from its API, where the second step of a turn read its whole prefix back from the cache.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

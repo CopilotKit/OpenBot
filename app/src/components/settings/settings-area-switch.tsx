@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { OpenBotUpdateDot } from "@/components/admin/openbot-update-notice";
 import { SidebarGroup } from "@/components/ui/sidebar";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNavigationItems } from "@/lib/navigation";
@@ -48,6 +49,8 @@ export function SettingsAreaSwitch({ area }: { area: SettingsArea }) {
               value="admin"
             >
               Admin
+              {/* A newer OpenBot is out: said in Admin, marked here (Metabase's dot on its Admin entry). */}
+              <OpenBotUpdateDot />
             </TabsTrigger>
           </TabsList>
         </Tabs>
