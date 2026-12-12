@@ -3,6 +3,6 @@
   "private": true,
   "description": "aimock alone, for the Python harness tests (shared/aimock.py), at the version the repository pins in package.json.",
   "dependencies": {
-    "@copilotkit/aimock": "1.53.2"
+    "@copilotkit/aimock": "1.54.0"
   }
 }
