@@ -1,6 +1,6 @@
 import {
   PLAN_SAVED,
-  planParameters,
+  planAsHeld,
   UPDATE_PLAN_TOOL,
 } from "@openbot/shared/plan";
 import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
@@ -39,13 +39,14 @@ export function startsAPlan(item: VisibleChatItem): boolean {
 }
 
 /**
- * Whether a call's arguments are a whole plan the server would take. An update still arriving is
- * JSON cut off part way: drawn as it came, the checklist dropped to its first step and its done
- * steps went back to not started, on every update.
+ * Whether a call's arguments are a whole plan. An update still arriving is JSON cut off part way:
+ * drawn as it came, the checklist dropped to its first step and its done steps went back to not
+ * started, on every update. Read as a conversation holds a plan (`planAsHeld`), so one sent while
+ * plans could still mark a step failed is drawn as it was.
  */
 function isWholePlan(args: string): boolean {
   try {
-    return planParameters.safeParse(JSON.parse(args)).success;
+    return planAsHeld.safeParse(JSON.parse(args)).success;
   } catch {
     return false;
   }

@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { PLAN_SAVED, readPlan, UPDATE_PLAN_TOOL } from "@openbot/shared/plan";
+import {
+  PLAN_SAVED,
+  planParameters,
+  readPlan,
+  UPDATE_PLAN_TOOL,
+  UPDATE_PLAN_TOOL_DESCRIPTION,
+} from "@openbot/shared/plan";
 import { frameFiring } from "@openbot/shared/routine-firing";
+import { z } from "zod";
 import type { VisibleChatItem } from "@/components/channels/chat-messages";
 import { latestPlanPerTurn } from "@/components/channels/plan-turns";
 import { groupToolSteps } from "@/components/channels/tool-activity";
@@ -247,6 +254,103 @@ describe("the plan in a turn's fold", () => {
     expect(folds.inside.has("p1")).toBe(true);
     const work = folds.at.get("p1");
     expect(work && stepsIn(work)).toBe(1);
+  });
+});
+
+/*
+ * HOW A PLAN ENDS. FOUND IN THE PARITY RUNS (PX-51, staging, 2026-12-12): the Bot posted the six
+ * messages it was asked for, then sent this as its last plan, the step it had done marked failed
+ * because five recordings had no usable transcript. The checklist read "2 of 3 done" with a red cross
+ * on a step that was done. These are its real arguments, as the run's events hold them.
+ */
+const PX51_STEPS = [
+  "Find recordings and destination channel",
+  "Read transcripts and select meetings",
+  "Post company questions with meeting links",
+];
+const px51 = (
+  id: string,
+  statuses: string[],
+  result: string | null = PLAN_SAVED,
+): VisibleChatItem => ({
+  kind: "tool",
+  id,
+  toolCall: {
+    id: `call-${id}`,
+    type: "function",
+    function: {
+      name: UPDATE_PLAN_TOOL,
+      arguments: JSON.stringify({
+        steps: PX51_STEPS.map((step, index) => ({
+          step,
+          status: statuses[index],
+        })),
+      }),
+    },
+  },
+  ...(result === null ? {} : { result }),
+});
+const PX51_LAST = ["completed", "failed", "completed"];
+
+describe("a plan at the end of its turn", () => {
+  test("a Bot is offered the statuses the leaders' checklists have, and failed is not one", () => {
+    // What every Bot is sent, a connected one included: the tool's schema as JSON.
+    const schema = z.toJSONSchema(planParameters) as {
+      properties: {
+        steps: { items: { properties: { status: { enum: string[] } } } };
+      };
+    };
+    expect(schema.properties.steps.items.properties.status.enum).toEqual([
+      "pending",
+      "in_progress",
+      "completed",
+    ]);
+    expect(UPDATE_PLAN_TOOL_DESCRIPTION).not.toContain("failed");
+  });
+
+  test("the plan PX-51 ended on is refused, so the Bot sends what happened", () => {
+    const last = px51("p4", PX51_LAST);
+    const args =
+      last.kind === "tool" ? JSON.parse(last.toolCall.function.arguments) : {};
+    expect(planParameters.safeParse(args).success).toBe(false);
+    // The same steps, done, are taken.
+    expect(
+      planParameters.safeParse({
+        steps: PX51_STEPS.map((step) => ({ step, status: "completed" })),
+      }).success,
+    ).toBe(true);
+  });
+
+  test("refused, it is passed over and the Bot's next plan is drawn: every step done", () => {
+    const items = latestPlanPerTurn([
+      asked("u1"),
+      px51("p1", ["in_progress", "pending", "pending"]),
+      px51("p2", ["completed", "in_progress", "pending"]),
+      px51("p3", ["completed", "completed", "in_progress"]),
+      px51(
+        "p4",
+        PX51_LAST,
+        "Send the whole plan: 2 to 8 steps, each with a few words and a status: pending, in_progress or completed.",
+      ),
+      px51("p5", ["completed", "completed", "completed"]),
+      said("a1", "Posted six messages in #bot-parity-testing."),
+    ]);
+    expect(statusesOf(items[1])).toEqual([
+      "completed",
+      "completed",
+      "completed",
+    ]);
+  });
+
+  test("a conversation that already holds a failed step still draws it as it was sent", () => {
+    const items = latestPlanPerTurn([
+      asked("u1"),
+      px51("p1", ["in_progress", "pending", "pending"]),
+      px51("p3", ["completed", "completed", "in_progress"]),
+      px51("p4", PX51_LAST),
+      said("a1", "Posted six messages in #bot-parity-testing."),
+    ]);
+    expect(statusesOf(items[1])).toEqual(PX51_LAST);
   });
 });
 
