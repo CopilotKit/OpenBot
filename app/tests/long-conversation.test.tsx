@@ -243,8 +243,43 @@ test("a server that can't put the history back is sent the run again with every 
   expect(conversationIds(handed[0] as Record<string, unknown>)).toHaveLength(
     TURNS + 1,
   );
-  // The whole history was read for it, without a limit.
+  // The whole history was read for it, a page at a time: the server never reads it whole at once.
+  expect(threadReads.some((read) => read.get("limit") === "1000")).toBe(true);
+  expect(threadReads.filter((read) => !read.has("limit"))).toEqual([]);
+});
+
+test("a run refused for a part the server let go goes again with every part, its history still by reference, and nothing reads the whole conversation", async () => {
+  answerRunsWith((run) =>
+    openBot(run, (body) => {
+      handed.push(body);
+      return reply(body);
+    }),
+  );
+  const { view, send } = await openConversation({
+    runPartsByReference: true,
+    runStateByReference: true,
+    runHistoryByReference: true,
+  });
+  await view.findByText(`Answer ${TURNS - 1}`);
+  await send("And the next one?");
+  await waitFor(() => expect(handed).toHaveLength(1));
+  const readsBefore = threadReads.length;
+
+  // The server lets every part go (a restart, 30 days unused): the next run names parts it lacks.
+  kept.clear();
+  await send("And after that?");
+
+  await waitFor(() => expect(handed).toHaveLength(2));
+  // The Bot was sent every message all the same, put back by the server from its own history.
+  const ids = conversationIds(handed[1] as Record<string, unknown>);
+  expect(ids.slice(0, TURNS)).toEqual(
+    storedThread.map((message) => message.id as string),
+  );
+  // And the browser read no history for it: never the whole of it, nor every page of it.
   expect(
-    threadReads.some((read) => !read.has("limit") && !read.has("after")),
-  ).toBe(true);
+    threadReads
+      .slice(readsBefore)
+      .filter((read) => !read.has("limit") || read.get("limit") === "1000")
+      .map(String),
+  ).toEqual([]);
 });

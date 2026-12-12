@@ -17,6 +17,7 @@ import type {
   AiConnectionProvider,
   AiSignInInput,
 } from "./api/generated/model";
+import { CHATGPT_DEVICE_CODE_OFF } from "./shared-copy/outside-steps";
 
 /** The providers a phone can sign in to, of those the server can. */
 export const SIGN_IN_PROVIDERS = ["openai", "anthropic", "xai"] as const;
@@ -60,9 +61,11 @@ export function signedInConnection(
   return { provider, login: "plan" };
 }
 
-/** What OpenAI's refusal to give a code means, said once: device code sign-in is off in ChatGPT. */
-export const CHATGPT_NO_CODE =
-  "Turn on device code sign-in in ChatGPT's security settings, then try again. Or use an API key.";
+/**
+ * What OpenAI's refusal to give a code means, said once: device code sign-in is off, for the person or, on a
+ * work or school account, for their workspace. The same words as the web app (shared/outside-steps.ts).
+ */
+export const CHATGPT_NO_CODE = CHATGPT_DEVICE_CODE_OFF;
 
 /** What a sign-in that ended without an approval says, where the server gave no reason. */
 export const SIGN_IN_DIDNT_FINISH = "The sign-in didn't finish. Try again.";
