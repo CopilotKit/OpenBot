@@ -216,6 +216,12 @@ export const ListBotsResponse = zod.object({
           .describe(
             "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
           ),
+        lastTalkedToAt: zod.iso
+          .datetime({ offset: true })
+          .nullish()
+          .describe(
+            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          ),
         builtIn: zod
           .boolean()
           .describe(
@@ -569,6 +575,12 @@ export const CreateBotResponse = zod.object({
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
         ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+        ),
       builtIn: zod
         .boolean()
         .describe(
@@ -764,6 +776,12 @@ export const GetBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
         ),
       builtIn: zod
         .boolean()
@@ -1101,6 +1119,12 @@ export const UpdateBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
         ),
       builtIn: zod
         .boolean()
@@ -1467,6 +1491,12 @@ export const ReadBotsResponse = zod.object({
           .describe(
             "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
           ),
+        lastTalkedToAt: zod.iso
+          .datetime({ offset: true })
+          .nullish()
+          .describe(
+            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+          ),
         builtIn: zod
           .boolean()
           .describe(
@@ -1676,6 +1706,12 @@ export const DuplicateBotResponse = zod.object({
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
         ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+        ),
       builtIn: zod
         .boolean()
         .describe(
@@ -1883,6 +1919,12 @@ export const HideBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
         ),
       builtIn: zod
         .boolean()
@@ -2092,6 +2134,12 @@ export const UnhideBotResponse = zod.object({
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
         ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+        ),
       builtIn: zod
         .boolean()
         .describe(
@@ -2300,6 +2348,12 @@ export const PinBotResponse = zod.object({
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
         ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+        ),
       builtIn: zod
         .boolean()
         .describe(
@@ -2507,6 +2561,12 @@ export const UnpinBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
         ),
       builtIn: zod
         .boolean()
@@ -2758,6 +2818,12 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
         ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
+        ),
       builtIn: zod
         .boolean()
         .describe(
@@ -2965,6 +3031,12 @@ export const RemoveBotKeyResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.",
         ),
       builtIn: zod
         .boolean()

@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page, Route } from "playwright-core";
 import type { Bot, Routine } from "@/lib/api/generated/model";
+import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import {
@@ -352,18 +353,21 @@ async function open(
   return page;
 }
 
+/** Where the page keeps each mark's time from the press, null until it is first seen. */
+type PressTimes = { __pressTimes?: Record<string, number | null> };
+
 /**
- * Milliseconds from a press to the first frame where `shown` holds, read in the page itself on
- * every frame, so it is what a person would see and not when the test got round to looking.
+ * Milliseconds from a press to the first frame where each mark holds, read in the page itself on
+ * every frame, so it is what a person would see and not when the test got round to looking. The
+ * test's own limit ends a wait for a mark that never shows, and the wait says which ones were seen.
  */
 async function pressAndTime(
   page: Page,
   press: string,
   marks: Record<string, string>,
-  withinMs = 15_000,
 ): Promise<Record<string, number | null>> {
-  return page.evaluate(
-    async ({ press, marks, withinMs }) => {
+  await page.evaluate(
+    ({ press, marks }) => {
       const found = (test: string) => {
         const [kind, value] = test.split("=", 2) as [string, string];
         if (kind === "text")
@@ -382,6 +386,7 @@ async function pressAndTime(
       };
       const times: Record<string, number | null> = {};
       for (const name of Object.keys(marks)) times[name] = null;
+      (window as unknown as PressTimes).__pressTimes = times;
       const button = [
         ...document.querySelectorAll<HTMLElement>("button, [role=switch]"),
       ].find(
@@ -392,16 +397,31 @@ async function pressAndTime(
       if (!button) throw new Error(`nothing to press called ${press}`);
       const start = performance.now();
       button.click();
-      while (performance.now() - start < withinMs) {
-        await new Promise((done) => requestAnimationFrame(done));
+      // Every frame from the press, until every mark has been seen.
+      const frame = () => {
         for (const [name, test] of Object.entries(marks))
           if (times[name] === null && found(test))
             times[name] = Math.round(performance.now() - start);
-        if (Object.values(times).every((time) => time !== null)) break;
-      }
-      return times;
+        if (Object.values(times).some((time) => time === null))
+          requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
     },
-    { press, marks, withinMs },
+    { press, marks },
+  );
+  let times: Record<string, number | null> = {};
+  return waitUntil(
+    async () => {
+      const now = await page.evaluate(
+        () => (window as unknown as PressTimes).__pressTimes ?? null,
+      );
+      if (!now) return undefined;
+      times = now;
+      return Object.values(now).every((time) => time !== null)
+        ? now
+        : undefined;
+    },
+    () => `every mark after pressing ${press} (${JSON.stringify(times)})`,
   );
 }
 

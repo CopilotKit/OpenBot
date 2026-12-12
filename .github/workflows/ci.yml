@@ -1664,7 +1664,7 @@ jobs:
           fi
       # A newer push cancelling this run stops the server's check too.
       - name: Stop the server's check
-        if: cancelled() && steps.check.outputs.run != ''
+        if: cancelled() && steps.check.outputs.run != '' && hashFiles('scripts/gh.sh') != ''
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
@@ -1829,7 +1829,7 @@ jobs:
       # A run with cancelled jobs names what cancelled it, from the commit's other checks: the one
       # whose stop-on-failure stopped it, or the newer run that replaced it (scripts/cancelled-by.ts).
       # Without it a run another workflow stopped read as a failure of its own shards.
-      - if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
+      - if: failure() && contains(join(needs.*.result, ' '), 'cancelled') && hashFiles('scripts/cancelled-by.ts') != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -1844,7 +1844,7 @@ jobs:
           bun-version: 1.4.5
           no-cache: true
       - name: What cancelled this run
-        if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
+        if: failure() && contains(join(needs.*.result, ' '), 'cancelled') && hashFiles('scripts/cancelled-by.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

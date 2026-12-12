@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import { ME_PATH } from "./accounts-api";
 import {
   APPS_PATH,
@@ -405,13 +406,28 @@ async function countdown(page: Page): Promise<string> {
 
 const MS = (seconds: number) => seconds * 1_000;
 
-/** Wait for what the browser was handed to become `want`, then hold it to that. */
-async function opensIn(
+/** Wait for what the browser was handed to become `want`; the test's limit ends a wait for what never comes. */
+async function opens(window: DesktopWindow, want: string[]): Promise<void> {
+  await waitUntil(
+    () => JSON.stringify(window.opened) === JSON.stringify(want),
+    () =>
+      `the browser to be handed ${JSON.stringify(want)} (it was handed ${JSON.stringify(window.opened)})`,
+    { every: 100 },
+  );
+  expect(window.opened).toEqual(want);
+}
+
+/**
+ * What the browser was handed becomes `want` within `ms`, well before the step's own countdown
+ * would have handed it over: that is what tells Continue now apart from waiting for 0.
+ */
+async function opensWithin(
   window: DesktopWindow,
   want: string[],
-  timeout: number,
+  ms: number,
 ): Promise<void> {
-  const until = Date.now() + timeout;
+  const until = Date.now() + ms;
+  // Clock-bound on purpose: "at once" is the behaviour under test; the window, shorter than the countdown, tells Continue now from the countdown reaching 0.
   while (
     Date.now() < until &&
     JSON.stringify(window.opened) !== JSON.stringify(want)
@@ -693,7 +709,7 @@ describe.skipIf(!asked)(
         expect(window.opened).toEqual([]);
 
         // At 0 the browser opens on exactly the address the server answered, and the window stays.
-        await opensIn(window, [`${CONSENT}/composio-gmail`], MS(SECONDS + 2));
+        await opens(window, [`${CONSENT}/composio-gmail`]);
         expect(page.url()).toBe(inWindow("/connections/composio-gmail"));
       }, 30_000);
 
@@ -719,7 +735,7 @@ describe.skipIf(!asked)(
         await connect.click();
         step = await expectStep(page);
         await step.getByRole("button", { name: "Continue now" }).click();
-        await opensIn(window, [`${CONSENT}/composio-gmail`], 2_000);
+        await opensWithin(window, [`${CONSENT}/composio-gmail`], 2_000);
         expect(page.url()).toBe(inWindow("/connections/composio-gmail"));
       }, 40_000);
 
@@ -743,7 +759,7 @@ describe.skipIf(!asked)(
         expect(page.url()).toBe(inWindow("/connections/browse/composio"));
 
         await step.getByRole("button", { name: "Continue now" }).click();
-        await opensIn(window, [`${CONSENT}/composio-gmail`], 2_000);
+        await opensWithin(window, [`${CONSENT}/composio-gmail`], 2_000);
         expect(page.url()).toBe(inWindow("/connections/browse/composio"));
       }, 30_000);
 
@@ -761,7 +777,7 @@ describe.skipIf(!asked)(
         await expectStep(page);
         await page.waitForTimeout(2_000);
         expect(window.opened).toEqual([]);
-        await opensIn(window, [`${CONSENT}/composio-gmail`], MS(SECONDS + 2));
+        await opens(window, [`${CONSENT}/composio-gmail`]);
         expect(page.url()).toBe(inWindow("/connections/browse/composio"));
       }, 30_000);
 
@@ -782,7 +798,7 @@ describe.skipIf(!asked)(
 
         await connect.click();
         await expectStep(page);
-        await opensIn(window, [`${CONSENT}/composio-gmail`], MS(SECONDS + 2));
+        await opens(window, [`${CONSENT}/composio-gmail`]);
         expect(page.url()).toBe(inWindow("/card/composio-gmail"));
       }, 40_000);
     }

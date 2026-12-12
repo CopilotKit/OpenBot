@@ -7,7 +7,7 @@ import {
   CopilotKitProvider,
   OpenGenerativeUIActivityRenderer,
 } from "@copilotkit/react-core/v2";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRouteWithContext,
@@ -34,6 +34,7 @@ import { parseSearchText } from "@/lib/search-text";
 import type { RouterContext } from "@/router-context";
 import { Route as SignRoute } from "@/routes/sign";
 import "@copilotkit/react-core/v2/styles.css";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * The app's surfaces that hand markup or code to the browser, drawn with Trusted Types enforced, as
@@ -367,7 +368,7 @@ function Chunk() {
   );
 }
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

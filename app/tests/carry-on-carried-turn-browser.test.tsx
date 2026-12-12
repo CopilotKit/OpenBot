@@ -14,6 +14,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
 
 /**
@@ -633,6 +634,7 @@ const windows = [
 describe.concurrent.skipIf(!asked)(
   "Carry on while the server carries a turn on",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines)
       for (const theme of ["light", "dark"] as const)
         for (const window of windows) {

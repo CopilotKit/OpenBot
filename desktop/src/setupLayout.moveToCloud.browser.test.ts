@@ -10,6 +10,7 @@ import {
   withSetupWindow,
 } from "./setupLayout.browser.harness";
 import { steadyBox } from "../../tests/support/steady-box";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * The setup window's move to OpenBot Cloud: each of its screens at the window's size, and the move
@@ -35,6 +36,7 @@ withSetupWindow();
 describe.concurrent.skipIf(!asked)(
   "the move to OpenBot Cloud at the window's size",
   () => {
+    endWaitsAfterAll();
     const shots = process.env.OPENBOT_APP_SHOTS;
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     const SIZES = [
@@ -673,6 +675,7 @@ const headingsSeen = (page: Page) =>
 describe.concurrent.skipIf(!asked)(
   "the move to OpenBot Cloud, due at a relaunch that would update OpenBot",
   () => {
+    endWaitsAfterAll();
     const shots = process.env.OPENBOT_APP_SHOTS;
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     const shoot = async (page: Page, name: string) => {

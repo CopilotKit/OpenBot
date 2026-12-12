@@ -1459,6 +1459,29 @@ any of them on a provider's deprecations page fails the check before the provide
 404, with no key and no recording. A name no provider checked here serves, such as a gateway's own,
 is listed under "Not checked".
 
+### New models
+
+The lock hides every model it has no word on, so a model a provider releases reaches nobody until
+the lock is refreshed. On 2026-12-11 OpenAI released GPT-6.3 Astra, and the next day people with an
+OpenAI key and with a ChatGPT plan couldn't find it. The same **Model lifecycle** run reads, daily
+and with no key, [`scripts/new-models.ts`](../scripts/new-models.ts):
+
+- each provider's chat models from [models.dev](https://models.dev/api.json), the open catalogue
+  the server already reads for thinking levels (kept current from the providers' own model lists by
+  its own sync job), released in the last 30 days, and every model in the recorded catalogues
+  (`scripts/fixtures/model-lifecycle/catalogues.json`), through the picker's own filter;
+- the ChatGPT plan's models from Codex's published catalogue
+  (`openai/codex` `codex-rs/models-manager/models.json`), against the Codex client version the
+  LangGraph harness sends (`DEFAULT_CLIENT_VERSION` in `agent-langgraph-agui/src/chatgpt_models.py`).
+  OpenAI lists a model to a plan only for a client at least as new as the model's
+  `minimal_client_version` (GPT-6.3 Astra needs 0.177.0), whatever the lock says.
+
+A model some engine has no word on, or that needs a newer Codex client, fails the daily run, which
+posts the model IDs to #staging-alerts. A pull request sees the same table in its summary and is
+never failed by it. To fix one, refresh the lock on your own machine (above) and record its answer,
+or move the Codex client version, in one pull request. `--model <regex>` narrows a live run to the
+new model: `lock` then adds it and keeps what the lock said of every other model.
+
 Hard-coded IDs in this repository are held at pull-request time by
 [`scripts/retired-model-ids.test.ts`](../scripts/retired-model-ids.test.ts): any tracked source
 file that quotes a model ID the lock refuses as retired or closed fails it, with the provider's

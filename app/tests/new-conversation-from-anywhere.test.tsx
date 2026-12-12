@@ -8,6 +8,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
 
 /**
@@ -200,6 +201,7 @@ const PAGES = [
 ] as const;
 
 describe.concurrent.skipIf(!asked)("New conversation from every page", () => {
+  endWaitsAfterAll();
   for (const { from, name, ...rest } of PAGES) {
     const heading = "heading" in rest ? rest.heading : undefined;
     test(`from ${name} (${from}), Chats then New conversation opens a new conversation`, async () => {

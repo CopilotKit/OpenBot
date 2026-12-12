@@ -186,6 +186,7 @@ const responseFile = (endpoint: string) =>
  */
 const FAKE_GH = `#!/bin/bash
 F="$CI_FIXTURE"
+# Timed on purpose: a loaded runner's slow API, to show no decision depends on how slow it is.
 if [ -n "$CI_GH_DELAY" ]; then sleep "$CI_GH_DELAY"; fi
 if [ "$1" = run ] && [ "$2" = download ]; then
   printf 'run download %s\\nrun download %s\\n' "$3" "$3" >> "$F/requests"
@@ -3204,8 +3205,16 @@ describe("the rules name the jobs the workflows run", () => {
     const platforms = JSON.parse(parsed.jobs.app.with.platforms) as string[];
     const live = names.filter((name) => name.startsWith("live ("));
     expect(live.length).toBeGreaterThan(0);
+    // Windows' Rust tests run beside its build, in two jobs (desktop-build.yml's `tests`).
+    const windowsTests = platforms.includes("windows")
+      ? ["app / tests (windows, rust)", "app / tests (windows, window)"]
+      : [];
     expect(DESKTOP_RULES.find((rule) => rule.output === "app")?.checks).toEqual(
-      [...platforms.map((platform) => `app / app (${platform})`), ...live],
+      [
+        ...platforms.map((platform) => `app / app (${platform})`),
+        ...windowsTests,
+        ...live,
+      ],
     );
     // The live jobs stand on the app's gate, so a commit that skips the builds skips them too.
     expect(parsed.jobs.live.if).toBe(

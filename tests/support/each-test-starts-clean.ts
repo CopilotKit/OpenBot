@@ -15,8 +15,9 @@
  *   at a file's top or in its `beforeAll`, where only the first test would get it. Module mocks
  *   (`mock.module`) are not touched: bun cannot take them back.
  * - THE CLOCK. Fake timers a test turned on are turned off (`jest.useRealTimers()`), and a time it set
- *   (`setSystemTime`) is taken away, as bun does itself only at the end of a file
- *   (bun.com/docs/test/time). Ones a file turned on in its `beforeAll` are left on.
+ *   (`setSystemTime`) is taken away (`setSystemTime()`), as bun does itself only at the end of a file
+ *   (bun.com/docs/test/time). Fake timers a file turned on in its `beforeAll` are left on, with
+ *   the time they keep.
  *
  * Its hooks run before each file's own `beforeEach` and after its own `afterEach`, so a file's own
  * clean-up still runs first.
@@ -26,20 +27,12 @@
  */
 import { afterEach, beforeEach, jest, mock, setSystemTime } from "bun:test";
 
-/** How far the clock may be from the real one before it is taken for a time a test set. */
-const CLOCK_SLACK_MS = 1_000;
-
-const realNow = () => performance.timeOrigin + performance.now();
-const clockWasSet = () => Math.abs(Date.now() - realNow()) > CLOCK_SLACK_MS;
-
 let environment: Record<string, string | undefined> = {};
 let fakeTimersBefore = false;
-let clockSetBefore = false;
 
 beforeEach(() => {
   environment = { ...process.env };
   fakeTimersBefore = jest.isFakeTimers();
-  clockSetBefore = !fakeTimersBefore && clockWasSet();
 });
 
 afterEach(() => {
@@ -50,6 +43,14 @@ afterEach(() => {
 
   mock.restore();
 
-  if (!fakeTimersBefore && jest.isFakeTimers()) jest.useRealTimers();
-  if (!fakeTimersBefore && !clockSetBefore && clockWasSet()) setSystemTime();
+  /*
+   * The clock goes back to the process's own, which is the machine's (or, on a Date bomb leg,
+   * libfaketime's moved one: scripts/date-bomb-time-of-day.ts). Taken from nothing but bun's own
+   * state, never compared with another clock: the Date bomb's legs move this one by days, or to a
+   * second before midnight, and a comparison read that as a time a test had set.
+   */
+  if (!fakeTimersBefore) {
+    if (jest.isFakeTimers()) jest.useRealTimers();
+    setSystemTime();
+  }
 });

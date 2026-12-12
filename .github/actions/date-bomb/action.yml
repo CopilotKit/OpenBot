@@ -2,7 +2,8 @@ name: Date bomb clock
 description: >-
   Gets a job ready to run tests with the clock moved forward (scripts/date-bomb.ts): builds
   libfaketime from its pinned commit, proves the move on a test that holds a date five days out
-  (it must pass unmoved and fail moved) and on a spawned process and that one's child, and gives the
+  (it must pass unmoved and fail moved), on a spawned process and that one's child, and on a clock
+  a signal handler reads while its thread waits (as a database's timeouts read it), and gives the
   steps after it DATE_BOMB (the script, to run as `bun "$DATE_BOMB" run --days <n> -- <command>`),
   DATE_BOMB_LIB (the library, to mount into a container) and DATE_BOMB_ENV_FILE (the variables to
   pass it, as a container's `--env-file`). Fails when the clock does not move. Needs Bun on the PATH.
@@ -64,6 +65,20 @@ runs:
       env:
         DAYS: ${{ inputs.days }}
       run: bun "$DATE_BOMB" run --days "$DAYS" --probe -- bun "$DATE_BOMB" probe
+    # A clock read in a signal handler while its thread waits is moved too: PostgreSQL's timeouts
+    # (statement_timeout, idle_in_transaction_session_timeout) read it there, and never fired while
+    # it read the real one (scripts/date-bomb.ts, patchLibfaketime). The library's build needs a C
+    # compiler, so one is here.
+    - name: A signal handler that runs during a wait reads the moved clock
+      shell: bash
+      env:
+        DAYS: ${{ inputs.days }}
+        SOURCE: ${{ github.action_path }}/../../../scripts/date-bomb.fixtures/signal-clock.c
+      run: |
+        set -euo pipefail
+        program="$RUNNER_TEMP/date-bomb-signal-clock"
+        cc -O1 -o "$program" "$SOURCE"
+        bun "$DATE_BOMB" run --days "$DAYS" --probe -- bun "$DATE_BOMB" probe --clock -- "$program"
     # The toolchains stay on the real clock (scripts/date-bomb.ts, REAL_CLOCK_COMMANDS): rustc hangs
     # under the preload. Proven where cargo is installed: a Rust test with a date five days out is
     # built by cargo, passes unmoved and fails moved (cargo test's exit 101), and never hangs.

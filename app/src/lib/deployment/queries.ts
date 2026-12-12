@@ -209,17 +209,48 @@ export type DeploymentCapabilities = {
    */
   conversationBotChange?: boolean;
   /**
+   * Whether a list can be changed an entry at a time (`listEntryChanges`): a team's models, the teams
+   * an app or a skill is granted to, where each kind of update goes, and the model and connector
+   * allowlists. False from a server that doesn't say: a change there sends the whole list, worked
+   * out from the list as last read.
+   */
+  listEntryChanges?: boolean;
+  /**
    * Whether a change to a Bot may name only what changes (`partialBotChanges`), every field it leaves
    * out keeping its value. False from a server that doesn't say, which needs the name, title, what it
    * does and visibility on every change: a change there sends those as the Bot was last read.
    */
   partialBotChanges?: boolean;
   /**
+   * Whether a skill may be changed naming only what changes (`partialSkillChanges`, `updateSkill`),
+   * its tools one at a time. False from a server that doesn't say, which answers 405 to it: a change
+   * there saves the whole skill with `replaceSkill`, as before.
+   */
+  partialSkillChanges?: boolean;
+  /**
    * Whether replaceApp on a server already here may leave out its title and url, each kept as the
    * server has it (`partialAppChanges`). False from a server that doesn't say, which needs both on
    * every replaceApp: a change there sends them as the server was last read.
    */
   partialAppChanges?: boolean;
+  /**
+   * Whether a network policy can be changed in part (`partialNetworkPolicyChanges`, updateNetworkPolicy),
+   * every part a change leaves out keeping its value. False from a server that doesn't say: a change
+   * there sets the whole policy, as the dialog holds it.
+   */
+  partialNetworkPolicyChanges?: boolean;
+  /**
+   * Whether the Windows programs list takes only what changes (`partialWindowsAllowlistChanges`): the
+   * switch alone, or one program added or taken off. False from a server that doesn't say, which
+   * needs the switch and the whole list on every change: a change there sends both as last read.
+   */
+  partialWindowsAllowlistChanges?: boolean;
+  /**
+   * Whether a component's draft can be changed in part (`partialComponentDraftChanges`,
+   * updateComponentDraft). False from a server that doesn't say: a change there saves the whole
+   * draft, as last read.
+   */
+  partialComponentDraftChanges?: boolean;
   /**
    * Whether a conversation search can leave out its Bots' names (`match=words` on
    * listConversations), so the Bots search lists the conversations that match by their own words
@@ -626,8 +657,15 @@ export function deploymentCapabilitiesQueryOptions() {
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
+        listEntryChanges: body.listEntryChanges === true,
         partialBotChanges: body.partialBotChanges === true,
+        partialSkillChanges: body.partialSkillChanges === true,
         partialAppChanges: body.partialAppChanges === true,
+        partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
+        partialWindowsAllowlistChanges:
+          body.partialWindowsAllowlistChanges === true,
+        partialComponentDraftChanges:
+          body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(

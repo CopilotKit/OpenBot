@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Page, Request } from "playwright-core";
+import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import {
   asked,
@@ -114,6 +115,8 @@ class FollowUpServer extends FakeServer {
   name = "Dana Whitfield";
   /** The person's own read (`people/me`), which saving their name refreshes. */
   person = new Limiter();
+  /** How many of the person's reads were answered, not refused, since their name was saved. */
+  personAnsweredSinceSave = 0;
   /** The conversation's history, read from the runtime. */
   history = new Limiter();
   stored: unknown[] = OPENING;
@@ -129,15 +132,18 @@ class FollowUpServer extends FakeServer {
       if (rest === "/people/me" && method === "PATCH") {
         this.name = (request.postDataJSON() as { name: string }).name;
         this.person.arm();
+        this.personAnsweredSinceSave = 0;
         return { status: 200, json: { person: this.me() } };
       }
-      if (rest === "/people/me" && method === "GET")
-        return (
-          this.person.refuse() ?? {
-            status: 200,
-            json: { person: this.me(), openbotVersion: "v1.2.3" },
-          }
-        );
+      if (rest === "/people/me" && method === "GET") {
+        const refused = this.person.refuse();
+        if (refused) return refused;
+        this.personAnsweredSinceSave += 1;
+        return {
+          status: 200,
+          json: { person: this.me(), openbotVersion: "v1.2.3" },
+        };
+      }
       if (rest === "/bots/general-assistant" && method === "GET")
         return { status: 200, json: { bot: BOT } };
       if (/^\/conversations\/[^/]+\/voice-sessions$/.test(rest))
@@ -182,9 +188,14 @@ class FollowUpServer extends FakeServer {
   }
 }
 
-/** Whether `words` are on screen at some moment within `ms`, looked for every 100 ms. */
+/**
+ * Whether `words` are on screen at some moment within `ms`, looked for every 100 ms: a hold, for
+ * words that must never show while the server refuses.
+ */
 async function seenWithin(page: Page, words: string, ms: number) {
   const until = Date.now() + ms;
+  // Clock-bound on purpose: a hold proving the words never show for the whole time the server
+  // refuses (its Retry-After); seeing them only ends the hold early, as a failure.
   while (Date.now() < until) {
     if (
       await page
@@ -213,8 +224,17 @@ describe.skipIf(!asked)(
           });
           await page.getByLabel("Name").fill("Dana Okafor");
           await page.getByRole("button", { name: "Save name" }).click();
-          // The save is done as soon as the server says so; well inside the refused refresh's wait.
-          const savedAtOnce = await seenWithin(page, SAVED, 2_000);
+          // The save is done as soon as the server says so: it says so while the refresh after it,
+          // refused and so asked again only after its Retry-After, has still not been answered.
+          await waitUntil(
+            () =>
+              page
+                .getByText(SAVED, { exact: true })
+                .isVisible()
+                .catch(() => false),
+            "the profile to say the name was saved",
+          );
+          const savedAtOnce = server.personAnsweredSinceSave === 0;
           const button = (
             await page.locator("button[type=submit]").innerText()
           ).trim();

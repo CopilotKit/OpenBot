@@ -44,6 +44,7 @@ import {
 import { ownBrowsersAsked } from "./browser-engines";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
@@ -103,6 +104,7 @@ test("every layout case is in one of the layout files, once", () => {
 /* ------------------------------------------------------------------------------------- The flows */
 
 describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
+  endWaitsAfterAll();
   test("a card opens its version in the panel; step, compare and restore", async () => {
     const { page } = await open({
       entry: "conversation",
@@ -516,6 +518,7 @@ describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
 });
 
 describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
+  endWaitsAfterAll();
   test("lists, narrows, opens full page, pins", async () => {
     const { page } = await open({
       entry: "app",
@@ -1068,6 +1071,7 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
 });
 
 describe.concurrent.skipIf(!asked)("the artifacts host", () => {
+  endWaitsAfterAll();
   test("a public link shows the artifact, labelled as made by a Bot, and nothing else", async () => {
     const { page } = await open({
       entry: "app",
@@ -1266,6 +1270,7 @@ describe.concurrent.skipIf(!asked)("the artifacts host", () => {
 });
 
 describe.concurrent.skipIf(!asked)("glimpses show every kind as itself", () => {
+  endWaitsAfterAll();
   test("a page's card shows its picture; one still being made runs the page in its sandbox until the picture comes; no card is a placeholder", async () => {
     const { page } = await open({
       entry: "conversation",

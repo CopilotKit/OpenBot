@@ -30,6 +30,7 @@ import { appsQueryOptions } from "@/lib/apps/queries";
 import { changedFields } from "@/lib/changed-fields";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { apiUrl } from "@/lib/embed/config";
+import { submitForm } from "@/lib/form-submit";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { hostTokenFormSchema } from "@/lib/plugins/form";
@@ -158,7 +159,7 @@ function HostTokenForm({ server }: { server: App }) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        form.handleSubmit();
+        void submitForm(form);
       }}
     >
       <PageCard

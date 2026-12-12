@@ -1,6 +1,7 @@
 import { afterAll, describe, expect } from "bun:test";
 import { join } from "node:path";
 import type { Browser, Frame } from "playwright-core";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import {
   PAGE_FRAME_ALLOW,
   PAGE_FRAME_SANDBOX,
@@ -148,98 +149,101 @@ function filling(frame: Frame) {
   });
 }
 
-async function until(read: () => Promise<unknown>, want: unknown) {
-  const end = Date.now() + 5_000;
-  let seen = await read();
-  while (seen !== want && Date.now() < end) {
-    await new Promise((done) => setTimeout(done, 50));
-    seen = await read();
-  }
-  expect(seen).toBe(want);
+/**
+ * Waits for `read` to say `want`, and says what it said last if the test's limit ends the wait.
+ * `want` may be null, so the wait is for the match, not for what `read` says.
+ */
+async function until(
+  read: () => Promise<unknown>,
+  want: unknown,
+  what: string,
+) {
+  let seen: unknown;
+  await waitUntil(
+    async () => {
+      seen = await read();
+      return seen === want;
+    },
+    () => `${what} (it said ${JSON.stringify(seen)} last)`,
+  );
 }
 
+/** The page's frame, once loaded; its page is closed when the test ends, however it ends. */
 async function opened(engine: "chromium" | "webkit", name: string) {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage();
+  // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+  atTestEnd(() => page.close());
   await page.goto(`${origin}/${name}`);
   const frame = await (await page.$("iframe"))?.contentFrame();
   if (!frame) throw new Error("no frame");
   await frame.waitForLoadState("load");
-  return { page, frame };
+  return frame;
 }
 
 describe.skipIf(!asked)("a page's own Present", () => {
   for (const engine of engines) {
     test(`${engine}: the reported deck's Present fills the screen, and its Exit gives it back`, async () => {
-      const { page, frame } = await opened(engine, "css");
-      try {
-        expect(await filling(frame)).toBe(null);
-        await frame.getByRole("button", { name: "Present" }).click();
-        await until(() => filling(frame), "page");
-        // The deck's own presenting layout, inside the full screen.
-        await expectSettled(() =>
-          frame
+      const frame = await opened(engine, "css");
+      expect(await filling(frame)).toBe(null);
+      await frame.getByRole("button", { name: "Present" }).click();
+      await until(() => filling(frame), "page", "the page to fill the screen");
+      // The deck's own presenting layout, inside the full screen.
+      await expectSettled(
+        async () =>
+          await frame
             .getByRole("button", { name: "Exit presentation" })
             .getAttribute("aria-pressed"),
-        ).toBe("true");
-        await frame.getByRole("button", { name: "Exit presentation" }).click();
-        await until(() => filling(frame), null);
-        await expectSettled(() =>
-          frame
+      ).toBe("true");
+      await frame.getByRole("button", { name: "Exit presentation" }).click();
+      await until(() => filling(frame), null, "the screen to be given back");
+      await expectSettled(
+        async () =>
+          await frame
             .getByRole("button", { name: "Present" })
             .getAttribute("aria-pressed"),
-        ).toBe("false");
-      } finally {
-        await page.close();
-      }
+      ).toBe("false");
     }, 60_000);
 
     test(`${engine}: leaving full screen the browser's way ends the deck's presenting too`, async () => {
-      const { page, frame } = await opened(engine, "css");
-      try {
-        await frame.getByRole("button", { name: "Present" }).click();
-        await until(() => filling(frame), "page");
-        // What Escape or the browser's own control does: the browser leaves full screen itself.
-        await frame.evaluate(() =>
-          Document.prototype.exitFullscreen.call(document),
-        );
-        await until(() => filling(frame), null);
-        await until(
-          () =>
-            frame
-              .getByRole("button", { name: "Present" })
-              .getAttribute("aria-pressed"),
-          "false",
-        );
-      } finally {
-        await page.close();
-      }
+      const frame = await opened(engine, "css");
+      await frame.getByRole("button", { name: "Present" }).click();
+      await until(() => filling(frame), "page", "the page to fill the screen");
+      // What Escape or the browser's own control does: the browser leaves full screen itself.
+      await frame.evaluate(() =>
+        Document.prototype.exitFullscreen.call(document),
+      );
+      await until(() => filling(frame), null, "the screen to be given back");
+      await until(
+        () =>
+          frame
+            .getByRole("button", { name: "Present" })
+            .getAttribute("aria-pressed"),
+        "false",
+        "the deck to stop presenting",
+      );
     }, 60_000);
 
     test(`${engine}: a deck that asks for full screen itself gets exactly what it asked`, async () => {
-      const { page, frame } = await opened(engine, "own");
-      try {
-        await frame.getByRole("button", { name: "Present" }).click();
-        await until(() => filling(frame), "stage");
-        await frame.evaluate(() =>
-          Document.prototype.exitFullscreen.call(document),
-        );
-        await until(() => filling(frame), null);
-      } finally {
-        await page.close();
-      }
+      const frame = await opened(engine, "own");
+      await frame.getByRole("button", { name: "Present" }).click();
+      await until(
+        () => filling(frame),
+        "stage",
+        "the deck's stage to fill the screen",
+      );
+      await frame.evaluate(() =>
+        Document.prototype.exitFullscreen.call(document),
+      );
+      await until(() => filling(frame), null, "the screen to be given back");
     }, 60_000);
 
     test(`${engine}: any other press leaves full screen alone`, async () => {
-      const { page, frame } = await opened(engine, "plain");
-      try {
-        await frame.getByRole("button", { name: "Save" }).click();
-        await new Promise((done) => setTimeout(done, 300));
-        expect(await filling(frame)).toBe(null);
-      } finally {
-        await page.close();
-      }
+      const frame = await opened(engine, "plain");
+      await frame.getByRole("button", { name: "Save" }).click();
+      await new Promise((done) => setTimeout(done, 300));
+      expect(await filling(frame)).toBe(null);
     }, 60_000);
   }
 });

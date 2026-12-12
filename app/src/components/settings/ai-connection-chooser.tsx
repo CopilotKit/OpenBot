@@ -1,4 +1,8 @@
 import { addressIn, bedrockRegionOf } from "@openbot/shared/ai-providers";
+import {
+  CHATGPT_DEVICE_CODE_OFF,
+  OUTSIDE_STEPS,
+} from "@openbot/shared/outside-steps";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -1558,9 +1562,11 @@ const CODE_SIGN_IN_SAYS =
 
 const SIGN_IN_DIDNT_FINISH = "The sign-in didn't finish. Try again.";
 
-/** ChatGPT gave no code for its code sign-in: most often, device code sign-in is off. */
-const CHATGPT_NO_CODE =
-  "ChatGPT didn't give OpenBot a code. Device code sign-in is probably turned off. Turn it on in ChatGPT's security settings, then try again.";
+/**
+ * ChatGPT gave no code for its code sign-in: most often, device code sign-in is off, for the person
+ * or, on a work or school account, for their workspace. Both, and a key, which needs neither.
+ */
+const CHATGPT_NO_CODE = `ChatGPT didn't give OpenBot a code. ${CHATGPT_DEVICE_CODE_OFF}`;
 
 function SignInFields({
   busy,
@@ -1669,18 +1675,41 @@ function SignInFields({
       ) : waiting ? (
         <div className="flex flex-col gap-3">
           {/* The code to enter on the provider's page, with a button that copies it to paste there. */}
+          {/*
+           * Big, so it reads at a glance beside OpenAI's page, which asks for it in Codex's words.
+           * FOUND IN USE (12 Dec 2026): the code sat in a line of small text, and a person on
+           * OpenAI's "grant access to Codex CLI" page didn't know what to type.
+           */}
           {waiting.code ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <p className="text-sm">
-                Verification code:{" "}
-                <strong className="font-mono">{waiting.code}</strong>
+            <fieldset
+              aria-labelledby="ai-sign-in-code-label"
+              className="flex min-w-0 flex-col gap-1.5"
+            >
+              <p
+                className="text-muted-foreground text-xs"
+                id="ai-sign-in-code-label"
+              >
+                Your code
               </p>
-              <CopyButton
-                key={waiting.code}
-                label="Copy the code"
-                text={waiting.code}
-              />
-            </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span
+                  className="select-all rounded-md bg-muted px-3 py-1.5 font-mono font-semibold text-2xl tracking-wider"
+                  data-sign-in-code
+                >
+                  {waiting.code}
+                </span>
+                <CopyButton
+                  key={waiting.code}
+                  label="Copy the code"
+                  text={waiting.code}
+                />
+              </div>
+              {waiting.method === "device" && provider.id === "openai" ? (
+                <p className="text-sm">
+                  {OUTSIDE_STEPS.chatgptDeviceCodePage.says}
+                </p>
+              ) : null}
+            </fieldset>
           ) : null}
           <p className="text-muted-foreground text-sm">
             Didn't open?{" "}

@@ -37,6 +37,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { forgetTranscripts } from "../src/lib/copilot/kept-transcripts";
 import { noteAnswer } from "../src/lib/desktop/reachability";
 import { setCurrentOrganization } from "../src/lib/organizations/current";
+import { forgetThePage } from "../src/lib/page-memory";
 
 setCurrentOrganization("default");
 beforeEach(() => setCurrentOrganization("default"));
@@ -48,6 +49,15 @@ beforeEach(() => setCurrentOrganization("default"));
  * that test's own history answered. Each test starts as a page just loaded, with nothing kept.
  */
 beforeEach(() => forgetTranscripts());
+
+/*
+ * NOTHING ELSE THE PAGE KEEPS IN MEMORY EITHER: the folds a test opened, the agents of conversations
+ * it left, the turns it was running, what it queued to send (src/lib/page-memory.ts, where each such
+ * store says how it is forgotten). A fold one test opened was still open in the next, so a stored
+ * conversation drew its steps opened, but only when the nightly shuffled run put that test after one
+ * that opened it (channel-opens-history-first.test.tsx, seed 2).
+ */
+beforeEach(() => forgetThePage());
 
 /*
  * EVERY TEST STARTS WITH OPENBOT ANSWERING. Whether OpenBot answered the last request is one fact for

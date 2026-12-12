@@ -16,6 +16,7 @@ import {
 } from "./organization-notices-browser";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * While OpenBot moves an organization, or its database is briefly out of reach, the places the sweep
@@ -353,6 +354,7 @@ const CALM = { red: false, boxedInRed: false, redIcon: false };
 describe.concurrent.skipIf(!asked)(
   "the chat and the audit log's filters while the organization is moved or out of reach",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines)
       for (const look of LOOKS)
         test(`each says the server's sentence calmly, in ${engine}, ${look.width}, ${look.theme}`, async () => {
@@ -637,6 +639,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "once the organization answers again after a move",
   () => {
+    endWaitsAfterAll();
     /** Northwind held until `release()`, telling a client to ask again in 2 seconds. */
     function holdBriefly(server: FakeServer) {
       hold(server, MOVING);

@@ -5,6 +5,11 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD, RUN_UNREACHABLE } from "@/lib/copilot/quiet-run";
+import {
+  atTestEnd,
+  endWaitsAfterAll,
+  waitUntil,
+} from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -88,8 +93,6 @@ const SLOW_NETWORK_MS = 6_000;
 const STORE_LAG_MS = 12_000;
 /** The quiet period the page watches with: the page's own asks, not the quiet watch, end the turn. */
 const QUIET_MS = 30_000;
-/** How soon after the run ends on the server the whole reply must read on screen, and the turn end. */
-const SETTLED_WITHIN_MS = 30_000;
 
 /**
  * How the stored thread takes in a run's reply: each piece is in it `lagMs` after it was written,
@@ -808,6 +811,7 @@ async function drawn(page: Page): Promise<string> {
 describe.concurrent.skipIf(!asked)(
   "a reply whose page was away with no network",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines)
       for (const one of CASES)
         for (const viewport of WIDTHS)
@@ -819,6 +823,18 @@ describe.concurrent.skipIf(!asked)(
             const page = await browser.newPage({
               viewport,
               reducedMotion: "reduce",
+            });
+            /*
+             * Stopped and closed when the test ends, however it ends: a wait that never ends never
+             * reaches the `finally`. The looking stops first, so the page never closes under it.
+             */
+            let looking = true;
+            let look: Promise<void> | undefined;
+            atTestEnd(async () => {
+              looking = false;
+              await look?.catch(() => {});
+              await page.close();
+              await staged.stop();
             });
             // The reply on screen each time it is looked at: it is never cut back.
             const seen: number[] = [];
@@ -839,7 +855,11 @@ describe.concurrent.skipIf(!asked)(
               await page
                 .getByText(PIECES.slice(0, 3).join(""), { exact: false })
                 .waitFor({ timeout: 15_000 });
-              while (scene.written < BEFORE_DROP) await sleep(20);
+              await waitUntil(
+                () => scene.written >= BEFORE_DROP,
+                "the Bot to write the reply's start",
+                { every: 20 },
+              );
 
               const drop = () =>
                 page.evaluate(() =>
@@ -872,9 +892,8 @@ describe.concurrent.skipIf(!asked)(
               let notice = false;
               let wholeAt: number | null = null;
               let stopGoneAt: number | null = null;
-              let looking = true;
               const stop = page.getByRole("button", { name: "Stop the Bot" });
-              const look = (async () => {
+              look = (async () => {
                 while (looking) {
                   if ((await page.getByText(RUN_ENDED_UNHEARD).count()) > 0)
                     notice = true;
@@ -897,19 +916,23 @@ describe.concurrent.skipIf(!asked)(
               const backAt = Date.now();
 
               // The run ends on the server, and the turn ends on the page.
-              const until = Date.now() + 60_000;
-              while (!over(scene) && Date.now() < until) await sleep(100);
+              await waitUntil(
+                () => over(scene),
+                "the run to end on the server",
+                { every: 100 },
+              );
               expect(over(scene)).toBe(true);
               const endedAt = scene.endedAt ?? Date.now();
-              while (
-                Date.now() - endedAt < SETTLED_WITHIN_MS &&
-                !(
+              // The turn reads as over since the run ended, and the reply or the notice under it.
+              await waitUntil(
+                () =>
                   stopGoneAt !== null &&
                   stopGoneAt > endedAt &&
-                  (notice || wholeAt !== null)
-                )
-              )
-                await sleep(100);
+                  (notice || wholeAt !== null),
+                () =>
+                  `the turn to read as over with the whole reply or the notice (Stop gone at ${stopGoneAt}, ended at ${endedAt}, whole at ${wholeAt}, notice ${notice})`,
+                { every: 100 },
+              );
               looking = false;
               await look;
               const wholeMs = wholeAt === null ? null : wholeAt - endedAt;

@@ -309,10 +309,12 @@ describe.skipIf(!asked)("the docs card", () => {
             }
 
             const found = cards["docs-found"];
+            // Titled with what was done, the question under it: never as if the docs answered it.
             expect(found).toMatchObject({
               state: "done",
-              title: "What's the difference between a routine and a goal",
-              caption: "From OpenBot's docs.",
+              title: "Searched OpenBot's docs",
+              caption:
+                "For “What's the difference between a routine and a goal”",
             });
             expect(found?.docs.map((doc) => doc.id)).toEqual(
               ANSWERS.search.results.map((one) => one.id),
@@ -350,7 +352,7 @@ describe.skipIf(!asked)("the docs card", () => {
             const none = cards["docs-none"];
             expect(none).toMatchObject({
               state: "done",
-              title: "Xyzzy plugh frobnicate",
+              title: "Searched OpenBot's docs",
               caption: "Nothing found.",
               docs: [],
             });
@@ -360,7 +362,7 @@ describe.skipIf(!asked)("the docs card", () => {
 
             expect(cards["docs-running"]).toMatchObject({
               state: "running",
-              title: "Why did my Bot ask me first",
+              title: "Searching OpenBot's docs",
               caption: "Reading…",
               docs: [],
             });

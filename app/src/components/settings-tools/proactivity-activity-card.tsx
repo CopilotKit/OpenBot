@@ -29,6 +29,7 @@ import type {
   ProactivityUsageWindow,
 } from "@/lib/api/generated/model";
 import { relativeTime } from "@/lib/relative-time";
+import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { CardLabel } from "./admin-card-parts";
 import { OwnSection } from "./own-rows";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
@@ -70,6 +71,8 @@ const ENDED: Record<
   failed: { label: "Didn't finish", variant: "destructive" },
   not_woken: { label: "Checked, not woken", variant: "muted" },
 };
+/** A look paused at its limit, waiting on the person: its state reads running, but nothing is looking. */
+const WAITING = { label: "Waiting for you", variant: "warning" } as const;
 
 /** The Chief of Staff badge, where the Bot's own name doesn't already say it. */
 const chiefBadge = (chiefOfStaff: boolean, bot: ProactivityBotRef) =>
@@ -133,7 +136,9 @@ function Row({
 }
 
 function LookRow({ look }: { look: ProactivityLook }) {
-  const ended = ENDED[look.outcome.state] ?? {
+  // Paused at its limit, it waits on the person's answer in Tasks: never a look under way.
+  const waiting = lookWaitsOnYou(activityLookRun(look));
+  const ended = (waiting ? WAITING : ENDED[look.outcome.state]) ?? {
     label: "Other",
     variant: "muted" as const,
   };
@@ -150,7 +155,11 @@ function LookRow({ look }: { look: ProactivityLook }) {
       id={look.id}
       lines={lines}
       status={
-        <Badge data-ended={look.outcome.state} variant={ended.variant}>
+        <Badge
+          data-ended={look.outcome.state}
+          data-waiting={waiting}
+          variant={ended.variant}
+        >
           {look.outcome.state === "raised" && look.outcome.raised > 1
             ? `Raised ${look.outcome.raised}`
             : ended.label}

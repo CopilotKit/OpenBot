@@ -1,3 +1,5 @@
+import { waitUntil } from "./wait-until";
+
 /**
  * WHERE AN ELEMENT IS, ONCE IT HAS STOPPED MOVING: its bounding box, the same for two animation
  * frames running, as Playwright's own actions wait for before they press
@@ -12,30 +14,29 @@
  * hundred under CI's load (run 48947002350). Every test that sends input to a point reads the
  * point here (`steady-box-guard.test.ts`).
  *
- * Null when the element has no box, as `boundingBox()` says. Throws when it is still moving after
- * `timeout`, as a Playwright action does: what never holds still can't be pressed reliably.
+ * Null when the element has no box, as `boundingBox()` says. It has no clock of its own
+ * (tests/support/wait-until.ts): what never holds still meets the test's own limit, and the wait
+ * says where it last was.
  */
-export async function steadyBox(
-  target: Placed,
-  { timeout = 5_000 }: { timeout?: number } = {},
-): Promise<Box | null> {
-  const until = Date.now() + timeout;
+export async function steadyBox(target: Placed): Promise<Box | null> {
   let last = await target.boundingBox();
-  for (;;) {
-    await target.evaluate(
-      () =>
-        new Promise<void>((done) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => done())),
-        ),
-    );
-    const now = await target.boundingBox();
-    if (same(last, now)) return now;
-    if (Date.now() > until)
-      throw new Error(
-        `${String(target)} kept moving for ${timeout} ms: ${JSON.stringify(last)}, then ${JSON.stringify(now)}`,
+  const held = await waitUntil(
+    async () => {
+      await target.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          ),
       );
-    last = now;
-  }
+      const now = await target.boundingBox();
+      if (same(last, now)) return { box: now };
+      last = now;
+      return undefined;
+    },
+    () => `${String(target)} to stop moving (last at ${JSON.stringify(last)})`,
+    { every: 0 },
+  );
+  return held.box;
 }
 
 export type Box = { x: number; y: number; width: number; height: number };

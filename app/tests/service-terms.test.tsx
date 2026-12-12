@@ -17,6 +17,7 @@ import {
   GetServiceTermsResponse,
 } from "@/lib/api/generated/people/people.zod";
 import { afterTerms } from "@/lib/service-terms/queries";
+import { endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -491,6 +492,7 @@ const heading = (page: Page, name: string) =>
 const at = (page: Page) => new URL(page.url()).pathname;
 
 describe.concurrent("where agreeing to the terms goes on to", () => {
+  endWaitsAfterAll();
   test("a page of this app, and nowhere else", () => {
     expect(afterTerms("/settings?tab=ai")).toBe("/settings?tab=ai");
     expect(afterTerms("/invitations/abc123")).toBe("/invitations/abc123");
@@ -503,6 +505,7 @@ describe.concurrent("where agreeing to the terms goes on to", () => {
 });
 
 describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     test(`a new person agrees before anything else, then onboarding follows, in ${engine}`, async () => {
       const server = new FakeServer("toAgree");
@@ -729,6 +732,7 @@ const TRANSLATOR_CRASH =
 const ERROR_SCREEN = "Something went wrong!";
 
 describe.concurrent("The app's start", () => {
+  endWaitsAfterAll();
   test("is ready for a page translator before anything draws, as this fixture is", () => {
     const main = readFileSync(join(APP, "src", "main.tsx"), "utf8");
     const ready = main.indexOf("\nsurviveTranslators();");
@@ -739,6 +743,7 @@ describe.concurrent("The app's start", () => {
 });
 
 describe.concurrent.skipIf(!asked)("A page the browser translated", () => {
+  endWaitsAfterAll();
   /*
    * FOUND ON OPENBOT CLOUD, 8 December 2026. A new person, in Chrome on iOS set to Thai, had the page
    * translated and got the error screen on the terms, so could not get into OpenBot: pressing
@@ -811,9 +816,10 @@ describe.concurrent.skipIf(!asked)("A page the browser translated", () => {
             // And on through onboarding's step, still translated: its own spinner, and what it says
             // once it has an answer.
             await primary(page).click();
-            const deadline = Date.now() + 15_000;
-            while (server.onboarding.step === 0 && Date.now() < deadline)
-              await Bun.sleep(50);
+            await waitUntil(
+              () => server.onboarding.step !== 0,
+              "the server to be told onboarding's step was done",
+            );
             await still(page);
             await shoot(page, "translated-get-started", engine, theme, window);
             expect(server.onboarding.step).toBe(1);
@@ -831,6 +837,7 @@ describe.concurrent.skipIf(!asked)("A page the browser translated", () => {
 describe.concurrent.skipIf(!asked)(
   "A refusal is never read as no terms",
   () => {
+    endWaitsAfterAll();
     /*
      * Only the API's plain not found is an OpenBot older than the terms. Any other 404 is a refusal
      * about this request, the organization it names included, and says nothing about whether the
@@ -871,6 +878,7 @@ describe.concurrent.skipIf(!asked)(
 );
 
 describe.concurrent.skipIf(!asked)("On a phone", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     test(`nothing at the end of the terms or of Welcome sits under the fade above the buttons, in ${engine}`, async () => {
       const found: Record<string, number> = {};
@@ -910,6 +918,7 @@ describe.concurrent.skipIf(!asked)("On a phone", () => {
 });
 
 describe.concurrent.skipIf(!asked)("No terms to agree to", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     test(`a self-hosted OpenBot never shows the terms, in ${engine}`, async () => {
       const server = new FakeServer("none", true);

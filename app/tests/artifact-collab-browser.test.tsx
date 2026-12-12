@@ -8,6 +8,7 @@ import type {
   WebSocketRoute,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import {
   type FakeArtifactServer,
   fakeArtifactServer,
@@ -246,15 +247,6 @@ async function answer(
   await dialog.waitFor({ state: "detached" });
 }
 
-/** Until the shared server says something happened, for at most ten seconds. */
-async function until(happened: () => boolean) {
-  const deadline = Date.now() + 10_000;
-  while (!happened()) {
-    if (Date.now() > deadline) throw new Error("It never happened.");
-    await new Promise((done) => setTimeout(done, 20));
-  }
-}
-
 async function shoot(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -448,7 +440,11 @@ describe.skipIf(!asked)(
       const before = reads();
       await anaFrame.getByRole("button", { name: "Summarise" }).click();
       // The viewer reads the kept answer again, finds the no, and asks nobody.
-      await until(() => reads() > before);
+      await waitUntil(
+        () => reads() > before,
+        "the viewer to read the page's kept permissions again",
+        { every: 20 },
+      );
       await anaFrame
         .getByText("The model isn't available to this page.")
         .waitFor();
@@ -549,12 +545,15 @@ describe.skipIf(!asked)(
       await comments.getByText("two large renewals", { exact: true }).waitFor();
       await page.getByLabel("New comment").fill("Which two?");
       await page.getByRole("button", { name: "Comment", exact: true }).click();
-      await until(() =>
-        server.requests.some((request) =>
-          request.startsWith(
-            "POST /api/v2/organizations/default/artifacts/doc_1/comment-threads",
+      await waitUntil(
+        () =>
+          server.requests.some((request) =>
+            request.startsWith(
+              "POST /api/v2/organizations/default/artifacts/doc_1/comment-threads",
+            ),
           ),
-        ),
+        "the new comment's thread to reach the server",
+        { every: 20 },
       );
       // A thread's quote opens the words it was left on.
       await page
