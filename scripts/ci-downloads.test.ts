@@ -108,6 +108,8 @@ export const ACTIONS: Record<string, string> = {
   "actions/upload-artifact": "the artifact client retries each request",
   "actions/download-artifact": "the artifact client retries each request",
   "actions/cache": "the cache client retries each request",
+  "actions/cache/restore": "the cache client retries each request",
+  "actions/cache/save": "the cache client retries each request",
   "actions/setup-node":
     "@actions/tool-cache downloadTool: 3 tries (tool-cache.ts maxAttempts)",
   "actions/setup-python":
