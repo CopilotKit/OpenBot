@@ -66,7 +66,9 @@ const isObject = (value: unknown): value is Json =>
 
 /** A tool's name in any wire's shape: Chat Completions nests it under `function`. */
 function nameOf(tool: Json): unknown {
-  return tool.name ?? (isObject(tool.function) ? tool.function.name : undefined);
+  return (
+    tool.name ?? (isObject(tool.function) ? tool.function.name : undefined)
+  );
 }
 
 /**

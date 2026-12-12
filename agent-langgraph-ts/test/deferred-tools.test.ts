@@ -146,8 +146,13 @@ test("on a key of its own, the waiting tools are left out of every step, and not
     assert.ok(sent, "the model was asked");
     const names = (sent.tools as Json[]).map(nameOf);
     for (const waiting of WAITING) assert.ok(!names.includes(waiting));
-    assert.ok(names.includes("search_tools") && names.includes("call_found_tool"));
-    assert.doesNotMatch(JSON.stringify(sent), /defer_loading|OpenBot deferred tools/);
+    assert.ok(
+      names.includes("search_tools") && names.includes("call_found_tool"),
+    );
+    assert.doesNotMatch(
+      JSON.stringify(sent),
+      /defer_loading|OpenBot deferred tools/,
+    );
   } finally {
     await fake.close();
   }
