@@ -7056,6 +7056,11 @@ var OWN_TOOLS = {
     done: "Looked for a tool",
     answersTheModel: true
   },
+  openbot_find_tools_to_add: {
+    running: "Looking for an app to add",
+    done: "Looked for an app to add",
+    answersTheModel: true
+  },
   [CALL_FOUND_TOOL]: {
     running: "Using a tool it found",
     done: "Used a tool it found",
