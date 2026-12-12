@@ -1,0 +1,139 @@
+/**
+ * Every model answer in a test comes from aimock, never from a provider server a test makes up
+ * (David, 2026-12-11: "aimock only").
+ *
+ * A hand-made stand-in for a provider answers only what its author thought to write, and accepts
+ * what the real API refuses: the slice-2 reasoning tests' own fake took any thinking signature
+ * until it was taught one rule, and every fake has to be taught each rule again. aimock
+ * (`@copilotkit/aimock`, CopilotKit's) answers in each provider's wire format, is checked against
+ * the real providers every day (https://aimock.copilotkit.dev/drift-detection/), and refuses what
+ * they refuse: an unrecognised request, a thinking block it never signed or that comes back
+ * changed, a stateless reasoning item without its encrypted content. Python tests start it through
+ * `shared/aimock.py`; TypeScript tests import it.
+ *
+ * This holds it: no test file, and no shared test contract, serves a model provider's route (a
+ * Messages, Responses, Chat Completions, Gemini or Bedrock path) from a server of its own. The
+ * files that did before this guard are listed, each to move onto aimock; the list only shrinks.
+ * The CI-wide guard against real provider keys and hosts is scripts/no-live-model-providers.test.ts.
+ */
+
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const ROOT = join(import.meta.dir, "..");
+const SELF = "scripts/no-hand-made-model-servers.test.ts";
+
+/** A provider's route, as a stand-in server would answer it. */
+const ROUTE =
+  String.raw`(?:/v1/messages|/v1/responses|/chat/completions|:generateContent|:streamGenerateContent|/converse(?:-stream)?|/invoke(?:-with-response-stream)?)`;
+
+/**
+ * A server answering a provider's route: a route decorator or registration naming one
+ * (`@app.post("/v1/messages")`, `app.post("/v1/responses", ...)`), or a request handler testing
+ * its own path against one (`self.path.startswith("/v1/messages")`, `url.pathname === ...`,
+ * `path.endsWith("/chat/completions")`).
+ */
+export const HAND_MADE_SERVER = new RegExp(
+  [
+    String.raw`@\w+\.(?:post|route|api_route)\(\s*["'][^"']*${ROUTE}`,
+    String.raw`\b(?:app|router|server)\.(?:post|all|route)\(\s*["'\x60][^"'\x60]*${ROUTE}`,
+    String.raw`\bself\.path\b[^\n]*${ROUTE}`,
+    String.raw`(?<!assert )\b(?:path|pathname|url|req\.url|request\.url)\b[\w.?]*\s*(?:===|==|\.startsWith\(|\.endsWith\(|\.includes\(|\.startswith\(|\.endswith\()\s*["'\x60][^"'\x60]*${ROUTE}`,
+  ].join("|"),
+);
+
+/** Test code: test files, their helpers, and the shared test contracts. */
+function testCode(): string[] {
+  const listed = Bun.spawnSync(
+    ["git", "ls-files", "-z", "--", "*.py", "*.ts", "*.tsx", "*.mts", "*.js", "*.mjs"],
+    { cwd: ROOT },
+  );
+  return listed.stdout
+    .toString()
+    .split("\0")
+    .filter(Boolean)
+    .filter((file) => file !== SELF)
+    .filter((file) =>
+      /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.py$|(^|\/)conftest\.py$|^shared\/[^/]*_contract\.py$/.test(
+        file,
+      ),
+    );
+}
+
+export function handMadeServers(): string[] {
+  return testCode().filter((file) => HAND_MADE_SERVER.test(readFileSync(join(ROOT, file), "utf8")));
+}
+
+/**
+ * The test code that served a provider's route itself when this guard came in (2026-12-11), each to
+ * move onto aimock as it is next changed. Never add to it: a new test uses aimock.
+ */
+const BACKLOG = new Set<string>([
+  "agent-adk/tests/test_progress_reminder.py",
+  "agent-ag2/tests/test_main.py",
+  "agent-ag2/tests/test_responses_api.py",
+  "agent-agno/tests/test_main.py",
+  "agent-agno/tests/test_progress_reminder.py",
+  "agent-claude-sdk/tests/test_no_claude_left_after_a_run.py",
+  "agent-claude-sdk/tests/test_prompt_too_long.py",
+  "agent-claude-sdk/tests/test_query_kept_across_steps.py",
+  "agent-claude-sdk/tests/test_slash_text_reaches_model.py",
+  "agent-crewai/tests/test_main.py",
+  "agent-crewai/tests/test_progress_reminder.py",
+  "agent-langgraph-agui/tests/test_model_choice.py",
+  "agent-langgraph-agui/tests/test_model_retries.py",
+  "agent-langgraph-agui/tests/test_thought_signatures.py",
+  "agent-langgraph-ts/test/fake-provider.ts",
+  "agent-langroid/tests/test_main.py",
+  "agent-langroid/tests/test_responses_api.py",
+  "agent-llamaindex/tests/test_main.py",
+  "agent-mastra/src/mastra/index.test.ts",
+  "agent-microsoft/tests/test_gemini.py",
+  "agent-microsoft/tests/test_main.py",
+  "agent-openai-agents/tests/test_plan_route.py",
+  "agent-pydantic-ai/tests/test_main.py",
+  "agent-strands/tests/test_main.py",
+  "shared/harness_contract.py",
+  "shared/progress_reminder_contract.py",
+]);
+
+describe("no test serves a model provider's route itself", () => {
+  test("there is test code to read", () => {
+    expect(testCode().length).toBeGreaterThan(100);
+  });
+
+  test("no test code outside the backlog starts a hand-made provider server", () => {
+    expect(handMadeServers().filter((file) => !BACKLOG.has(file))).toEqual([]);
+  });
+
+  test("the backlog only shrinks: a file moved onto aimock leaves it", () => {
+    const serving = new Set(handMadeServers());
+    expect([...BACKLOG].filter((file) => !serving.has(file))).toEqual([]);
+  });
+
+  test("the rules catch the stand-ins tests have written", () => {
+    for (const line of [
+      '    @app.post("/v1/messages")',
+      "    @app.post('/v1/chat/completions')",
+      '            if not self.path.startswith("/v1/messages"):',
+      '  } else if (path.endsWith("/chat/completions")) {',
+      '          if (url.pathname === "/v1/responses") {',
+      '  app.post("/v1beta/models/gemini-3:generateContent", handler)',
+      '        if self.path.startswith("/model/claude/converse"):',
+      '        if request.url.path == "/v1/responses":',
+    ]) {
+      expect(HAND_MADE_SERVER.test(line)).toBe(true);
+    }
+    // A client choosing its own route, and a test posting to aimock, are not servers.
+    for (const line of [
+      '    return (urlsplit(url).path or "").rstrip("/").endswith("/chat/completions")',
+      '      const chat = await post("/v1/chat/completions", bearer, {',
+      '    response = client.post("/v1/responses", json=body)',
+      '        assert path == "/v1/chat/completions"',
+      "  base_url = f\"{mock.url}/v1\"",
+    ]) {
+      expect(HAND_MADE_SERVER.test(line)).toBe(false);
+    }
+  });
+});
