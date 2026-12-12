@@ -1594,8 +1594,15 @@ export function ChannelChat({
         // EXCEPT A READ STILL ON ITS WAY, which the refresh below waits for: the history of a long
         // conversation is coming, and the placeholder says so until it is here or every try has
         // failed (`pull`). Taken down here, the conversation showed as empty in the meantime.
-        if (current) {
-          earlyUp = false;
+        /*
+         * NOR WHEN A LATER READ HAS TAKEN THE HISTORY OVER: it puts what it reads on the agent and
+         * takes the placeholder and the stored copy down itself (`pull`). Taken down here, a reload of
+         * a long conversation showed it empty until that read landed: the line the conversation list
+         * brought in a moment after the conversation opened was read for while this read was out.
+         */
+        const takenOver = version !== historyReadVersion.current;
+        if (current) earlyUp = false;
+        if (current && !takenOver) {
           if (!(askAgain && pullHistoryRef.current)) setRestoring(false);
           setEarlyHistory(null);
         }
@@ -1965,8 +1972,12 @@ export function ChannelChat({
           await refresh();
         } finally {
           // The placeholder an opening left up for this read (see the join's `finally`) comes
-          // down with it, whatever it found. A later read that took over takes it down itself.
-          if (isCurrent()) setRestoring(false);
+          // down with it, whatever it found. A later read that took over takes it down itself. So
+          // does the stored copy, when this read took the history over from the opening's.
+          if (isCurrent()) {
+            setRestoring(false);
+            setEarlyHistory(null);
+          }
         }
       })();
     };
