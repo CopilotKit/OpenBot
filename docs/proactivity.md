@@ -304,3 +304,7 @@ switch to turn it off or on, and the time it's set for. Or ask any of your Bots:
 - "What's on my Tasks list?" lists what needs you, what is being handled and what is done.
 - "Mark the venue task done" asks you on a card first, every time. "That one isn't finished"
   keeps a task open.
+- "Stop the board report", "try the venue booking again" and "reopen the invoices task" do what the
+  task's **Stop**, **Try again** and **Reopen** buttons do. Each shows you a card with where the task
+  stands now and where it will stand, as your approval settings say, and asks every time in a run
+  nobody started. Stopping keeps what the task already finished.

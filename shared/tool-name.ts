@@ -564,6 +564,9 @@ function settingsAsk(
         {
           mark_done: "mark a task done",
           keep_open: "keep a task open",
+          reopen: "reopen a task",
+          retry: "try a task again",
+          stop: "stop a task",
         }[String(asked)] ?? "change your Tasks list"
       );
     case "manage_morning_brief":
