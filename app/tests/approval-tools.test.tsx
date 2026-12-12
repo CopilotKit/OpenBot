@@ -1,4 +1,13 @@
-import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import * as ReactCoreV2 from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -21,35 +30,43 @@ import { problemResponse } from "./approvals-api";
  *
  * Spies on the module namespace rather than `mock.module`, because bun cannot take a module mock
  * back off: it would stay installed for every test file walked into the same process afterwards,
- * and those files would get this fake SDK instead of the real one. These spies are restored below.
+ * and those files would get this fake SDK instead of the real one. These spies are restored after
+ * each test.
+ *
+ * EACH TEST IS ITS OWN PAGE. The SDK keeps a tool's handler from its first render, with the query
+ * client it was rendered with, so a handler kept by one test would answer the next test's step from
+ * that test's client: its deployment answer, its conversation's approval mode. Each test starts with
+ * nothing kept, and keeps the handler of its own first render.
  */
 
 type Registered = Parameters<typeof ReactCoreV2.useFrontendTool>[0];
 const registered: Registered[] = [];
 const stopped: unknown[] = [];
-const useCopilotKitSpy = spyOn(ReactCoreV2, "useCopilotKit").mockImplementation(
-  () =>
-    ({
-      copilotkit: { stopAgent: (input: unknown) => stopped.push(input) },
-    }) as never,
-);
 function register<T extends Record<string, unknown>>(
   tool: ReactCoreV2.ReactFrontendTool<T>,
 ) {
   if (!registered.some((entry) => entry.name === tool.name))
     registered.push(tool as unknown as Registered);
 }
-const useFrontendToolSpy = spyOn(
-  ReactCoreV2,
-  "useFrontendTool",
-).mockImplementation(register);
-afterAll(() => {
-  useCopilotKitSpy.mockRestore();
-  useFrontendToolSpy.mockRestore();
-});
 
 beforeAll(() => GlobalRegistrator.register());
-afterEach(cleanup);
+beforeEach(() => {
+  registered.length = 0;
+  stopped.length = 0;
+  direct.length = 0;
+  looked.length = 0;
+  spyOn(ReactCoreV2, "useCopilotKit").mockImplementation(
+    () =>
+      ({
+        copilotkit: { stopAgent: (input: unknown) => stopped.push(input) },
+      }) as never,
+  );
+  spyOn(ReactCoreV2, "useFrontendTool").mockImplementation(register);
+});
+afterEach(() => {
+  cleanup();
+  mock.restore();
+});
 afterAll(() => GlobalRegistrator.unregister());
 
 /**

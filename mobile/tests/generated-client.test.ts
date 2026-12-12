@@ -494,7 +494,16 @@ const { createOrganizationInvitation } = await import(
 const { checkVersion } = await import("../src/version-check");
 const { onUpdateRequired } = await import("../src/client-version");
 
+/**
+ * Each test is a phone just signed in to: nothing kept on it, and a sign-in the app has not read the person's
+ * organizations for yet. The app reads them once for each sign-in (src/organization.ts), so the person is one of their
+ * own for each test, and a pick one test made is never where the next one's requests go.
+ */
+let signIns = 0;
 beforeEach(() => {
+  secure.clear();
+  signIns += 1;
+  setSignedInPerson(`ada-${signIns}`);
   seen.length = 0;
   named.length = 0;
   organizationNamed.length = 0;
@@ -510,7 +519,6 @@ beforeEach(() => {
   hosted.answered = new Map();
   hosted.posts = [];
   renewed.length = 0;
-  setSignedInPerson("ada");
   token = TOKEN;
   replacement = null;
   deploymentAnswer = { status: 200, body: fixture.deployments.current };
@@ -956,7 +964,6 @@ test("a request refused for an access token that ended is sent again with a new 
   }
 });
 
-// Last: the pick it makes is the phone's from here on.
 test("picking another organization sends every request after it there, and the phone keeps the pick for the next sign-in", async () => {
   expect((await organizationChoices()).currentId).toBe("org_work");
   const picked = await chooseOrganization("default");
