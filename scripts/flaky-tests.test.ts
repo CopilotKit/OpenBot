@@ -570,7 +570,12 @@ describe("the repository's token is shared: a rate limit never fails CI", () => 
       );
       const said = await new Response(read.stdout).text();
       expect(await read.exited).toBe(0);
+      // .github/api-budgets.json prices CI's run with it (scripts/api-spend.test.ts).
+      const budgets = JSON.parse(
+        readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+      ) as Record<string, { rest: number }>;
       expect(requests - before).toBe(1);
+      expect(budgets["flaky-tests list per run"]?.rest).toBe(1);
       expect(said).toContain("::warning title=Tests set aside::");
       expect(said).toContain("HTTP 403 (rate limit)");
       expect(JSON.parse(readFileSync(list, "utf8"))).toEqual({

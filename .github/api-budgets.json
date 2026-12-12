@@ -23,6 +23,12 @@
   },
   "release-freeze sweep, nothing to change": { "rest": 3, "graphql": 0 },
   "release-refs freeze, not behind a release": { "rest": 0, "graphql": 0 },
+  "ci-changes per pull request run, a new head on an earlier head and a base that passed": {
+    "rest": 5,
+    "graphql": 0
+  },
+  "flaky-tests list per run": { "rest": 1, "graphql": 0 },
+  "release manifests, however many releases": { "rest": 1, "graphql": 0 },
   "stop-run per stop, looks at most": { "rest": 8, "graphql": 0 },
   "stop-on-failure start, outside CI": { "rest": 0, "graphql": 0 },
   "stop-on-failure start in CI, before its cancels": {
@@ -52,11 +58,11 @@
     "graphql": 0
   },
   "per run": {
-    "$comment": "What one run of each workflow spends of the Actions token's REST hour, typically: a green pull request's run, plus a failure's stop where that is common. Every workflow file has a line, 0 for one that never hands GitHub's API the token, so a tick never meets a workflow it cannot price (scripts/api-spend.test.ts: a line for every workflow file, and more than 0 for each that calls the API, itself, through an action of this repository or through a workflow it calls). The CI sweep multiplies these by the runs each tick saw and sets the total beside the token's measured count (scripts/api-spend.ts), so the next overspend names the workflow that grew. Set from each workflow's steps on 12 Dec 2026; then from measurement the same day: over the CI sweep's eight measured ticks from 03:35 to 06:50 UTC (6,176 REST measured against 2,227 declared), what the declared lines left over tracked ci.yml's runs at about 47 a run over its 6 (so 53) and guards.yml's at none (-0.3 a run over 240 runs: it hands the API no token), the first sweep that failed for it being run 48943656679. A workflow that calls another (commit-images.yml, release-signing.yml) spends what the called one does: its runs are counted under the caller's file.",
+    "$comment": "What one run of each workflow spends of the Actions token's REST hour, typically: a green pull request's run, plus a failure's stop where that is common. Every workflow file has a line, 0 for one that never hands GitHub's API the token, so a tick never meets a workflow it cannot price (scripts/api-spend.test.ts: a line for every workflow file, and more than 0 for each that calls the API, itself, through an action of this repository or through a workflow it calls). The CI sweep multiplies these by the runs each tick saw and sets the total beside the token's measured count (scripts/api-spend.ts), so the next overspend names the workflow that grew. Set from each workflow's steps on 12 Dec 2026; then from measurement the same day: over the CI sweep's eight measured ticks from 03:35 to 06:50 UTC (6,176 REST measured against 2,227 declared), what the declared lines left over tracked ci.yml's runs at about 47 a run over its 6 (so 53) and guards.yml's at none (-0.3 a run over 240 runs: it hands the API no token), the first sweep that failed for it being run 48943656679. ci.yml's 47 was traced the same day, request by request: its API spec job fetched each of 38 releases' manifests with a `gh release download` (76 REST, 38 GraphQL) on every run that checks the release policy (every push to main, and every pull request that runs everything), and a pull request's `changes` read 5 to 10 for its history; now one request in all for the manifests (scripts/release-manifests.sh) and `changes` at its own line, so a green pull request's run is the sum scripts/api-spend.test.ts adds up from ci.yml's steps. A workflow that calls another (commit-images.yml, release-signing.yml) spends what the called one does: its runs are counted under the caller's file.",
     "behind-upstream.yml": { "rest": 5, "graphql": 0 },
     "bot-pr-canary.yml": { "rest": 10, "graphql": 2 },
     "ci-sweep.yml": { "rest": 25, "graphql": 2 },
-    "ci.yml": { "rest": 53, "graphql": 2 },
+    "ci.yml": { "rest": 7, "graphql": 1 },
     "commit-images.yml": { "rest": 1, "graphql": 0 },
     "date-bomb.yml": { "rest": 4, "graphql": 0 },
     "desktop-build.yml": { "rest": 1, "graphql": 0 },
