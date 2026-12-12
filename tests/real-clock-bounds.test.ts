@@ -589,8 +589,8 @@ test("every flaky shape is seen, through a variable and two directories down", (
     [14, "remaining", "toBeGreaterThan"],
     [18, "two-sided", "toBeLessThan"],
     [25, "elapsed", "toBeLessThan"],
-    // FOUND ON CI (12 Dec 2026, backend #1849): a difference in brackets, scaled to seconds and
-    // carried out of a helper by name or as an object's property, or rounded inside a call.
+    // FOUND ON CI (12 Dec 2026): a difference in brackets, scaled to seconds and carried out of a
+    // helper by name or as an object's property, or rounded inside a call.
     [37, "elapsed", "toBeLessThan"],
     [48, "elapsed", "toBeLessThan"],
     [52, "remaining", "toBeLessThanOrEqual"],
