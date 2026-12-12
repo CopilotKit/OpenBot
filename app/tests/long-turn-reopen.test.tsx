@@ -89,8 +89,10 @@ const ANSWER_MS = 15_000;
  * Read from the operating system (the renderer's resident memory: Chromium's `--type=renderer`,
  * WebKit's web process), in a browser opened for the page alone (renderer-memory.ts): these tests
  * run side by side, and in a shared browser each was measured at the largest of their pages. On
- * CI's Linux runners, measured alone (run 48932485706, 48 of each): Chromium 0.8 to 1.0 GiB cold
- * and 1.0 to 1.4 reloaded; WebKit 1.5 to 1.9 cold and 1.7 to 2.1 reloaded. So it counts what the page costs the machine, the DOM and layout as well
+ * CI's Linux runners, measured alone (run 48940255456, 48 of each): Chromium 0.6 to 0.7 GiB cold
+ * and 0.9 to 1.1 reloaded; WebKit 1.2 to 1.4 cold and 1.5 to 1.6 reloaded. Before each long
+ * result was read once (`OPEN_MOST_ALLOCATED`), WebKit reloaded took 1.7 to 2.1 GiB, over this
+ * bound one time in twelve (run 48940249339). So it counts what the page costs the machine, the DOM and layout as well
  * as JavaScript, the same way in both engines, from the address being opened until the replay is
  * over and the answer has been found by its words. The thread itself is 40 MB of events and a 31 MB
  * read, and the page keeps all of it (the runtime needs it to run the next turn), which with the
@@ -110,7 +112,8 @@ const PEAK_BYTES = 2 * 1024 ** 3;
  * result several times at every draw, and a long one is decoded once and kept (`asText` in
  * tool-result.ts). Before the fix the store held 256 results, so a turn of 1,712 emptied it on every
  * draw and decoded every result again: 1.8 GiB opened cold, 2.1 GiB reloaded, 1.6 GiB of it
- * decoding (CI run 48938262819), which put WebKit's reloaded renderer over its 2 GiB. Unlike the
+ * decoding (CI run 48938262819), which put WebKit's reloaded renderer over its 2 GiB. Read once,
+ * it allocates 0.26 to 0.49 GiB, cold or reloaded (run 48940255456, 48 of each). Unlike the
  * renderer's resident memory, what is allocated hardly varies from run to run, so this fails the
  * moment any reader of the transcript starts copying the whole turn again at each draw.
  */
