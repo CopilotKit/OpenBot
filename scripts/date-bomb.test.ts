@@ -19,21 +19,29 @@ import { join } from "node:path";
 import {
   buildLibrary,
   clockEnv,
+  type Failure,
+  failureWhen,
   GREEN_TO_CLOSE,
   type Issue,
   type LegResult,
   legResult,
   type Night,
+  patchLibfaketime,
   planIssue,
   proofVerdict,
   readState,
   realClock,
   TITLE,
+  withStarts,
 } from "./date-bomb";
 import {
   CLOCK_VARIABLES,
+  formatOffset,
   movedClockEnv,
+  nextMoment,
+  readOffset,
   sharedMonotonic,
+  startOffset,
 } from "./date-bomb-time-of-day";
 import { browserFilesAt, discoveryLine } from "./browser-files";
 import { readableBunEnv } from "./flaky-tests";
@@ -210,6 +218,45 @@ describe.skipIf(!clockReady)("the moved clock", () => {
     }
   }, 60_000);
 
+  const compiler = Bun.spawnSync(["sh", "-c", "command -v cc"]).exitCode === 0;
+  test.skipIf(!compiler)(
+    "a signal handler that runs while its thread waits reads the moved clock, as a database's timeouts read it",
+    () => {
+      // libfaketime turned faking off for a thread while it waited, so PostgreSQL's SIGALRM handler
+      // read the real clock, and statement_timeout never fired (scripts/date-bomb.ts,
+      // patchLibfaketime). The probe fails unless the clock the handler read was moved.
+      const program = join(scratch, "signal-clock");
+      const built = Bun.spawnSync(
+        [
+          "cc",
+          "-O1",
+          "-o",
+          program,
+          join(ROOT, "scripts/date-bomb.fixtures/signal-clock.c"),
+        ],
+        { env: unmoved(), stderr: "pipe" },
+      );
+      expect(built.stderr.toString()).toBe("");
+      expect(built.exitCode).toBe(0);
+      const run = runScript([
+        "run",
+        "--days",
+        "7",
+        "--probe",
+        "--",
+        "bun",
+        SCRIPT,
+        "probe",
+        "--clock",
+        "--",
+        program,
+      ]);
+      expect(run.stderr).not.toContain("not moved");
+      expect(run.exitCode).toBe(0);
+    },
+    60_000,
+  );
+
   test("a probe whose clock did not move fails the run", () => {
     // The probe reads the clock of a command; `date +%s%3N` run by a shell outside the preload
     // stands for a server the library never reached.
@@ -365,7 +412,7 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
       ]),
     ) as Record<"first" | "second" | "child" | "start", number>;
 
-  test("every test file starts at that moment of the moved day, and its clock runs forward from there, in a process it spawns too", () => {
+  test("every test file starts at that moment, the first on the moved day and the next a day on, and its clock runs forward from there, in a process it spawns too", () => {
     // Two files, run as scripts/test-ci.ts runs the parallel lane in such a leg.
     const run = runScript([
       "run",
@@ -386,13 +433,64 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
       Math.floor(realClock() / DAY) * DAY +
       7 * DAY +
       (23 * 3600 + 58 * 60 + 30) * 1000;
-    // Each file within a second of the moment; within a file, never put back: the second test
-    // starts after the first's 1.5 s, and the process it spawns reads that same clock.
-    expect(Math.abs(seen.first - moment)).toBeLessThan(1_200);
-    expect(Math.abs(seen.start - moment)).toBeLessThan(1_200);
+    // Each file within a second of the moment, on its own day: whichever ran first on the moved
+    // day, the other on the next, never back to the first's. Within a file, never put back either:
+    // the second test starts after the first's 1.5 s, and the process it spawns reads that clock.
+    const days = [seen.first, seen.start].map((at) =>
+      Math.round((at - moment) / DAY),
+    );
+    expect([...days].sort()).toEqual([0, 1]);
+    expect(
+      Math.abs(seen.first - moment - (days[0] as number) * DAY),
+    ).toBeLessThan(1_200);
+    expect(
+      Math.abs(seen.start - moment - (days[1] as number) * DAY),
+    ).toBeLessThan(1_200);
     expect(seen.second - seen.first).toBeGreaterThanOrEqual(1_400);
     expect(seen.second - seen.first).toBeLessThan(4_000);
     expect(Math.abs(seen.child - seen.second)).toBeLessThan(1_000);
+  }, 60_000);
+
+  test("what one file leaves behind is in the next file's past: the clock never goes back between files", () => {
+    // As a database keeps an earlier file's rows: each file finds the times the earlier ones wrote
+    // down behind its own clock (scripts/date-bomb.fixtures/never-back.ts).
+    const ledger = join(scratch, "never-back.ledger");
+    const out = join(scratch, "never-back.json");
+    const run = runScript(
+      [
+        "run",
+        "--days",
+        "7",
+        "--at",
+        "23:59:59",
+        "--out",
+        out,
+        "--",
+        "bun",
+        "test",
+        laneSchedule({ DATE_BOMB_AT: "23:59:59" }).parallel,
+        "./scripts/date-bomb.fixtures/never-back-a.fixture.ts",
+        "./scripts/date-bomb.fixtures/never-back-b.fixture.ts",
+        "./scripts/date-bomb.fixtures/never-back-c.fixture.ts",
+      ],
+      { DATE_BOMB_LEDGER: ledger },
+    );
+    expect(`${run.stdout}${run.stderr}`).not.toContain("(fail)");
+    expect(run.exitCode).toBe(0);
+    const written = readFileSync(ledger, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map(Number);
+    expect(written).toHaveLength(3);
+    // The leg says which days its files ran on: three days in a row, from the moved one.
+    const result = JSON.parse(readFileSync(out, "utf8")) as LegResult;
+    const first = Math.floor(realClock() / DAY) * DAY + 7 * DAY;
+    expect(result.ran?.from.slice(0, 10)).toBe(
+      new Date(first).toISOString().slice(0, 10),
+    );
+    expect(result.ran?.to.slice(0, 10)).toBe(
+      new Date(first + 2 * DAY).toISOString().slice(0, 10),
+    );
   }, 60_000);
 
   test("a test run that a test starts leaves that test's clock running forward", () => {
@@ -465,6 +563,101 @@ describe("what a leg reports", () => {
     }
     expect([...set].sort()).toEqual([...CLOCK_VARIABLES].sort());
     expect(movedClockEnv({ LD_PRELOAD: "/other.so", HOME: "/x" })).toEqual({});
+  });
+
+  test("a time-of-day leg's clock only goes forward: each file starts at the moment, on the next day that has it ahead", () => {
+    // 09:00 UTC on a real day; the leg 7 days on at 23:58:30. Files take seconds, one a whole day.
+    const realStart = Date.UTC(2026, 11, 12, 9, 0, 0);
+    let offset = startOffset(realStart, 7, "23:58:30");
+    let elapsed = 0;
+    const started: string[] = [];
+    for (const takes of [4_000, 90_000, 25 * 3_600_000, 1_000]) {
+      const realNow = realStart + elapsed;
+      const next = nextMoment(realNow, offset, "23:58:30");
+      // Never back: neither the offset nor the clock it gives.
+      expect(next.offsetMs).toBeGreaterThanOrEqual(offset);
+      expect(realNow + next.offsetMs).toBe(next.at);
+      started.push(new Date(next.at).toISOString());
+      offset = next.offsetMs;
+      elapsed += takes;
+    }
+    expect(started).toEqual([
+      "2026-12-19T23:58:30.000Z",
+      "2026-12-20T23:58:30.000Z",
+      "2026-12-21T23:58:30.000Z",
+      // The file before ran past the 22nd's moment, so this one starts on the 23rd.
+      "2026-12-23T23:58:30.000Z",
+    ]);
+    // The offset is written in place, at one width, and read back to the millisecond.
+    for (const ms of [-41_000, 0, offset, 30 * DAY + 123])
+      expect(readOffset(formatOffset(ms))).toBe(ms);
+    expect(formatOffset(-41_000).length).toBe(formatOffset(30 * DAY).length);
+  });
+
+  test("a test that fails on a time-of-day leg is reported with the day its file ran on", () => {
+    const realNow = Date.UTC(2026, 11, 12, 9, 0, 0);
+    const failures = withStarts(
+      [
+        { name: "is said once a day", file: "server/tests/a.test.ts" },
+        { name: "keeps its place", file: "server/tests/serial.test.ts" },
+      ],
+      [
+        {
+          file: "/repo/server/tests/a.test.ts",
+          at: "2026-12-19T23:58:30.000Z",
+        },
+        {
+          file: "/repo/server/tests/b.test.ts",
+          at: "2026-12-20T23:58:30.000Z",
+        },
+        // Its retry, later.
+        {
+          file: "/repo/server/tests/a.test.ts",
+          at: "2026-12-21T23:58:30.000Z",
+        },
+      ],
+      realNow,
+    );
+    const leg: LegResult = {
+      label: "tests (shard 1 of 10)",
+      days: 7,
+      exitCode: 1,
+      at: "23:58:30",
+      ran: {
+        from: "2026-12-19T23:58:30.000Z",
+        to: "2026-12-21T23:58:30.000Z",
+      },
+      failures,
+    };
+    expect(failureWhen(leg, failures[0] as Failure)).toBe(
+      "+9 days at 23:58:30 UTC, 2026-12-21",
+    );
+    // A file whose start was not written down (a plain `bun test` moves the clock once).
+    expect(failureWhen(leg, failures[1] as Failure)).toBe(
+      "+7 days at 23:58:30 UTC or later, on a day from 2026-12-19 to 2026-12-21",
+    );
+    const action = planIssue(undefined, {
+      id: 51,
+      url: "https://github.com/CopilotKit/OpenBot/actions/runs/51",
+      results: [leg],
+      expected: 1,
+    });
+    if (action.kind !== "open") throw new Error("expected an open");
+    expect(action.body).toContain(
+      "| is said once a day | `server/tests/a.test.ts` | +9 days at 23:58:30 UTC, 2026-12-21 |",
+    );
+  });
+
+  test("the library is patched only where its source is the one the patch was written for", () => {
+    // A different source is refused whole, never half-patched (scripts/date-bomb.ts).
+    expect(() =>
+      patchLibfaketime(
+        "#define DONT_FAKE_TIME(call) call\nint poll(void) { DONT_FAKE_TIME(ret = (*real_poll)(fds)); }\n",
+      ),
+    ).toThrow("not the 29");
+    expect(() => patchLibfaketime("int main(void) { return 0; }\n")).toThrow(
+      "no DONT_FAKE_TIME",
+    );
   });
 
   test("a test that failed on its retry too is a failure; one that passed on its retry is not", () => {

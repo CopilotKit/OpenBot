@@ -1,27 +1,48 @@
 /**
  * The Date bomb's time-of-day legs (scripts/date-bomb.ts, `run --at`): loaded into every Bun process
- * of such a leg (BUN_OPTIONS --preload), it puts the clock back at the same moment before each test
- * file, DATE_BOMB_AT (UTC) on the leg's moved day, by writing libfaketime's offset to its timestamp
- * file (FAKETIME_TIMESTAMP_FILE, read on every clock call: FAKETIME_NO_CACHE). So every file starts
- * a minute and a half before midnight, say, and its clock runs forward from there.
+ * of such a leg (BUN_OPTIONS --preload), it moves the clock FORWARD to the next DATE_BOMB_AT (UTC)
+ * before each test file, by writing libfaketime's offset to its timestamp file
+ * (FAKETIME_TIMESTAMP_FILE, read on every clock call: FAKETIME_NO_CACHE). So every file starts a
+ * minute and a half before midnight, say, and its clock runs forward from there; the first on the
+ * leg's moved day, each one after it on the next day that has that moment ahead of the clock.
  *
  * Why: a test that takes its start from the real clock and steps a day-bucketed clock by a minute
  * passes all day except for the minute before midnight UTC (one went red at 00:01 UTC on 11 Dec
  * 2026). A whole run moved by days keeps the time of day it ran at, and a run that starts just
  * before midnight reaches only its first few files there.
  *
- * Why each file and not each test: the clock never goes back under code that already read it. Put
- * back before each test, it went back under what the file had made in its first tests or at load:
- * a TLS certificate issued a second earlier was "not yet valid", a cached time was in the future
- * (run 48947279459). A real clock does not go back, and a file is where tests share what they make.
- * For the same reason one test process at a time runs on the leg's clock (laneSchedule), and a test
- * run started by a test leaves the clock to the outer run (underAnotherTestRun).
+ * Why the clock never goes back, between files either: what one file leaves behind outlives it. The
+ * database keeps every row an earlier file wrote, and PostgreSQL reads this same clock. Put back to
+ * the same moment before each file, earlier files' rows were newer than "now" (a test that takes the
+ * newest five rows found seven), sign-ins an earlier file made were not yet valid or already ended,
+ * and schedules worked out from earlier rows were off (backend run 48954652910). Put back before each
+ * test, it went back under what the file itself had made: a TLS certificate issued a second earlier
+ * was "not yet valid" (run 48947279459). A real clock does not go back, so this one never does: each
+ * file starts at the next moment at or after the clock's own reading, a day or so after the last.
+ * The date a file ran at is then its own, so each file's start is written down (startsFile) and a
+ * failing test is reported with it. For the same reason one test process at a time runs on the leg's
+ * clock (laneSchedule), and a test run started by a test leaves the clock to the outer run
+ * (underAnotherTestRun).
  *
  * Outside a test run, or outside such a leg, it does nothing.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  constants,
+  openSync,
+  readFileSync,
+  writeSync,
+} from "node:fs";
 
 const DAY = 86_400_000;
+
+/**
+ * How far before the leg's moment the clock starts, before any test file has run: what runs before
+ * the first file (a database started in an earlier step, its migrations, the runner itself) runs
+ * just before it, and the first file then moves forward to the leg's moment on the leg's own day.
+ */
+export const LEAD_MS = 60_000;
 
 /**
  * Milliseconds on a clock that every process on the machine shares and no leg moves: the kernel's
@@ -57,26 +78,98 @@ export function legRealNow(
   return realNow + (now - start);
 }
 
-/**
- * libfaketime's offset, in whole seconds, that puts the clock at `at` (HH:MM:SS, UTC) on the day
- * `days` after the real one.
- */
-export function timeOfDayOffset(
-  realNow: number,
-  days: number,
-  at: string,
-): string {
+/** Milliseconds into a UTC day at `at` (HH:MM:SS). */
+function dayMs(at: string): number {
   const [hours, minutes, seconds] = at.split(":").map(Number) as [
     number,
     number,
     number,
   ];
-  const target =
-    Math.floor(realNow / DAY) * DAY +
-    days * DAY +
-    ((hours * 60 + minutes) * 60 + seconds) * 1000;
-  const offset = Math.round((target - realNow) / 1000);
-  return `${offset >= 0 ? "+" : ""}${offset}`;
+  return ((hours * 60 + minutes) * 60 + seconds) * 1000;
+}
+
+/** The leg's moment: `at` (HH:MM:SS, UTC) on the day `days` after the real one. */
+export function legMoment(realNow: number, days: number, at: string): number {
+  return Math.floor(realNow / DAY) * DAY + days * DAY + dayMs(at);
+}
+
+/**
+ * libfaketime's offset as its file holds it: seconds, to the millisecond, at a fixed width. Always
+ * the same length, so a new offset is written over the old in one write, with no truncation first:
+ * a process reading the file (on every clock call) never finds it empty or half-written.
+ */
+export function formatOffset(ms: number): string {
+  const [whole, fraction] = (Math.abs(ms) / 1000).toFixed(3).split(".") as [
+    string,
+    string,
+  ];
+  return `${ms < 0 ? "-" : "+"}${whole.padStart(12, "0")}.${fraction}\n`;
+}
+
+/** The offset, in milliseconds, a time file holds; undefined when it holds none. */
+export function readOffset(text: string): number | undefined {
+  const found = /^\s*([+-]\d+(?:\.\d+)?)\s*$/.exec(text);
+  return found ? Math.round(Number(found[1]) * 1000) : undefined;
+}
+
+/** Writes an offset over the one in a time file, in place (see formatOffset). */
+export function writeOffset(file: string, ms: number): void {
+  // Neither truncated (O_TRUNC) nor appended to (O_APPEND, which ignores the position).
+  const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT, 0o644);
+  try {
+    writeSync(fd, formatOffset(ms), 0);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * The offset that starts a leg, before any test file: the leg's moment, less LEAD_MS. The first
+ * file then moves the clock on to the moment itself (nextMoment).
+ */
+export function startOffset(realNow: number, days: number, at: string): number {
+  return legMoment(realNow, days, at) - LEAD_MS - realNow;
+}
+
+/**
+ * The offset that puts a clock reading `realNow + offsetMs` at the next `at` (UTC) at or after that
+ * reading, and the moment it puts it at. Never less than `offsetMs`: the clock never goes back.
+ */
+export function nextMoment(
+  realNow: number,
+  offsetMs: number,
+  at: string,
+): { offsetMs: number; at: number } {
+  const moved = realNow + offsetMs;
+  let target = Math.floor((moved - dayMs(at)) / DAY) * DAY + dayMs(at);
+  if (target < moved) target += DAY;
+  return { offsetMs: offsetMs + (target - moved), at: target };
+}
+
+/** Where a leg writes down when each test file started: beside its time file, a line each. */
+export function startsFile(timeFile: string): string {
+  return `${timeFile}.starts`;
+}
+
+/** One test file's start on a time-of-day leg: the file, and the moved time it started at. */
+export type FileStart = { file: string; at: string };
+
+/** The starts a leg wrote down, oldest first. */
+export function readStarts(timeFile: string): FileStart[] {
+  try {
+    return readFileSync(startsFile(timeFile), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line) as FileStart];
+        } catch {
+          return [];
+        }
+      });
+  } catch {
+    return [];
+  }
 }
 
 /** The variables a Date bomb leg moves the clock with (scripts/date-bomb.ts, clockEnv). */
@@ -173,6 +266,23 @@ if (file && at && Number.isFinite(days)) {
   // Run before each test file's own code where each file loads in a fresh global (--parallel, which
   // scripts/test-ci-lanes.ts gives such a leg's parallel lane, or --isolate); once per run otherwise.
   const realNow = legRealNow();
-  if (testRun && realNow !== undefined && !underAnotherTestRun(file))
-    writeFileSync(file, `${timeOfDayOffset(realNow, days, at)}\n`);
+  if (testRun && realNow !== undefined && !underAnotherTestRun(file)) {
+    let current: number | undefined;
+    try {
+      current = readOffset(readFileSync(file, "utf8"));
+    } catch {
+      // No file yet: the leg starts it (scripts/date-bomb.ts), so this is a run outside one.
+    }
+    const next = nextMoment(
+      realNow,
+      current ?? startOffset(realNow, days, at),
+      at,
+    );
+    writeOffset(file, next.offsetMs);
+    // Bun.main is the test file a fresh global loads (each file of --parallel); else the first.
+    appendFileSync(
+      startsFile(file),
+      `${JSON.stringify({ file: Bun.main, at: new Date(next.at).toISOString() } satisfies FileStart)}\n`,
+    );
+  }
 }
