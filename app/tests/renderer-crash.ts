@@ -25,6 +25,11 @@ import type { Browser, BrowserContext, Page } from "playwright-core";
  *
  * Every browser Playwright launches in the file's process is watched, however the file launches
  * it: the browser types are patched where Playwright keeps them, before any test runs.
+ *
+ * A CRASH IS ALSO READ IN THE ERROR, because the crash event does not always come first. Playwright's
+ * failure can say the page crashed before its event is counted; a test that was waiting on a page
+ * that died failed for the browser's reason, and was called the test's because the count had not
+ * moved yet. On CI that took the go the retry was meant to have.
  */
 
 /** How many times a page's renderer has crashed in this process, as Playwright reported it. */
@@ -96,11 +101,17 @@ export function webKitFailedInside(error: unknown): boolean {
  * Playwright reports a crash (`page.on("crash")`) before it fails the calls the crash broke, so a
  * failure the crash caused nearly always finds it counted already. A failure that says its page went
  * away (Playwright's words in `PAGE_GONE`) and finds no crash counted waits for one, and stops the
- * moment it comes, or after `CRASH_REPORT_MS` with none: then it is the test's. Any other failure is
- * the test's at once. It used to wait a fixed 100ms for every failure, which a slow machine outran.
+ * moment it comes. If the report still has not come after `CRASH_REPORT_MS`, the error may still
+ * name a page crash (`PAGE_CRASHED`): those words are the browser's own verdict, so the test gets a
+ * go. A target-gone error without those words—such as a page the test closed itself—is the test's.
+ * Any other failure is the test's at once. This used to wait a fixed 100ms for every failure, which
+ * a slow machine outran.
  */
 const PAGE_GONE =
-  /Target crashed|Page crashed|page crashed|Target page, context or browser has been closed/;
+  /Target crashed|Page crashed|page crashed|Target page, context or browser has been closed|Target closed|browser has been closed/;
+
+/** The words in a failure that say a page crashed, even when its crash event has not landed. */
+const PAGE_CRASHED = /Page crashed|page crashed/;
 
 /** The longest a failure that says its page went away waits for Playwright to report the crash. */
 const CRASH_REPORT_MS = 3_000;
@@ -117,7 +128,7 @@ async function crashedSince(before: number, error: unknown): Promise<boolean> {
     };
     const none = setTimeout(() => {
       waitingForCrash.delete(told);
-      resolve(renderersCrashed !== before);
+      resolve(PAGE_CRASHED.test(String(error)));
     }, CRASH_REPORT_MS);
     waitingForCrash.add(told);
   });
