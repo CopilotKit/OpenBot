@@ -1,6 +1,7 @@
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import {
   PageCard,
   PageRows,
@@ -26,6 +27,7 @@ import {
 import type { App } from "@/lib/api/generated/model";
 import { setHostTokenMutationOptions } from "@/lib/apps/mutations";
 import { appsQueryOptions } from "@/lib/apps/queries";
+import { changedFields } from "@/lib/changed-fields";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { apiUrl } from "@/lib/embed/config";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
@@ -128,23 +130,25 @@ function HostTokenForm({ server }: { server: App }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const save = useMutation(setHostTokenMutationOptions(queryClient));
+  /*
+   * What the form opened with, taken once: a save sends only what the person changed from it
+   * (changed-fields.ts). A part left alone is never sent from here, since another tab may have
+   * changed it since; the save fills it in from the server as it is at the press.
+   */
+  const [opened] = useState(() => ({
+    tokenEndpoint: server.hostTokenEndpoint ?? "",
+    scope: server.hostTokenScope ?? "",
+  }));
   const form = useForm({
-    defaultValues: {
-      tokenEndpoint: server.hostTokenEndpoint ?? "",
-      scope: server.hostTokenScope ?? "",
-    },
+    defaultValues: opened,
     validators: { onSubmit: hostTokenFormSchema },
     onSubmit: async ({ value }) => {
-      const scope = value.scope.trim();
-      await save.mutateAsync({
-        id: server.id,
-        title: server.title,
-        url: server.address ?? "",
-        hostToken: {
-          tokenEndpoint: value.tokenEndpoint.trim(),
-          ...(scope ? { scope } : {}),
-        },
+      const change = changedFields(opened, {
+        tokenEndpoint: value.tokenEndpoint.trim(),
+        scope: value.scope.trim(),
       });
+      if (Object.keys(change).length > 0)
+        await save.mutateAsync({ id: server.id, hostToken: change });
       await navigate(paths.plugin(server.id));
     },
   });
@@ -280,12 +284,7 @@ function StopSection({ server }: { server: App }) {
               disabled={stop.isPending}
               onClick={() =>
                 stop.mutate(
-                  {
-                    id: server.id,
-                    title: server.title,
-                    url: server.address ?? "",
-                    hostToken: null,
-                  },
+                  { id: server.id, hostToken: null },
                   { onSuccess: () => void navigate(paths.plugin(server.id)) },
                 )
               }
