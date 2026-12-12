@@ -49,6 +49,12 @@ function MessageScroller({
  * changes. One mechanism for every card and every change of height, rather than one for each card.
  * Read in a ResizeObserver, which runs after layout and before paint, so nothing is drawn under the
  * card for a frame first.
+ *
+ * A VIEW THAT GREW AND STANDS AT THE END IS LEFT THERE. When the view gets taller at the end of the
+ * conversation (a notice above the box goes), the browser has already moved it up to keep the end in
+ * view, since it can't scroll past the end. Moved up again by what it gained, it stood that far short
+ * of the end: a long conversation opened 26 px short of its newest line in Safari, after a notice
+ * went as it opened (Chrome too, in the test).
  */
 function keepTheBottomEdge(viewport: HTMLDivElement): () => void {
   if (typeof ResizeObserver === "undefined") return () => {};
@@ -60,6 +66,9 @@ function keepTheBottomEdge(viewport: HTMLDivElement): () => void {
     height = next;
     // Not laid out before, or hidden now: there was no bottom edge to keep.
     if (lost === 0 || was === 0 || next === 0) return;
+    const atEnd =
+      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1;
+    if (lost < 0 && atEnd) return;
     viewport.scrollTop += lost;
   });
   observer.observe(viewport);
