@@ -903,6 +903,10 @@ export async function runAgent(
       room: startingRoom(input, runClearTrigger(choice, env, starting.window)),
       // The server made room in what it sent (models.ts, context-room.ts).
       serverMadeRoom: !!choice.room,
+      serverEdited:
+        !!choice.room &&
+        (choice.room.held.cleared.length > 0 ||
+          (choice.room.held.leftOut?.length ?? 0) > 0),
       // The rule the run's route keeps its history by: no clearing below the edge on the OpenAI routes.
       roomRule: runRoomRule(choice, env, starting.window),
       threadId: input.threadId,

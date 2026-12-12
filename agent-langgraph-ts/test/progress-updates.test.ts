@@ -43,7 +43,11 @@ const reasoned = {
   ],
 };
 
-test("Claude that writes progress updates is asked for their text, beside its effort and context editing; every other model as before", async () => {
+/*
+ * Every Claude route keeps Claude Code's rule (`room_rules.claude_code`): nothing cleared mid-run, so
+ * no context editing and no beta for it, on any Claude model.
+ */
+test("Claude that writes progress updates is asked for their text, beside its effort and no context editing; every other model as before", async () => {
   const provider = await fakeProvider(() => ({ text: "ok" }));
   const writes = [
     "claude-opus-5-5",
@@ -79,15 +83,16 @@ test("Claude that writes progress updates is asked for their text, beside its ef
       assert.deepEqual(body.output_config, { effort: "xhigh" }, model);
       const betas = String(headers["anthropic-beta"] ?? "").split(",");
       assert.ok(betas.includes(BETA), `${model}: ${betas}`);
-      assert.ok(betas.includes(CONTEXT_EDITING_BETA), `${model}: ${betas}`);
-      assert.ok(body.context_management, model);
+      assert.ok(!betas.includes(CONTEXT_EDITING_BETA), `${model}: ${betas}`);
+      assert.equal(body.context_management, undefined, model);
     }
     for (const [index, [model, type]] of before.entries()) {
       const { body, headers } = sent[writes.length + index]!;
       assert.deepEqual(body.thinking, type ? { type } : undefined, model);
       const betas = String(headers["anthropic-beta"] ?? "").split(",");
       assert.ok(!betas.includes(BETA), `${model}: ${betas}`);
-      assert.ok(betas.includes(CONTEXT_EDITING_BETA), `${model}: ${betas}`);
+      assert.ok(!betas.includes(CONTEXT_EDITING_BETA), `${model}: ${betas}`);
+      assert.equal(body.context_management, undefined, model);
     }
   } finally {
     await provider.close();
@@ -244,7 +249,9 @@ test("Claude behind a proxy that refuses the progress updates' beta: asked as be
       assert.deepEqual(body.thinking, { type: "adaptive" });
       const betas = String(headers["anthropic-beta"] ?? "");
       assert.ok(!betas.includes(BETA));
-      assert.ok(betas.includes(CONTEXT_EDITING_BETA), "context editing stays");
+      // Nothing else changes: still no context editing, by Claude Code's rule.
+      assert.ok(!betas.includes(CONTEXT_EDITING_BETA), betas);
+      assert.equal(body.context_management, undefined);
     }
   } finally {
     await provider.close();

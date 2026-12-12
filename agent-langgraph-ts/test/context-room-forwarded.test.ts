@@ -26,7 +26,7 @@ import {
 } from "../../shared/context-room.ts";
 import { MOST_TRIGGER_TOKENS } from "../../shared/context-window.ts";
 import { forgetLearned } from "../../shared/learned-window.ts";
-import { CONTEXT_ROOM, routePolicy } from "../../shared/model-call-policy.ts";
+import { routePolicy } from "../../shared/model-call-policy.ts";
 import { fakeProvider, type Recorded, type Turn } from "./fake-provider.ts";
 import { conversation, type Event, run, withEngine } from "./helpers.ts";
 
@@ -177,7 +177,12 @@ test("A run the server made room for is sent as it came, and hands back what its
   }
 });
 
-test("Claude: Anthropic's clearing only where the server stepped aside for it, keeping the latest step whole", async () => {
+/*
+ * Every Claude route keeps Claude Code's rule (`room_rules.claude_code`): nothing cleared mid-run, so
+ * Anthropic is never asked to clear, even by a forwarded room that says the server stepped aside for
+ * it (a server from before the rule), and what the server sent goes as it came.
+ */
+test("Claude: never Anthropic's clearing, even where a forwarded room says the server stepped aside for it", async () => {
   const provider = await fakeProvider(() => ({ text: "ok" }));
   try {
     const env = anthropicEnv(provider.base);
@@ -192,16 +197,24 @@ test("Claude: Anthropic's clearing only where the server stepped aside for it, k
       );
       await run(base, asideFor);
     });
-    const [madeRoom, asideFor] = provider.requests;
-    assert.equal(madeRoom!.body.context_management, undefined);
-    assert.equal(notesIn(madeRoom!.body), 0, "sent as it came");
-    // The table's numbers, keeping all six results of the latest step, more than the table's keep.
-    // From the most a run sends: the server named no window, and the shared table gives the model its 1M.
-    assert.ok(CONTEXT_ROOM.keep_recent_results < 6);
-    assert.deepEqual(
-      asideFor!.body.context_management,
-      anthropicClearing(routePolicy("anthropic-api"), MOST_TRIGGER_TOKENS, 6)!
-        .contextManagement,
+    for (const [name, request] of [
+      ["made room", provider.requests[0]],
+      ["stepped aside", provider.requests[1]],
+    ] as const) {
+      assert.equal(request!.body.context_management, undefined, name);
+      assert.ok(
+        !String(request!.headers["anthropic-beta"] ?? "").includes(
+          "context-management",
+        ),
+        name,
+      );
+      assert.equal(notesIn(request!.body), 0, `${name}: sent as it came`);
+    }
+    assert.equal(provider.requests.length, 2);
+    // What the table would have Anthropic clear by on this route: nothing.
+    assert.equal(
+      anthropicClearing(routePolicy("anthropic-api"), MOST_TRIGGER_TOKENS, 6),
+      undefined,
     );
   } finally {
     await provider.close();

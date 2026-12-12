@@ -74,6 +74,11 @@ export type RunContext = {
    */
   serverMadeRoom: boolean;
   /**
+   * The room the server made cleared a result or left a step out: what it sent is not what an earlier
+   * request was sent, so Claude's thinking is sent with its binding control (thinking-binding.ts).
+   */
+  serverEdited?: boolean;
+  /**
    * The rule the run's route keeps its history by (`roomRuleFor`, shared/context-room.ts): on the
    * OpenAI routes Codex's (every result cut once, nothing cleared below the hard cap). Absent: the
    * table's rule past `room.trigger`.
