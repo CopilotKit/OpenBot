@@ -308,8 +308,10 @@ test("a test whose engines cannot be read runs the full suite, not a guess", () 
       "which engines they run in could not be read",
     );
   }
-  expect(() => webkitList("name: CI\njobs: {}\n")).toThrow("names no test");
-  expect(() => webkitList(undefined)).toThrow("missing");
+  expect(() => webkitList("name: CI\njobs: {}\n", local.read)).toThrow(
+    "names no test",
+  );
+  expect(() => webkitList(undefined, local.read)).toThrow("missing");
 });
 
 // The point of the guard: a code change riding in the release PR is never published on the
@@ -658,10 +660,21 @@ test("publish-release's gate job stops soon after the capped wait", () => {
 });
 
 test("the WebKit list is read from the real ci.yml", () => {
+  const root = join(import.meta.dir, "..");
   const list = webkitList(
-    readFileSync(join(import.meta.dir, "..", CI_WORKFLOW), "utf8"),
+    readFileSync(join(root, CI_WORKFLOW), "utf8"),
+    (path) => {
+      try {
+        return readFileSync(join(root, path), "utf8");
+      } catch {
+        return undefined;
+      }
+    },
   );
+  // Found from the tree: an app test that chooses its engines.
   expect(list.has("app/tests/sidebar-current-row.test.tsx")).toBe(true);
+  // Named by the one step that runs a test of it in WebKit (`-t`).
   expect(list.has("app/tests/connect-your-ai.test.tsx")).toBe(true);
-  expect(list.size).toBeGreaterThan(50);
+  // Chromium only (scripts/browser-files.ts, CHROMIUM_ONLY).
+  expect(list.has("app/tests/maths-rendering.test.tsx")).toBe(false);
 });

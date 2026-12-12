@@ -20,7 +20,6 @@ import {
   buildLibrary,
   GREEN_TO_CLOSE,
   type Issue,
-  jobFiles,
   type LegResult,
   legResult,
   type Night,
@@ -29,6 +28,7 @@ import {
   realClock,
   TITLE,
 } from "./date-bomb";
+import { browserFilesAt, discoveryLine } from "./browser-files";
 import { readableBunEnv } from "./flaky-tests";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
@@ -435,11 +435,28 @@ describe("what a leg reports", () => {
     ]);
   });
 
-  test("the browser leg runs the same files CI's real-browser job names", () => {
-    const files = jobFiles(
-      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
-      "app-browser",
-    );
+  test("the browser leg runs the same files CI's real-browser job runs", () => {
+    // Both read the job's files from the tree by the same line (scripts/browser-files.ts).
+    const runs = (path: string, job: string) =>
+      (
+        (
+          Bun.YAML.parse(readFileSync(join(ROOT, path), "utf8")) as {
+            jobs: Record<string, { steps?: { run?: string }[] }>;
+          }
+        ).jobs[job]?.steps ?? []
+      ).map((step) => step.run ?? "");
+    const line = discoveryLine("app-browser");
+    expect(
+      runs(".github/workflows/date-bomb.yml", "browser").some((run) =>
+        run.split("\n").some((text) => text.trim() === line),
+      ),
+    ).toBe(true);
+    expect(
+      runs(".github/workflows/ci.yml", "app-browser").some((run) =>
+        run.split("\n").some((text) => text.trim() === line),
+      ),
+    ).toBe(true);
+    const files = browserFilesAt("app-browser", ROOT);
     expect(files.length).toBeGreaterThan(10);
     for (const file of files) expect(existsSync(join(ROOT, file))).toBe(true);
   });

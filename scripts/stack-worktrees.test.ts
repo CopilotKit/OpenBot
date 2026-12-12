@@ -188,9 +188,13 @@ async function start(root: string): Promise<Stack> {
   };
 }
 
+/** What `stop.sh` said, by checkout, for a failure to show beside what still answered. */
+const said = new Map<string, string>();
+
 async function stop(stack: Stack) {
   const result = await run(stack.root, "stop.sh");
   expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+  said.set(stack.root, result.stdout);
 }
 
 async function answers(url: string): Promise<boolean> {
@@ -200,6 +204,10 @@ async function answers(url: string): Promise<boolean> {
     return false;
   }
 }
+
+const SERVICES = ["server", "app", "database"] as const;
+const port = (stack: Stack, service: (typeof SERVICES)[number]) =>
+  stack[service];
 
 async function status(stack: Stack) {
   return Promise.all([
@@ -211,8 +219,73 @@ async function status(stack: Stack) {
 
 /** Whether a stack is whole: its server, its app and its database all answer. */
 const up = async (stack: Stack) => (await status(stack)).every(Boolean);
-const down = async (stack: Stack) =>
-  (await status(stack)).every((answering) => !answering);
+
+/** What listens on a port: the process, its parent, its age and its directory. */
+function listener(at: number): string {
+  const pids = Bun.spawnSync([
+    "lsof",
+    "-t",
+    "-nP",
+    `-iTCP:${at}`,
+    "-sTCP:LISTEN",
+  ])
+    .stdout.toString()
+    .trim()
+    .split("\n")
+    .filter(Boolean);
+  if (!pids.length) return `nothing listens on ${at}`;
+  return pids
+    .map((pid) => {
+      const ps = Bun.spawnSync([
+        "ps",
+        "-o",
+        "pid=,ppid=,stat=,etime=,args=",
+        "-p",
+        pid,
+      ])
+        .stdout.toString()
+        .trim();
+      const cwd = Bun.spawnSync(["lsof", "-a", "-p", pid, "-d", "cwd", "-Fn"])
+        .stdout.toString()
+        .split("\n")
+        .find((line) => line.startsWith("n"))
+        ?.slice(1);
+      return `${at}: ${ps} (in ${cwd ?? "?"})`;
+    })
+    .join("\n");
+}
+
+/**
+ * That nothing of a stopped stack answers, and when something does, which service, what holds its
+ * port and what `stop.sh` said about it.
+ */
+async function expectDown(stack: Stack) {
+  const statuses = await status(stack);
+  const still = SERVICES.filter((_, i) => statuses[i]);
+  let records = "";
+  if (still.length)
+    for (const project of await readdir(dockerState).catch(() => []))
+      for (const file of await readdir(join(dockerState, project)).catch(
+        () => [],
+      )) {
+        const text = (
+          await readFile(join(dockerState, project, file), "utf8")
+        ).trim();
+        let alive = "";
+        if (file.endsWith(".pid"))
+          try {
+            process.kill(Number(text), 0);
+            alive = " (alive)";
+          } catch {
+            alive = " (gone)";
+          }
+        records += `${project}/${file}: ${text}${alive}\n`;
+      }
+  expect(
+    still,
+    `still answering after stop.sh in ${stack.root}:\n${still.map((s) => listener(port(stack, s))).join("\n")}\nfake docker's records:\n${records}stop.sh said:\n${said.get(stack.root) ?? "(nothing)"}`,
+  ).toEqual([]);
+}
 
 beforeAll(async () => {
   directory = await realpath(
@@ -289,7 +362,7 @@ describe("two worktrees' stacks on one machine", () => {
 
     // Stopping the second leaves the first whole.
     await stop(two);
-    expect(await down(two)).toBe(true);
+    await expectDown(two);
     expect(await up(one)).toBe(true);
 
     // The second, started again, gets its own ports back while the first runs.
@@ -298,10 +371,10 @@ describe("two worktrees' stacks on one machine", () => {
 
     // Stopping the first leaves the second whole.
     await stop(one);
-    expect(await down(one)).toBe(true);
+    await expectDown(one);
     expect(await up(two)).toBe(true);
 
     await stop(two);
-    expect(await down(two)).toBe(true);
+    await expectDown(two);
   }, 240_000);
 });

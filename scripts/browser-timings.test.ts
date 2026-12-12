@@ -15,10 +15,12 @@ import {
   engineRecord,
   JOB_BUDGET_MINUTES,
   LONG_BY_DESIGN,
+  ONE_TEST_AT_A_TIME,
   longestShardMinutes,
   MAX_FILE_MINUTES,
   recordMinutes,
 } from "./browser-timings";
+import { browserFilesAt, discoveryLine } from "./browser-files";
 import { WEBKIT_SHARDS } from "./ci-changes";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (2 ms on a laptop), at least 15 s, not bun's default 5 s.
@@ -114,7 +116,9 @@ describe("ci.yml's cross-browser shards", () => {
   test("are cut by their engine's record, and each writes and keeps its own", () => {
     // Without the record, `--shard` deals the sorted list out in turn, and the slow files pile up
     // on one runner: on 4 December one WebKit shard took 15.6 minutes and another 9.4.
-    const list = job?.steps?.find((step) => step.run?.includes("files=("));
+    const list = job?.steps?.find((step) =>
+      step.run?.includes(discoveryLine("app-browser-webkit")),
+    );
     expect(list?.run).toContain(
       '--shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings',
     );
@@ -132,16 +136,8 @@ describe("ci.yml's cross-browser shards", () => {
     );
   });
 
-  // The list as the job runs it, one file per line between `files=(` and `)`.
-  const list = (() => {
-    const run =
-      job?.steps?.find((step) => step.run?.includes("files=("))?.run ?? "";
-    const body = /files=\(\n([\s\S]*?)\n\s*\)/.exec(run)?.[1] ?? "";
-    return body
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith("#"));
-  })();
+  // The list as the job finds it in the tree (scripts/browser-files.ts).
+  const list = browserFilesAt("app-browser-webkit", ROOT);
 
   test("the matrix runs shard 1 to WEBKIT_SHARDS of WEBKIT_SHARDS in each engine, so every file runs exactly once", () => {
     // `bun test --shard=i/n` with one record splits the list into n runs that hold every file once,
@@ -190,17 +186,21 @@ describe("ci.yml's cross-browser shards", () => {
   test("every file long by design runs in a job of its own, not a shard, and is still long", () => {
     // In a shard, the memory soak set that shard's length on its own, a minute and more past the
     // rest. A file that is no longer long leaves LONG_BY_DESIGN, so it never hides a new long one.
-    const soak =
-      (
-        Bun.YAML.parse(
-          readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
-        ) as { jobs: Record<string, { steps?: Step[] }> }
-      ).jobs["app-browser-soak"]?.steps?.find((step) =>
-        step.run?.includes("files=("),
-      )?.run ?? "";
+    const soakJob = (
+      Bun.YAML.parse(
+        readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+      ) as { jobs: Record<string, { steps?: Step[] }> }
+    ).jobs["app-browser-soak"];
+    expect(
+      soakJob?.steps?.some((step) =>
+        step.run?.includes(discoveryLine("app-browser-soak")),
+      ),
+    ).toBe(true);
+    const soak = browserFilesAt("app-browser-soak", ROOT);
+    expect(soak.length).toBeGreaterThan(0);
     for (const file of Object.keys(LONG_BY_DESIGN)) {
       expect(list).not.toContain(file);
-      expect(soak).toContain(`\n  ${file}\n`);
+      expect(soak).toContain(file);
       const longest = Math.max(
         ...ENGINES.map((engine) => recordMinutes(engine, ROOT).get(file) ?? 0),
       );
@@ -257,4 +257,15 @@ test("a browser file whose tests run side by side adds its stylesheet without a 
     );
   });
   expect(offenders).toEqual([]);
+});
+
+test("a file that runs one test at a time says so, and never runs its tests side by side", () => {
+  // ONE_TEST_AT_A_TIME says why each one does: side by side, Playwright's client lost objects in them.
+  for (const file of Object.keys(ONE_TEST_AT_A_TIME)) {
+    const text = readFileSync(join(ROOT, file), "utf8");
+    expect({ file, concurrent: text.includes("describe.concurrent") }).toEqual({
+      file,
+      concurrent: false,
+    });
+  }
 });

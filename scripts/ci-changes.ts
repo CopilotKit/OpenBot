@@ -53,6 +53,12 @@ import {
   type TestGraph,
   testHarness,
 } from "./ci-affected";
+import {
+  type BrowserJob,
+  BROWSER_JOBS as BROWSER_JOB_IDS,
+  browserJobOf,
+  discoveryLine,
+} from "./browser-files";
 import { changedFiles } from "./release-candidate-check";
 import { GH } from "./gh";
 import { type CiRun, releaseFileViolations } from "./release-ci-gate";
@@ -824,7 +830,16 @@ export function narrowPullRequest(
 
   if (browser) {
     const webkitList = fullBrowserFiles(deps, ["app-browser-webkit"]);
-    const picked = files.filter(isBrowser);
+    // decideSuite left the changed browser tests (and those naming a changed test or doc) to the
+    // full jobs it saw running; turned off here, those jobs no longer run them, so they run here.
+    // Before, a pull request that only added a browser test while main's workflow change had not
+    // passed yet ran it nowhere in a browser (#3661).
+    const picked = [
+      ...new Set([
+        ...files.filter(isBrowser),
+        ...testsNamedBy(changed, deps, true).filter(isBrowser),
+      ]),
+    ];
     const chromium = timings("scripts/browser-timings/chromium.json");
     const webkit = timings("scripts/browser-timings/webkit.json");
     const ms = picked.reduce(
@@ -838,7 +853,7 @@ export function narrowPullRequest(
       reasons.push(
         `Fast path: the real-browser jobs run whole, ${appWhole} is a module no test reaches but the app loads.`,
       );
-    } else if (webkitList.size === 0) {
+    } else if (!webkitList.known) {
       reasons.push(
         "Fast path: the real-browser jobs run whole, their WebKit list could not be read.",
       );
@@ -1045,6 +1060,31 @@ function decideFrom(
   return decision;
 }
 
+/**
+ * The test files `changes` owe a run: each changed test, and each test that names a changed file
+ * by its path or its name. With `testsAndDocsOnly`, only changed tests and docs are named, for a job
+ * that runs whole and so answers a change to code itself.
+ */
+function testsNamedBy(
+  changes: Change[],
+  deps: Pick<Deps, "mentions">,
+  testsAndDocsOnly: boolean,
+): string[] {
+  const named = changes
+    .filter(
+      (change) =>
+        !manualOnly(change.path) &&
+        (!testsAndDocsOnly || isTestFile(change.path) || isDocs(change.path)),
+    )
+    .map((change) => change.path);
+  return [
+    ...changes
+      .filter((change) => !change.deleted && isBunTest(change.path))
+      .map((change) => change.path),
+    ...deps.mentions(named),
+  ].filter(isBunTest);
+}
+
 /** The suite, and the test files that run on their own when it does not. */
 function decideSuite(
   decision: Decision,
@@ -1080,28 +1120,11 @@ function decideSuite(
     browser: boolean,
     fullJob = false,
     forceWebKit = false,
-    covered?: Set<string>,
+    covered?: { has: (file: string) => boolean },
   ) => {
     if (!changes) return;
-    const named = changes
-      .filter(
-        (change) =>
-          !manualOnly(change.path) &&
-          (!fullJob || isTestFile(change.path) || isDocs(change.path)),
-      )
-      .map((change) => change.path);
-    const files = [
-      ...changes
-        .filter((change) => !change.deleted && isBunTest(change.path))
-        .map((change) => change.path),
-      ...deps.mentions(named),
-    ];
-    for (const file of files) {
-      if (
-        isBunTest(file) &&
-        isBrowserTest(file, deps) === browser &&
-        !covered?.has(file)
-      ) {
+    for (const file of testsNamedBy(changes, deps, fullJob)) {
+      if (isBrowserTest(file, deps) === browser && !covered?.has(file)) {
         candidates.add(file);
         if (forceWebKit && !file.startsWith("desktop/")) webkit.add(file);
       }
@@ -1184,17 +1207,24 @@ const BROWSER_JOBS: Record<string, string[]> = {
   app_browser_webkit: ["app-browser-webkit", "app-browser-soak"],
 };
 
-/** Only literal full arrays in the current browser jobs prove file coverage. Unknown is no proof. */
+/** Whether a full browser job runs a file, by its path from the repository root. */
+type BrowserCoverage = {
+  has: (file: string) => boolean;
+  /** False when no job's list could be read: then nothing is proven covered. */
+  known: boolean;
+};
+
+/**
+ * Only full lists in the current browser jobs prove file coverage: a literal array, or the one
+ * discovery line (scripts/browser-files.ts, discoveryLine), whose files are worked out here with the
+ * same function on this checkout, the tree the job runs. Unknown is no proof.
+ */
 function fullBrowserFiles(
   deps: Pick<Deps, "read">,
-  jobs = [
-    "app-browser",
-    "app-browser-webkit",
-    "app-browser-soak",
-    "app-browser-desktop",
-  ],
-): Set<string> {
+  jobs: readonly string[] = BROWSER_JOB_IDS,
+): BrowserCoverage {
   const files = new Set<string>();
+  const discovered = new Set<string>();
   try {
     const workflow = Bun.YAML.parse(
       deps.read(".github/workflows/ci.yml") ?? "",
@@ -1206,7 +1236,11 @@ function fullBrowserFiles(
           if?: unknown;
           strategy?: { matrix?: Record<string, unknown> };
           env?: Record<string, unknown>;
-          steps?: { run?: string; if?: unknown }[];
+          steps?: {
+            run?: string;
+            if?: unknown;
+            "working-directory"?: unknown;
+          }[];
         }
       >;
     } | null;
@@ -1280,8 +1314,25 @@ function fullBrowserFiles(
           })
         )
           continue;
-        if ((run.match(/^[ \t]*files(?:\+|\[[^\]]+\])?=/gm) ?? []).length !== 1)
+        const assignments = (
+          run.match(/^[ \t]*files(?:\+|\[[^\]]+\])?=/gm) ?? []
+        ).length;
+        const reads = run
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => /\b(?:mapfile|readarray|unset)\b/.test(line));
+        // Read from the tree, by exactly the job's own discovery line from the repository root.
+        if (
+          assignments === 0 &&
+          reads.length === 1 &&
+          (BROWSER_JOB_IDS as readonly string[]).includes(id) &&
+          reads[0] === discoveryLine(id as BrowserJob) &&
+          step["working-directory"] === undefined
+        ) {
+          discovered.add(id);
           continue;
+        }
+        if (assignments !== 1 || reads.length > 0) continue;
         const body = run.match(
           /^[ \t]*files=\([ \t]*\r?\n([\s\S]*?)^[ \t]*\)[ \t]*\r?$/m,
         )?.[1];
@@ -1304,10 +1355,16 @@ function fullBrowserFiles(
         for (const path of paths) files.add(`${root}${path}`);
       }
     }
-    return files;
+    return {
+      has: (file) =>
+        files.has(file) ||
+        (discovered.size > 0 &&
+          discovered.has(browserJobOf(file, deps.read) ?? "")),
+      known: files.size > 0 || discovered.size > 0,
+    };
   } catch {
     // An unreadable or unrecognised manifest must leave every changed browser file owed.
-    return new Set();
+    return { has: () => false, known: false };
   }
 }
 

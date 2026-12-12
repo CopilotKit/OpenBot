@@ -99,6 +99,7 @@ import {
   markdownComponents,
   markdownPlugins,
 } from "@/lib/markdown";
+import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
   RESEARCH_RESULTS_LABELS,
   type ResearchSource,
@@ -690,6 +691,9 @@ function detailsOf(
   const own = answersTheModel(name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
   const unoffered = unofferedTool(step.result);
+  // What it answered as the person reads it: a folder step's or OpenBot's own never as JSON.
+  const shownBody =
+    body && !own ? ownStepBody(name, folderStepBody(name, body)) : undefined;
   const outcome = {
     id: step.id,
     pending: step.result === undefined,
@@ -698,12 +702,8 @@ function detailsOf(
     // Neither what it was given nor what it said: both were for the model (a tool search's query
     // and limit), so the line says what it did and does not open.
     inputs: own ? [] : inputs,
-    ...(body && !own && folderStepBody(name, body)
-      ? {
-          output: unoffered
-            ? UNOFFERED_TOOL_SENTENCE
-            : (folderStepBody(name, body) ?? ""),
-        }
+    ...(shownBody
+      ? { output: unoffered ? UNOFFERED_TOOL_SENTENCE : shownBody }
       : {}),
   };
   // A folder step names its file and folder ("todo.txt in share"), never a grant id.
@@ -943,7 +943,8 @@ function subtaskDetails(
         : ending?.kind === "failed"
           ? ending.reason
           : ending?.kind === "unrecognised"
-            ? answer
+            ? // An answer of a shape it doesn't know is still OpenBot's: in words, never JSON.
+              ownStepBody(step.toolCall.function.name, answer)
             : undefined;
   return {
     id: step.id,
