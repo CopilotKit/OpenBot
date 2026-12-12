@@ -221,7 +221,16 @@ def test_openais_reasoning_goes_back_when_the_thread_moves_to_another_gpt_model(
         model="gpt-6.2-astra",
     )
     assert request["body"]["model"] == "gpt-6.2-astra"
-    assert sent_back(request) == ["enc-1", "enc-2", "enc-3"], sent_back(request)
+    # Each of Sol's steps' encrypted content, as the provider issued it, in order (compared raw, so
+    # whichever fake issued them).
+    issued = [
+        part["encrypted_content"]
+        for message in thread
+        if message.get("role") == "assistant" and message.get("encryptedValue")
+        for part in json.loads(message["encryptedValue"])["parts"]
+    ]
+    returned = [item.get("encrypted_content") for item in request["body"]["input"] if item.get("type") == "reasoning"]
+    assert len(issued) == 3 and returned == issued, (returned, issued)
 
 
 def test_another_makers_items_never_go_back_though_the_wire_is_the_same(app_for):
