@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A part of the app that couldn't be fetched is fetched again, and a release that replaced the
@@ -550,8 +551,8 @@ describe.skipIf(!asked)("A part of the app that couldn't be fetched", () => {
           });
           await heading.waitFor({ timeout: 15_000 });
           await expectNoRouterError(page, false);
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByText(
                 "OpenBot couldn't download part of this page. Reload to try again.",
               )
@@ -579,10 +580,8 @@ describe.skipIf(!asked)("A part of the app that couldn't be fetched", () => {
             "error_boundary",
           ]);
           // In the pane, beside the sidebar, which stays.
-          expect(
-            await page
-              .getByRole("navigation", { name: "Conversations" })
-              .isVisible(),
+          await expectSettled(() =>
+            page.getByRole("navigation", { name: "Conversations" }).isVisible(),
           ).toBe(true);
           if (shots) {
             await style(page);

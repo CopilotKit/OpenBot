@@ -16,6 +16,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A first message the backend refuses says what happened, in a real browser: never that OpenBot
@@ -421,13 +422,13 @@ describe.skipIf(!asked)("a first message the backend refuses", () => {
             });
             if (kind !== "no-answer") {
               expect(runs).toBe(1);
-              expect(
-                await page.getByText(/couldn't reach|quit and reopen/).count(),
+              await expectSettled(() =>
+                page.getByText(/couldn't reach|quit and reopen/).count(),
               ).toBe(0);
             }
             // Nothing of the raw body reaches the person.
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText(/REST run request failed|Agent not found|\{"error"/)
                 .count(),
             ).toBe(0);

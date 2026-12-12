@@ -27,6 +27,7 @@ import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A large file attaches over a connection too slow to send it in one request, in a real browser.
@@ -860,7 +861,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
         release();
         await settled(page, [DOCUMENT]);
         expect(await refusalShown(page)).toBeNull();
-        expect(await bar.count()).toBe(0);
+        await expectSettled(() => bar.count()).toBe(0);
         expect(storedBytes(DOCUMENT.name)?.equals(DOCUMENT.buffer)).toBe(true);
         expect(server.refused).toEqual([]);
       } finally {

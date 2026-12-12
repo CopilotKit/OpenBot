@@ -16,6 +16,7 @@ import {
   SUPPORT_NORDICS,
 } from "./people-lists-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Every list of people pages and searches the way Admin's People does, and a person is only ever
@@ -359,7 +360,7 @@ describe.skipIf(!asked)("lists of people page and search", () => {
 
         // The first page, and Show more because the server said there is another.
         await rowsAre(rows, 50);
-        expect(await more.count()).toBe(1);
+        await expectSettled(() => more.count()).toBe(1);
         await more.click();
         await rowsAre(rows, list.total);
         // The last page says so (nextCursor null), and the button goes.
@@ -374,7 +375,7 @@ describe.skipIf(!asked)("lists of people page and search", () => {
         );
         expect(searchesOf(sent, list.api)).toContain("sar");
         // Three is one page: no Show more.
-        expect(await more.count()).toBe(0);
+        await expectSettled(() => more.count()).toBe(0);
 
         // Whatever the case.
         await box.fill("SAR");
@@ -490,7 +491,9 @@ describe.skipIf(!asked)("a person is picked from the organization only", () => {
           /, (in this team|in this group|chosen)$/,
         );
         for (const outsider of OUTSIDERS)
-          expect(await page.getByText(outsider.name).count()).toBe(0);
+          await expectSettled(() => page.getByText(outsider.name).count()).toBe(
+            0,
+          );
 
         // Every search went to this organization's members (and, for a team, who of them is in it),
         // and nothing was asked of another organization or of everybody who uses OpenBot.
