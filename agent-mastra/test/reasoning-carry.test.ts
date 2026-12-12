@@ -229,6 +229,37 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
     ).toEqual(["enc-1", "c1", "enc-2", "c2"]);
   });
 
+  test("encrypted reasoning goes back only to the model that wrote it: a GPT-6.1 Sol thread carried on by GPT-6 Luna sends none of Sol's", async () => {
+    const gateway = {
+      BOT_PROVIDER: "openai",
+      OPENAI_API_KEY: "deployment-token",
+      OPENAI_BASE_URL: "{provider}/api/model-provider/openai/v1",
+      TURN_ROUTE: JSON.stringify({ via: "openai", token: "run-token" }),
+    };
+    const sol = await twoTurns({ ...gateway, BOT_MODEL: "gpt-6.1-sol" }, [
+      { reasoning: [{ id: "rs_1", encrypted: "enc-1" }], calls: [call("c1")] },
+      { reasoning: [{ id: "rs_2", encrypted: "enc-2" }], text: "All read." },
+      { reasoning: [{ id: "rs_3", encrypted: "enc-3" }], text: "Twelve." },
+    ]);
+    // The deployment's model changed: a provider that never issued Sol's items refuses them, as
+    // OpenAI refuses encrypted content it can't verify.
+    const { requests } = await twoTurns(
+      {
+        ...gateway,
+        BOT_MODEL: "gpt-6-luna",
+        TURN_FROM: JSON.stringify(sol.second),
+      },
+      [{ reasoning: [{ id: "rs_9", encrypted: "enc-9" }], text: "Twelve." }],
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.refused).toBeUndefined();
+    expect(
+      ((requests[0]?.body.input ?? []) as { type?: string }[]).filter(
+        (item) => item.type === "reasoning",
+      ),
+    ).toEqual([]);
+  });
+
   test("a reasoning value from another provider is never sent on: Claude's thinking stays off a GPT request", async () => {
     const claude = await twoTurns(
       {

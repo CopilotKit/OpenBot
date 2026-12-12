@@ -114,8 +114,67 @@ function withOptions<M>(
 }
 
 /**
+ * The field this Bot adds to an OpenAI reasoning item's provider metadata: the model that wrote it.
+ * The AI SDK's own metadata (`itemId`, `reasoningEncryptedContent`) names none, and
+ * `@ag-ui/mastra` carries every key of it unchanged, so the item comes back on the next run with
+ * the model beside it.
+ */
+export const WRITTEN_BY = "openbotModel";
+
+type Part = { type?: string; providerMetadata?: ProviderOptions };
+
+/** Two names for one model: a gateway's `provider:` or `org/` prefix and its dotted spelling aside. */
+export function sameModel(a: string, b: string): boolean {
+  const bare = (name: string) =>
+    (name.trim().toLowerCase().split(/[:/]/).at(-1) ?? "").replace(
+      /(\d)\.(\d)/g,
+      "$1-$2",
+    );
+  return bare(a) === bare(b);
+}
+
+/** A reasoning part of the answer, its OpenAI metadata stamped with the model that wrote it. */
+function stamped<P>(part: P, modelId: string): P {
+  const { type, providerMetadata } = part as Part;
+  const openai = providerMetadata?.openai;
+  if (!type?.startsWith("reasoning") || !openai) return part;
+  return {
+    ...part,
+    providerMetadata: {
+      ...providerMetadata,
+      openai: { ...openai, [WRITTEN_BY]: modelId },
+    },
+  };
+}
+
+/**
+ * The prompt without any reasoning part another OpenAI model wrote: encrypted reasoning is read only
+ * by the model that wrote it, so a thread carried on after the deployment's model changed is sent
+ * its steps without the old model's items rather than items the new one can't read. A part with no
+ * stamp (written before this Bot stamped them) is left as it is.
+ */
+function ownReasoningOnly(prompt: unknown, modelId: string): unknown {
+  if (!Array.isArray(prompt)) return prompt;
+  return prompt.map((message: { role?: string; content?: unknown }) => {
+    if (message?.role !== "assistant" || !Array.isArray(message.content))
+      return message;
+    const content = (
+      message.content as { type?: string; providerOptions?: ProviderOptions }[]
+    ).filter((part) => {
+      if (part?.type !== "reasoning") return true;
+      const writer = part.providerOptions?.openai?.[WRITTEN_BY];
+      return typeof writer !== "string" || sameModel(writer, modelId);
+    });
+    return content.length === message.content.length
+      ? message
+      : { ...message, content };
+  });
+}
+
+/**
  * An OpenAI Responses model asked statelessly with its reasoning handed back, where the route
- * carries it as an encrypted item; otherwise the model as it is.
+ * carries it as an encrypted item: each answer's reasoning stamped with the model that wrote it,
+ * and only this model's sent back. Otherwise the model as it is.
  */
 export function withStatelessReasoning<M>(model: M, route: RoutePolicy): M {
   if (route.reasoning.carry !== "encrypted_item") return model;
@@ -124,7 +183,7 @@ export function withStatelessReasoning<M>(model: M, route: RoutePolicy): M {
     (route.reasoning.field === "encrypted_content"
       ? ["reasoning.encrypted_content"]
       : []);
-  return withOptions(model, (options) => {
+  const inner = withOptions(model, (options) => {
     const asked = options.providerOptions?.openai?.include;
     return {
       openai: {
@@ -134,7 +193,45 @@ export function withStatelessReasoning<M>(model: M, route: RoutePolicy): M {
         ],
       },
     };
+  }) as unknown as Model;
+  const modelId = inner.modelId;
+  const own = (options: Options): Options => ({
+    ...options,
+    prompt: ownReasoningOnly(options.prompt, modelId),
   });
+  return {
+    specificationVersion: inner.specificationVersion,
+    provider: inner.provider,
+    modelId,
+    supportedUrls: inner.supportedUrls,
+    doGenerate: async (options: Options) => {
+      const result = (await inner.doGenerate(own(options))) as {
+        content?: unknown[];
+      };
+      return Array.isArray(result?.content)
+        ? {
+            ...result,
+            content: result.content.map((part) => stamped(part, modelId)),
+          }
+        : result;
+    },
+    doStream: async (options: Options) => {
+      const result = (await inner.doStream(own(options))) as {
+        stream?: ReadableStream<unknown>;
+      };
+      if (!result?.stream) return result;
+      return {
+        ...result,
+        stream: result.stream.pipeThrough(
+          new TransformStream<unknown, unknown>({
+            transform(part, controller) {
+              controller.enqueue(stamped(part, modelId));
+            },
+          }),
+        ),
+      };
+    },
+  } as unknown as M;
 }
 
 /** The beta that adds `thinking.block_binding`; the AI SDK sends it with the field. */
