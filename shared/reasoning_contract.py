@@ -46,13 +46,13 @@ CLAUDE_MODEL = "claude-opus-5-5"
 GPT_MODEL = "gpt-6.1-sol"
 
 
-def reasoning_environment(family: str, base: str) -> dict[str, str]:
+def reasoning_environment(family: str, base: str, model: str | None = None) -> dict[str, str]:
     """A Bot on `family`'s provider through OpenBot's model gateway at `base`, as Cloud runs it."""
     gateway = f"{base}/api/model-provider"
     if family == "anthropic":
         return {
             "BOT_PROVIDER": "anthropic",
-            "BOT_MODEL": CLAUDE_MODEL,
+            "BOT_MODEL": model or CLAUDE_MODEL,
             "ANTHROPIC_API_KEY": "contract-key",
             "ANTHROPIC_BASE_URL": f"{gateway}/anthropic",
             "OPENAI_API_KEY": "",
@@ -61,7 +61,7 @@ def reasoning_environment(family: str, base: str) -> dict[str, str]:
         }
     return {
         "BOT_PROVIDER": "openai",
-        "BOT_MODEL": GPT_MODEL,
+        "BOT_MODEL": model or GPT_MODEL,
         "OPENAI_API_KEY": "contract-key",
         "OPENAI_BASE_URL": f"{gateway}/v1",
         "ANTHROPIC_API_KEY": "",
@@ -172,7 +172,12 @@ def reasoning_fixtures(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for name in WEATHER_NAMES:
         for index, step in enumerate(steps):
             number = index + 1
-            response: dict[str, Any] = {"reasoning": "", "reasoningSignature": opaque(f"sig-{number}")}
+            # A step's reasoning text, where it gives one (`thinking`), so a test can tell whether
+            # it was sent on as words: empty otherwise, as Opus 5.5 gives it by default.
+            response: dict[str, Any] = {
+                "reasoning": step.get("thinking", ""),
+                "reasoningSignature": opaque(f"sig-{number}"),
+            }
             if step.get("overloaded"):
                 # Refused as Anthropic refuses a request when it is over capacity.
                 response = {"error": {"type": "overloaded_error", "message": "Overloaded"}, "status": 529}
@@ -447,32 +452,118 @@ def run_two_turns(
     return {"requests": requests, "first": first, "second": second, "runs": runs + more}
 
 
-def check_foreign_reasoning_stays_out(
-    app_for, *, path: str = "/", token: str = "contract-token"
-) -> dict[str, Any]:
-    """A thread whose steps carry Claude's reasoning, sent on to a GPT model on the Responses API:
-    the run answers, and nothing of the other provider's goes with it (AG-UI: a value "MUST NOT"
-    go to anything other than the producer that issued it). The twin of the TypeScript engine's
-    "a reasoning value from another provider is never sent on"."""
+OTHER_GPT_MODEL = "gpt-6-astra"
+OTHER_CLAUDE_MODEL = "claude-sonnet-5-5"
+# Claude's step reasoning, as words a test can find if it is sent on as text.
+CLAUDE_THOUGHT = "CLAUDE_THOUGHT_MARK_7f3a"
+
+
+def _switching(app_for, path: str, token: str, phases: list[tuple[str, str]], steps: list[dict[str, Any]]):
+    """One thread run through `phases` in turn, each `(family, model)` a Bot on that model for one
+    turn, against one provider (so a value issued in one phase is still the provider's own in a
+    later one). Answers each phase's requests and the thread after it; no request was refused."""
     from fastapi.testclient import TestClient
 
-    first = run_two_turns(app_for, "anthropic", path=path, token=token, warm=True)["first"]
-    assert any(isinstance(m.get("encryptedValue"), str) for m in first), first
     headers = {"x-openbot-agent-token": token}
-    with fake_reasoning_provider([{"text": "Switched."}]) as (base, requests):
-        _fresh_clients()
-        with TestClient(app_for(reasoning_environment("responses", base))) as client:
-            messages = [*first, {"id": "u9", "role": "user", "content": "Switch models."}]
-            response = client.post(path, json=_run("foreign", "run-foreign", messages), headers=headers)
-    assert response.status_code == 200, response.text
-    assert not [e for e in run_events(response.text) if e.get("type") == "RUN_ERROR"], response.text
-    assert len(requests) == 1 and not requests[0].get("refused"), requests
-    body = json.dumps(requests[0]["body"])
-    for number in (1, 2, 3):
-        assert opaque(f"sig-{number}") not in body, body
-    assert "openbot.reasoning" not in body, body
-    assert "thinking" not in [i.get("type") for i in requests[0]["body"].get("input") or [] if isinstance(i, dict)]
-    return {"request": requests[0]}
+    thread: list[dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
+    with fake_reasoning_provider(steps) as (base, requests):
+        for index, (family, model) in enumerate(phases):
+            before = len(requests)
+            asked = {"id": f"u{index + 1}", "role": "user", "content": f"Turn {index + 1}: the weather in Lima?"}
+            _fresh_clients()
+            with TestClient(app_for(reasoning_environment(family, base, model))) as client:
+                thread, _ = _turn(client, path, headers, "model-switch", f"switch-{index}", [*thread, asked])
+            out.append({"family": family, "model": model, "requests": list(requests)[before:]})
+    for phase in out:
+        assert phase["requests"], phase
+        for request in phase["requests"]:
+            assert not request.get("refused"), request
+    return out
+
+
+def _signatures(request: dict[str, Any]) -> list[Any]:
+    return [
+        block.get("signature")
+        for message in request["body"].get("messages") or []
+        if message.get("role") == "assistant" and isinstance(message.get("content"), list)
+        for block in message["content"]
+        if isinstance(block, dict) and block.get("type") == "thinking"
+    ]
+
+
+def _reasoning_items(request: dict[str, Any]) -> list[Any]:
+    return [
+        item
+        for item in request["body"].get("input") or []
+        if isinstance(item, dict) and item.get("type") == "reasoning"
+    ]
+
+
+def check_model_switch(app_for, *, path: str = "/", token: str = "contract-token") -> None:
+    """When a thread's Bot changes model, reasoning goes back only within the provider that made
+    the model that wrote it (`reasoning_carry.carried`). Every run answers, with no error.
+
+    - Across providers (Claude to GPT, GPT to Claude): never, not as a value and not as words.
+      A provider is the model's maker, not the wire (AG-UI: a value "MUST NOT" go to anything
+      other than the producer that issued it).
+    - Within a provider (GPT model A to GPT model B, Claude Opus to Claude Sonnet): sent back, and
+      the provider drops what the new model cannot read, as all three document
+      (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking,
+      https://developers.openai.com/api/docs/guides/reasoning,
+      https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures). A GPT turn in
+      between leaves Claude's earlier thinking valid: after Claude, GPT, Claude, it goes back.
+    """
+    # Claude, then GPT, then Claude again.
+    claude, gpt, back = _switching(
+        app_for,
+        path,
+        token,
+        [("anthropic", CLAUDE_MODEL), ("responses", GPT_MODEL), ("anthropic", CLAUDE_MODEL)],
+        [
+            {"call": True, "thinking": f"{CLAUDE_THOUGHT}-1"},
+            {"text": "Rain.", "thinking": f"{CLAUDE_THOUGHT}-2"},
+            {"text": "Rain, says GPT."},
+            {"text": "Still rain."},
+        ],
+    )
+    claude_signatures = [opaque("sig-1"), opaque("sig-2")]
+    # On GPT: nothing of Claude's, as a value or as words.
+    for request in gpt["requests"]:
+        body = json.dumps(request["body"])
+        for signature in claude_signatures:
+            assert signature not in body, body
+        assert CLAUDE_THOUGHT not in body, body
+        assert "openbot.reasoning" not in body, body
+        assert _reasoning_items(request) == [], request["body"].get("input")
+    # Back on Claude: Claude's earlier thinking goes back, and nothing of GPT's.
+    last = back["requests"][-1]
+    assert _signatures(last)[: len(claude_signatures)] == claude_signatures, last["body"].get("messages")
+    assert "encrypted_content" not in json.dumps(last["body"]), last["body"]
+
+    # GPT model A, then GPT model B: A's reasoning goes back for OpenAI to keep or drop.
+    first, second = _switching(
+        app_for,
+        path,
+        token,
+        [("responses", GPT_MODEL), ("responses", OTHER_GPT_MODEL)],
+        [{"call": True}, {"text": "Rain."}, {"text": "Rain, says the other model."}],
+    )
+    carried = [item.get("encrypted_content") for r in first["requests"] for item in _reasoning_items(r)]
+    assert carried, "model A carried nothing to test"
+    sent = [item.get("encrypted_content") for item in _reasoning_items(second["requests"][-1])]
+    # Both of model A's steps: the one A already had back, and the answer that ended its turn.
+    assert len(sent) == 2 and sent[: len(carried)] == carried, (carried, sent)
+
+    # Claude Opus, then Claude Sonnet: Opus's thinking goes back for Anthropic to keep or drop.
+    first, second = _switching(
+        app_for,
+        path,
+        token,
+        [("anthropic", CLAUDE_MODEL), ("anthropic", OTHER_CLAUDE_MODEL)],
+        [{"call": True}, {"text": "Rain."}, {"text": "Rain, says Sonnet."}],
+    )
+    assert _signatures(second["requests"][-1]) == claude_signatures, second["requests"][-1]["body"].get("messages")
 
 
 def sent_back(request: dict[str, Any]) -> list[str]:
