@@ -28,11 +28,9 @@
  */
 import {
   appendFileSync,
-  closeSync,
-  constants,
-  openSync,
   readFileSync,
-  writeSync,
+  renameSync,
+  writeFileSync,
 } from "node:fs";
 
 const DAY = 86_400_000;
@@ -93,11 +91,7 @@ export function legMoment(realNow: number, days: number, at: string): number {
   return Math.floor(realNow / DAY) * DAY + days * DAY + dayMs(at);
 }
 
-/**
- * libfaketime's offset as its file holds it: seconds, to the millisecond, at a fixed width. Always
- * the same length, so a new offset is written over the old in one write, with no truncation first:
- * a process reading the file (on every clock call) never finds it empty or half-written.
- */
+/** libfaketime's offset as its file holds it: seconds, to the millisecond, at a fixed width. */
 export function formatOffset(ms: number): string {
   const [whole, fraction] = (Math.abs(ms) / 1000).toFixed(3).split(".") as [
     string,
@@ -112,14 +106,28 @@ export function readOffset(text: string): number | undefined {
   return found ? Math.round(Number(found[1]) * 1000) : undefined;
 }
 
-/** Writes an offset over the one in a time file, in place (see formatOffset). */
+/**
+ * Puts an offset in a time file whole: written to a file beside it, then renamed over it. Every
+ * process of the leg reads the file on each clock call, and Linux does not keep a read of a regular
+ * file from seeing a write to it half done, so a file written over in place was read half-written
+ * (a test's own clock jumped in the middle of a timeout check at 23:59:59, 12 Dec 2026). A rename is
+ * atomic: a reader opens the old file or the new one. A container that reads the file mounts the
+ * folder that holds it, not the file, or it would keep reading the file the rename replaced.
+ */
 export function writeOffset(file: string, ms: number): void {
-  // Neither truncated (O_TRUNC) nor appended to (O_APPEND, which ignores the position).
-  const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT, 0o644);
+  const next = `${file}.next-${process.pid}`;
+  writeFileSync(next, formatOffset(ms));
+  renameSync(next, file);
+}
+
+/** A Linux process's command line, from /proc; undefined where unreadable. */
+function commandLine(pid: number | "self"): string[] | undefined {
   try {
-    writeSync(fd, formatOffset(ms), 0);
-  } finally {
-    closeSync(fd);
+    return readFileSync(`/proc/${pid}/cmdline`, "utf8")
+      .split("\0")
+      .filter(Boolean);
+  } catch {
+    return undefined;
   }
 }
 
@@ -219,9 +227,8 @@ function processInfo(
   pid: number,
 ): { argv: string[]; parent: number; env: string[] } | undefined {
   try {
-    const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8")
-      .split("\0")
-      .filter(Boolean);
+    const argv = commandLine(pid);
+    if (!argv) return undefined;
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
     // pid (comm) state ppid ...: the name can hold spaces and parentheses, so read after the last ")".
     const parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
@@ -256,13 +263,12 @@ const file = process.env.FAKETIME_TIMESTAMP_FILE;
 const at = process.env.DATE_BOMB_AT;
 const days = Number(process.env.DATE_BOMB_DAYS);
 if (file && at && Number.isFinite(days)) {
-  let testRun = false;
-  try {
-    await import("bun:test");
-    testRun = true;
-  } catch {
-    // Not a test run: a script or a server the tests started. Its clock reads the same file.
-  }
+  // A test run by its own command line. Not by whether `bun:test` loads: it loads in every Bun
+  // process (Bun 1.4), so a script or a server a test started took itself for a test run, and only
+  // underAnotherTestRun kept it from moving the clock under the running test. Nor by process.argv:
+  // in a test run it names the test file, not `test`. Anything else (a script, a server the tests
+  // started) only reads the clock.
+  const testRun = runsTestFiles(commandLine("self") ?? []);
   // Run before each test file's own code where each file loads in a fresh global (--parallel, which
   // scripts/test-ci-lanes.ts gives such a leg's parallel lane, or --isolate); once per run otherwise.
   const realNow = legRealNow();

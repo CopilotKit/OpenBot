@@ -42,6 +42,7 @@ import {
   readOffset,
   sharedMonotonic,
   startOffset,
+  writeOffset,
 } from "./date-bomb-time-of-day";
 import { browserFilesAt, discoveryLine } from "./browser-files";
 import { readableBunEnv } from "./flaky-tests";
@@ -436,8 +437,10 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
     // Each file within a second of the moment, on its own day: whichever ran first on the moved
     // day, the other on the next, never back to the first's. Within a file, never put back either:
     // the second test starts after the first's 1.5 s, and the process it spawns reads that clock.
-    const days = [seen.first, seen.start].map((at) =>
-      Math.round((at - moment) / DAY),
+    // `|| 0`: the offset is written to the millisecond, so a file can read the moment less a fraction
+    // of one, which rounds to -0, and toEqual tells -0 from 0.
+    const days = [seen.first, seen.start].map(
+      (at) => Math.round((at - moment) / DAY) || 0,
     );
     expect([...days].sort()).toEqual([0, 1]);
     expect(
@@ -588,11 +591,96 @@ describe("what a leg reports", () => {
       // The file before ran past the 22nd's moment, so this one starts on the 23rd.
       "2026-12-23T23:58:30.000Z",
     ]);
-    // The offset is written in place, at one width, and read back to the millisecond.
+    // The offset is written at one width, and read back to the millisecond.
     for (const ms of [-41_000, 0, offset, 30 * DAY + 123])
       expect(readOffset(formatOffset(ms))).toBe(ms);
     expect(formatOffset(-41_000).length).toBe(formatOffset(30 * DAY).length);
   });
+
+  test("a process reading the time file on every clock call never finds it half-written", async () => {
+    // As libfaketime reads it (FAKETIME_NO_CACHE), while the files of a leg write it over.
+    const dir = mkdtempSync(join(scratch, "atomic-"));
+    const file = join(dir, "time");
+    writeOffset(file, 0);
+    const reader = join(dir, "reader.ts");
+    writeFileSync(
+      reader,
+      `import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const [file, ready, stop, ...written] = process.argv.slice(2);
+let reads = 0;
+const bad = new Set();
+writeFileSync(ready, "");
+while (!existsSync(stop)) {
+  const text = readFileSync(file, "utf8");
+  reads++;
+  if (!written.includes(text)) bad.add(JSON.stringify(text));
+}
+console.log(JSON.stringify({ reads, bad: [...bad] }));
+`,
+    );
+    const ready = join(dir, "ready");
+    const stop = join(dir, "stop");
+    // Two offsets that differ in every digit, so a file read half-written holds neither.
+    const offsets = [111_111_111_111, 888_888_888_888];
+    const child = Bun.spawn(
+      ["bun", reader, file, ready, stop, ...[0, ...offsets].map(formatOffset)],
+      { env: unmoved(), stdout: "pipe" },
+    );
+    while (!existsSync(ready)) await Bun.sleep(10);
+    for (let i = 0; i < 4_000; i++) writeOffset(file, offsets[i % 2] as number);
+    writeFileSync(stop, "");
+    await child.exited;
+    const seen = JSON.parse(await new Response(child.stdout).text()) as {
+      reads: number;
+      bad: string[];
+    };
+    expect(seen.reads).toBeGreaterThan(0);
+    expect(seen.bad).toEqual([]);
+  }, 30_000);
+
+  test.skipIf(process.platform !== "linux")(
+    "only a test run moves a time-of-day leg's clock: a script or server it starts only reads it",
+    () => {
+      // Bun 1.4 loads `bun:test` in every process, so a plain Bun child once took itself for a test
+      // run and moved the clock under the test that started it.
+      const dir = mkdtempSync(join(scratch, "who-moves-"));
+      const file = join(dir, "time");
+      const realNow = realClock();
+      const before = startOffset(realNow, 7, "23:58:30");
+      writeOffset(file, before);
+      const env = {
+        ...unmoved(),
+        FAKETIME_TIMESTAMP_FILE: file,
+        DATE_BOMB_AT: "23:58:30",
+        DATE_BOMB_DAYS: "7",
+        DATE_BOMB_REAL_NOW: String(realNow),
+        DATE_BOMB_MONOTONIC: String(sharedMonotonic()),
+      };
+      const preload = join(ROOT, "scripts/date-bomb-time-of-day.ts");
+      writeFileSync(join(dir, "server.ts"), "export {};\n");
+      writeFileSync(
+        join(dir, "a.test.ts"),
+        'import { test } from "bun:test";\ntest("a", () => {});\n',
+      );
+      const plain = Bun.spawnSync(
+        ["bun", "--preload", preload, "./server.ts"],
+        { cwd: dir, env, stdout: "pipe", stderr: "pipe" },
+      );
+      expect(plain.exitCode).toBe(0);
+      expect(readOffset(readFileSync(file, "utf8"))).toBe(before);
+      expect(existsSync(`${file}.starts`)).toBe(false);
+      // A test run does move it: on to the leg's moment, and writes down its start.
+      const tests = Bun.spawnSync(
+        ["bun", "test", "--preload", preload, "./a.test.ts"],
+        { cwd: dir, env, stdout: "pipe", stderr: "pipe" },
+      );
+      expect(tests.exitCode).toBe(0);
+      expect(readOffset(readFileSync(file, "utf8"))).toBeGreaterThan(before);
+      expect(
+        readFileSync(`${file}.starts`, "utf8").split("\n").filter(Boolean),
+      ).toHaveLength(1);
+    },
+  );
 
   test("a test that fails on a time-of-day leg is reported with the day its file ran on", () => {
     const realNow = Date.UTC(2026, 11, 12, 9, 0, 0);
