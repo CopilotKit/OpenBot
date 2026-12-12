@@ -23,7 +23,6 @@ import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { noteBrowsed, readOutcome } from "@/lib/computers/activity";
 import {
   BROWSER_LOG_DESCRIPTIONS,
-  BROWSER_LOG_LIMIT,
   BROWSER_LOG_PARAMETERS,
   BROWSER_LOG_TOOL,
   CONSOLE_LEVELS,
@@ -1112,31 +1111,16 @@ export function ComputerTools() {
    * approval and no wheel. In a person's run the server holds these and answers them for every Bot; the page answers
    * them only where it holds none, from the log the person's Developer tools panel reads (lib/computers/browser-log.ts).
    */
-  const since = z
-    .string()
-    .min(1)
-    .max(200)
-    .optional()
-    .describe(BROWSER_LOG_PARAMETERS.since);
-  const limit = z
-    .number()
-    .int()
-    .min(1)
-    .max(BROWSER_LOG_LIMIT.max)
-    .optional()
-    .describe(BROWSER_LOG_PARAMETERS.limit);
+  // Lean, as the server's: only the arguments that earn their place on a Bot's first call.
+  const since = z.string().optional().describe(BROWSER_LOG_PARAMETERS.since);
 
   useFrontendTool({
     // Literal, as every registration's name is: the backend's label guard reads it from here.
     name: "openbot_browser_console_messages",
     description: BROWSER_LOG_DESCRIPTIONS[BROWSER_LOG_TOOL.console],
     parameters: z.object({
-      level: z
-        .enum(CONSOLE_LEVELS)
-        .optional()
-        .describe(BROWSER_LOG_PARAMETERS.level),
+      level: z.enum(CONSOLE_LEVELS).optional(),
       since,
-      limit,
     }),
     handler: async (
       input: ConsoleInput,
@@ -1154,20 +1138,7 @@ export function ComputerTools() {
   useFrontendTool({
     name: "openbot_browser_network_requests",
     description: BROWSER_LOG_DESCRIPTIONS[BROWSER_LOG_TOOL.network],
-    parameters: z.object({
-      failedOnly: z
-        .boolean()
-        .optional()
-        .describe(BROWSER_LOG_PARAMETERS.failedOnly),
-      resourceType: z
-        .string()
-        .min(1)
-        .max(40)
-        .optional()
-        .describe(BROWSER_LOG_PARAMETERS.resourceType),
-      since,
-      limit,
-    }),
+    parameters: z.object({ failedOnly: z.boolean().optional(), since }),
     handler: async (
       input: NetworkInput,
       { signal, agent }: ToolCallContext = {},
@@ -1185,11 +1156,8 @@ export function ComputerTools() {
     name: "openbot_browser_network_request",
     description: BROWSER_LOG_DESCRIPTIONS[BROWSER_LOG_TOOL.request],
     parameters: z.object({
-      id: z.string().min(1).max(200).describe(BROWSER_LOG_PARAMETERS.id),
-      includeBody: z
-        .boolean()
-        .optional()
-        .describe(BROWSER_LOG_PARAMETERS.includeBody),
+      id: z.string().min(1).describe(BROWSER_LOG_PARAMETERS.id),
+      includeBody: z.boolean().optional(),
     }),
     handler: async (
       input: RequestInput,

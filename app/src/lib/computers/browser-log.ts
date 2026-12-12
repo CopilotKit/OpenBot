@@ -32,38 +32,23 @@ export const BROWSER_LOG_TOOL = {
 /** How many entries a Bot gets when it does not say, and the most it may ask for. */
 export const BROWSER_LOG_LIMIT = { default: 50, max: 200 } as const;
 
-/** The words the model reads for each tool, the server's own (computer/browser-log-words.ts in the backend). */
+/**
+ * The words the model reads for each tool, the server's own (computer/browser-log-words.ts in the backend). Short on
+ * purpose: every Bot is sent these on its first call, inside its prefix budget.
+ */
 export const BROWSER_LOG_DESCRIPTIONS = {
   [BROWSER_LOG_TOOL.console]:
-    "Read the console of the page open in your browser: what the page logged (log, info, warning, error, debug) and " +
-    "its uncaught errors, newest last. Use it when a page misbehaves: it stays blank, a button does nothing, a form " +
-    "won't submit or shows an error, or something you expected to load didn't. Give level to read one level only, " +
-    "such as error. Give since, the id of the last message you read, to get only newer ones. Values that look like " +
-    "secrets (tokens, keys, passwords) are masked, so never ask the person for them.",
+    "Read the console of the page in your browser, newest last. Use it when a page or form fails. Secrets are masked.",
   [BROWSER_LOG_TOOL.network]:
-    "List the network requests the page open in your browser made, newest last: method, address, status, type, size " +
-    "and how long each took, and why one failed. Use it when a page or a form fails, data doesn't load, or you need " +
-    "to know which request errored. Set failedOnly to see only the requests that failed. Then read one in detail " +
-    "with openbot_browser_network_request. Secrets in addresses are masked.",
+    "List the page's network requests, newest last, with status and why one failed. Use it when a page or form fails. Secrets are masked.",
   [BROWSER_LOG_TOOL.request]:
-    "Read one network request from openbot_browser_network_requests in detail: its request and response headers and, " +
-    "with includeBody, the start of its response body when it is text (an error message from an API, say). Give its " +
-    "id. Cookies, authorization and other credential headers are redacted, and values that look like secrets are " +
-    "masked.",
+    "Read one request's headers, and its text body with includeBody. Credentials are redacted.",
 } as const;
 
-/** What each argument is, in the model's words. */
+/** What each argument is, in the model's words: only where its name doesn't say it. */
 export const BROWSER_LOG_PARAMETERS = {
-  level: "Only messages at this level: log, info, warning, error or debug.",
-  since:
-    "The id of the last entry you already read. Only entries after it come back.",
-  limit: "How many entries at most, newest last. 50 if you leave it out.",
-  failedOnly: "Only requests that failed.",
-  resourceType:
-    "Only requests of this type, such as document, script, xhr, fetch or image.",
-  id: "The request's id, from openbot_browser_network_requests.",
-  includeBody:
-    "Also return the start of the response body, when it is text. Leave it out unless you need it.",
+  since: "Only entries after this id.",
+  id: "From openbot_browser_network_requests.",
 } as const;
 
 /** What a Bot is told for a request that is not in the log: the server's words. */
