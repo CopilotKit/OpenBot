@@ -1,11 +1,12 @@
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SendFileTool } from "@/lib/copilot/send-file-tool";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A conversation about a pull request, for diff-in-chat-browser.test.ts to bundle and load in a real
@@ -98,7 +99,7 @@ const messages: Message[] = [
   },
 ];
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

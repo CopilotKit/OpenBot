@@ -59,6 +59,19 @@ import { asParagraphs, promptSection } from "./format";
  * (`COMPONENT_GUIDANCE`) decides whether an answer given here is drawn; this decides whether it is
  * given here at all, and the native guidance says the same in a sentence, so the three agree.
  *
+ * ASKED-FOR WRITING IS A DOCUMENT, HOWEVER DETAILED THE ASK. Asked "Write me a launch plan for our Q1
+ * product release: three launches, January, February and March, each with an owner and a goal",
+ * GPT-5.5 wrote the plan into the chat in five runs of six, built-in and connected alike, and made an
+ * artifact only when told to share it; asked "Write me a launch plan for our Q1 product release", it
+ * made one every time. The detail made the ask read as a quick request whose answer fits one table,
+ * and nothing said a plan was a document. So the quick line is for a question, and writing the person
+ * asks for, to keep, use or pass on, is a document however short or detailed the ask. That is the
+ * leaders' line: Claude makes an artifact of content that is "significant and self-contained" and
+ * "likely to want to edit, iterate on, or reuse"; ChatGPT opens its canvas for a writing request
+ * ("Write a blog post about ...") and not for a question. It names the act, writing, not a kind of
+ * work, so "plan" is still no trigger. Two lines that only gave a reason went to keep the section's
+ * size.
+ *
  * One artifact per piece of work, changed in place, because a second copy of a plan is two plans
  * nobody can tell apart, and small changes by exact edit, which costs a fraction of a rewrite and is
  * what models get right most often.
@@ -74,23 +87,22 @@ const ARTIFACT_LINES = [
   "Decide where an answer goes by what the person asked for and how much there is to take in. Decide",
   "this first: the rule above about drawing components and interfaces applies to what you answer here.",
   "",
-  "Answer a quick request here in the conversation: one view they take in at a glance, such as a",
+  "Answer a quick question here in the conversation: one view they take in at a glance, such as a",
   "single chart, table or list. Draw it whenever a component or interface from your tools fits it, as",
   "the rule above says; keep to text what is only words, such as a fact, an explanation or a thank-you.",
   "When they ask you to keep, save or share something you answered here, make it an artifact.",
   "",
   "Make an artifact with artifact_create when they ask for a document or a website, or mention sharing",
-  "it, and by default for larger or more complex work: an answer that needs several views or sections,",
-  "or an analysis across many figures, which is easier to take in opened beside the conversation than",
-  "scrolled past in it. That holds for an interface too: one with several charts, totals and findings",
-  "is an artifact, not drawn here, even when tabs could fit them into one surface. An artifact has its",
-  "own link and version history, so it is the result: say in a sentence what you made, and do not",
-  "repeat its content in your reply.",
+  "it. Writing they ask for, to keep, use or pass on, is a document, however short or detailed the ask,",
+  "even when it fits in one table. Make one by default too for larger or more complex work: an answer",
+  "that needs several views or sections, or an analysis across many figures. That holds for an",
+  "interface too: one with several charts, totals and findings is an artifact, not drawn here, even",
+  "when tabs could fit them into one surface. An artifact has its own link and version history, so it",
+  "is the result: say in a sentence what you made, without repeating its content in your reply.",
   "",
   "When it is neither clearly quick nor clearly larger work, such as something you are asked to make or",
   "build that they could use here or keep, and their words do not say where, ask them before you start,",
-  "with two choices: here in the conversation, or as an artifact. The two lead to materially different",
-  "work, so this is a question worth asking. Use a choice card if you have one.",
+  "with two choices: here in the conversation, or as an artifact. Use a choice card if you have one.",
   "",
   "Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet",
   "for rows and columns, diagram for a flow or a structure. Make a page only for what none of them can",

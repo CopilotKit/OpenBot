@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -185,6 +186,8 @@ async function open(
     userAgent: MAC,
     ...(source === "recording" ? { permissions: ["microphone"] } : {}),
   });
+  // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+  atTestEnd(() => context.close());
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -209,24 +212,19 @@ async function open(
   await page.goto(`${ORIGIN}/?${query}`);
   await page.getByRole("button", { name: "Dictate a message" }).waitFor();
   await style(page);
-  return { page, context, box: page.getByRole("textbox", { name: "Message" }) };
+  return { page, box: page.getByRole("textbox", { name: "Message" }) };
 }
 
-/** Reads until it gives `want`, and fails with the last reading once `timeout` has passed. */
-async function until<T>(
-  read: () => Promise<Awaited<T>>,
-  want: Awaited<T>,
-  timeout = 8000,
-) {
-  const end = Date.now() + timeout;
-  for (;;) {
-    const got: Awaited<T> = await read();
-    if (Bun.deepEquals(got, want) || Date.now() > end) {
-      expect(got).toEqual(want);
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+/** Reads until it gives `want`; if the test's limit ends the wait, says what it read last. */
+async function until<T>(read: () => Promise<Awaited<T>>, want: Awaited<T>) {
+  let got: Awaited<T> | undefined;
+  await waitUntil(
+    async () => {
+      got = await read();
+      return Bun.deepEquals(got, want);
+    },
+    () => `${JSON.stringify(want)} (read ${JSON.stringify(got)} last)`,
+  );
 }
 
 type Caret = {
@@ -297,48 +295,38 @@ describe.skipIf(!asked)("The caret after dictation", () => {
   for (const engine of engines) {
     for (const layout of ["compact", "default"] as const) {
       test(`${engine} ${layout} web: the caret ends after the last dictated word, and typing carries on there`, async () => {
-        const { page, context, box } = await open(engine, "web", { layout });
-        try {
-          await page.getByRole("button", { name: "Dictate a message" }).click();
-          await until(() => box.textContent(), WEB_HEARD);
-          await shot(page, engine, `${layout}-web`);
-          await until(() => caret(page), caretAt(WEB_HEARD));
+        const { page, box } = await open(engine, "web", { layout });
+        await page.getByRole("button", { name: "Dictate a message" }).click();
+        await until(() => box.textContent(), WEB_HEARD);
+        await shot(page, engine, `${layout}-web`);
+        await until(() => caret(page), caretAt(WEB_HEARD));
 
-          // Enter stops listening, and the caret stays at the end.
-          await box.press("Enter");
-          await page
-            .getByRole("button", { name: "Dictate a message" })
-            .waitFor();
-          await until(() => caret(page), caretAt(WEB_HEARD));
+        // Enter stops listening, and the caret stays at the end.
+        await box.press("Enter");
+        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
+        await until(() => caret(page), caretAt(WEB_HEARD));
 
-          // And typing goes on from there, not from the start of the line.
-          await page.keyboard.type(" now");
-          await until(() => caret(page), caretAt(`${WEB_HEARD} now`));
-        } finally {
-          await context.close();
-        }
+        // And typing goes on from there, not from the start of the line.
+        await page.keyboard.type(" now");
+        await until(() => caret(page), caretAt(`${WEB_HEARD} now`));
       }, 60_000);
     }
 
     test(`${engine} desktop: after a draft, the caret ends after the last dictated word`, async () => {
-      const { page, context, box } = await open(engine, "desktop", {
+      const { page, box } = await open(engine, "desktop", {
         draft: "Existing draft",
       });
-      try {
-        await page.getByRole("button", { name: "Dictate a message" }).click();
-        const heard = "Existing draft book a table for two";
-        await until(() => box.textContent(), heard);
-        await shot(page, engine, "desktop-draft");
-        await until(() => caret(page), caretAt(heard));
-        // Enter stops, and the last words, which come in after it, leave the caret at their end too.
-        await box.press("Enter");
-        const kept = `Existing draft ${TRANSCRIPT}`;
-        await until(() => box.textContent(), kept);
-        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-        await until(() => caret(page), caretAt(kept));
-      } finally {
-        await context.close();
-      }
+      await page.getByRole("button", { name: "Dictate a message" }).click();
+      const heard = "Existing draft book a table for two";
+      await until(() => box.textContent(), heard);
+      await shot(page, engine, "desktop-draft");
+      await until(() => caret(page), caretAt(heard));
+      // Enter stops, and the last words, which come in after it, leave the caret at their end too.
+      await box.press("Enter");
+      const kept = `Existing draft ${TRANSCRIPT}`;
+      await until(() => box.textContent(), kept);
+      await page.getByRole("button", { name: "Dictate a message" }).waitFor();
+      await until(() => caret(page), caretAt(kept));
     }, 60_000);
 
     /*
@@ -347,47 +335,39 @@ describe.skipIf(!asked)("The caret after dictation", () => {
      * caret after them, are measured with the chip in front.
      */
     test(`${engine} web, a Bot's box: the words go after the Bot's chip, and the caret ends after them`, async () => {
-      const { page, context, box } = await open(engine, "web", {
+      const { page, box } = await open(engine, "web", {
         layout: "default",
         locked: true,
       });
-      try {
-        const chip = (await box.textContent()) ?? "";
-        expect(chip).toContain("General Assistant");
-        await page.getByRole("button", { name: "Dictate a message" }).click();
-        await until(async () => {
-          const text = (await box.textContent()) ?? "";
-          return text.endsWith(WEB_HEARD) && text.startsWith(chip.trimEnd());
-        }, true);
-        const heard = (await box.textContent()) ?? "";
-        await shot(page, engine, "web-locked");
-        await until(() => caret(page), caretAt(heard));
-        await box.press("Enter");
-        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-        await page.keyboard.type(" now");
-        await until(() => caret(page), caretAt(`${heard} now`));
-      } finally {
-        await context.close();
-      }
+      const chip = (await box.textContent()) ?? "";
+      expect(chip).toContain("General Assistant");
+      await page.getByRole("button", { name: "Dictate a message" }).click();
+      await until(async () => {
+        const text = (await box.textContent()) ?? "";
+        return text.endsWith(WEB_HEARD) && text.startsWith(chip.trimEnd());
+      }, true);
+      const heard = (await box.textContent()) ?? "";
+      await shot(page, engine, "web-locked");
+      await until(() => caret(page), caretAt(heard));
+      await box.press("Enter");
+      await page.getByRole("button", { name: "Dictate a message" }).waitFor();
+      await page.keyboard.type(" now");
+      await until(() => caret(page), caretAt(`${heard} now`));
     }, 60_000);
 
     test(`${engine} web: a caret put mid-draft takes the words there, and ends after them`, async () => {
-      const { page, context, box } = await open(engine, "web", {
+      const { page, box } = await open(engine, "web", {
         draft: "Existing draft",
       });
-      try {
-        await placeCaretAfter(page, "Existing");
-        await page.getByRole("button", { name: "Dictate a message" }).click();
-        const heard = `Existing ${WEB_HEARD} draft`;
-        await until(() => box.textContent(), heard);
-        await shot(page, engine, "web-mid-draft");
-        await until(
-          () => caret(page),
-          caretAt(heard, `Existing ${WEB_HEARD}`.length),
-        );
-      } finally {
-        await context.close();
-      }
+      await placeCaretAfter(page, "Existing");
+      await page.getByRole("button", { name: "Dictate a message" }).click();
+      const heard = `Existing ${WEB_HEARD} draft`;
+      await until(() => box.textContent(), heard);
+      await shot(page, engine, "web-mid-draft");
+      await until(
+        () => caret(page),
+        caretAt(heard, `Existing ${WEB_HEARD}`.length),
+      );
     }, 60_000);
 
     // Chromium only: see the top of this file.
@@ -395,42 +375,33 @@ describe.skipIf(!asked)("The caret after dictation", () => {
       test.skipIf(engine === "webkit")(
         `${engine} recording${mid ? ", caret mid-draft" : ""}: once transcribed, the caret ends after the last dictated word`,
         async () => {
-          const { page, context, box } = await open(engine, "recording", {
+          const { page, box } = await open(engine, "recording", {
             draft: "Existing draft",
           });
-          try {
-            if (mid) await placeCaretAfter(page, "Existing");
-            await page
-              .getByRole("button", { name: "Dictate a message" })
-              .click();
-            const stop = page.getByRole("button", {
-              name: "Stop and transcribe",
-            });
-            await stop.waitFor();
-            await until(() => stop.isEnabled(), true);
-            await until(
-              () =>
-                page
-                  .getByRole("timer", { name: "Recording duration" })
-                  .textContent(),
-              "0:01",
-            );
-            await stop.click();
-            const kept = mid
-              ? `Existing ${TRANSCRIPT} draft`
-              : `Existing draft ${TRANSCRIPT}`;
-            await until(() => box.textContent(), kept, 15_000);
-            await shot(page, engine, mid ? "recording-mid-draft" : "recording");
-            await until(
-              () => caret(page),
-              caretAt(
-                kept,
-                mid ? `Existing ${TRANSCRIPT}`.length : kept.length,
-              ),
-            );
-          } finally {
-            await context.close();
-          }
+          if (mid) await placeCaretAfter(page, "Existing");
+          await page.getByRole("button", { name: "Dictate a message" }).click();
+          const stop = page.getByRole("button", {
+            name: "Stop and transcribe",
+          });
+          await stop.waitFor();
+          await until(() => stop.isEnabled(), true);
+          await until(
+            () =>
+              page
+                .getByRole("timer", { name: "Recording duration" })
+                .textContent(),
+            "0:01",
+          );
+          await stop.click();
+          const kept = mid
+            ? `Existing ${TRANSCRIPT} draft`
+            : `Existing draft ${TRANSCRIPT}`;
+          await until(() => box.textContent(), kept);
+          await shot(page, engine, mid ? "recording-mid-draft" : "recording");
+          await until(
+            () => caret(page),
+            caretAt(kept, mid ? `Existing ${TRANSCRIPT}`.length : kept.length),
+          );
         },
         60_000,
       );

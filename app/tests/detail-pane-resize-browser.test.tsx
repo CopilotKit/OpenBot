@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * The panel beside a conversation (the Computer, an artifact, the canvas) is resized by dragging the line between
@@ -170,7 +171,7 @@ function widths(page: Page) {
 
 /** The middle of the line between them, where a person grabs it. */
 async function middle(line: Locator) {
-  const box = await line.boundingBox();
+  const box = await steadyBox(line);
   if (!box) throw new Error("no line to drag");
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }

@@ -363,6 +363,11 @@ type ChatTranscriptProps = {
    */
   older?: OlderMessages;
   /**
+   * What's new couldn't be read, after every try at it: said over the bottom of the view, with Try
+   * again. Absent, nothing is said.
+   */
+  newer?: NewerMessages;
+  /**
    * Why the last turn ended without an answer, if it did.
    *
    * A sentence rather than a flag, because the reasons are not interchangeable: a Bot that refused,
@@ -468,6 +473,38 @@ function OlderMessagesRow({ older }: { older: OlderMessages }) {
           // The shimmer every "working on it" line in the transcript uses (`ProgressRow`).
           <span className="tool-line-running">Loading earlier messages…</span>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** A read of what's new in the conversation that failed every time it was tried. */
+export type NewerMessages = {
+  /** Read what's new again. */
+  retry: () => void;
+};
+
+/**
+ * What's new couldn't be read: a reply sent from another tab or by a routine, which only that read
+ * brings in. Said in its own words (nothing earlier is missing), and only once the reads tried again
+ * by themselves have failed too (`pull` in channel-chat.tsx), with Try again as the last resort.
+ *
+ * OVER THE BOTTOM OF THE VIEW, AS THE OLDER-PAGE LINE IS OVER ITS TOP, AND FOR THE SAME REASON: it
+ * takes no room, so no row moves. Drawn over the composer's column, it took 27 px off the view and
+ * moved what the person was reading. Above the button that goes to the newest message.
+ */
+function NewerMessagesRow({ newer }: { newer: NewerMessages }) {
+  return (
+    <div
+      className="pointer-events-none absolute inset-x-0 bottom-14 z-10 flex justify-center"
+      data-newer-messages="failed"
+      role="status"
+    >
+      <div className="pointer-events-auto flex h-8 items-center gap-1 rounded-full border border-border bg-background px-3 text-muted-foreground text-sm shadow-xs">
+        <span>Couldn’t load new messages.</span>
+        <Button onClick={newer.retry} size="xs" variant="ghost">
+          Try again
+        </Button>
       </div>
     </div>
   );
@@ -1157,15 +1194,37 @@ const UNDER_BUTTON_FADE = {
     "linear-gradient(to bottom, #000 0, #000 calc(100% - var(--scroll-fade-b, 0px)), transparent calc(100% - var(--scroll-fade-b, 0px) / 2), transparent 100%)",
 } as CSSProperties;
 
+/*
+ * AT THE END, AND FOLLOWING IT, THE BROWSER'S OWN SCROLL ANCHORING IS OFF. Anchoring keeps the row at
+ * the top of the view where it is when what is above it moves, which is right for a reader holding a
+ * place and wrong for one at the newest message. WebKit has anchoring now (Safari 27, and the WebKit
+ * Playwright drives), and on the real product it moved a long conversation that had just opened at
+ * its end 2 to 6 px back up in half the openings, a frame at a time, with no row changing size (the
+ * newest rows were still rising 6 px into place, `history-arrive`) and so nothing to send the scroller
+ * back to the end. With anchoring off there, every opening stayed at the end. Following the end is the
+ * scroller's job, so the browser stays out of it there; anywhere else anchoring stays on and helps
+ * hold the reader's place.
+ */
+const AT_THE_END: CSSProperties = { overflowAnchor: "none" };
+
 function TranscriptViewport({
   style,
   ...props
-}: ComponentProps<typeof MessageScrollerViewport>) {
+}: ComponentProps<typeof MessageScrollerViewport> & {
+  "data-following"?: boolean;
+}) {
   const more = useMessageScrollerScrollable().end;
+  const atTheEnd = props["data-following"] === true && !more;
   return (
     <MessageScrollerViewport
       {...props}
-      style={more ? { ...style, ...UNDER_BUTTON_FADE } : style}
+      style={
+        more
+          ? { ...style, ...UNDER_BUTTON_FADE }
+          : atTheEnd
+            ? { ...style, ...AT_THE_END }
+            : style
+      }
     />
   );
 }
@@ -3515,6 +3574,7 @@ export function ChatTranscript({
   readOnly = false,
   kept = false,
   older,
+  newer,
   stopped,
   refusals = NO_REFUSALS,
   stoppedNotice,
@@ -4699,6 +4759,8 @@ export function ChatTranscript({
                 {older && (older.reading || older.failed) ? (
                   <OlderMessagesRow older={older} />
                 ) : null}
+                {/* What's new couldn't be read: over the bottom of the view, taking no room. */}
+                {newer ? <NewerMessagesRow newer={newer} /> : null}
                 <FollowScroll request={follow.request} />
                 {/* After the scroller's own landing at the end, in the same commit: before any paint. */}
                 <OpenOn

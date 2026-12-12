@@ -22,6 +22,7 @@ import { PluginPage } from "@/components/manage/plugin-page";
 import {
   getGetAppTeamGrantsMockHandler,
   getReplaceAppTeamGrantsMockHandler,
+  getUpdateAppTeamGrantsMockHandler,
 } from "@/lib/api/generated/bot-grants/bot-grants.msw";
 import type { Team } from "@/lib/api/generated/model";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -69,6 +70,18 @@ const server = setupServer(
     const body = await request.json();
     granted[params.appId] = body.teams;
     return { teams: body.teams };
+  }),
+  // A change an entry at a time, as the server applies it: to the teams it holds now.
+  getUpdateAppTeamGrantsMockHandler(async ({ params, request }) => {
+    const { addTeams = [], removeTeams = [] } = await request.json();
+    const kept = (granted[params.appId] ?? []).filter(
+      (id) => !removeTeams.includes(id),
+    );
+    granted[params.appId] = [
+      ...kept,
+      ...addTeams.filter((id) => !kept.includes(id)),
+    ];
+    return { teams: granted[params.appId] ?? [] };
   }),
   // Everything else the page reads: the app itself, its catalogue entry, Bots, accounts, requests.
   http.all("*", ({ request }) => {
@@ -128,13 +141,17 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 }, BROWSER_TEARDOWN_MS);
 
-/** Notion's page in Admin, as an admin of this edition opens it. */
-function open(edition: "team" | "personal" = "team") {
+/**
+ * Notion's page in Admin, as an admin of this edition opens it, on a server that takes a list an
+ * entry at a time (`entryChanges: false` is one from before it).
+ */
+function open(edition: "team" | "personal" = "team", entryChanges = true) {
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
     selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
+    listEntryChanges: entryChanges,
   });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -180,12 +197,13 @@ test("an app's Teams row names the teams it is granted to, and Save grants it to
   await person.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
 
+  // Only the team ticked: the rest stay as the server holds them.
   expect(writes).toEqual([
     {
-      method: "PUT",
+      method: "PATCH",
       path: appTeamGrantsPath("notion"),
       key: KEY,
-      body: { teams: ["team_sales", "team_support"] },
+      body: { addTeams: ["team_support"] },
     },
   ]);
   // The row reads what the server now holds.
@@ -214,10 +232,10 @@ test("a granted team that no longer exists is named as one, and unticking it rem
 
   expect(writes).toEqual([
     {
-      method: "PUT",
+      method: "PATCH",
       path: appTeamGrantsPath("notion"),
       key: KEY,
-      body: { teams: ["team_sales"] },
+      body: { removeTeams: ["team_deleted"] },
     },
   ]);
   await waitFor(async () =>
@@ -226,6 +244,53 @@ test("a granted team that no longer exists is named as one, and unticking it rem
     ),
   );
   expect((await teamsRow(view)).textContent).toContain("Sales");
+});
+
+/*
+ * THE LOST UPDATE. The dialog sent every team it opened with, so a team another admin granted the
+ * app to in the meantime lost it again on a save that never touched it.
+ */
+test("a team another admin took the app from while the dialog was open doesn't get it back when this one saves", async () => {
+  granted = { notion: ["team_sales", "team_finance"] };
+  const { view, person } = open();
+  await person.click(await teamsRow(view));
+  const dialog = await view.findByRole("dialog", {
+    name: "Teams that can use Notion",
+  });
+  // Another admin, in another tab, takes it from Finance; this tab reads the grants again.
+  granted.notion = ["team_sales"];
+  await queryClient.invalidateQueries();
+  await waitFor(async () =>
+    expect((await teamsRow(view)).textContent).not.toContain("Finance"),
+  );
+
+  // Here, only Support is ticked.
+  await person.click(within(dialog).getByRole("checkbox", { name: "Support" }));
+  await person.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+
+  // Finance, which this tab never touched, stays without it; the save carried Support alone.
+  expect(granted.notion).toEqual(["team_sales", "team_support"]);
+  expect(writes.at(-1)?.body).toEqual({ addTeams: ["team_support"] });
+});
+
+test("a server from before entry changes is sent every team, worked out from the teams as last read", async () => {
+  const { view, person } = open("team", false);
+  await person.click(await teamsRow(view));
+  const dialog = await view.findByRole("dialog", {
+    name: "Teams that can use Notion",
+  });
+  await person.click(within(dialog).getByRole("checkbox", { name: "Support" }));
+  await person.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(writes).toEqual([
+    {
+      method: "PUT",
+      path: appTeamGrantsPath("notion"),
+      key: KEY,
+      body: { teams: ["team_sales", "team_support"] },
+    },
+  ]);
 });
 
 test("an app granted to no team says so, and an organization with no teams says how the first one arrives", async () => {

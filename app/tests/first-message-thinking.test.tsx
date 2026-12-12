@@ -687,6 +687,7 @@ async function busyOnceThinking(page: Page, ms: number) {
       observer.disconnect();
       queueMicrotask(() => {
         const until = performance.now() + ms;
+        // Clock-bound on purpose: the page kept busy for a set time is the input under test.
         while (performance.now() < until) {
           // Busy on purpose.
         }

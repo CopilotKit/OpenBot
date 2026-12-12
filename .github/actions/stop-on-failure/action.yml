@@ -294,7 +294,16 @@ runs:
               failed="${failed:-$id ($path)}"
             fi
           done <<< "$runs"
-          if [ -n "$failed" ]; then
+          # A re-run (this run's second attempt or later) is someone asking for this run again on this
+          # head, after its failure or another's: an earlier failure is why they asked, so it never
+          # cancels the re-run. Only a failure in the re-run's own attempt stops it (the failure path
+          # below). On 12 Dec 2026 a re-run of only the failed and cancelled jobs, to get past a
+          # registry's rate limit, was the way to retry one job (a whole new push restarts every
+          # check), and this check would have cancelled it whenever another workflow stayed red.
+          # The runner sets GITHUB_RUN_ATTEMPT on every job.
+          if [ -n "$failed" ] && [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then
+            echo "::notice::Run $failed failed on this pull request's head before, and this is a re-run (attempt ${GITHUB_RUN_ATTEMPT}), so it goes on: only a failure in this attempt stops it."
+          elif [ -n "$failed" ]; then
             echo "::notice title=Stopped before it started::Run $failed already failed on this pull request's head, so this run is cancelled."
             cancel_run "$RUN_ID" || echo "::warning::Could not cancel this run."
           fi

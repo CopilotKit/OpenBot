@@ -7,6 +7,7 @@ import {
   type UseQueryOptions,
   useQuery,
 } from "@tanstack/react-query";
+import { QuotedMessage } from "@/components/channels/quoted-message";
 import { SkillFiles } from "@/components/learning/skill-files";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,10 +31,10 @@ function EvidenceList({ evidence }: { evidence: LearningEvidence[] | null }) {
       </p>
     );
   return (
-    <ul className="grid gap-3">
+    <ul className="grid min-w-0 gap-3">
       {evidence.map((entry) => (
         <li
-          className="grid gap-1.5 rounded-md bg-muted p-3 text-sm"
+          className="grid min-w-0 gap-3 rounded-md bg-muted p-3 text-sm"
           key={`${entry.kind}:${entry.id}`}
         >
           {entry.kind === "conversation" ? (
@@ -43,20 +44,19 @@ function EvidenceList({ evidence }: { evidence: LearningEvidence[] | null }) {
                 {entry.available ? "" : " (no longer available)"}
               </p>
               {entry.messages.map((message) => (
-                // Shown as written, line breaks included, as the person's message is in the transcript.
-                <p
-                  className="whitespace-pre-wrap text-pretty [overflow-wrap:anywhere]"
+                // A Bot's words are markdown, drawn as the conversation draws them; the rest as written.
+                <QuotedMessage
                   key={message.id}
-                >
-                  <span className="text-muted-foreground">
-                    {message.role === "user"
-                      ? "Person: "
+                  markdown={message.role === "assistant"}
+                  speaker={
+                    message.role === "user"
+                      ? "Person"
                       : message.role === "assistant"
-                        ? "Bot: "
-                        : "Tool: "}
-                  </span>
-                  {message.content}
-                </p>
+                        ? "Bot"
+                        : "Tool"
+                  }
+                  text={message.content}
+                />
               ))}
             </>
           ) : (
@@ -167,10 +167,10 @@ export function ProposalDialog<TKey extends QueryKey>({
                 />
               )}
               {proposal && proposal.insights.length > 0 && (
-                <section className="grid gap-3">
+                <section className="grid min-w-0 gap-3">
                   <h3 className="font-medium text-sm">Learned from</h3>
                   {proposal.insights.map((insight) => (
-                    <div className="grid gap-2" key={insight.id}>
+                    <div className="grid min-w-0 gap-2" key={insight.id}>
                       <p className="text-pretty text-sm">{insight.statement}</p>
                       <EvidenceList evidence={insight.evidence} />
                     </div>

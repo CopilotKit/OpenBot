@@ -27,8 +27,41 @@ from model_call_policy import (
     min_cacheable_tokens,
     model_family,
     price_cliff,
+    refusal_in_answer,
+    refusal_in_error,
     route_for,
 )
+
+REFUSALS = json.loads(
+    (SHARED / "fixtures" / "model-refusals.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize(
+    "case", REFUSALS["errors"], ids=[case["name"] for case in REFUSALS["errors"]]
+)
+def test_a_providers_refusal_as_an_error(case):
+    found = refusal_in_error(case["status"], case["body"])
+    assert (found or {}).get("category") == case["expect"]
+    assert (found is not None) == (case["expect"] is not None)
+    # OpenAI's flagged prompt is tried again as sent, then without carried reasoning; others stand.
+    if case["expect"] == "usage_policy":
+        assert found["retry"] == ["as_sent", "without_reasoning"]
+    elif found is not None:
+        assert "retry" not in found
+
+
+@pytest.mark.parametrize(
+    "case", REFUSALS["answers"], ids=[case["name"] for case in REFUSALS["answers"]]
+)
+def test_a_providers_refusal_in_its_answer(case):
+    found = refusal_in_answer(case["answer"])
+    refused = case.get("refused", case["expect"] is not None)
+    assert (found is not None) == refused
+    assert (found or {}).get("category") == case["expect"]
+    if "explanation" in case:
+        assert (found or {}).get("explanation") == case["explanation"]
+
 
 CASES = json.loads(
     (SHARED / "fixtures" / "model-call-routes.json").read_text(encoding="utf-8")
@@ -81,13 +114,22 @@ def test_claude_on_bedrock_is_the_anthropic_row_except_where_bedrock_differs():
     anthropic = MODEL_CALL_ROUTES["anthropic-api"]
     assert bedrock["reasoning"] == anthropic["reasoning"]
     assert bedrock["wire"] == "bedrock.invoke_anthropic"
-    assert bedrock["cache"]["marks"]["automatic_top_level"] is False
+    # Live on 12 Dec 2026: Bedrock takes a request-wide mark and caches from it, as Anthropic does.
+    assert bedrock["cache"]["marks"]["automatic_top_level"] is True
+    assert bedrock["cache"]["marks"]["automatic_top_level_verified"] is True
+    assert bedrock["betas_accepted_verified"] is True
     assert bedrock["betas_in"] == "body.anthropic_beta"
     assert (
         bedrock["betas_accepted"]["advanced-tool-use-2025-11-20"]
         == "tool-search-tool-2025-10-19"
     )
-    assert "interleaved-thinking-2025-05-14" not in bedrock["betas_accepted"]
+    # Probed live on 12 Dec 2026: taken, so sent as they came; an unprobed beta is dropped.
+    assert (
+        bedrock["betas_accepted"]["interleaved-thinking-2025-05-14"]
+        == "interleaved-thinking-2025-05-14"
+    )
+    assert bedrock["betas_accepted"]["claude-code-20250219"] == "claude-code-20250219"
+    assert "files-api-2025-04-14" not in bedrock["betas_accepted"]
     assert "betas_accepted" not in anthropic
 
 

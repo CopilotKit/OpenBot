@@ -125,19 +125,16 @@ jobs:
         with:
           at: start
           cancel-older-heads: "true"
-      # The run API names the PR head, while these jobs test its merge with main. Keep the actual
-      # checkout commit so a later run compares against the tree the jobs really tested.
-      - name: Record the tested checkout
-        if: github.event_name == 'pull_request'
-        run: git rev-parse HEAD > "$RUNNER_TEMP/ci-tested-tree.txt"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'pull_request'
-        with:
-          # Re-running only a failed check retains changes' original proof artifact.
-          name: ci-tested-tree-${{ github.run_id }}
-          path: ${{ runner.temp }}/ci-tested-tree.txt
-          retention-days: 14
-          overwrite: true
+      # The run API names the PR head, while these jobs test its merge with main. This step's name
+      # records the commit checked out, so a later run compares against the tree the jobs really
+      # tested: it reads the name from this run's job list, which it reads for the results anyway, at
+      # no request of its own (scripts/ci-changes.ts, checkoutProof). A re-run of only a failed
+      # check keeps this job's attempt, and its name, in the list. It fails if the checkout is not
+      # github.sha, so the name never records a commit the jobs did not test.
+      - name: Tested checkout ${{ github.sha }}
+        env:
+          TESTED: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$TESTED"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
@@ -454,18 +451,15 @@ jobs:
             rm -rf "$RUNNER_TEMP/release-files"
             echo "::warning title=Release policy::The OpenBot images of $version have published no release files yet, so its database and downtime are checked when it is published."
           fi
+      # One API request for all of them (scripts/release-manifests.sh): a `gh release download` each
+      # was three, 76 REST and 38 GraphQL for 38 releases.
       - name: Fetch the release manifests of the releases this one upgrades from
         if: needs.changes.outputs.release_policy == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/release-manifests"
-          while IFS= read -r version; do
-            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
-              --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
-              || echo "$version attached no release manifest."
-          done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
+          jq -r '.upgrade.fromVersions[]' release-policy.json | bash scripts/release-manifests.sh "$GITHUB_REPOSITORY" "$RUNNER_TEMP/release-manifests"
       - name: The release policy matches the databases its releases left
         if: needs.changes.outputs.release_policy == 'true'
         env:
@@ -1112,6 +1106,10 @@ jobs:
     # required check would read as a pass. Not when the suite was not needed: then no shard ran.
     if: always() && needs.changes.outputs.suite == 'true'
     needs: [changes, test]
+    outputs:
+      # What cancelled the shards, when it names it: `verify` says it without reading the commit's
+      # checks again (scripts/cancelled-by.ts, CANCELLED_BY).
+      cancelled_by: ${{ steps.total.outputs.cancelled_by }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1125,6 +1123,7 @@ jobs:
           path: ${{ runner.temp }}/test-counts
           merge-multiple: true
       - name: The shards passed and add up to the floor
+        id: total
         env:
           SHARDS_RESULT: ${{ needs.test.result }}
           GH_TOKEN: ${{ github.token }}
@@ -1665,7 +1664,7 @@ jobs:
           fi
       # A newer push cancelling this run stops the server's check too.
       - name: Stop the server's check
-        if: cancelled() && steps.check.outputs.run != ''
+        if: cancelled() && steps.check.outputs.run != '' && hashFiles('scripts/gh.sh') != ''
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
@@ -1830,7 +1829,7 @@ jobs:
       # A run with cancelled jobs names what cancelled it, from the commit's other checks: the one
       # whose stop-on-failure stopped it, or the newer run that replaced it (scripts/cancelled-by.ts).
       # Without it a run another workflow stopped read as a failure of its own shards.
-      - if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
+      - if: failure() && contains(join(needs.*.result, ' '), 'cancelled') && hashFiles('scripts/cancelled-by.ts') != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -1845,13 +1844,15 @@ jobs:
           bun-version: 1.4.5
           no-cache: true
       - name: What cancelled this run
-        if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
+        if: failure() && contains(join(needs.*.result, ' '), 'cancelled') && hashFiles('scripts/cancelled-by.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           # A red run waits on this only briefly: GitHub's answer, tried again twice.
           GH_ATTEMPTS: 3
           GH_RATE_LIMIT_DELAY: 10
+          # What `tests` read already when its shards were cancelled, so it is not read twice.
+          CANCELLED_BY: ${{ needs.test-total.outputs.cancelled_by }}
         run: bun scripts/cancelled-by.ts
       # The wait for a release's tag. Not the release freeze, which holds main from a release's cut
       # until it is Latest (.github/workflows/release-freeze.yml); this covers what may still merge

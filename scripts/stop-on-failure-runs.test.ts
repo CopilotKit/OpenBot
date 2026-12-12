@@ -89,6 +89,8 @@ function runStop(
     stopped?: string;
     /** The job's workspace (GITHUB_WORKSPACE): a checkout, made by `checkout` below. */
     workspace?: string;
+    /** The run's attempt (GITHUB_RUN_ATTEMPT): 2 or more for a re-run. */
+    attempt?: number;
   } = {},
 ) {
   const given = Object.fromEntries(
@@ -129,6 +131,7 @@ function runStop(
       GITHUB_OUTPUT: output,
       ...(runner ? { RUNNER_NAME: runner } : {}),
       ...(context.workspace ? { GITHUB_WORKSPACE: context.workspace } : {}),
+      GITHUB_RUN_ATTEMPT: String(context.attempt ?? 1),
     },
     runs,
     files,
@@ -354,6 +357,69 @@ describe("only a required workflow's failure stops anything", () => {
       {},
     );
     expect(after.cancelled).toEqual([]);
+  });
+
+  // 12 Dec 2026: re-running only the failed and cancelled jobs is how a job that hit a registry's rate
+  // limit is tried again (a new push restarts every check). CI's start cancelled its own run whenever
+  // another run of the head had ended failed, the run the person had not re-run among them, so a
+  // re-run of CI could never get past it. Only a failure in the re-run's own attempt stops it.
+  describe("a re-run", () => {
+    const failedBefore = () =>
+      run(20, "desktop.yml", {
+        status: "completed",
+        conclusion: "failure",
+        jobs: [job("plain", "failure", ["failure"])],
+      });
+    const CI_START = { at: "start", "cancel-older-heads": "true" };
+
+    test("attempt 2 of a run, on a head where attempt 1 or another run failed, is not cancelled at its start", () => {
+      const after = runStop(
+        "ci.yml",
+        [failedBefore()],
+        CI_START,
+        FAILING_RUNNER,
+        { [LIST]: TEST_LIST },
+        { attempt: 2 },
+      );
+      expect(after.cancelled).toEqual([]);
+      expect(after.out).toContain("this is a re-run (attempt 2)");
+    });
+
+    test("a first attempt on that head is still cancelled before its work", () => {
+      const after = runStop("ci.yml", [failedBefore()], CI_START);
+      expect(after.cancelled).toEqual([String(OWN)]);
+    });
+
+    test("a fresh failure in attempt 2 still stops attempt 2's head", () => {
+      const after = runStop(
+        "ci.yml",
+        [run(41, "desktop.yml"), ownRun(fake, "ci.yml")],
+        { job: "tests (shard 2 of 5)" },
+        FAILING_RUNNER,
+        { [LIST]: TEST_LIST },
+        { attempt: 2 },
+      );
+      expect(after.cancelled).toEqual(["41"]);
+      expect(after.dispatched).toEqual([
+        {
+          workflow: "stop-run.yml",
+          inputs: { run_id: String(OWN), job: "tests (shard 2 of 5)" },
+        },
+      ]);
+    });
+
+    test("the one-stop marker belongs to the run attempt, so attempt 2's first failure stops again", () => {
+      const saves = action.runs.steps.filter((step) =>
+        String((step as { with?: { key?: string } }).with?.key ?? "").includes(
+          "stop-on-failure-",
+        ),
+      );
+      expect(saves.length).toBe(2);
+      for (const step of saves)
+        expect((step as { with: { key: string } }).with.key).toBe(
+          `stop-on-failure-\${{ github.run_id }}-\${{ github.run_attempt }}`,
+        );
+    });
   });
 
   test("the list comes from the job's checkout of this repository, with no request, when the API cannot give it", () => {

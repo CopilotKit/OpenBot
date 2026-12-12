@@ -8,6 +8,7 @@ import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * The sidebar's edge narrows the sidebar well past where it used to stop, and the sidebar never
@@ -335,7 +336,7 @@ async function measured(page: Page) {
 async function drag(page: Page, by: number) {
   const rail = page.locator('[data-slot="sidebar-rail"]');
   await expectSettled(() => rail.isVisible()).toBe(true);
-  const box = await rail.boundingBox();
+  const box = await steadyBox(rail);
   if (!box) throw new Error("the sidebar's edge has no box");
   // Its half over the sidebar: the app's sidebar clips what lies past its own edge.
   const x = box.x + box.width / 4;
@@ -355,7 +356,7 @@ async function drag(page: Page, by: number) {
  */
 async function dragReleasedWithLastMove(page: Page, by: number) {
   const rail = page.locator('[data-slot="sidebar-rail"]');
-  const box = await rail.boundingBox();
+  const box = await steadyBox(rail);
   if (!box) throw new Error("the sidebar's edge has no box");
   const x = box.x + box.width / 4;
   const y = box.y + box.height / 2;

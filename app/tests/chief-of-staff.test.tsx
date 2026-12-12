@@ -1204,6 +1204,57 @@ test("Schedule: a look OpenBot stopped says it stopped and why under Last look, 
   expect(line.className).toContain("line-clamp-none");
 });
 
+/*
+ * FOUND BY THE PAUSE-AND-ASK JOURNEY (12 Dec 2026): a look paused at its limit, waiting on the person,
+ * read "Looking" here, while the Bot's own check-in line read it as waiting. Its state reads running
+ * (a closed list), and `pausedRunId` says it waits; every reader asks the one rule
+ * (shared/paused-look.ts). A server that predates the field sends none: that look reads as running.
+ */
+test("Activity: a look paused at its limit reads as waiting on the person, never as looking", async () => {
+  const running = {
+    state: "running" as const,
+    raised: 0,
+    heldBack: 0,
+    skipReason: null,
+    why: null,
+  };
+  server.looks = [
+    look({
+      id: "run_paused",
+      finishedAt: null,
+      outcome: { ...running, pausedRunId: "paused_1" },
+    }),
+    look({
+      id: "run_looking",
+      finishedAt: null,
+      outcome: { ...running, pausedRunId: null },
+    }),
+    look({ id: "run_older_server", finishedAt: null, outcome: running }),
+  ];
+  const { view } = drawn("/chief-of-staff/settings/activity");
+  await waitFor(() =>
+    expect(view.container.querySelectorAll("[data-row=look-row]").length).toBe(
+      3,
+    ),
+  );
+  const rows = [
+    ...view.container.querySelectorAll<HTMLElement>("[data-row=look-row]"),
+  ];
+  expect(
+    rows.map((row) => ({
+      outcome: row.getAttribute("data-outcome"),
+      waiting: row.getAttribute("data-waiting"),
+      badge: row
+        .querySelector("[data-slot=badge]")
+        ?.getAttribute("data-variant"),
+    })),
+  ).toEqual([
+    { outcome: "running", waiting: "true", badge: "warning" },
+    { outcome: "running", waiting: "false", badge: "in-progress" },
+    { outcome: "running", waiting: "false", badge: "in-progress" },
+  ]);
+});
+
 test("Activity: every look with what woke it, what it read and its cost, and what it held back, with Raise anyway", async () => {
   server.looks = [
     look({

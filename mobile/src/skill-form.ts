@@ -6,7 +6,7 @@
  *
  * Imports nothing that needs a phone, so it can be tested.
  */
-import type { Skill, SkillInput } from "./api/generated/model";
+import type { Skill, SkillChange, SkillInput } from "./api/generated/model";
 
 /** A skill's command, what a person types after /: lower-case letters, digits and hyphens, 2 to 40 long. */
 export const SKILL_SLUG = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
@@ -50,12 +50,16 @@ export function slugFrom(title: string): string {
 }
 
 /**
- * The form as `replaceSkill` takes it, under its command, or what is wrong with it.
+ * The form as the server takes it, under its command, or what is wrong with it.
  *
  * - A new skill's command must not be one the person can already see: the same command rewrites the skill that has
  *   it, and a new skill must never quietly replace one.
- * - `tools` is what the skill named before, sent as it was: the phone doesn't change which actions a skill needs,
- *   and an empty list would clear them.
+ * - A change to a skill, where the server says `partialSkillChanges`, is `change` for `updateSkill`: only the fields
+ *   that differ from the form as it `opened`, never one as this screen read it, which the web app or another phone
+ *   may have changed since (a lost update). Its tools are never sent: the phone doesn't change them. Every major
+ *   API's partial update works this way (Google AIP-134, Microsoft Graph, GitHub, Notion, Stripe).
+ * - Otherwise `body` for `replaceSkill`, the whole skill, as a server older than `updateSkill` needs. `tools` is what
+ *   the skill named before, sent as it was: an empty list would clear them.
  */
 export function skillRequest(
   form: SkillForm,
@@ -63,12 +67,21 @@ export function skillRequest(
     creating,
     taken = [],
     tools = [],
+    opened,
+    partial = false,
   }: {
     creating: boolean;
     taken?: readonly string[];
     tools?: readonly string[];
+    /** The form as it opened, for a change: what a field is compared with. */
+    opened?: SkillForm;
+    /** The server's `partialSkillChanges`. */
+    partial?: boolean;
   },
-): { slug: string; body: SkillInput } | { error: string } {
+):
+  | { slug: string; body: SkillInput }
+  | { slug: string; change: SkillChange }
+  | { error: string } {
   const slug = form.slug.trim();
   const title = form.title.trim();
   const summary = form.summary.trim();
@@ -92,6 +105,14 @@ export function skillRequest(
     return { error: "The one-line summary must be 200 characters or fewer." };
   if (!instructions)
     return { error: "Write the instructions. They are what the Bot follows." };
+  if (!creating && partial && opened) {
+    const change: SkillChange = {};
+    if (title !== opened.title.trim()) change.title = title;
+    if (summary !== opened.summary.trim()) change.summary = summary;
+    if (instructions !== opened.instructions.trim())
+      change.instructions = instructions;
+    return { slug, change };
+  }
   return {
     slug,
     body: { title, summary, instructions, tools: [...tools] },

@@ -624,6 +624,7 @@ async function switchTo(page: Page, summary: string) {
 async function framesFor(page: Page, ms: number) {
   const seen: { at: number; text: string }[] = [];
   const start = Date.now();
+  // Clock-bound on purpose: a hold, recording every frame for a set time so the test can prove a wrong word never showed in any of them.
   while (Date.now() - start < ms) {
     seen.push({ at: Date.now() - start, text: await words(page) });
     await sleep(16);

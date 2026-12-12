@@ -16,4 +16,5 @@ preload = [
   "../tests/support/webkit-guard-preload.ts",
   "../tests/support/playwright-in-order-preload.ts",
   "../app/tests/preload.ts",
+  "../tests/support/each-test-starts-clean.ts",
 ]

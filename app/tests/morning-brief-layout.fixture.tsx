@@ -114,6 +114,18 @@ const BRIEF: MorningBrief = {
   createdAt: "2026-12-11T16:00:00.000Z",
 };
 
+/** A quiet morning: the read says nothing needs the person, and nothing is under way. */
+export const QUIET = "brief-quiet";
+const QUIET_BRIEF: MorningBrief = {
+  ...BRIEF,
+  id: QUIET,
+  summary:
+    "Nothing new needs you this morning. Your Personal Assistant has no open items, and nothing is stalled or waiting on you.",
+  counts: { needsYou: 0, beingHandled: 0, done: 0, now: 0 },
+  needsYou: [],
+  beingHandled: [],
+};
+
 function said(id: string, briefId: string): Message[] {
   return [
     {
@@ -173,6 +185,8 @@ const MESSAGES: Message[] = [
   { id: "look-said", role: "assistant", content: LOOK_ANSWER },
   ...said("one", GONE),
   ...said("two", HELD),
+  { id: "next-day", role: "user", content: "And today?" },
+  ...said("three", QUIET),
 ];
 
 /** The server, as far as this conversation asks it: one brief it holds, approvals off. */
@@ -191,6 +205,8 @@ window.fetch = (async (
   );
   if (url.pathname.endsWith(`/morning-briefs/${HELD}`))
     return Response.json(BRIEF);
+  if (url.pathname.endsWith(`/morning-briefs/${QUIET}`))
+    return Response.json(QUIET_BRIEF);
   if (url.pathname.includes("/morning-briefs/"))
     return Response.json(
       {

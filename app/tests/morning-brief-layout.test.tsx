@@ -147,9 +147,10 @@ async function open(
     });
   });
   await page.goto(ORIGIN);
-  // Both briefs drawn: the one held, as posted, and the one drawn from what was said with it.
+  // Every brief drawn: the two held, as posted, and the one drawn from what was said with it.
   await page
     .locator('[data-slot="morning-brief-card"][data-state="posted"]')
+    .nth(1)
     .waitFor({ timeout: 15_000 });
   await page
     .locator('[data-slot="morning-brief-card"][data-state="recorded"]')
@@ -226,6 +227,12 @@ describe.skipIf(!asked)("the morning brief in its conversation", () => {
                 const box = card.getBoundingClientRect();
                 return {
                   state: card.dataset.state,
+                  // Every line of words it shows, to hold it to saying each once.
+                  lines: [...card.querySelectorAll("p, h3, li")]
+                    .map((line) =>
+                      (line.textContent ?? "").replace(/\s+/g, " ").trim(),
+                    )
+                    .filter(Boolean),
                   height: box.height,
                   inside:
                     box.left >= edge.left - 0.5 &&
@@ -254,21 +261,28 @@ describe.skipIf(!asked)("the morning brief in its conversation", () => {
             expect(placed.cards.map((card) => card.state)).toEqual([
               "recorded",
               "posted",
+              "posted",
             ]);
             for (const card of placed.cards) {
               expect(card.inside).toBe(true);
               expect(card.height).toBeGreaterThan(80);
+              // One statement, no echo: no line on a card says what another says.
+              expect(new Set(card.lines).size).toBe(card.lines.length);
             }
-            // The reply's actions come once, under the card that ends it, not between a line and
-            // its card. (Both briefs are one turn here, as two said without a word between are.)
-            const last = placed.cards.at(-1);
-            expect(placed.actions).toHaveLength(1);
-            expect(placed.actions[0]).toBeGreaterThanOrEqual(
-              (last?.bottom ?? 0) - 0.5,
-            );
-            expect((placed.actions[0] ?? 0) - (last?.bottom ?? 0)).toBeLessThan(
-              64,
-            );
+            // The quiet brief says nothing needs you once, in its read, with no empty part under it.
+            const quiet = placed.cards[2];
+            expect(
+              quiet?.lines.filter((line) => /needs you/i.test(line)),
+            ).toHaveLength(1);
+            // Each reply's actions come once, under the card that ends it, not between a line and
+            // its card. (The first two briefs are one turn, as two said without a word between are.)
+            const ends = [placed.cards[1], placed.cards[2]];
+            expect(placed.actions).toHaveLength(ends.length);
+            ends.forEach((card, index) => {
+              const top = placed.actions[index] ?? 0;
+              expect(top).toBeGreaterThanOrEqual((card?.bottom ?? 0) - 0.5);
+              expect(top - (card?.bottom ?? 0)).toBeLessThan(64);
+            });
             // The look's step opened reads in words; nothing on the page is JSON.
             expect(placed.text).toContain("Findings: Personal Assistant");
             expect(placed.text).not.toContain('"findings"');

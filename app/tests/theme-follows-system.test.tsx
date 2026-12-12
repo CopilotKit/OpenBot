@@ -12,6 +12,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -183,10 +184,10 @@ test.skipIf(!asked)(
       await trigger.click();
       const list = page.getByRole("listbox");
       await list.waitFor();
-      const box = await trigger.boundingBox();
-      const popup = await page
-        .locator('[data-slot="select-content"]')
-        .boundingBox();
+      const box = await steadyBox(trigger);
+      const popup = await steadyBox(
+        page.locator('[data-slot="select-content"]'),
+      );
       if (!box || !popup) throw new Error("the Theme menu didn't open");
       expect(popup.y + popup.height).toBeLessThanOrEqual(box.y + 0.5);
       await expectSettled(() => list.getByRole("option").count()).toBe(3);

@@ -312,6 +312,24 @@ const look = (over: Record<string, unknown>) => ({
 });
 
 const LOOKS = [
+  // Paused at its limit, waiting on the person: its state reads running, with the id it is answered by.
+  look({
+    id: "run_paused",
+    bot: BOT_REF.support,
+    chiefOfStaff: false,
+    checkInId: "chk_support",
+    startedAt: ago(2),
+    finishedAt: null,
+    reads: { total: 30, apps: [{ app: "Gmail", count: 30 }] },
+    outcome: {
+      state: "running",
+      raised: 0,
+      heldBack: 0,
+      skipReason: null,
+      why: null,
+      pausedRunId: "paused_support",
+    },
+  }),
   look({
     id: "run_event",
     kind: "event_check",

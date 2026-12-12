@@ -14,6 +14,7 @@ import {
   withPlanBrowser,
 } from "./plan-notices-layout.harness";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
 
 /**
@@ -38,6 +39,7 @@ const { open, restyle } = await withPlanBrowser(
 describe.concurrent.skipIf(!asked)(
   "the free trial's screens, wide and on a phone, light and dark",
   () => {
+    endWaitsAfterAll();
     for (const theme of THEMES)
       for (const width of WINDOWS) {
         test(`the Plan row's bar, ${theme}, ${width}px`, async () => {

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
+import { waitUntil } from "../../tests/support/wait-until";
 import { PEOPLE_PATH } from "./accounts-api";
 import { APPS_PATH } from "./apps-api";
 import { bundle } from "./artifacts-screens.harness";
@@ -104,15 +105,6 @@ async function open(
 const disabled = (page: Page, role: "button" | "switch", name: string) =>
   page.getByRole(role, { name, exact: true }).isDisabled();
 
-/** Until `holds` is true, looked at every frame's worth of time, for at most `ms`. */
-async function until(holds: () => Promise<boolean>, what: string, ms = 3_000) {
-  const deadline = Date.now() + ms;
-  while (!(await holds())) {
-    if (Date.now() > deadline) throw new Error(`Not within ${ms}ms: ${what}`);
-    await Bun.sleep(16);
-  }
-}
-
 /** The requests' rows, by their title, and the buttons in each. */
 const requestRow = (page: Page, botName: string) =>
   page
@@ -188,7 +180,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
           .click();
         await dialog.getByRole("button", { name: "Removing…" }).waitFor();
         await page.keyboard.press("Escape");
-        await until(
+        await waitUntil(
           async () => (await page.getByRole("dialog").count()) === 0,
           "the dialog closed while the removal is out",
         );
@@ -226,7 +218,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
             disabled: false,
           }),
         ).toBe(true);
-        await until(
+        await waitUntil(
           async () => (await alerts(page)).includes(REFUSED),
           "the server's sentence",
         );
@@ -259,7 +251,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
           leeRemove: false,
         });
         server.writes.release();
-        await until(
+        await waitUntil(
           async () =>
             !(await disabled(page, "button", "Change role for Sam Ortiz")),
           "Sam's Role menu let go once the server answered",
@@ -309,7 +301,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
         });
         // Approved, with the reads after it still held: the request has left the list.
         server.writes.release();
-        await until(
+        await waitUntil(
           async () => (await helpdesk.count()) === 0,
           "the approved request off the list before anything is read again",
         );
@@ -332,7 +324,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
         await requestRow(page, "Helpdesk")
           .getByRole("button", { name: "Approve" })
           .click();
-        await until(
+        await waitUntil(
           async () =>
             (await alerts(page)).includes(
               "That request has already been decided.",
@@ -371,7 +363,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
         server.reads = deferred();
         server.writes.release();
         const row = page.getByTestId("directory-weatherdesk");
-        await until(
+        await waitUntil(
           async () =>
             (await row.getByText("Added", { exact: true }).count()) === 1,
           "the row saying Added before anything is read again",
@@ -399,7 +391,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
         await page
           .getByRole("button", { name: "Connect Weather Desk" })
           .click();
-        await until(
+        await waitUntil(
           async () =>
             (await alerts(page)).includes(
               "Apps can't be added here right now.",
@@ -497,10 +489,10 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
               await shoot(page, `${name}-waiting-${engine}-${theme}`);
               server.writes.release();
               if (refuse)
-                await until(
+                await waitUntil(
                   async () => (await alerts(page)).length > 0,
                   "a refusal",
-                ).catch(() => undefined);
+                );
               await still(page);
               await shoot(
                 page,

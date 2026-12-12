@@ -26,6 +26,7 @@ import type {
   BotGrantsRead,
   BotGrantsReadResult,
   GiveableAppPage,
+  TeamGrantsChange,
 } from "../model";
 
 export const getListBotGrantsResponseMock = (): BotGrantPage => ({
@@ -286,6 +287,10 @@ export const getGetAppTeamGrantsResponseMock = (): AppTeamGrants => ({
 });
 
 export const getReplaceAppTeamGrantsResponseMock = (): AppTeamGrants => ({
+  teams: ["Tm4Qx8LpV2nWc7RbY1sKd0Ze"],
+});
+
+export const getUpdateAppTeamGrantsResponseMock = (): AppTeamGrants => ({
   teams: ["Tm4Qx8LpV2nWc7RbY1sKd0Ze"],
 });
 
@@ -841,6 +846,45 @@ export const getReplaceAppTeamGrantsMockHandler = (
   );
 };
 
+export const getUpdateAppTeamGrantsMockHandler = (
+  overrideResponse?:
+    | AppTeamGrants
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; appId: string },
+            TeamGrantsChange
+          >
+        >[0],
+      ) => Promise<AppTeamGrants> | AppTeamGrants),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; appId: string },
+    TeamGrantsChange
+  >(
+    "*/api/v2/organizations/:organizationId/apps/:appId/team-grants",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; appId: string },
+          TeamGrantsChange
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateAppTeamGrantsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getListGiveableAppsMockHandler = (
   overrideResponse?:
     | GiveableAppPage
@@ -886,5 +930,6 @@ export const getBotGrantsMock = () => [
   getApproveBotAppMockHandler(),
   getGetAppTeamGrantsMockHandler(),
   getReplaceAppTeamGrantsMockHandler(),
+  getUpdateAppTeamGrantsMockHandler(),
   getListGiveableAppsMockHandler(),
 ];

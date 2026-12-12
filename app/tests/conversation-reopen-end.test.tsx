@@ -6,6 +6,7 @@ import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -988,6 +989,8 @@ async function open(
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({ viewport, colorScheme: theme });
+  // Closed when the test ends, however it ends: a wait that never ends never reaches its `finally`.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   await page.addInitScript(TIMELINE);
   await page.goto(`${origin()}/channel/${conversation}`);
@@ -1041,15 +1044,17 @@ type Place = {
 async function restingPlace(page: Page): Promise<Place> {
   let last = "";
   let same = 0;
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    const place = rounded(await placeOf(page));
-    const now = JSON.stringify(place);
-    same = now === last ? same + 1 : 0;
-    last = now;
-    if (same >= 5 || Date.now() > deadline) return place;
-    await sleep(100);
-  }
+  return waitUntil(
+    async () => {
+      const place = rounded(await placeOf(page));
+      const now = JSON.stringify(place);
+      same = now === last ? same + 1 : 0;
+      last = now;
+      return same >= 5 && place;
+    },
+    () => `the view to hold still for half a second (last at ${last})`,
+    { every: 100 },
+  );
 }
 
 /** The view at rest at the end of the conversation, photographed at rest as `step` (see `shoot`). */
@@ -1318,15 +1323,17 @@ async function restingAnswer(
 ): Promise<AnswerPlace> {
   let last = "";
   let same = 0;
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    const place = await answerPlace(page, id);
-    const now = JSON.stringify(place);
-    same = now === last ? same + 1 : 0;
-    last = now;
-    if (same >= 5 || Date.now() > deadline) return place;
-    await sleep(100);
-  }
+  return waitUntil(
+    async () => {
+      const place = await answerPlace(page, id);
+      const now = JSON.stringify(place);
+      same = now === last ? same + 1 : 0;
+      last = now;
+      return same >= 5 && place;
+    },
+    () => `the answer ${id} to hold still for half a second (last at ${last})`,
+    { every: 100 },
+  );
 }
 
 /** Opened on the answer's start: its first line at the top of the view, the way to the end offered. */
@@ -1490,20 +1497,19 @@ async function openReplies(
 
 /** The marks the page sent for the replies conversation, until one names `messageId`. */
 async function markedThrough(messageId: string): Promise<unknown[]> {
-  const deadline = Date.now() + 10_000;
   const bodies = () =>
     marks
       .filter((mark) => mark.path.includes("/replies-conversation/"))
       .map((mark) => mark.body);
-  while (Date.now() < deadline) {
-    if (
+  await waitUntil(
+    () =>
       bodies().some(
         (body) => (body as { messageId?: string })?.messageId === messageId,
-      )
-    )
-      break;
-    await sleep(100);
-  }
+      ),
+    () =>
+      `a read mark through ${messageId} (marks so far: ${JSON.stringify(bodies())})`,
+    { every: 100 },
+  );
   return bodies();
 }
 

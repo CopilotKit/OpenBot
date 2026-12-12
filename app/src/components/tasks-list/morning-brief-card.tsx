@@ -110,11 +110,21 @@ export function MorningBriefCard({
               <NeedsYouEntry entry={entry} key={entry.entryId} />
             ))}
           </Part>
-        ) : (
+        ) : brief.data.needsYou.length ? (
+          // It named things that needed the person then, all handled since: news the read can't say.
           <p className="px-4 pb-3.5 text-muted-foreground text-sm">
-            {brief.data.needsYou.length
-              ? "Nothing from this brief needs you now."
-              : "Nothing needs you this morning."}
+            Nothing from this brief needs you now.
+          </p>
+        ) : summary.trim() ? null : (
+          /*
+           * ONE STATEMENT, NO ECHO. A brief that named nothing for the person says so in its own read
+           * of the day ("Nothing new needs you this morning…"), and the line under it said it again
+           * (found in dogfooding, 11 Dec 2026). An empty part is left out, as an empty state's heading
+           * and body each say something different (Atlassian, SAP Fiori); the line is only for a brief
+           * with no read at all.
+           */
+          <p className="px-4 pb-3.5 text-muted-foreground text-sm">
+            Nothing needs you this morning.
           </p>
         )}
         {beingHandled.length ? (

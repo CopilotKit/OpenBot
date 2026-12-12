@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { PAGE_ROWS } from "@/components/channels/transcript-pages";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -515,12 +516,6 @@ async function answersDrawn(page: Page): Promise<number[]> {
   );
 }
 
-/** Until `done` holds, or the time is up. */
-async function until(done: () => boolean, timeoutMs = 15_000) {
-  const by = Date.now() + timeoutMs;
-  while (!done() && Date.now() < by) await sleep(100);
-}
-
 async function switchTo(page: Page, summary: string) {
   await page
     .getByRole("link", { name: new RegExp(summary) })
@@ -589,75 +584,82 @@ describe.skipIf(!asked)("going back to a conversation", () => {
             colorScheme: theme,
             reducedMotion: "reduce",
           });
+          // Closed when the test ends, however it ends: a wait that never ends never reaches a `finally`.
+          atTestEnd(() => page.close());
           page.on("pageerror", (error) => console.error(error));
           const name = `${gateway.is}-${engine}-${theme}`;
-          try {
-            // Opened: the whole thread, every run of it, as there is nothing on this page yet.
-            await page.goto(
-              `${origin()}/channel/design-conversation?theme=${theme}`,
-            );
-            await page
-              .getByText(answerOf(RUNS - 1))
-              .waitFor({ timeout: 15_000 });
-            await until(() => (joins[DESIGN_THREAD]?.length ?? 0) >= 1);
-            expect(joins[DESIGN_THREAD]).toEqual([
-              { cursor: null, replayed: RUNS * 5 },
-            ]);
-            await sleep(1_500);
-            await style(page);
-            await shoot(page, "opened", name);
+          // Opened: the whole thread, every run of it, as there is nothing on this page yet.
+          await page.goto(
+            `${origin()}/channel/design-conversation?theme=${theme}`,
+          );
+          await page.getByText(answerOf(RUNS - 1)).waitFor({ timeout: 15_000 });
+          await waitUntil(
+            () => (joins[DESIGN_THREAD]?.length ?? 0) >= 1,
+            "the conversation's first join",
+            { every: 100 },
+          );
+          expect(joins[DESIGN_THREAD]).toEqual([
+            { cursor: null, replayed: RUNS * 5 },
+          ]);
+          await sleep(1_500);
+          await style(page);
+          await shoot(page, "opened", name);
 
-            // To another conversation, and back.
-            await switchTo(page, "Meeting notes");
-            await page.getByText("Here are the notes.").waitFor();
-            // Stored again meanwhile, where the gateway cannot find the place: its last answer revised.
-            restored = gateway.is === "cursor-not-found";
-            await switchTo(page, "Three landing page directions");
-            await until(
-              () => (joins[DESIGN_THREAD]?.length ?? 0) >= gateway.joins.length,
-            );
-            await page.getByText(lastAnswer()).waitFor();
-            // Past any read of the history or join the return may still make.
-            await sleep(1_500);
-            await style(page);
-            await shoot(page, "back", name);
+          // To another conversation, and back.
+          await switchTo(page, "Meeting notes");
+          await page.getByText("Here are the notes.").waitFor();
+          // Stored again meanwhile, where the gateway cannot find the place: its last answer revised.
+          restored = gateway.is === "cursor-not-found";
+          await switchTo(page, "Three landing page directions");
+          await waitUntil(
+            () => (joins[DESIGN_THREAD]?.length ?? 0) >= gateway.joins.length,
+            () =>
+              `${gateway.joins.length} joins of the conversation (so far ${JSON.stringify(joins[DESIGN_THREAD])})`,
+            { every: 100 },
+          );
+          await page.getByText(lastAnswer()).waitFor();
+          // Past any read of the history or join the return may still make.
+          await sleep(1_500);
+          await style(page);
+          await shoot(page, "back", name);
 
-            // The return named where the conversation left off; a gateway that knows it sent none of
-            // the runs again.
-            console.log(
-              `[${name}] joins of the conversation:`,
-              JSON.stringify(joins[DESIGN_THREAD]),
-              "connect cursors:",
-              JSON.stringify(connectCursors[DESIGN_THREAD]),
-            );
-            expect(joins[DESIGN_THREAD]).toEqual(gateway.joins);
-            expect(connectCursors[DESIGN_THREAD]?.[1]).toBe(LAST_DESIGN_EVENT);
-            // And it reads as a conversation opened again always has: its newest page, each answer
-            // once, the last as the thread holds it now and never as it was.
-            expect(await answersDrawn(page)).toEqual(
-              Array.from({ length: RUNS }, (_, run) =>
-                run === RUNS - 1 && restored
-                  ? 0
-                  : run >= RUNS - PAGE_ROWS / 2
-                    ? 1
-                    : 0,
-              ),
-            );
-            await expectSettled(() =>
-              page.getByText(lastAnswer()).count(),
-            ).toBe(1);
+          // The return named where the conversation left off; a gateway that knows it sent none of
+          // the runs again.
+          console.log(
+            `[${name}] joins of the conversation:`,
+            JSON.stringify(joins[DESIGN_THREAD]),
+            "connect cursors:",
+            JSON.stringify(connectCursors[DESIGN_THREAD]),
+          );
+          expect(joins[DESIGN_THREAD]).toEqual(gateway.joins);
+          expect(connectCursors[DESIGN_THREAD]?.[1]).toBe(LAST_DESIGN_EVENT);
+          // And it reads as a conversation opened again always has: its newest page, each answer
+          // once, the last as the thread holds it now and never as it was.
+          expect(await answersDrawn(page)).toEqual(
+            Array.from({ length: RUNS }, (_, run) =>
+              run === RUNS - 1 && restored
+                ? 0
+                : run >= RUNS - PAGE_ROWS / 2
+                  ? 1
+                  : 0,
+            ),
+          );
+          await expectSettled(
+            async () => await page.getByText(lastAnswer()).count(),
+          ).toBe(1);
 
-            // A reload has nothing kept: the thread is replayed whole, as on any first opening.
-            const before = joins[DESIGN_THREAD]?.length ?? 0;
-            await page.reload();
-            await until(() => (joins[DESIGN_THREAD]?.length ?? 0) > before);
-            expect(joins[DESIGN_THREAD]?.[before]).toEqual({
-              cursor: null,
-              replayed: RUNS * 5,
-            });
-            await page.getByText(lastAnswer()).waitFor();
-          } finally {
-            await page.close();
-          }
+          // A reload has nothing kept: the thread is replayed whole, as on any first opening.
+          const before = joins[DESIGN_THREAD]?.length ?? 0;
+          await page.reload();
+          await waitUntil(
+            () => (joins[DESIGN_THREAD]?.length ?? 0) > before,
+            "the conversation joined again after the reload",
+            { every: 100 },
+          );
+          expect(joins[DESIGN_THREAD]?.[before]).toEqual({
+            cursor: null,
+            replayed: RUNS * 5,
+          });
+          await page.getByText(lastAnswer()).waitFor();
         }, 90_000);
 });

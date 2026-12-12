@@ -1,4 +1,12 @@
-import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
@@ -2126,8 +2134,14 @@ test("the once-a-minute health checks cover every service checked here, and Comp
  * container runs it, with the server stood in for and the wait shortened.
  */
 describe("the shell the server runs in", () => {
-  const directory = mkdtempSync(join(tmpdir(), "openbot-server-shell-"));
-  const stub = join(directory, "openbot");
+  // Each test its own directory for the stand-in server, removed after it, in whatever order they run.
+  let directory = "";
+  let stub = "";
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "openbot-server-shell-"));
+    stub = join(directory, "openbot");
+  });
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
   const script = () => {
     const entrypoint = (
       parse(composeFile()) as {
@@ -2197,6 +2211,5 @@ describe("the shell the server runs in", () => {
     run.shell.kill("SIGTERM");
     expect(await run.shell.exited).toBe(0);
     expect(await run.all()).toContain("stopping cleanly");
-    rmSync(directory, { recursive: true, force: true });
   }, 20_000);
 });

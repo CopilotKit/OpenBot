@@ -13,6 +13,7 @@ import { still } from "./page-still";
  * for nothing it checks, and passed alone and on that shard at two workers.
  */
 import { test } from "./renderer-crash";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * The sidebar's strip says which section is open, and on a page no section owns it says no page is.
@@ -265,7 +266,7 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
             await switcher.click();
             const entry = page.getByRole("menuitem", { name: /Invitations/ });
             await entry.waitFor();
-            const box = await entry.boundingBox();
+            const box = await steadyBox(entry);
             await entry.click();
             await page.waitForURL(`${ORIGIN}/invitations`);
             // The account menu and its switcher both gone.
@@ -312,7 +313,7 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
               const routines = page.locator("[data-slot=strip-item]", {
                 hasText: "Routines",
               });
-              const at = await routines.boundingBox();
+              const at = await steadyBox(routines);
               await page.mouse.move(
                 (at?.x ?? 0) + (at?.width ?? 0) / 2,
                 (at?.y ?? 0) + (at?.height ?? 0) / 2,

@@ -19,6 +19,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillBody } from "./skills-api";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
 
 /**
@@ -859,6 +860,7 @@ async function backdrop(page: Page) {
  * unblurred, whatever this primitive does.
  */
 describe.concurrent.skipIf(!asked)("a dialog's backdrop", () => {
+  endWaitsAfterAll();
   const publish = SCREENS.find((screen) => screen.name === "publish-dialog");
   if (!publish) throw new Error("no publish dialog");
   for (const engine of engines)
@@ -890,6 +892,7 @@ describe.concurrent.skipIf(!asked)("a dialog's backdrop", () => {
 });
 
 describe.concurrent.skipIf(!asked)("the team screens", () => {
+  endWaitsAfterAll();
   for (const screen of SCREENS) {
     if (screen.lookOnly && !shots) continue;
     for (const { engine, theme, window } of combinations(screen)) {
@@ -954,6 +957,7 @@ const sidebarTeams = (page: Page) =>
  * a wide window, where the sidebar is beside the page rather than a sheet over it.
  */
 describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
+  endWaitsAfterAll();
   const people = SCREENS.find((screen) => screen.name === "admin-people");
   const skills = SCREENS.find((screen) => screen.name === "skills-page-member");
   if (!people || !skills) throw new Error("no People or Skills screen");

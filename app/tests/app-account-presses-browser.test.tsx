@@ -325,7 +325,7 @@ describe.skipIf(!asked)("a person's accounts at an app", () => {
           await page
             .getByRole("button", { name: "Connect", exact: true })
             .waitFor();
-          await harness.ready(page);
+          await harness.ready(page, { heldReads: true });
           await harness.shot(page, "disconnect-after", engine, theme);
           readAfter.release();
         } finally {

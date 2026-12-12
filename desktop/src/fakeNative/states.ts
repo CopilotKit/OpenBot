@@ -175,6 +175,11 @@ function createStates(where: Where): States {
   const imageListGone = where.hash === "#image-list-gone";
   // A relaunch whose saved connection is a Google sign-in for Gemini, which Gemini no longer takes.
   const googleSignInEnded = where.hash === "#google-sign-in-ended";
+  // A relaunch whose evaluation licence ended, its backend stopped, as on a dogfooding Mac 30 days
+  // after setup. CopilotKit asks for the agreement again, so the renewal OpenBot asks for on its
+  // own is refused until the person accepts it in the window.
+  const licenceEnded = where.hash === "#licence-ended";
+  let licenceRenewed = false;
   // Found running by the launch is a relaunch too: an installation set up and started before.
   const relaunch =
     where.hash === "#start" ||
@@ -186,6 +191,7 @@ function createStates(where: Where): States {
     launcherAhead ||
     imageListGone ||
     googleSignInEnded ||
+    licenceEnded ||
     Boolean(move);
   const MOVE_PREVIEW = {
     counts: [
@@ -719,6 +725,20 @@ function createStates(where: Where): States {
         };
       case "set_up_local_eval":
         return setUp;
+      // `local renew`: refused for the agreement until the person accepted it in the window.
+      case "renew_local_eval":
+        if (typeof args?.acceptedEulaVersion !== "string")
+          return {
+            outcome: "blocked",
+            stack: null,
+            reason: "eula-acceptance-required",
+            readiness: "unknown",
+            licence: "unknown",
+            licenceExpiresAt: null,
+            checksPassed: false,
+          };
+        licenceRenewed = true;
+        return { ...status("unknown", "unknown"), checksPassed: false };
       case "local_eval_download":
         return fake?.download;
       case "connect_local_eval":
@@ -754,6 +774,11 @@ function createStates(where: Where): States {
           };
         if (backEndShort)
           return { ...status("ready", "valid"), updateTo: "0.16.0-rc.13" };
+        if (licenceEnded && !licenceRenewed)
+          return {
+            ...status("stopped", "expired"),
+            licenceExpiresAt: "2026-12-09T22:41:39.000Z",
+          };
         // The Status window's services, stopped until the main window's Start brings them up.
         if (where.search === "?started" && !fake?.up)
           return status("stopped", "valid");

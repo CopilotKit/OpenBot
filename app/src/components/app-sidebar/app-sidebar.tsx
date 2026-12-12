@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useBeforeCommandNavigate } from "@/components/navigation/command-menu";
 import { Sidebar, SidebarRail, useSidebar } from "@/components/ui/sidebar";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
+import { KeptStateProvider } from "@/lib/kept-state";
 import { useOpenSection } from "@/lib/sections";
 import { BotsPanel } from "./bots-panel";
 import { ConversationsPanel } from "./conversations-panel";
@@ -43,20 +44,26 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // conversation list and every Bot's list in the Bots panel live, whichever panel shows.
   useChannelEvents();
 
+  /*
+   * What the panels keep (which Bot is open, each search) is held here, above the Sidebar: a narrow
+   * window draws the panels in a sheet instead, which makes them anew (lib/kept-state.tsx).
+   */
   return (
-    <Sidebar
-      className="overflow-hidden"
-      collapsible="icon"
-      variant="inset"
-      {...props}
-    >
-      {/* In OpenBot Desktop on macOS, what shows of this row past the strip moves the window too. */}
-      <div className="flex h-full min-h-0 flex-row" data-desktop-drag="">
-        <SectionStrip />
-        <ConversationsPanel hidden={bots} />
-        {botsShown ? <BotsPanel hidden={!bots} /> : null}
-      </div>
-      <SidebarRail />
-    </Sidebar>
+    <KeptStateProvider>
+      <Sidebar
+        className="overflow-hidden"
+        collapsible="icon"
+        variant="inset"
+        {...props}
+      >
+        {/* In OpenBot Desktop on macOS, what shows of this row past the strip moves the window too. */}
+        <div className="flex h-full min-h-0 flex-row" data-desktop-drag="">
+          <SectionStrip />
+          <ConversationsPanel hidden={bots} />
+          {botsShown ? <BotsPanel hidden={!bots} /> : null}
+        </div>
+        <SidebarRail />
+      </Sidebar>
+    </KeptStateProvider>
   );
 }
