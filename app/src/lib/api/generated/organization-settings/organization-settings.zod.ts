@@ -91,6 +91,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.",
       ),
+    partialAppChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them.",
+      ),
     conversationSearchWords: zod
       .boolean()
       .optional()
@@ -193,6 +199,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.",
+      ),
+    botBrowserLogs: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot keeps the console and network log of a Bot's browser and answers listBotBrowserConsoleMessages, listBotBrowserNetworkRequests and getBotBrowserNetworkRequest. Absent from a server older than it, where none is offered.",
       ),
     signInBackToForm: zod
       .boolean()
@@ -365,12 +377,6 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent.",
-      ),
-    openbotUpdates: zod
-      .boolean()
-      .optional()
-      .describe(
-        "Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.",
       ),
   })
   .describe("What this OpenBot offers and how people sign in to it.");
@@ -1326,71 +1332,6 @@ export const CheckSetupResponse = zod.object({
     }),
   ),
 });
-
-/**
- * Return the release this OpenBot runs beside the newest one published, and whether this release has a security problem, so its administrators know to update it. An OpenBot a company runs itself can't update itself, so it tells them. It looks once a day, from the server and never from a browser, and sends nothing about itself: it reads the newest release from the repository it was built from, and the signed security floor of OpenBot by CopilotKit. The answer is kept between looks, so asking costs nothing. An OpenBot is updated as a whole, so this is answered only in the organization `default`, and only to its administrators. Where it doesn't look (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn't a release, an installation whose check was turned off with OPENBOT_UPDATE_CHECK=off, and any organization but `default`) it answers 404 with the code UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show. getDeployment's openbotUpdates says beforehand whether it looks.
- * @summary Read whether a newer OpenBot is out
- */
-
-export const GetOpenBotUpdateParams = zod.object({
-  organizationId: zod
-    .string()
-    .min(1)
-    .describe(
-      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
-    ),
-});
-
-export const getOpenBotUpdateResponseCurrentRegExp = new RegExp(
-  "^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(-[0-9A-Za-z.-]{1,64})?$",
-);
-export const getOpenBotUpdateResponseLatestOneRegExp = new RegExp(
-  "^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(-[0-9A-Za-z.-]{1,64})?$",
-);
-export const getOpenBotUpdateResponseReleaseNotesUrlMax = 2048;
-
-export const GetOpenBotUpdateResponse = zod
-  .object({
-    current: zod
-      .string()
-      .regex(getOpenBotUpdateResponseCurrentRegExp)
-      .describe("The release this OpenBot runs, such as 1.2.10."),
-    latest: zod
-      .union([
-        zod
-          .string()
-          .regex(getOpenBotUpdateResponseLatestOneRegExp)
-          .describe("An OpenBot release, such as 1.1.0."),
-        zod.null(),
-      ])
-      .describe(
-        "The newest stable release published, such as 1.2.18. Null while it isn't known: before the first look, or when every look so far failed, as it does where this OpenBot can't reach the internet.",
-      ),
-    updateAvailable: zod
-      .boolean()
-      .describe("True when latest is newer than current."),
-    security: zod
-      .boolean()
-      .describe(
-        "True when OpenBot by CopilotKit has said this release has a security problem (the signed security floor names a lowest safe release above current), so updating fixes it. False when it hasn't, or when that isn't known.",
-      ),
-    releaseNotesUrl: zod
-      .url()
-      .max(getOpenBotUpdateResponseReleaseNotesUrlMax)
-      .optional()
-      .describe(
-        "Where the newest release's notes are. Absent while latest is null.",
-      ),
-    checkedAt: zod.iso
-      .datetime({ offset: true })
-      .nullable()
-      .describe(
-        "When this OpenBot last read the newest release successfully. Null when it never has.",
-      ),
-  })
-  .describe(
-    "This OpenBot's release beside the newest one published, for the administrators who update it.",
-  );
 
 /**
  * Return whether people see who else has an artifact open (presence), and whether pages in artifacts may use the viewer's connected apps (appsInPages). Both are on by default. Every member may read them, so the viewer knows what to offer. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.

@@ -364,6 +364,31 @@ own loader has never heard of, nor against a provider their own loader names whe
 row for it. Either refusal names the key that is wrong, at startup rather than at the first model
 call, in either language.
 
+## The model-call policy
+
+`shared/model-call-policy.json` says, for each way OpenBot reaches a model, how that provider is
+best called: how it caches a prompt (a per-conversation key and routing headers, explicit cache
+marks, or nothing to send), how long a cached prompt lives and the fewest tokens it caches, how a
+model's reasoning is carried from one step to the next, how tools load on demand without changing
+the start of the prompt, what clearing or compaction the provider offers itself, and where a
+provider bills a whole request at a higher rate past a size. The model gateway, the built-in Bots
+and the engines all read it, so a change to how one provider works is made once. Every fact names
+the provider page it was read from.
+
+One row per route: the OpenAI API, a ChatGPT plan, the Anthropic API, a Claude plan, Claude and
+other models on Amazon Bedrock, the Gemini API, xAI, and any other OpenAI-compatible address. A
+route is picked by the sign-in a call uses, then by its address, then, at an address no row names
+(a router, a proxy, a gateway of your own), by the family of the model behind it: Claude or Gemini
+behind OpenRouter or LiteLLM gets the cache marks those models need, and anything else is called
+the OpenAI way. The table marks which hints such an endpoint may refuse (a cache key, a cache
+mark), so a caller can drop one an endpoint refuses rather than fail a message over it.
+
+TypeScript reads it through `shared/model-call-policy.ts` (`routeFor`), Python through
+`shared/model_call_policy.py` (`route_for`), and any other language straight as JSON; both readers
+are held to the same real addresses in `shared/fixtures/model-call-routes.json`. A row may
+`extends` another and say only what differs. A row the file gets wrong stops the process at startup
+with the path of the key.
+
 ## OpenAI-compatible endpoints
 
 `OPENAI_BASE_URL` decides where an OpenAI-shaped request is answered. Unset, that is OpenAI. Set, it is any endpoint speaking the same API: a gateway in front of several providers, a proxy, or a model on hardware you control.

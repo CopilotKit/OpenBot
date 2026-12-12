@@ -1298,66 +1298,6 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/openbot-update:
-    parameters:
-      - $ref: './common.yaml#/components/parameters/OrganizationId'
-    get:
-      tags: [Organization settings]
-      operationId: getOpenBotUpdate
-      summary: Read whether a newer OpenBot is out
-      description: >-
-        Return the release this OpenBot runs beside the newest one published,
-        and whether this release has a security problem, so its
-        administrators know to update it. An OpenBot a company runs itself
-        can't update itself, so it tells them. It looks once a day, from the
-        server and never from a browser, and sends nothing about itself: it
-        reads the newest release from the repository it was built from, and
-        the signed security floor of OpenBot by CopilotKit. The answer is kept
-        between looks,
-        so asking costs nothing. An OpenBot is updated as a whole, so this is
-        answered only in the organization `default`, and only to its
-        administrators. Where it doesn't look (OpenBot Cloud, the OpenBot
-        that OpenBot Desktop runs, a build that isn't a release, an
-        installation whose check was turned off with OPENBOT_UPDATE_CHECK=off,
-        and any organization but `default`) it answers 404 with the code
-        UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show.
-        getDeployment's openbotUpdates says beforehand whether it looks.
-      x-openbot-singleton: true
-      security:
-        - webSession: []
-        - appOAuth: [settings:read]
-        - apiKey: []
-      responses:
-        '200':
-          description: This OpenBot's release, and the newest one published.
-          headers:
-            Cache-Control:
-              $ref: './common.yaml#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: './common.yaml#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OpenBotUpdate'
-              examples:
-                behind:
-                  $ref: '#/components/examples/OpenBotUpdateExample'
-                security:
-                  $ref: '#/components/examples/OpenBotUpdateSecurityExample'
-                current:
-                  $ref: '#/components/examples/OpenBotUpdateCurrentExample'
-        '401':
-          $ref: './common.yaml#/components/responses/Unauthenticated'
-        '403':
-          $ref: './common.yaml#/components/responses/AdminOnly'
-        '404':
-          $ref: '#/components/responses/OpenBotUpdateUnavailable'
-        '429':
-          $ref: './common.yaml#/components/responses/TooManyRequests'
-        '500':
-          $ref: './common.yaml#/components/responses/ServerError'
-        default:
-          $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   parameters:
     CapabilityIdParameter:
@@ -1449,6 +1389,14 @@ components:
             Absent from a server older than it, which needs name, title,
             roleDescription and visibility on every change: an app there sends
             those four as it last read them.
+        partialAppChanges:
+          type: boolean
+          description: >-
+            Whether replaceApp takes only the fields that change on a server
+            already at the id, keeping its title and url when they are absent,
+            so an app sends just what the person changed. Absent from a server
+            older than it, which needs title and url on every replaceApp: an
+            app there sends them as it last read them.
         conversationSearchWords:
           type: boolean
           description: >-
@@ -1583,6 +1531,13 @@ components:
             browser in to, and signs it out of one
             (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a
             server older than it, where neither is offered.
+        botBrowserLogs:
+          type: boolean
+          description: >-
+            Whether this OpenBot keeps the console and network log of a Bot's
+            browser and answers listBotBrowserConsoleMessages,
+            listBotBrowserNetworkRequests and getBotBrowserNetworkRequest.
+            Absent from a server older than it, where none is offered.
         signInBackToForm:
           type: boolean
           description: >-
@@ -1798,57 +1753,6 @@ components:
               - grants
               - deliveries
               - memory
-        openbotUpdates:
-          type: boolean
-          description: >-
-            Whether this OpenBot looks for newer releases of itself and tells
-            its administrators when one is out (getOpenBotUpdate). Only an
-            OpenBot a company runs itself does: never OpenBot Cloud, which is
-            kept up to date for its people, nor the OpenBot that OpenBot Desktop runs,
-            which updates with the app. False where whoever runs it turned the
-            check off (OPENBOT_UPDATE_CHECK=off), as an installation with no
-            way out to the internet does. Absent from a server older than it:
-            a client then asks nothing and shows nothing.
-    OpenBotUpdate:
-      type: object
-      description: >-
-        This OpenBot's release beside the newest one published, for the
-        administrators who update it.
-      required: [current, latest, updateAvailable, security, checkedAt]
-      properties:
-        current:
-          $ref: '#/components/schemas/ClientRelease'
-          description: The release this OpenBot runs, such as 1.2.10.
-        latest:
-          oneOf:
-            - $ref: '#/components/schemas/ClientRelease'
-            - type: 'null'
-          description: >-
-            The newest stable release published, such as 1.2.18. Null while
-            it isn't known: before the first look, or when every look so far
-            failed, as it does where this OpenBot can't reach the internet.
-        updateAvailable:
-          type: boolean
-          description: True when latest is newer than current.
-        security:
-          type: boolean
-          description: >-
-            True when OpenBot by CopilotKit has said this release has a
-            security problem (the signed security floor names a lowest safe
-            release above current), so updating fixes it. False when it
-            hasn't, or when that isn't known.
-        releaseNotesUrl:
-          type: string
-          format: uri
-          maxLength: 2048
-          description: >-
-            Where the newest release's notes are. Absent while latest is null.
-        checkedAt:
-          type: [string, 'null']
-          format: date-time
-          description: >-
-            When this OpenBot last read the newest release successfully. Null
-            when it never has.
     MinimumClients:
       type: object
       description: >-
@@ -2917,31 +2821,6 @@ components:
                         type: string
                   - type: 'null'
   responses:
-    OpenBotUpdateUnavailable:
-      description: >-
-        This OpenBot doesn't look for newer releases: OpenBot Cloud, the
-        OpenBot that OpenBot Desktop runs, a build that isn't a release, an
-        installation whose check was turned off, or an organization other
-        than `default`.
-      headers:
-        X-Request-Id:
-          $ref: './common.yaml#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: './common.yaml#/components/schemas/Problem'
-          examples:
-            unavailable:
-              value:
-                type: https://open.bot/errors/update-check-unavailable
-                title: Update checks aren't available here.
-                status: 404
-                detail: This OpenBot doesn't check for newer releases.
-                code: UPDATE_CHECK_UNAVAILABLE
-                category: not_found
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
     SettingsConflict:
       description: >-
         Single sign-on can't be required before an identity provider is
@@ -3101,33 +2980,6 @@ components:
                 requestId: req_example
                 traceId: trace_example
   examples:
-    OpenBotUpdateExample:
-      summary: A newer release is out.
-      value:
-        current: 1.2.10
-        latest: 1.2.18
-        updateAvailable: true
-        security: false
-        releaseNotesUrl: https://open.bot/changelog
-        checkedAt: '2026-12-11T09:00:00Z'
-    OpenBotUpdateSecurityExample:
-      summary: This release has a security problem, and a newer one fixes it.
-      value:
-        current: 1.2.10
-        latest: 1.2.18
-        updateAvailable: true
-        security: true
-        releaseNotesUrl: https://open.bot/changelog
-        checkedAt: '2026-12-11T09:00:00Z'
-    OpenBotUpdateCurrentExample:
-      summary: This OpenBot runs the newest release.
-      value:
-        current: 1.2.18
-        latest: 1.2.18
-        updateAvailable: false
-        security: false
-        releaseNotesUrl: https://open.bot/changelog
-        checkedAt: '2026-12-11T09:00:00Z'
     DeploymentExample:
       summary: A team's OpenBot with single sign-on set up.
       value:
