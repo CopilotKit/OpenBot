@@ -67,12 +67,22 @@ export const IMAGE_TOKENS = 1_600;
 export const NEVER_CLEARED: readonly string[] = [SEARCH_TOOLS];
 
 /**
- * How the server hands a run the room its thread holds (`forwardedProps`), and how any Bot that makes
- * room itself hands back what it kept (a `CUSTOM` event of this name whose value is a
- * {@link HeldRoom}). A stock AG-UI agent ignores both: the server makes room for it.
+ * HOW THE ROOM TRAVELS OVER PLAIN AG-UI, SO EVERY BOT GETS IT.
+ *
+ * The server makes room in what it sends every Bot, and keeps the thread's room with the thread. It
+ * forwards each run what it applied (`forwardedProps[CONTEXT_ROOM_PROP]`, a {@link ForwardedRoom}),
+ * so a Bot that calls the model itself counts from the same place and starts at the same level.
+ * A Bot that learns something the server can't see hands it back as a `CUSTOM` event named
+ * {@link CONTEXT_ROOM_EVENT} whose value is a {@link RoomReport}: the level a refusal took its turn
+ * to, and what its first model call of the run came to in the provider's own count. A Bot that
+ * sends the provider's own clearing when told declares {@link CONTEXT_ROOM_CAPABILITY} in its AG-UI
+ * capabilities (`{"custom": {"openbot.contextRoom": {"native": true}}}`), and the server then steps
+ * aside for it on a route that has one. A stock AG-UI agent ignores all three: the server makes room
+ * for it, and counts by its RUN_FINISHED usage.
  */
 export const CONTEXT_ROOM_PROP = "openbotContextRoom";
 export const CONTEXT_ROOM_EVENT = "openbot.context_room";
+export const CONTEXT_ROOM_CAPABILITY = "openbot.contextRoom";
 
 /** The words a result kept whole behind the result budget's handle carries, and its handle. */
 const KEPT_HANDLE = /kept whole under handle "(res_[0-9a-f]{24})"/;
@@ -589,6 +599,49 @@ export function readHeldRoom(value: unknown): HeldRoom | undefined {
 
 /** What the provider does itself on a route, so the room steps aside there. */
 export type NativeRoom = "clearing" | "compaction";
+
+/**
+ * What the server forwards a run: the room its thread holds after this request (what was cleared and
+ * left out is already applied to the messages), and, where the room stepped aside, what the Bot must
+ * ask of the provider instead.
+ */
+export type ForwardedRoom = { readonly held: HeldRoom; readonly native?: NativeRoom };
+
+/** What a Bot hands back in a {@link CONTEXT_ROOM_EVENT}. */
+export type RoomReport = {
+  /** The level a refusal took the turn to, for every later step of the turn. */
+  readonly level?: { readonly stage: number; readonly trigger: number; readonly accepted: number };
+  /** The input tokens the run's first model call came to, cached included, as the provider said. */
+  readonly firstCallTokens?: number;
+};
+
+/** The room a run was forwarded, or undefined (a run from a server that forwards none). */
+export function readForwardedRoom(
+  forwardedProps: unknown,
+): ForwardedRoom | undefined {
+  const value = (forwardedProps as Record<string, unknown> | undefined)?.[
+    CONTEXT_ROOM_PROP
+  ] as Record<string, unknown> | undefined;
+  const held = readHeldRoom(value?.held);
+  if (!held) return undefined;
+  const native = value?.native;
+  return native === "clearing" || native === "compaction"
+    ? { held, native }
+    : { held };
+}
+
+/** A Bot's report, or undefined where it is not one. */
+export function readRoomReport(value: unknown): RoomReport | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  const report: { -readonly [K in keyof RoomReport]: RoomReport[K] } = {};
+  const level = raw.level as Record<string, unknown> | undefined;
+  if (level && isCount(level.stage) && isCount(level.trigger) && isCount(level.accepted))
+    report.level = { stage: level.stage, trigger: level.trigger, accepted: level.accepted };
+  if (isCount(raw.firstCallTokens) && raw.firstCallTokens > 0)
+    report.firstCallTokens = raw.firstCallTokens;
+  return report.level || report.firstCallTokens ? report : undefined;
+}
 
 /**
  * Whether the room steps aside on `route`: where the table gives the provider's own clearing, and the
