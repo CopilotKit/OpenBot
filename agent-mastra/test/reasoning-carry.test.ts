@@ -210,4 +210,41 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
         ),
     ).toEqual(["enc-1", "c1", "enc-2", "c2"]);
   });
+
+  test("a reasoning value from another provider is never sent on: Claude's thinking stays off a GPT request", async () => {
+    const claude = await twoTurns(
+      {
+        BOT_PROVIDER: "anthropic",
+        BOT_MODEL: "claude-opus-5-5",
+        ANTHROPIC_API_KEY: "sk-ant-test",
+        ANTHROPIC_BASE_URL: "{provider}",
+      },
+      [
+        { thinking: [{ thinking: "", signature: "sig-1" }], calls: [call("c1")] },
+        { thinking: [{ thinking: "", signature: "sig-2" }], text: "All read." },
+        { thinking: [{ thinking: "", signature: "sig-3" }], text: "Twelve." },
+      ],
+    );
+    const { requests } = await twoTurns(
+      {
+        BOT_PROVIDER: "openai",
+        BOT_MODEL: "gpt-6.1-sol",
+        OPENAI_API_KEY: "deployment-token",
+        OPENAI_BASE_URL: "{provider}/api/model-provider/openai/v1",
+        TURN_ROUTE: JSON.stringify({ via: "openai", token: "run-token" }),
+        TURN_FROM: JSON.stringify(claude.second),
+      },
+      [{ reasoning: [{ id: "rs_1", encrypted: "enc-1" }], text: "Twelve." }],
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.refused).toBeUndefined();
+    const sent = JSON.stringify(requests[0]?.body);
+    for (const signature of ["sig-1", "sig-2", "sig-3"])
+      expect(sent).not.toContain(signature);
+    expect(
+      ((requests[0]?.body.input ?? []) as { type?: string }[]).filter(
+        (item) => item.type === "reasoning",
+      ),
+    ).toEqual([]);
+  });
 });

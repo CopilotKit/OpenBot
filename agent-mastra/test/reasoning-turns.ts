@@ -77,7 +77,17 @@ try {
             id: `result-${call.id}`,
             role: "tool",
             toolCallId: call.id,
-            content: `record ${call.id} read`,
+            // A different amount for each record, the same on every run.
+            content: JSON.stringify({
+              record: call.function.arguments,
+              amount:
+                3 +
+                ([...call.function.arguments].reduce(
+                  (sum, character) => sum + character.charCodeAt(0),
+                  0,
+                ) %
+                  11),
+            }),
           }),
         ),
       ];
@@ -85,8 +95,24 @@ try {
     throw new Error("the turn never ended");
   }
 
+  // A thread another Bot left (`TURN_FROM`, as JSON), carried on by this one: its next turn only.
+  if (process.env.TURN_FROM) {
+    const from = JSON.parse(process.env.TURN_FROM) as Message[];
+    const next = await turn(
+      [...from, { id: "u9", role: "user", content: "And the total?" }],
+      "turn-from",
+    );
+    console.log(JSON.stringify({ first: from, second: next }));
+    process.exit(0);
+  }
   const first = await turn(
-    [{ id: "u1", role: "user", content: "Read the ledger." }],
+    [
+      {
+        id: "u1",
+        role: "user",
+        content: process.env.TURN_PROMPT || "Read the ledger.",
+      },
+    ],
     "turn-1",
   );
   const second = await turn(

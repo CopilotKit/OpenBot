@@ -820,20 +820,33 @@ describe("OpenBot Mastra on OpenBot's model gateway", () => {
               stop_sequence: null,
               usage: { input_tokens: 1, output_tokens: 1 },
             });
-          return Response.json({
-            id: "chat",
-            object: "chat.completion",
-            created: 0,
-            model: body.model,
-            choices: [
-              {
-                index: 0,
-                finish_reason: "stop",
-                message: { role: "assistant", content: "hello" },
+          // GPT-5.5 is served on the Responses API only, so it is asked there behind the gateway too.
+          if (new URL(request.url).pathname.endsWith("/v1/responses"))
+            return Response.json({
+              id: "resp",
+              object: "response",
+              created_at: 0,
+              model: body.model,
+              status: "completed",
+              output: [
+                {
+                  id: "msg",
+                  type: "message",
+                  role: "assistant",
+                  status: "completed",
+                  content: [
+                    { type: "output_text", text: "hello", annotations: [] },
+                  ],
+                },
+              ],
+              usage: {
+                input_tokens: 1,
+                output_tokens: 1,
+                input_tokens_details: { cached_tokens: 0 },
+                output_tokens_details: { reasoning_tokens: 0 },
               },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          });
+            });
+          return new Response("unexpected gateway route", { status: 404 });
         },
       });
       const base = `${gateway.url.toString().replace(/\/+$/, "")}/api/model-provider${wire === "anthropic" ? "/anthropic" : "/v1"}`;
@@ -1934,20 +1947,33 @@ describe("OpenBot Mastra renews a run's pass that ran out", () => {
             stop_sequence: null,
             usage: { input_tokens: 1, output_tokens: 1 },
           });
-        return Response.json({
-          id: "chat",
-          object: "chat.completion",
-          created: 0,
-          model: body.model,
-          choices: [
-            {
-              index: 0,
-              finish_reason: "stop",
-              message: { role: "assistant", content: "hello" },
+        // GPT-5.5 is served on the Responses API only, so it is asked there behind the gateway too.
+        if (path.endsWith("/v1/responses"))
+          return Response.json({
+            id: "resp",
+            object: "response",
+            created_at: 0,
+            model: body.model,
+            status: "completed",
+            output: [
+              {
+                id: "msg",
+                type: "message",
+                role: "assistant",
+                status: "completed",
+                content: [
+                  { type: "output_text", text: "hello", annotations: [] },
+                ],
+              },
+            ],
+            usage: {
+              input_tokens: 1,
+              output_tokens: 1,
+              input_tokens_details: { cached_tokens: 0 },
+              output_tokens_details: { reasoning_tokens: 0 },
             },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        });
+          });
+        return new Response("unexpected gateway route", { status: 404 });
       },
     });
     const base = `${server.url.toString().replace(/\/+$/, "")}/api/model-provider${wire === "anthropic" ? "/anthropic" : "/v1"}`;
