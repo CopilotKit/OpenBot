@@ -21,60 +21,97 @@ import { UPDATE_PLAN_TOOL } from "./plan-reminder";
  * KEPT CURRENT AS THE JOB GOES. A model left to itself can tick every step at the end, so the
  * description says to tick each one as it is done, and a Bot that leaves its plan untouched for a
  * stretch is reminded of it (plan-reminder.ts).
+ *
+ * THREE STATUSES, AS THE LEADERS' CHECKLISTS HAVE. FOUND IN THE PARITY RUNS (PX-51, 2026-12-12): a
+ * Bot posted all six messages it was asked for, then sent its last plan with "Read transcripts and
+ * select meetings" marked failed, because five recordings had no usable transcript. The job was done;
+ * the checklist said "2 of 3 done" with a red cross on a step that was. The plan offered a fourth
+ * status, failed, for "a step you could not do", and the model read a step done with a gap as one.
+ * Claude Code's todo list and Codex's plan have pending, in_progress and completed, nothing else;
+ * Cursor's and Gemini CLI's add cancelled for a step dropped. None has failed: a step is done or it
+ * isn't, and what went short is said in the answer. So a Bot sends those three, a step it no longer
+ * needs comes off the list, and a plan with failed is refused with the statuses it can send.
+ *
+ * A PLAN ALREADY IN A CONVERSATION STILL READS AS IT WAS SENT. Plans written before this kept failed
+ * in their arguments, and a conversation keeps them; they are drawn as they were (`PLAN_STEP_STATUSES_DRAWN`).
  */
 
 // Named in plan-reminder.ts, which the engines' images copy alone; read from here everywhere else.
 export { UPDATE_PLAN_TOOL };
 
+/** The statuses a Bot sends. */
 export const PLAN_STEP_STATUSES = [
   "pending",
   "in_progress",
   "completed",
+] as const;
+
+/**
+ * The statuses a plan in a conversation can hold: what a Bot sends now, and failed, which plans sent
+ * before it was taken out still hold.
+ */
+export const PLAN_STEP_STATUSES_DRAWN = [
+  ...PLAN_STEP_STATUSES,
   "failed",
 ] as const;
 
-export type PlanStepStatus = (typeof PLAN_STEP_STATUSES)[number];
+export type PlanStepStatus = (typeof PLAN_STEP_STATUSES_DRAWN)[number];
 
 export type PlanStep = { step: string; status: PlanStepStatus };
 
 /** The most steps a plan holds: a longer list is a job to break up, not a checklist to read. */
 export const MAX_PLAN_STEPS = 8;
 
+function planOf<const S extends readonly [string, ...string[]]>(
+  statuses: S,
+  said: string,
+) {
+  const status = z.enum(statuses);
+  return z
+    .object({
+      steps: z
+        .array(
+          z
+            .object({
+              step: z
+                .string()
+                .trim()
+                .min(1)
+                .max(120)
+                .describe(
+                  'The step, in a few words the person would use: "Read the customer emails", "Draft a reply to each".',
+                ),
+              status: said ? status.describe(said) : status,
+            })
+            .strict(),
+        )
+        .min(2)
+        .max(MAX_PLAN_STEPS)
+        .describe(
+          "The whole plan, in order, every time: not only what changed.",
+        ),
+    })
+    .strict();
+}
+
 /** What the Bot sends. Strict, so a misspelt field is refused and the Bot says it again properly. */
-export const planParameters = z
-  .object({
-    steps: z
-      .array(
-        z
-          .object({
-            step: z
-              .string()
-              .trim()
-              .min(1)
-              .max(120)
-              .describe(
-                'The step, in a few words the person would use: "Read the customer emails", "Draft a reply to each".',
-              ),
-            status: z
-              .enum(PLAN_STEP_STATUSES)
-              .describe(
-                "pending: not started. in_progress: the one you are on. completed: done. failed: you could not do it.",
-              ),
-          })
-          .strict(),
-      )
-      .min(2)
-      .max(MAX_PLAN_STEPS)
-      .describe("The whole plan, in order, every time: not only what changed."),
-  })
-  .strict();
+export const planParameters = planOf(
+  PLAN_STEP_STATUSES,
+  "pending: not started. in_progress: the one you are on. completed: done.",
+);
+
+/**
+ * A whole plan as a conversation holds it, a plan sent before failed was taken out included: what
+ * the app draws, never what a Bot is offered.
+ */
+export const planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 
 export const UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
-  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time; each finished step completed; and a step you could not do failed, then say why in your answer.",
+  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
   "Write the plan before the first step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, not as a step of its own. Never save the ticks for the end.",
-  "Mark the last step completed only once it is really done, checked where it can be.",
+  "Mark a step completed only once it is really done, checked where it can be. A step is done when what it was for is done, even if some of what it covered was missing: say what was missing in your answer. A step you could not finish is not completed: keep it in_progress and say why in your answer. A step you no longer need comes off the list.",
   "Do not repeat the list in your words: the person can see it.",
 ].join(" ");
 
@@ -105,7 +142,7 @@ export function readPlan(args: unknown): PlanStep[] | null {
     if (typeof step !== "string" || step.trim() === "") continue;
     read.push({
       step: step.trim(),
-      status: (PLAN_STEP_STATUSES as readonly unknown[]).includes(status)
+      status: (PLAN_STEP_STATUSES_DRAWN as readonly unknown[]).includes(status)
         ? (status as PlanStepStatus)
         : "pending",
     });
