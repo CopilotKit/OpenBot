@@ -1347,9 +1347,11 @@ async function allocatedOpening(
   const of = replaysOf(LONG_THREAD);
   await open();
   await answerShown(page, LONG_NEWEST, 60_000);
-  const deadline = Date.now() + SETTLE_MS;
-  while ((of.lastStarted < started || of.going > 0) && Date.now() < deadline)
-    await Bun.sleep(100);
+  await waitUntil(
+    () => of.lastStarted >= started && of.going === 0,
+    "the opening's replay to be over",
+    { every: 100 },
+  );
   const { profile } = (await devtools.send(
     "HeapProfiler.stopSampling",
   )) as unknown as { profile: { head: AllocationNode } };
