@@ -6,8 +6,7 @@
 # FOUND ON MAIN, 12 Dec 2026 (Commit images, run 48942081875, job "images / reuse"). The ag2 and agno
 # tags were written by `imagetools create`, and the read-back 0.1 s later said "not found". ghcr.io
 # does not promise that what it accepted can be read at once: the same read a few seconds later
-# answers. The backend's pipeline met the same thing on 10 Dec and has the same rule
-# (openbot-backend scripts/registry-retry.sh). Teams that publish to ghcr.io wrap their registry calls
+# answers. Teams that publish to ghcr.io wrap their registry calls
 # the same way, retrying "not found" and 5xx with backoff (posit-dev/images-shared#591), since
 # go-containerregistry, which crane and cosign build on, retries a 5xx but not a 404.
 #
