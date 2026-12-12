@@ -168,7 +168,18 @@ const TOKEN = /^(GH_TOKEN|GITHUB_TOKEN)$/;
  */
 const PERSON_RUN =
   /^(scripts\/(start|composio-smoke)\.sh|desktop\/scripts\/local-build\.sh):/;
-
+/**
+ * gh commands that spend several of the token's 1,000 requests an hour where the REST API takes one:
+ * `gh run cancel` reads the run and its workflow before it cancels (3). A dispatch stays
+ * `gh workflow run`, two requests, which checks its inputs against the workflow as GitHub does:
+ * scripts/github-requests.test.ts sends each one to a stand-in that answers as GitHub would.
+ */
+const MANY_REQUESTS: [RegExp, string][] = [
+  [
+    /(^|[\s"'`(|;&$/[])(gh|gh\.sh"?|GH_SH"?) run cancel\b|["'`]run["'`],\s*["'`]cancel["'`]/,
+    'gh run cancel costs three requests; cancel in one: gh api -X POST "repos/$REPOSITORY/actions/runs/$ID/cancel" (202, or 409 when the run is over)',
+  ],
+];
 type Step = { run?: unknown; env?: Record<string, unknown>; name?: unknown };
 type Job = { steps?: Step[]; env?: Record<string, unknown> };
 
@@ -406,6 +417,8 @@ export function problems(path: string, text: string): string[] {
       !/retry\.sh["']?\s+gh release|\bretry\s+gh release/.test(line)
     )
       found.push(`${where}: gh release without scripts/retry.sh`);
+    const many = MANY_REQUESTS.find(([pattern]) => pattern.test(line));
+    if (many) found.push(`${where}: ${many[1]}`);
     if (
       /Invoke-WebRequest\b/.test(line) &&
       !/-MaximumRetryCount\s+\d/.test(line)
@@ -751,13 +764,29 @@ ${before.replace("docker run --rm", "docker run --rm --pull=never")}`;
       "zizmor --min-severity low --config .github/zizmor.yml .",
       'started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)',
       'number=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open)',
-      'gh run cancel "$id" --repo "$REPOSITORY"',
+      'gh api -X POST "repos/$REPOSITORY/actions/runs/$id/cancel" --silent',
       'gh release upload "$tag" -R "$GITHUB_REPOSITORY" latest.json --clobber',
-      'gh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main',
+      'gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/downloads-sync.yml/dispatches" -f ref=main --silent',
+      // Through gh.sh, so retried, but three requests where one would do.
+      'if bash "$GH_SH" run cancel "$id" --repo "$REPOSITORY"; then',
+      'if retry gh run cancel "$RUN_ID" --repo "$REPOSITORY"; then',
       'curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 "https://api.github.com/advisories?ecosystem=actions"',
     ];
     for (const line of bad)
       expect(problems("scripts/x.sh", line), line).toHaveLength(1);
+    // A cancel that spends several requests says how to make it one.
+    expect(
+      problems("scripts/x.sh", 'bash scripts/gh.sh run cancel "$id"'),
+    ).toEqual([
+      'scripts/x.sh:1: gh run cancel costs three requests; cancel in one: gh api -X POST "repos/$REPOSITORY/actions/runs/$ID/cancel" (202, or 409 when the run is over)',
+    ]);
+    // A dispatch through gh.sh stays `gh workflow run` (scripts/github-requests.test.ts sends it).
+    expect(
+      problems(
+        "scripts/x.sh",
+        'bash scripts/gh.sh workflow run downloads-sync.yml -R "$GITHUB_REPOSITORY" --ref main',
+      ),
+    ).toEqual([]);
     // TypeScript runs gh as an argument list.
     for (const line of [
       '  const result = Bun.spawnSync(["gh", "api", path], {',
@@ -781,7 +810,8 @@ ${before.replace("docker run --rm", "docker run --rm --pull=never")}`;
       'out=$(bash "$GH_SH" api -X GET "repos/$REPOSITORY/actions/runs")',
       // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of shell, as the rule reads it.
       'bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release upload "$tag" latest.json --clobber',
-      'if retry gh run cancel "$RUN_ID" --repo "$REPOSITORY"; then',
+      'if retry gh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/cancel" --silent; then',
+      'bash scripts/gh.sh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/downloads-sync.yml/dispatches" -f ref=main --silent',
       "gh auth token",
       'curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/advisories"',
     ];
@@ -836,8 +866,6 @@ ${env}        run: bash scripts/gh.sh api repos/x/y
     );
     expect(unmarked).toEqual([]);
     expect(copies.sort()).toEqual([
-      // verify, which runs before its job's checkout.
-      ".github/workflows/ci.yml",
       ".github/workflows/stop-run.yml",
       ".github/workflows/supersede.yml",
       "desktop/scripts/signed-build.ts",

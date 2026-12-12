@@ -21,9 +21,11 @@ import {
   type Annotation,
   due,
   FIRST_WINDOW_MINUTES,
+  holdsOf,
   noteFor,
   type SweptRun,
   sweptTo,
+  watchFor,
   windowOf,
 } from "./ci-sweep";
 
@@ -171,6 +173,8 @@ type World = {
   /** Each tick's notice, by tick id. */
   notices: Record<number, string>;
   remaining: number;
+  /** Paths answered as GitHub answers a spent token: 403, its message, remaining 0. */
+  refuse?: RegExp;
 };
 
 /** The Actions API, for the sweep and Flaky tests: answers from the world, records each path. */
@@ -184,9 +188,51 @@ function serve(world: World) {
       const path = url.pathname.replace(/^\//, "");
       seen.push(`${path}${url.search}`);
       const page = Number(url.searchParams.get("page") ?? "1");
-      const ok = (body: unknown) => Response.json(body);
+      // Every answer carries the token's count, as GitHub's do
+      // (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#checking-the-status-of-your-rate-limit).
+      const reset = Math.floor(Date.now() / 1000) + 1800;
+      const ok = (body: unknown) =>
+        Response.json(body, {
+          headers: {
+            "x-ratelimit-limit": "1000",
+            "x-ratelimit-remaining": String(world.remaining),
+            "x-ratelimit-reset": String(reset),
+            "x-ratelimit-resource": "core",
+          },
+        });
+      if (world.refuse?.test(path))
+        return Response.json(
+          {
+            message:
+              "API rate limit exceeded for installation ID 12345678. If you reach out to GitHub Support for help, please include the request ID 0000:0000:0000:0000:00000000.",
+            documentation_url:
+              "https://docs.github.com/rest/overview/rate-limits-for-the-rest-api",
+            status: "403",
+          },
+          {
+            status: 403,
+            headers: {
+              "x-ratelimit-limit": "1000",
+              "x-ratelimit-remaining": "0",
+              "x-ratelimit-used": "1000",
+              "x-ratelimit-reset": String(reset),
+              "x-ratelimit-resource": "core",
+            },
+          },
+        );
+      // `rate_limit` is free: it is not counted against the limit.
       if (path === "rate_limit")
-        return ok({ resources: { core: { remaining: world.remaining } } });
+        return ok({
+          resources: {
+            core: {
+              limit: 1000,
+              used: 1000 - world.remaining,
+              remaining: world.remaining,
+              reset,
+            },
+            graphql: { limit: 1000, used: 0, remaining: 1000, reset },
+          },
+        });
       if (path.endsWith("/actions/workflows/ci-sweep.yml/runs"))
         return ok({ total_count: ticks.length, workflow_runs: ticks });
       for (const [file, runs] of [
@@ -198,6 +244,14 @@ function serve(world: World) {
             total_count: runs.length,
             workflow_runs: page === 1 ? runs : [],
           });
+      // "List workflow runs for a repository": every run, of every workflow (the spend report).
+      if (path.endsWith("/actions/runs")) {
+        const all = [...world.ci, ...world.desktop];
+        return ok({
+          total_count: all.length,
+          workflow_runs: page === 1 ? all : [],
+        });
+      }
       const jobs = /actions\/runs\/(\d+)\/jobs$/.exec(path);
       if (jobs)
         return ok({
@@ -222,6 +276,8 @@ async function tick(
   own: SweptRun,
   world: World,
   ghWorld: { runs: Recorded[]; issues: unknown[] } = { runs: [], issues: [] },
+  /** Filled with CI watch's `gh api` requests, each as its arguments. */
+  ghRequests: string[][] = [],
 ) {
   const { server, seen } = serve(world);
   const name = `${own.id}-${Math.random().toString(36).slice(2)}`;
@@ -254,10 +310,12 @@ async function tick(
       new Response(child.stderr).text(),
       child.exited,
     ]);
-    const gh = readFileSync(ghLog, "utf8")
+    const requests = readFileSync(ghLog, "utf8")
       .split("\n")
       .filter(Boolean)
-      .map((line) => (JSON.parse(line) as string[]).join(" "));
+      .map((line) => JSON.parse(line) as string[]);
+    ghRequests.push(...requests);
+    const gh = requests.map((r) => r.join(" "));
     return {
       exit,
       out,
@@ -287,13 +345,206 @@ const world = (more: Partial<World> = {}): World => ({
   ...more,
 });
 
+/**
+ * What CI watch can find in a run, restated over the listing: a flake (green, and a re-run or after a
+ * failed run of its workflow on its commit), or a budget (a run on main; a pull request's run, since
+ * CI holds pull requests to a budget and Desktop's job count is known only once it starts).
+ */
+const canShow = (run: SweptRun, listed: SweptRun[]) =>
+  (run.head_repository?.full_name ?? REPOSITORY) === REPOSITORY &&
+  ((run.conclusion === "success" &&
+    (run.run_attempt > 1 ||
+      listed.some(
+        (r) =>
+          r.id !== run.id &&
+          r.workflow_id === run.workflow_id &&
+          r.head_sha === run.head_sha &&
+          r.conclusion === "failure" &&
+          r.created_at < run.created_at,
+      ))) ||
+    ((run.event === "push" || run.event === "schedule") &&
+      run.head_branch === "main") ||
+    run.event === "pull_request");
+
+describe("which runs CI watch reads", () => {
+  test("this repository's budgets: CI holds pull requests to one, and Desktop's job count is known only once it starts", () => {
+    const holds = holdsOf(ROOT);
+    expect(holds.pullRequests.has("CI")).toBe(true);
+    expect(holds.pullRequests.has("Desktop")).toBe(false);
+    // Desktop calls desktop-build.yml, whose matrix of platforms is an input.
+    expect(holds.varying.has("desktop-build.yml")).toBe(true);
+    expect(holds.varying.has("desktop.yml")).toBe(true);
+  });
+
+  test("decided from the listing alone: a flake, a run on main, or a pull request's run that is held", () => {
+    const holds = holdsOf(ROOT);
+    const base = ciRuns.find(
+      (r) => r.event === "merge_group" && r.conclusion === "success",
+    ) as SweptRun;
+    const failed = {
+      ...base,
+      id: 1,
+      conclusion: "failure",
+      created_at: "2026-12-10T20:00:00Z",
+    };
+    const cases: [string, SweptRun, SweptRun[], ReturnType<typeof watchFor>][] =
+      [
+        ["a merge group's green run, first try", base, [], undefined],
+        ["the same, re-run", { ...base, run_attempt: 2 }, [], "flake"],
+        ["the same, after a failed run on its commit", base, [failed], "flake"],
+        [
+          "a failed run on a merge group",
+          { ...base, conclusion: "failure" },
+          [],
+          undefined,
+        ],
+        [
+          "a dispatch on main",
+          { ...base, event: "workflow_dispatch", head_branch: "main" },
+          [],
+          undefined,
+        ],
+        [
+          "a push to main",
+          {
+            ...base,
+            event: "push",
+            head_branch: "main",
+            conclusion: "failure",
+          },
+          [],
+          "budget",
+        ],
+        [
+          "the nightly run",
+          { ...base, event: "schedule", head_branch: "main" },
+          [],
+          "budget",
+        ],
+        [
+          "a pull request's run of CI, cancelled",
+          { ...base, event: "pull_request", conclusion: "cancelled" },
+          [],
+          "budget",
+        ],
+        [
+          "a pull request's run of a workflow with no budget and no run-time matrix",
+          {
+            ...base,
+            event: "pull_request",
+            name: "Release note",
+            path: ".github/workflows/release-note.yml",
+          },
+          [],
+          undefined,
+        ],
+        [
+          "a pull request's run of Desktop",
+          {
+            ...base,
+            event: "pull_request",
+            name: "Desktop",
+            path: ".github/workflows/desktop.yml",
+          },
+          [],
+          "budget",
+        ],
+        [
+          "a fork's pull request, re-run green",
+          {
+            ...base,
+            event: "pull_request",
+            run_attempt: 2,
+            head_repository: { full_name: "someone/fork" },
+          },
+          [],
+          undefined,
+        ],
+      ];
+    for (const [what, run, listed, why] of cases)
+      expect(watchFor(run, listed, holds, REPOSITORY), what).toBe(why);
+  });
+});
+
 describe("each tick", () => {
   setDefaultTimeout(60_000);
-  test("hands CI watch every run completed since the last tick, once each, and Flaky tests each push's", async () => {
+
+  // 11 Dec 2026: every completed run went to CI watch, a few requests each against the token's
+  // 1,000 an hour, though most could show it neither a flake nor a budget breach.
+  test("a tick over a real listing hands CI watch only the runs that can show it something, and says so", async () => {
+    const window = { from: started(t3), to: started(t4) };
+    const inWindow = "2026-12-10T23:50:00Z";
+    const base = ciRuns.find(
+      (r) => r.event === "merge_group" && r.conclusion === "success",
+    ) as SweptRun;
+    const more: SweptRun[] = [
+      // A merge group's green run after a failed one on its commit: a flake.
+      { ...base, id: 9001, head_sha: "f".repeat(40), updated_at: inWindow },
+      {
+        ...base,
+        id: 9000,
+        head_sha: "f".repeat(40),
+        conclusion: "failure",
+        created_at: "2026-12-10T20:00:00Z",
+        updated_at: "2026-12-10T21:00:00Z",
+      },
+      // A dispatch on main, green on its first try: nothing to find.
+      {
+        ...base,
+        id: 9002,
+        event: "workflow_dispatch",
+        head_branch: "main",
+        updated_at: inWindow,
+      },
+      // A fork's pull request: left alone.
+      {
+        ...base,
+        id: 9003,
+        event: "pull_request",
+        head_repository: { full_name: "someone/fork" },
+        updated_at: inWindow,
+      },
+    ];
+    const listing = [...more, ...ciRuns];
+    const ghLogs: string[][] = [];
+    const result = await tick(
+      t4,
+      world({ ci: listing, notices: { [t3.id]: started(t3) } }),
+      { runs: [], issues: [] },
+      ghLogs,
+    );
+    expect(result.exit).toBe(0);
+    const due_ = due([...listing, ...desktopRuns], window);
+    const handed = due_.filter((r) => canShow(r, [...listing, ...desktopRuns]));
+    const left = due_.filter((r) => !handed.includes(r));
+    expect(left.length).toBeGreaterThan(0);
+    expect(handed.map((r) => r.id)).toContain(9001);
+    expect(result.watched.sort()).toEqual(handed.map((r) => r.id).sort());
+    // CI watch asked about no run it was not handed.
+    const asked = new Set(
+      ghLogs.flat().flatMap((a) => {
+        const id = /\/runs\/(\d+)\//.exec(a)?.[1];
+        return id ? [Number(id)] : [];
+      }),
+    );
+    for (const run of left)
+      expect(asked.has(run.id), String(run.id)).toBe(false);
+    expect(result.out).toContain(
+      `CI watch read ${handed.length} run(s); ${left.length} could show neither a flake nor a budget breach, so were left.`,
+    );
+    // The token's counts, as the tick starts and as it ends.
+    for (const when of ["starts", "ends"])
+      expect(result.out).toMatch(
+        new RegExp(
+          `GitHub API as this tick ${when}: REST \\d+ used of 1000, \\d+ left, resets \\S+; GraphQL 0 used of 1000, 1000 left, resets \\S+\\.`,
+        ),
+      );
+  });
+  test("hands CI watch every run since the last tick that can show it something, once each, and Flaky tests each push's", async () => {
     // Tick t3 reads from t2's notice; tick t4 from the notice t3 left.
     const first = await tick(t3, world());
     expect(first.exit).toBe(0);
-    const left = /::notice title=CI sweep window::Swept to (\S+?)\./.exec(
+    const left = /::notice title=CI sweep window::Swept to ([^\s;]+?)[.;]/.exec(
       first.out,
     )?.[1];
     expect(left).toBe(started(t3));
@@ -305,8 +556,13 @@ describe("each tick", () => {
 
     const expected = due(all, { from: started(t2), to: started(t4) });
     const watched = [...first.watched, ...second.watched];
-    // Every run once: as many reads as runs, and none read by both ticks.
-    expect(watched.sort()).toEqual(expected.map((r) => r.id).sort());
+    // Every run that can show CI watch something once, and none read by both ticks.
+    expect(watched.sort()).toEqual(
+      expected
+        .filter((r) => canShow(r, all))
+        .map((r) => r.id)
+        .sort(),
+    );
     expect(first.watched.some((id) => second.watched.includes(id))).toBe(false);
     // Flaky tests: the push runs among them (main's), and no pull request's.
     const pushes = expected
@@ -314,6 +570,96 @@ describe("each tick", () => {
       .map((r) => r.check_suite_id);
     expect(pushes.length).toBeGreaterThan(0);
     expect([...first.flaky, ...second.flaky].sort()).toEqual(pushes.sort());
+  });
+
+  // 10 Dec 2026: the sweeps and CI watch spent the token's 1,000 requests an hour. A tick costs a
+  // few requests to find its window, one listing page for each workflow it watches, and CI watch's
+  // requests for each run, with the failed runs of its commit handed over rather than listed again
+  // (.github/api-budgets.json).
+  test("a tick stays within its request budget: its window, a listing per workflow, and each run's watch", async () => {
+    const budgets = JSON.parse(
+      readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number }>;
+    // One run CI watch can read whole (a push to main, recorded), among the window's others.
+    const recorded = JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "ci-budget.fixtures", "merge-queue-runs.json"),
+        "utf8",
+      ),
+    ) as Recorded[];
+    const [newest] = recorded.map(({ run, jobs }) => ({
+      run: { ...run, event: "push", head_branch: "main" },
+      jobs,
+    })) as [Recorded];
+    const listed = {
+      ...newest.run,
+      status: "completed",
+      updated_at: "2026-12-10T23:50:00Z",
+      check_suite_id: 1,
+    } as unknown as SweptRun;
+    const ghLogs: string[][] = [];
+    const result = await tick(
+      t4,
+      world({ ci: [listed, ...ciRuns], notices: { [t3.id]: started(t3) } }),
+      { runs: [newest], issues: [] },
+      ghLogs,
+    );
+    // CI watch read the recorded run whole (its own count is held in ci-watch-requests.test.ts).
+    expect(
+      ghLogs.some((r) =>
+        r.some((a) => a.includes(`/runs/${newest.run.id}/jobs`)),
+      ),
+    ).toBe(true);
+    const sweep = result.seen.filter(
+      (p) =>
+        p !== "rate_limit" &&
+        !/check-suites|check-runs\/\d+\/annotations\?per_page=100/.test(p),
+    );
+    const listings = sweep.filter((p) =>
+      /\/actions\/workflows\/(ci|desktop)\.yml\/runs/.test(p),
+    );
+    // The spend report's one listing of every run created since the tick before (one page here).
+    const report = sweep.filter((p) => /\/actions\/runs\?created=/.test(p));
+    expect(report.length).toBeLessThanOrEqual(
+      budgets["ci-sweep per tick, the spend report, per 100 runs created"]
+        ?.rest ?? -1,
+    );
+    expect(sweep.length - listings.length - report.length).toBeLessThanOrEqual(
+      budgets["ci-sweep per tick, finding its window"]?.rest ?? -1,
+    );
+    expect(listings.length).toBeLessThanOrEqual(
+      2 * (budgets["ci-sweep per tick, per workflow listed"]?.rest ?? -1),
+    );
+    expect(result.watched.length).toBeGreaterThan(0);
+    // The tick says what the hour went on, and carries the token's count to the next tick.
+    expect(result.out).toContain("::notice title=API spend::");
+    expect(result.out).toMatch(
+      /::notice title=CI sweep window::Swept to \S+; REST used \d+, resets \d+\./,
+    );
+    // CI watch from the sweep never lists the commit's failed runs.
+    expect(ghLogs.flat().some((r) => r.includes("status=failure"))).toBe(false);
+  });
+
+  test("refused for GitHub's rate limit, a tick stops green at once and the next starts where this one would have", async () => {
+    const refused = await tick(
+      t4,
+      world({
+        notices: { [t3.id]: started(t3) },
+        refuse: /\/actions\/workflows\/ci\.yml\/runs/,
+      }),
+    );
+    expect(refused.exit).toBe(0);
+    expect(refused.watched).toEqual([]);
+    expect(refused.out).toContain("::warning title=CI sweep stopped::");
+    expect(refused.out).toContain("HTTP 403");
+    // No notice: the next tick reads this one's start from the tick before.
+    expect(refused.out).not.toContain("::notice title=CI sweep window::");
+    // Asked once, never waited on: the sweep gives the hour back to the checks people wait on.
+    // A wait would be for the reset, half an hour away (or the 900 s cap), so it meets this test's
+    // own 15 s timeout rather than a bound on the real clock (scripts/real-clock-bounds.ts).
+    expect(
+      refused.seen.filter((p) => p.includes("/actions/workflows/ci.yml/runs")),
+    ).toHaveLength(1);
   });
 
   test("when the token's hour runs low, reads nothing more and the next tick starts where it stopped", async () => {
@@ -325,7 +671,7 @@ describe("each tick", () => {
     expect(low.watched).toEqual([]);
     const [firstDue] = due(all, { from: started(t3), to: started(t4) });
     expect(low.out).toContain(
-      `::notice title=CI sweep window::Swept to ${firstDue?.updated_at}.`,
+      `::notice title=CI sweep window::Swept to ${firstDue?.updated_at};`,
     );
     expect(low.out).toContain("::warning title=CI sweep::");
   });
@@ -342,12 +688,15 @@ describe("each tick", () => {
     expect(result.out).toContain(
       "::error title=CI over budget::CI over budget: whole run on main median 14.9 over 5 runs, budget 12",
     );
-    // Every run in the window was read first, and the tick still says where it stopped.
+    // Every run in the window that can show CI watch something was read first, and the tick still
+    // says where it stopped.
     expect(result.watched).toHaveLength(
-      due([listed, ...all], { from: started(t3), to: started(t4) }).length,
+      due([listed, ...all], { from: started(t3), to: started(t4) }).filter(
+        (r) => canShow(r, [listed, ...all]),
+      ).length,
     );
     expect(result.out).toContain(
-      `::notice title=CI sweep window::Swept to ${started(t4)}.`,
+      `::notice title=CI sweep window::Swept to ${started(t4)};`,
     );
   });
 
