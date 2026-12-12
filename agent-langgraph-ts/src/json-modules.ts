@@ -12,11 +12,26 @@
  * engine dynamically; the tests load it with `node --import` (package.json). Synchronous hooks
  * (`module.registerHooks`, Node 22.15+) apply to every import resolved after they are registered.
  */
-import { registerHooks } from "node:module";
+import { type ResolveHookSync, registerHooks } from "node:module";
+
+/**
+ * And a shared module's import of another shared module, written the way Bun and the bundlers take
+ * it, with no extension (`import { routeFor } from "./model-call-policy"`): Node asks for the file's
+ * own name, so a relative specifier with no extension that Node can't find is asked again as `.ts`.
+ */
+const resolveShared: ResolveHookSync = (specifier, context, nextResolve) => {
+  try {
+    return nextResolve(specifier, context);
+  } catch (error) {
+    const relative = specifier.startsWith("./") || specifier.startsWith("../");
+    if (!relative || /\.[a-z]+$/i.test(specifier)) throw error;
+    return nextResolve(`${specifier}.ts`, context);
+  }
+};
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    const resolved = nextResolve(specifier, context);
+    const resolved = resolveShared(specifier, context, nextResolve);
     if (!resolved.url.endsWith(".json")) return resolved;
     return {
       ...resolved,
