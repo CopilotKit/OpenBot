@@ -6,7 +6,12 @@ import {
   UPDATE_PLAN_TOOL,
 } from "@openbot/shared/plan";
 import { z } from "zod";
-import { IconCheck, IconListCheck, IconX } from "@/components/icons";
+import {
+  IconCheck,
+  IconCircleMinus,
+  IconListCheck,
+  IconX,
+} from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 /**
@@ -42,12 +47,21 @@ const SAID: Record<PlanStepStatus, string> = {
   completed: "done",
   in_progress: "in progress",
   pending: "not started",
+  cancelled: "not done",
   failed: "couldn't be done",
 };
 
 function Mark({ status }: { status: PlanStepStatus }) {
   if (status === "completed")
     return <IconCheck aria-hidden className="size-3.5 text-muted-foreground" />;
+  // A step the Bot didn't do, said quietly: why is in its answer, and the job may still be done.
+  if (status === "cancelled")
+    return (
+      <IconCircleMinus
+        aria-hidden
+        className="size-3.5 text-muted-foreground/70"
+      />
+    );
   if (status === "failed")
     return <IconX aria-hidden className="size-3.5 text-destructive" />;
   return (
@@ -94,7 +108,12 @@ export function PlanList({ steps }: { steps: readonly PlanStep[] }) {
             <span className="flex h-lh w-3.5 shrink-0 items-center justify-center">
               <Mark status={status} />
             </span>
-            <span className="min-w-0">
+            <span
+              className={cn(
+                "min-w-0",
+                status === "cancelled" && "line-through opacity-70",
+              )}
+            >
               {step}
               <span className="sr-only">, {SAID[status]}</span>
             </span>

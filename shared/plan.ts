@@ -22,15 +22,19 @@ import { UPDATE_PLAN_TOOL } from "./plan-reminder";
  * description says to tick each one as it is done, and a Bot that leaves its plan untouched for a
  * stretch is reminded of it (plan-reminder.ts).
  *
- * THREE STATUSES, AS THE LEADERS' CHECKLISTS HAVE. FOUND IN THE PARITY RUNS (PX-51, 2026-12-12): a
- * Bot posted all six messages it was asked for, then sent its last plan with "Read transcripts and
- * select meetings" marked failed, because five recordings had no usable transcript. The job was done;
- * the checklist said "2 of 3 done" with a red cross on a step that was. The plan offered a fourth
- * status, failed, for "a step you could not do", and the model read a step done with a gap as one.
- * Claude Code's todo list and Codex's plan have pending, in_progress and completed, nothing else;
- * Cursor's and Gemini CLI's add cancelled for a step dropped. None has failed: a step is done or it
- * isn't, and what went short is said in the answer. So a Bot sends those three, a step it no longer
- * needs comes off the list, and a plan with failed is refused with the statuses it can send.
+ * THE LEADERS' STATUSES, AND NO FAILED. FOUND IN THE PARITY RUNS (PX-51, 2026-12-12): a Bot posted
+ * all six messages it was asked for, then sent its last plan with "Read transcripts and select
+ * meetings" marked failed, because five recordings had no usable transcript. The job was done; the
+ * checklist said "2 of 3 done" with a red cross on a step that was. The plan offered failed for "a
+ * step you could not do", and the model read a step done with a gap as one. Claude Code's todo list
+ * and Codex's plan have pending, in_progress and completed (Codex's prompt asks every item completed
+ * or cancelled by the end); Cursor's and Gemini CLI's add cancelled. None has failed: a step is done,
+ * or it was not done at all and is cancelled, and what went short is said in the answer. A plan with
+ * failed is refused with the statuses it can send.
+ *
+ * CANCELLED IS NEEDED HERE because a job that ends on the Bot's answer has its open steps drawn done
+ * (app/src/components/channels/plan-turns.ts), so the Bot need not spend a step on the last tick. A
+ * step it did not do must say so, and cancelled is the one status that drawing leaves as it is.
  *
  * A PLAN ALREADY IN A CONVERSATION STILL READS AS IT WAS SENT. Plans written before this kept failed
  * in their arguments, and a conversation keeps them; they are drawn as they were (`PLAN_STEP_STATUSES_DRAWN`).
@@ -44,6 +48,7 @@ export const PLAN_STEP_STATUSES = [
   "pending",
   "in_progress",
   "completed",
+  "cancelled",
 ] as const;
 
 /**
@@ -97,7 +102,7 @@ function planOf<const S extends readonly [string, ...string[]]>(
 /** What the Bot sends. Strict, so a misspelt field is refused and the Bot says it again properly. */
 export const planParameters = planOf(
   PLAN_STEP_STATUSES,
-  "pending: not started. in_progress: the one you are on. completed: done.",
+  "pending: not started. in_progress: the one you are on. completed: done. cancelled: not done at all; say why in your answer.",
 );
 
 /**
@@ -110,8 +115,9 @@ export const UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
   "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
-  "Write the plan before the first step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, not as a step of its own. Never save the ticks for the end.",
-  "Mark a step completed only once it is really done, checked where it can be. A step is done when what it was for is done, even if some of what it covered was missing: say what was missing in your answer. A step you could not finish is not completed: keep it in_progress and say why in your answer. A step you no longer need comes off the list.",
+  "Send the plan with your first calls, in the same step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, never as a step of its own. Never save the ticks for the end.",
+  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
+  "You need not tick the last step before you answer: once you have answered, every step still pending or in_progress is shown done.",
   "Do not repeat the list in your words: the person can see it.",
 ].join(" ");
 

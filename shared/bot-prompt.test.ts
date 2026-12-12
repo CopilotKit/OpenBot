@@ -1008,23 +1008,23 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(subagentsGuidance([])).toEqual([]);
   });
 
-  test("how to work: reuse, batch a few reads, act instead of announcing, change approach, deliver", () => {
+  test("how to work: reuse, everything independent in one step, act instead of announcing, change approach, deliver", () => {
     const said = flat(HOW_TO_WORK_GUIDANCE);
     expect(said).toContain("use what you already have first");
     expect(said).toContain(
       "look it up directly instead of searching for it again",
     );
-    expect(said).toContain("a few at a time");
-    expect(said).toContain("read every result before the next batch");
-    // Independent reads together, dependent ones in order, and a component drawn only from what was
-    // read. Said once: the second batching sentence gave its room to the every-source rule.
+    // Every independent call in one step, changes too, with no cap (parity runs, 11 Dec 2026): the
+    // per-app limit on calls at once holds a burst, not the prompt. Said once, in one sentence.
     expect(said).toContain(
-      "run reads that do not depend on each other together",
+      "make every call that does not need another's result in the same step, reads and changes alike",
     );
-    expect(said).toContain(
-      "keep anything that depends on another result, and every change, one after another",
-    );
+    expect(said).toContain("only one that needs another's result waits for it");
+    expect(said).not.toContain("about five");
+    expect(said).not.toContain("every change, one after another");
     expect(said).not.toContain("only batch tool calls");
+    expect(said).toContain("read every result before answering");
+    // A component is still drawn only from what was read.
     expect(said).toContain(
       "draw a component only from results you have already read",
     );
@@ -1236,10 +1236,10 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     // Nothing invites giving the list out across steps any more.
     expect(said).not.toContain("in batches across several steps");
     expect(said).not.toContain("if that is easier");
-    // The "a few at a time" rule is about reads, and no longer names subagents: a run without the
+    // How to work's one-step rule is about calls, and never names subagents: a run without the
     // subagent tool is told nothing of them (parity round 4), and one with it is told this.
     expect(flat(HOW_TO_WORK_GUIDANCE)).toContain(
-      "run reads that do not depend on each other together, a few at a time",
+      "make every call that does not need another's result in the same step",
     );
     expect(flat(HOW_TO_WORK_GUIDANCE)).not.toContain("subagent");
   });

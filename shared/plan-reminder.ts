@@ -69,11 +69,12 @@ function statusesOf(args: unknown): string[] | null {
   );
 }
 
-/** A step is left while it is neither completed nor failed. */
+/** A step is left while it is pending or in progress: completed, cancelled and failed are over. */
 function unfinished(statuses: readonly string[] | null): boolean {
   return (
-    statuses?.some((status) => status !== "completed" && status !== "failed") ??
-    false
+    statuses?.some(
+      (status) => status === "pending" || status === "in_progress",
+    ) ?? false
   );
 }
 

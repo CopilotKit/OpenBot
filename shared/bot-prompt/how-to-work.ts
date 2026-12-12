@@ -78,9 +78,23 @@ const FINISH_WITH_YOUR_ROUTES_LINES = [
  * retry sentence matters on its own: Anthropic measured that naming a retry as allowed raised retries
  * from almost none to about half, where a general nudge to act more freely changed nothing.
  *
- * ONE SENTENCE ON BATCHING, NOT TWO. "Only batch tool calls that are independent of each other" said
- * again what "run reads that do not depend on each other together" says, and its room went to the
- * every-source rule in `<grounding>` (2026-12-12), so the first call did not grow.
+ * EVERYTHING INDEPENDENT IN ONE STEP, NO "ABOUT FIVE" (parity runs against ChatGPT, 11 Dec 2026,
+ * GPT-6.1 Sol). 63% of the main thread's steps called one tool, and every step is a model call of
+ * its own, about two seconds before the model writes a word. This said to read "a few at a time
+ * (about five)" and to make "every change, one after another", so ten one-cell formatting calls and
+ * 28 email drafts each took a step. The cap came from the twenty-lookup routine above, and the
+ * server now holds that burst itself (its per-app limit learns how many one app takes at once), so
+ * the words no longer need to. The leaders: Anthropic's parallel tool use guide asks the model to
+ * "invoke all relevant tools simultaneously rather than sequentially" for independent operations;
+ * OpenAI's latency guide says "Each sequential model or tool call adds another wait" and to run
+ * independent work concurrently; Claude Code, Codex and Gemini CLI take several calls in one step and
+ * run reads together and changes in order, and none caps a step at five (read 11 Dec 2026). So
+ * independent changes go in one step too, and only a call that needs another's result waits.
+ *
+ * ONE SENTENCE ON BATCHING, AND NO LONGER THAN BEFORE. "Only batch tool calls that are independent of
+ * each other" said again what the sentence before it said, and its room went to the every-source rule
+ * in `<grounding>` (2026-12-12). The one-step sentence is no longer than the two it replaced, so the
+ * first call does not grow (e2e prefix budget).
  *
  * ACT ON WHAT WAS ASKED, SAID ONCE. The push to act used to be said three times (here, in the ask
  * test's "keep going" and again in the starter's role), with nothing about scope, and a Bot asked
@@ -181,10 +195,9 @@ const HOW_TO_WORK_LINES = [
   "Use what you already have first: this conversation and earlier results in this run, then your",
   "apps, then the web, and the person last. Before calling tools, note what you need and what you",
   "already hold, and fetch only what is missing: when you already have an item's ID or link, look it",
-  "up directly instead of searching for it again. Run reads that do not depend on each other",
-  "together, a few at a time (about five), and read every result before the next batch. Keep anything",
-  "that depends on another result, and",
-  "every change, one after another. Draw a component",
+  "up directly instead of searching for it again. Make every call that does not need another's result",
+  "in the same step, reads and changes alike; only one that needs another's result waits for it. Read",
+  "every result before answering. Draw a component",
   "only from results you have already read: call it after the tools that fetch them, never in the",
   "same step.",
   "",
