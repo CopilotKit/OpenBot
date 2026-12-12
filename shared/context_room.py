@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict
 
 from context_window import WINDOW_RESERVE_TOKENS, clear_trigger_for, context_window_of
-from model_call_policy import CONTEXT_ROOM, compact_window, room_rule_of, rule_window
+from model_call_policy import CONTEXT_ROOM, compact_points, room_rule_of, rule_window
 
 # shared/recall-earlier-results.ts and shared/tool-search.ts.
 RECALL_EARLIER_RESULTS = "recall_earlier_results"
@@ -191,18 +191,15 @@ def room_rule_for(
     cleared below the hard cap, the gateway compacting at `compact_at`."""
     policy = room_rule_of(route)
     if policy["kind"] == "compact":
-        listed = context_window_of(window)
-        tokens = compact_window(policy, model, listed)
-        compact_at = tokens - policy["buffer_tokens"]
+        tokens, compact_at, hard_cap = compact_points(policy, model, context_window_of(window))
         return replace(
             room_rule(compact_at, table),
             recall=policy["read_back"],
             kind="compact",
             compact_at=compact_at,
             window=tokens,
-            keep_recent=policy["keep_recent_tokens"],
-            hard_cap=(listed if listed is not None else policy["fallback_window_tokens"])
-            - policy["hard_cap_buffer_tokens"],
+            keep_recent=policy.get("keep_recent_tokens"),
+            hard_cap=hard_cap,
         )
     if policy["kind"] != "cut_once":
         return room_rule(clear_trigger_for(window, price_cliff_tokens), table, native)

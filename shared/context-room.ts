@@ -59,7 +59,7 @@ import {
   type ResultCut,
   type RoomRuleKind,
   type RoutePolicy,
-  compactWindow,
+  compactPoints,
   roomRuleOf,
   ruleWindow,
 } from "./model-call-policy";
@@ -375,9 +375,11 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
   const table = question.table ?? CONTEXT_ROOM;
   const policy = roomRuleOf(question.route);
   if (policy.kind === "compact") {
-    const listed = contextWindowOf(question.window);
-    const window = compactWindow(policy, question.model, listed);
-    const compactAt = window - policy.buffer_tokens;
+    const { window, compactAt, hardCap } = compactPoints(
+      policy,
+      question.model,
+      contextWindowOf(question.window),
+    );
     return {
       // Never the provider's own clearing on a compact route; the room's batch runs from the
       // compaction point, and only where nothing compacted (planRoom).
@@ -386,10 +388,10 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
       kind: "compact",
       compactAt,
       window,
-      keepRecent: policy.keep_recent_tokens,
-      hardCap:
-        (listed ?? policy.fallback_window_tokens) -
-        policy.hard_cap_buffer_tokens,
+      ...(policy.keep_recent_tokens !== undefined
+        ? { keepRecent: policy.keep_recent_tokens }
+        : {}),
+      hardCap,
     };
   }
   if (policy.kind !== "cut_once")

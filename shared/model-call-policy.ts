@@ -363,31 +363,42 @@ export type RoomRulePolicy =
       readonly fallback_window_tokens: number;
       readonly sources: readonly string[];
     }
-  | {
-      /**
-       * Claude Code's: nothing cleared mid-run; near the auto-compact window the model gateway
-       * compacts with a summary asked on the same prefix, the newest messages kept word for word.
-       */
-      readonly kind: "compact";
-      /**
-       * Claude Code's `auto` window by model, first match wins (400,000 on the native-1M models); a
-       * model none names counts in its own window.
-       */
-      readonly auto_windows: PerModel<{ readonly tokens: number }>;
-      /** Kept free below the window: compaction runs at the window less this. */
-      readonly buffer_tokens: number;
-      /** Where nothing compacted, the room clears at the window less this, as a last resort. */
-      readonly hard_cap_buffer_tokens: number;
-      /** The newest messages a compaction keeps word for word, in tokens. Observed, not documented. */
-      readonly keep_recent_tokens: number;
-      /** How the summary is asked for. */
-      readonly summary: "same_prefix";
-      /** Whether the Bot is offered tools that read a summarized result back. */
-      readonly read_back: boolean;
-      /** The window of a model neither its listing nor the windows table names. */
-      readonly fallback_window_tokens: number;
-      readonly sources: readonly string[];
-    };
+  | CompactRulePolicy;
+
+/** How a `compact` rule's compaction is asked for: the model gateway sends it ({@link CompactRulePolicy}). */
+export const COMPACTIONS = ["same_prefix_summary", "openai_server"] as const;
+export type Compaction = (typeof COMPACTIONS)[number];
+
+/**
+ * THE ONE RULE KIND OF THE LEADERS' HARNESSES (Claude Code's, and Codex's): nothing cleared mid-run,
+ * the history only grows, and near the window's edge the model gateway compacts it. Every field is
+ * the route's own, so any route names its own numbers and its own way of compacting:
+ * - the window it counts in: the model's own (its listing's, else `fallback_window_tokens`), held to
+ *   `windows` where one names the model (Claude Code's 400,000 `auto` window on a native-1M Claude);
+ * - the compaction point: `compact_at_share` of that window, or that window less
+ *   `compact_below_tokens` (exactly one);
+ * - the hard cap, where an engine's room makes room as a last resort if nothing compacted:
+ *   `hard_cap_share` of the model's own window, or that window less `hard_cap_below_tokens` (exactly
+ *   one);
+ * - how the gateway compacts: `same_prefix_summary` (OpenBot's summary asked on the request's own
+ *   prefix, Claude Code's way, keeping the newest `keep_recent_tokens` word for word) or
+ *   `openai_server` (OpenAI's own compaction item).
+ */
+export type CompactRulePolicy = {
+  readonly kind: "compact";
+  readonly windows: PerModel<{ readonly tokens: number }>;
+  readonly fallback_window_tokens: number;
+  readonly compact_at_share?: number;
+  readonly compact_below_tokens?: number;
+  readonly hard_cap_share?: number;
+  readonly hard_cap_below_tokens?: number;
+  readonly compaction: Compaction;
+  /** For `same_prefix_summary`: the newest messages kept word for word, in tokens. */
+  readonly keep_recent_tokens?: number;
+  /** Whether the Bot is offered tools that read a summarized or cut result back. */
+  readonly read_back: boolean;
+  readonly sources: readonly string[];
+};
 
 /** A rule with the name a route gives it. */
 export type NamedRoomRule = RoomRulePolicy & { readonly name: string };
@@ -738,26 +749,33 @@ function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
         );
     }
     if (kind === "compact") {
-      requirePerModel(rule, "auto_windows", where);
-      for (const [index, entry] of (rule.auto_windows as Json[]).entries())
+      requirePerModel(rule, "windows", where);
+      for (const [index, entry] of (rule.windows as Json[]).entries())
         requirePositive(
           (entry as JsonObject).tokens,
-          `${where}.auto_windows[${index}].tokens`,
+          `${where}.windows[${index}].tokens`,
         );
-      for (const key of [
-        "buffer_tokens",
-        "hard_cap_buffer_tokens",
-        "keep_recent_tokens",
-        "fallback_window_tokens",
-      ] as const)
-        requirePositive(rule[key], `${where}.${key}`);
+      requirePositive(
+        rule.fallback_window_tokens,
+        `${where}.fallback_window_tokens`,
+      );
+      // Each point exactly one way: a share of the window, or the window less some tokens.
+      for (const [share, below] of [
+        ["compact_at_share", "compact_below_tokens"],
+        ["hard_cap_share", "hard_cap_below_tokens"],
+      ] as const) {
+        if ((rule[share] === undefined) === (rule[below] === undefined))
+          fail(`${where} must set exactly one of ${share} and ${below}.`);
+        if (rule[share] !== undefined)
+          requireShare(rule[share], `${where}.${share}`);
+        else requirePositive(rule[below], `${where}.${below}`);
+      }
+      const compaction = requireOneOf(rule, "compaction", where, COMPACTIONS);
       if (
-        (rule.hard_cap_buffer_tokens as number) > (rule.buffer_tokens as number)
+        compaction === "same_prefix_summary" ||
+        rule.keep_recent_tokens !== undefined
       )
-        fail(
-          `${where}.hard_cap_buffer_tokens must not pass buffer_tokens: the hard cap comes after compaction.`,
-        );
-      requireOneOf(rule, "summary", where, ["same_prefix"] as const);
+        requirePositive(rule.keep_recent_tokens, `${where}.keep_recent_tokens`);
       if (typeof rule.read_back !== "boolean")
         fail(`${where}.read_back must be true or false.`);
     }
@@ -805,18 +823,41 @@ export function ruleWindow(
 }
 
 /**
- * The window a `compact` rule (Claude Code's) counts in for this model: the model's own window (its
- * listing's, else the windows table's, else the rule's fallback), held to Claude Code's `auto`
- * window where the rule names one for the model (400,000 on the native-1M models).
+ * The window a `compact` rule counts in for this model: the model's own window (its listing's, else
+ * the rule's fallback), held to the rule's `windows` where one names the model (Claude Code's
+ * 400,000 `auto` window on the native-1M Claudes).
  */
 export function compactWindow(
-  rule: Extract<RoomRulePolicy, { kind: "compact" }>,
+  rule: CompactRulePolicy,
   model: string | undefined,
   window: number | undefined,
 ): number {
   const own = window ?? rule.fallback_window_tokens;
-  const auto = firstFor(rule.auto_windows, model)?.tokens;
-  return auto === undefined ? own : Math.min(own, auto);
+  const held = firstFor(rule.windows, model)?.tokens;
+  return held === undefined ? own : Math.min(own, held);
+}
+
+/**
+ * A `compact` rule's points for this model: the window it counts in ({@link compactWindow}), the
+ * compaction point in it, and the hard cap on the model's own window (its listing's, else the rule's
+ * fallback), each a share or the window less some tokens, as the rule says.
+ */
+export function compactPoints(
+  rule: CompactRulePolicy,
+  model: string | undefined,
+  window: number | undefined,
+): { window: number; compactAt: number; hardCap: number } {
+  const held = compactWindow(rule, model, window);
+  const own = window ?? rule.fallback_window_tokens;
+  const compactAt =
+    rule.compact_at_share !== undefined
+      ? Math.floor(held * rule.compact_at_share)
+      : held - (rule.compact_below_tokens ?? 0);
+  const hardCap =
+    rule.hard_cap_share !== undefined
+      ? Math.floor(own * rule.hard_cap_share)
+      : own - (rule.hard_cap_below_tokens ?? 0);
+  return { window: held, compactAt, hardCap: Math.max(hardCap, compactAt) };
 }
 
 /** Every model window in the table, in the order it is matched. */

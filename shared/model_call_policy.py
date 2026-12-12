@@ -15,6 +15,7 @@ offending key, as `model_providers.py` does, rather than at the first model call
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -296,6 +297,8 @@ MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS = _load()
 # The kinds of rule a route keeps a long run's history by (`ROOM_RULE_KINDS`), and the one a route
 # that names none takes (`DEFAULT_ROOM_RULE`). Why, in `roomRuleFor` (shared/context-room.ts).
 ROOM_RULE_KINDS: tuple[str, ...] = ("clear", "cut_once", "compact")
+# How a `compact` rule's compaction is asked for (`COMPACTIONS`).
+COMPACTIONS: tuple[str, ...] = ("same_prefix_summary", "openai_server")
 DEFAULT_ROOM_RULE = "clear"
 
 
@@ -349,22 +352,24 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
             for index, entry in enumerate(rule["windows"]):
                 _require_positive(entry.get("tokens"), f"{where}.windows[{index}].tokens")
         if rule["kind"] == "compact":
-            _require_per_model(rule, "auto_windows", where)
-            for index, entry in enumerate(rule["auto_windows"]):
-                _require_positive(entry.get("tokens"), f"{where}.auto_windows[{index}].tokens")
-            for key in (
-                "buffer_tokens",
-                "hard_cap_buffer_tokens",
-                "keep_recent_tokens",
-                "fallback_window_tokens",
+            _require_per_model(rule, "windows", where)
+            for index, entry in enumerate(rule["windows"]):
+                _require_positive(entry.get("tokens"), f"{where}.windows[{index}].tokens")
+            _require_positive(rule.get("fallback_window_tokens"), f"{where}.fallback_window_tokens")
+            # Each point exactly one way: a share of the window, or the window less some tokens.
+            for share, below in (
+                ("compact_at_share", "compact_below_tokens"),
+                ("hard_cap_share", "hard_cap_below_tokens"),
             ):
-                _require_positive(rule.get(key), f"{where}.{key}")
-            if rule["hard_cap_buffer_tokens"] > rule["buffer_tokens"]:
-                raise _fail(
-                    f"{where}.hard_cap_buffer_tokens must not pass buffer_tokens: "
-                    "the hard cap comes after compaction."
-                )
-            _require_one_of(rule, "summary", where, ("same_prefix",))
+                if (rule.get(share) is None) == (rule.get(below) is None):
+                    raise _fail(f"{where} must set exactly one of {share} and {below}.")
+                if rule.get(share) is not None:
+                    _require_share(rule[share], f"{where}.{share}")
+                else:
+                    _require_positive(rule[below], f"{where}.{below}")
+            _require_one_of(rule, "compaction", where, COMPACTIONS)
+            if rule["compaction"] == "same_prefix_summary" or rule.get("keep_recent_tokens") is not None:
+                _require_positive(rule.get("keep_recent_tokens"), f"{where}.keep_recent_tokens")
             if not isinstance(rule.get("read_back"), bool):
                 raise _fail(f"{where}.read_back must be true or false.")
         rules[name] = {**rule, "name": name}
@@ -393,10 +398,27 @@ def rule_window(rule: dict[str, Any], model: str | None) -> int:
 
 
 def compact_window(rule: dict[str, Any], model: str | None, window: int | None) -> int:
-    """The window a `compact` rule (Claude Code's) counts in for this model (`compactWindow`)."""
+    """The window a `compact` rule counts in for this model (`compactWindow`)."""
     own = window if window is not None else int(rule["fallback_window_tokens"])
-    entry = _first_for(rule["auto_windows"], model)
+    entry = _first_for(rule["windows"], model)
     return own if entry is None else min(own, int(entry["tokens"]))
+
+
+def compact_points(
+    rule: dict[str, Any], model: str | None, window: int | None
+) -> tuple[int, int, int]:
+    """A `compact` rule's window, compaction point and hard cap for this model (`compactPoints`)."""
+    held = compact_window(rule, model, window)
+    own = window if window is not None else int(rule["fallback_window_tokens"])
+    if rule.get("compact_at_share") is not None:
+        compact_at = math.floor(held * rule["compact_at_share"])
+    else:
+        compact_at = held - int(rule["compact_below_tokens"])
+    if rule.get("hard_cap_share") is not None:
+        hard_cap = math.floor(own * rule["hard_cap_share"])
+    else:
+        hard_cap = own - int(rule["hard_cap_below_tokens"])
+    return held, compact_at, max(hard_cap, compact_at)
 
 
 def route_policy(route_id: str) -> dict[str, Any]:

@@ -7,7 +7,12 @@ import {
   roomRuleFor,
 } from "../context-room";
 import { contextWindowFor } from "../context-window";
-import { MODEL_CALL_ROUTES, ROUTE_IDS, roomRuleOf } from "../model-call-policy";
+import {
+  compactPoints,
+  MODEL_CALL_ROUTES,
+  ROUTE_IDS,
+  roomRuleOf,
+} from "../model-call-policy";
 
 /**
  * THE CLAUDE ROUTES KEEP A LONG RUN'S HISTORY AS CLAUDE CODE DOES (`claude_code`, kind `compact`).
@@ -26,6 +31,31 @@ describe("Claude Code's rule on every Claude route", () => {
     "bedrock-claude",
     "compat-claude",
   ];
+
+  test("the kind is general: a share of the window and another compaction read the same way", () => {
+    // OpenAI's server compaction at 90% of a 500,000 window, its hard cap at 95% of the model's own.
+    const shared = {
+      kind: "compact" as const,
+      windows: [{ model: "gpt-6\\.1-sol", tokens: 500_000 }],
+      fallback_window_tokens: 272_000,
+      compact_at_share: 0.9,
+      hard_cap_share: 0.95,
+      compaction: "openai_server" as const,
+      read_back: true,
+      sources: [],
+    };
+    expect(compactPoints(shared, "gpt-6.1-sol", 922_000)).toEqual({
+      window: 500_000,
+      compactAt: 450_000,
+      hardCap: 875_900,
+    });
+    // A model the windows don't name counts in its own, else the fallback.
+    expect(compactPoints(shared, "gpt-7", undefined)).toEqual({
+      window: 272_000,
+      compactAt: 244_800,
+      hardCap: 258_400,
+    });
+  });
 
   test("exactly the Claude routes name it", () => {
     const named = ROUTE_IDS.filter(
