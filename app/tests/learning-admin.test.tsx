@@ -126,6 +126,10 @@ test("an administrator puts a Bot back on the default and saves without losing t
   );
   expect(choices).toHaveLength(2);
   expect(view.queryByRole("option", { name: /Leave out/ })).toBeNull();
+  // Nor does the page say Bots with no container are left out: 0.18 learns from them all the same.
+  expect(
+    view.queryByText(/without their own container are left out/),
+  ).toBeNull();
   await user.click(view.getByRole("option", { name: /^Use .*default$/ }));
   fireEvent.click(view.getByRole("button", { name: "Save Learning settings" }));
   await waitFor(() =>

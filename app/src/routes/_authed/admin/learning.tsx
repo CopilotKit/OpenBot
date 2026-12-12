@@ -486,7 +486,7 @@ export function LearningPage() {
             )}
             <p className="text-muted-foreground text-sm">
               {own === null
-                ? "With no default, Bots without their own container are left out. IDs are 1 to 64 lowercase letters, numbers and single hyphens."
+                ? "IDs are 1 to 64 lowercase letters, numbers and single hyphens."
                 : `Leave the ID empty to use this organization's default. IDs are 1 to ${containerNameLimit(own)} lowercase letters, numbers and single hyphens.`}{" "}
               Leave revision empty to use the latest published skills.
             </p>
