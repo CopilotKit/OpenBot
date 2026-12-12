@@ -1,6 +1,8 @@
-# TEMPORARY, removed before merge: runs the app-access card's four layout tests (and the still()
-# check) many times over, in each engine, with nothing set aside, to show them red before the fix
-# and green after it.
+# TEMPORARY, removed before merge. Shows the app-access card's layout tests red before the fix and
+# green after it, under the load they failed under: the files of the Chromium shard they failed in
+# (PR #3699, job 150531835500), eight at a time, four times over, nothing set aside and no retry.
+# "before" is the pull request's base, "after" its head. Each also runs the still()/reads check
+# (page-still-reads.test.tsx, copied from the head onto the base for "before").
 name: tmp app-access card repeat
 
 on:
@@ -12,28 +14,39 @@ permissions:
 
 jobs:
   repeat:
-    name: tmp repeat (${{ matrix.engine }})
+    name: tmp ${{ matrix.side }} (${{ matrix.engine }})
     if: github.head_ref == 'fix/cards-settle-before-measuring'
     strategy:
       fail-fast: false
       matrix:
+        side: [before, after]
         engine: [chromium, webkit]
     runs-on: depot-ubuntu-24.04-16
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+      ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ matrix.side == 'before' && github.event.pull_request.base.sha || github.event.pull_request.head.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+      - name: The still()/reads check, from the head
+        run: |
+          cp head/app/tests/page-still-reads.test.tsx head/app/tests/page-still-reads.fixture.tsx app/tests/
+          rm -rf head
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
-      - name: The app-access card's four layout tests, 40 times each, nothing set aside
-        env:
-          ENGINE: ${{ matrix.engine }}
+      - name: still() and a read on its way, 10 times
+        continue-on-error: true
         run: |
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           docker run --rm --pull=never --ipc=host \
@@ -41,4 +54,14 @@ jobs:
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$ENGINE" \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --max-concurrency=4 --timeout=60000 --rerun-each=40 app/tests/cards-fit-the-chat.test.tsx -t "app-access-card"
+            bun test --timeout=30000 --rerun-each=10 app/tests/page-still-reads.test.tsx
+      - name: The shard the card failed in, 4 times over, nothing set aside
+        continue-on-error: true
+        run: |
+          docker run --rm --pull=never --ipc=host \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
+            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$ENGINE" \
+            "$PLAYWRIGHT_IMAGE" \
+            bun test --parallel=8 --max-concurrency=4 --timeout=15000 --rerun-each=4 \
+              app/tests/artifacts-screens.test.tsx app/tests/audit-try-a-change-browser.test.tsx app/tests/back-navigation.test.tsx app/tests/board-row-layout.test.tsx app/tests/boot-screen.test.ts app/tests/bot-browser-dev-tools-layout.test.tsx app/tests/bot-browser-sign-ins-layout.test.tsx app/tests/bot-file-links-browser.test.tsx app/tests/bot-link-organization-browser.test.tsx app/tests/bot-long-instructions-layout.test.tsx app/tests/bot-not-synced-browser.test.tsx app/tests/bot-owner-lists-layout.test.tsx app/tests/bot-screen-full-size-browser.test.tsx app/tests/bot-screen-sharp.test.tsx app/tests/bot-setup-name-layout.test.tsx app/tests/bot-sharing-tag-layout.test.tsx app/tests/bot-sharing-teams-layout.test.tsx app/tests/bot-templates-library.test.tsx app/tests/bots-panel-start-conversation.test.tsx app/tests/bots-panel-waiting-arcs.test.tsx app/tests/bots-rail-page-browser.test.tsx app/tests/browse-apps-pages.test.tsx app/tests/browse-steps-layout.test.tsx app/tests/browser-log-step-layout.test.tsx app/tests/bug-reports-layout.test.tsx app/tests/canvas-colour-read.test.tsx app/tests/card-after-steps-layout.test.tsx app/tests/cards-fit-the-chat.test.tsx app/tests/carry-on-carried-turn-browser.test.tsx app/tests/chief-of-staff-layout.test.tsx app/tests/chunk-recovery.test.tsx app/tests/command-card-layout.test.tsx app/tests/component-bots-layout.test.tsx app/tests/composer-add-files-browser.test.tsx app/tests/composer-dictate-again.test.tsx app/tests/composer-dictation-caret.test.tsx app/tests/composer-dictation-language.test.tsx app/tests/composer-keeps-draft-browser.test.tsx
