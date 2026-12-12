@@ -1,5 +1,5 @@
 {
-  "$comment": "scripts/real-clock-bounds.ts, for this repository: the folders it scans, the trees the walk must reach (more than a count of test files under a prefix, or at least one), and the standing offenders, each with why. The allow-list is checked both ways (a new offence fails, and so does an entry since fixed), so it only shrinks.",
+  "$comment": "scripts/real-clock-bounds.ts, for this repository: the folders it scans, the trees the walk must reach (more than a count of test files under a prefix, or at least one), and the standing offenders, each with why: real-clock bounds and waits with a deadline of their own alike (each deadline site says so in a `// Clock-bound on purpose:` comment). The allow-list is checked both ways (a new offence fails, and so does an entry since fixed), so it only shrinks.",
   "roots": ["."],
   "atLeast": {
     "app/": 1000
@@ -85,6 +85,140 @@
       ],
       "expression": "expect(performance.now()-began).toBeLessThan(TIMING.inflightCapMs/2)",
       "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"a 2 MB run without whitespace is scrubbed in linear time\""
+      ],
+      "expression": "expect(elapsedMs(()=>(out=scrubText(text)))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"a JSON body holding a 2 MiB data URI is masked in linear time\""
+      ],
+      "expression": "expect(elapsedMs(()=>(out=maskBody(body,\"application/json\")))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"a 200,000-digit run is scrubbed in linear time when digests are present\""
+      ],
+      "expression": "expect(elapsedMs(()=>(out=scrubText(text,{digests})))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"a 2 MB run of one-digit groups is scrubbed in linear time when digests are present\""
+      ],
+      "expression": "expect(elapsedMs(()=>(out=scrubText(text,{digests})))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"a long dotless run full of eyJ is scrubbed in linear time, and a JWT after other letters is still found\""
+      ],
+      "expression": "expect(elapsedMs(()=>scrubText(\"eyJ\".repeat(700_000)))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"JSON of 2 MiB cut inside a string is masked in linear time\""
+      ],
+      "expression": "expect(elapsedMs(()=>(out=maskBody(cut,\"application/json\")))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "extension/tests/own-browser.browser.test.ts",
+      "context": [],
+      "expression": "while(queue.length===0&&Date.now()<deadline&&!request.signal.aborted)",
+      "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "app/tests/channel-opens-history-first.test.tsx",
+      "context": [
+        "\"a replay slower than the deadline keeps the stored copy up until the history replaces it\""
+      ],
+      "expression": "while(Date.now()-from<4500)",
+      "reason": "A hold, not a wait: it samples every 20 ms for a set time to prove the stored copy stays up, unchanged, through the slow replay and the read after it."
+    },
+    {
+      "file": "app/tests/consent-handoff.test.tsx",
+      "context": [],
+      "expression": "while(Date.now()<until&&JSON.stringify(window.opened)!==JSON.stringify(want))",
+      "reason": "\"At once\" is the behaviour under test: the 2 s window, shorter than the step's countdown, is what tells Continue now apart from the countdown reaching 0, which would open the browser too. The waits for the countdown use waitUntil."
+    },
+    {
+      "file": "app/tests/conversation-kept-browser.test.tsx",
+      "context": [],
+      "expression": "while(Date.now()-start<ms)",
+      "reason": "A hold, not a wait: it records every frame for a set time so the test can prove a wrong word never showed in any of them."
+    },
+    {
+      "file": "app/tests/conversation-return-running.test.tsx",
+      "context": [],
+      "expression": "while(Date.now()-start<ms)",
+      "reason": "A hold, not a wait: every frame for a set window after coming back must read as running and never as interrupted, so the window is the behaviour under test."
+    },
+    {
+      "file": "app/tests/first-message-thinking.test.tsx",
+      "context": [],
+      "expression": "while(performance.now()<until)",
+      "reason": "Not a wait: it runs in the browser and keeps the page busy for a set time on purpose; that busy time is the input the test checks the Thinking line survives."
+    },
+    {
+      "file": "app/tests/stay-signed-in-browser.test.tsx",
+      "context": [],
+      "expression": "while(Date.now()<until)",
+      "reason": "A hold, not a wait: it proves the person stays signed in for the whole window, sampled all the way through."
+    },
+    {
+      "file": "app/tests/stay-signed-in-gate.test.tsx",
+      "context": [],
+      "expression": "while(Date.now()<until)",
+      "reason": "A hold, not a wait: it proves the person stays signed in for the whole window, sampled all the way through."
+    },
+    {
+      "file": "app/tests/stopped-turn-dismiss-browser.test.tsx",
+      "context": [
+        "`Dismiss stays beside the sentence, and the notice stays in place, when the Bot's delegation arrives, in ${engine}`"
+      ],
+      "expression": "while(Date.now()<until)",
+      "reason": "A hold, not a wait: it proves Dismiss and the notice never move for the whole window in which the delegation's answer is drawn."
+    },
+    {
+      "file": "app/tests/too-many-follow-ups.test.tsx",
+      "context": [],
+      "expression": "while(Date.now()<until)",
+      "reason": "A hold, not a wait: it proves the history-unavailable line never shows for the whole time the server refuses (its Retry-After); seeing it only ends the hold early, as a failure."
+    },
+    {
+      "file": "app/tests/too-many-requests.test.tsx",
+      "context": [],
+      "expression": "while(Date.now()<until)",
+      "reason": "A hold, not a wait: it samples the page all through a Retry-After being waited out, to prove no failure is ever said."
+    },
+    {
+      "file": "app/tests/wedged-run-socket-browser.test.tsx",
+      "context": [
+        "`leaves a slow run on a healthy socket alone, in ${engine}`"
+      ],
+      "expression": "while(Date.now()<until)",
+      "reason": "A hold, not a wait: it proves a run that thinks quietly on a healthy socket keeps Stop up the whole time."
+    },
+    {
+      "file": "desktop/src/orbNotice.test.tsx",
+      "context": [
+        "\"a click on the orb starts the reaction, and it ends by itself\""
+      ],
+      "expression": "while(Date.now()<until)",
+      "reason": "The orb's reaction must peak and be back at rest by itself within its own length (NOTICE_MS) and a margin: that window is what the test checks."
     }
   ]
 }

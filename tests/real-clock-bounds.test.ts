@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   check,
+  deadlineLoopsIn,
   endFields,
   offencesIn,
   report,
@@ -84,6 +85,141 @@ test("compiles in time", () => {
   const took = performance.now() - t0;
   expect(took).toBeLessThan(500);
 });
+
+async function race() {
+  const started = Date.now();
+  await start();
+  const readySeconds = (Date.now() - started) / 1000;
+  return { readySeconds };
+}
+
+test("a leg is ready before its build ends", async () => {
+  const leg = await race();
+  expect(leg.readySeconds).toBeLessThan(4);
+});
+
+async function run() {
+  const began = performance.now();
+  await go();
+  return { code: 0, seconds: Math.round(performance.now() - began) / 1000 };
+}
+
+test("a stalled install is stopped at its limit", async () => {
+  const result = await run();
+  expect(result.seconds).toBeLessThan(15);
+});
+
+test("the check is due within the hour", () => {
+  expect(Math.round((next.getTime() - Date.now()) / 60_000)).toBeLessThanOrEqual(60);
+});
+`,
+  );
+  fixture(
+    "carried/through-helpers.test.ts",
+    `async function otherRequest(): Promise<number> {
+  const started = performance.now();
+  await ask();
+  return performance.now() - started;
+}
+
+async function timed(path: string): Promise<{ response: Response; ms: number }> {
+  const started = performance.now();
+  const response = await fetch(path);
+  return { response, ms: performance.now() - started };
+}
+
+async function msUntil(port: number, since: number) {
+  const seen = await waitUntil(async () =>
+    (await ready(port)) ? { ms: performance.now() - since } : undefined,
+  );
+  return seen.ms;
+}
+
+const minutesOut = (row: { nextRunAt: Date }) =>
+  (row.nextRunAt.getTime() - Date.now()) / 60_000;
+
+const p95 = (values: number[]) => [...values].sort((a, b) => a - b)[0] ?? 0;
+
+test("another organization's request answers in about its usual time", async () => {
+  const during: { at: number; took: number }[] = [];
+  const at = performance.now();
+  during.push({ at, took: await otherRequest() });
+  const slowest = Math.max(...during.map(({ took }) => took));
+  expect(slowest).toBeLessThan(150);
+});
+
+test("refused at once", async () => {
+  const refused = await Promise.all([1, 2].map(() => timed("/heavy")));
+  expect(Math.max(...refused.map((each) => each.ms))).toBeLessThan(250);
+  const { ms: took } = await timed("/light");
+  expect(took).toBeLessThan(100);
+  expect((await timed("/light")).ms).toBeLessThan(100);
+  const quiet: number[] = [];
+  quiet.push((await timed("/light")).ms);
+  expect(p95(quiet)).toBeLessThan(100);
+});
+
+test("every server sees the flip", async () => {
+  const paused = performance.now();
+  const after = await Promise.all([1, 2].map((port) => msUntil(port, paused)));
+  for (const ms of [...after]) expect(ms).toBeLessThan(1_000);
+});
+
+test("the next check-in is one interval out", async () => {
+  expect(minutesOut(await store.get())).toBeLessThanOrEqual(240);
+});
+
+test("a method hands it back", async () => {
+  const server = {
+    async measure() {
+      const t = performance.now();
+      await ask();
+      return performance.now() - t;
+    },
+  };
+  expect(await server.measure()).toBeLessThan(500);
+});
+`,
+  );
+  fixture(
+    "clean/carried.test.ts",
+    `async function timed(path: string) {
+  const started = performance.now();
+  const response = await fetch(path);
+  return { response, ms: performance.now() - started };
+}
+
+function report(): number {
+  const took = performance.now() - begun;
+  log(took);
+  return lines.length;
+}
+
+test("what comes back beside a time, a count of times, a lower bound, a helper that only logs one", async () => {
+  const { response } = await timed("/light");
+  expect(response.status).toBeLessThan(500);
+  const samples: number[] = [];
+  samples.push((await timed("/light")).ms);
+  expect(samples.length).toBeLessThan(10);
+  expect((await timed("/light")).ms).toBeGreaterThanOrEqual(WINDOW_MS);
+  expect(report()).toBeLessThan(5);
+});
+
+test("a time an hour back, and an exact bracket on a time the code set", async () => {
+  const sent = { sentAt: Date.now() - 3_600_000 };
+  const before = Date.now();
+  const created = await store.create();
+  const after = Date.now();
+  expect(sent.sentAt).toBeLessThan(before);
+  expect(created.nextRunAt.getTime()).toBeLessThanOrEqual(after + 240 * MINUTE);
+  expect(created.nextRunAt.getTime()).toBeGreaterThanOrEqual(before + 240 * MINUTE);
+});
+
+test("an order of events", () => {
+  const waited = events.findIndex((event) => event.type === "waited");
+  const answered = events.findIndex((event) => event.type === "answered");
+  expect(waited).toBeLessThan(answered);
+});
 `,
   );
   fixture(
@@ -105,6 +241,12 @@ test("held for exactly the wait it asked for", async () => {
 
 test("a message naming Date.now() - started is not code", () => {
   expect(count("Date.now() - started")).toBeLessThan(3);
+});
+
+test("a fixture's dates made off the clock are data, not a measure", () => {
+  const row = { startedAt: Date.now() - 2_000, seconds: 3 };
+  expect(iso(Date.now() - 60 * 60_000).length).toBeLessThan(40);
+  expect(row.seconds).toBeLessThan(5);
 });
 `,
   );
@@ -139,6 +281,16 @@ test("the event arrives", async () => {
   await new Promise((done, fail) => {
     hub.on("event", done);
     setTimeout(fail, 5_000, new Error("no event"));
+  });
+});
+
+test("the socket answers", async () => {
+  await new Promise<(string | Uint8Array)[]>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("no answer")), 10_000);
+    socket.onmessage = () => {
+      clearTimeout(timer);
+      resolve([]);
+    };
   });
 });
 `,
@@ -542,6 +694,105 @@ test("a model's tools are read", () => {
 });
 `,
   );
+  /*
+   * Waits with a deadline of their own, in each loop shape, in a test and in a helper beside the
+   * tests: the shape that threw into the next test on 11 Dec 2026, when a wait's 5 s deadline raced
+   * its test's own 5 s limit.
+   */
+  fixture(
+    "waiting/deadlines.test.ts",
+    `async function until(check: () => boolean, what: string) {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await Bun.sleep(10);
+  }
+  throw new Error(\`timed out waiting for \${what}\`);
+}
+
+test("the run finishes", async () => {
+  const deadline = Date.now() + 8_000;
+  while (!finished()) {
+    if (Date.now() > deadline) throw new Error("the run never finished");
+    await Bun.sleep(10);
+  }
+  const end = performance.now() + 2_000;
+  for (;;) {
+    if (seen() || performance.now() >= end) break;
+    await Bun.sleep(10);
+  }
+  for (let by = Date.now() + 1_000; !ready() && Date.now() < by; ) await Bun.sleep(5);
+  do {
+    await Bun.sleep(5);
+    if (kept() === wanted || Date.now() > deadline) return;
+  } while (true);
+});
+
+test("the rows arrive", async () => {
+  const deadline = Date.now() + 3_000;
+  while (rows.length === 0 && deadline > Date.now()) await Bun.sleep(20);
+  expect(rows).toHaveLength(1);
+});
+`,
+  );
+  fixture(
+    "waiting/tests/poll.ts",
+    `export async function waitForLine(output: () => string, text: string) {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    if (output().includes(text)) return;
+    if (Date.now() > deadline) throw new Error(\`no line holding \${text}\`);
+    await Bun.sleep(50);
+  }
+}
+`,
+  );
+  // A wait with no clock of its own, and loops the clock is in but does not end: nothing. So is a
+  // deadline loop in a file on Bun's fake clock, and in a program the tests start (under fixtures/).
+  fixture(
+    "clean/loops.test.ts",
+    `import { waitUntil } from "./tests/wait-until";
+
+test("waits on the state, with no clock of its own", async () => {
+  await waitUntil(() => frames.length > 0, "a frame");
+  while (!ready()) await Bun.sleep(10);
+  for (let i = 0; i < 3; i++) stamps.push(Date.now());
+  for (const at of [Date.now()]) expect(at).toBeGreaterThan(0);
+  const started = Date.now();
+  while (pending.length > 0) {
+    if (pending[0].at < limit) pending.shift();
+    else break;
+  }
+  if (Date.now() > started) note("later");
+  await page.evaluate(\`while (Date.now() < until) {}\`);
+  // while (Date.now() < deadline) is only a comment
+});
+`,
+  );
+  fixture(
+    "clean/tests/wait-until.ts",
+    `export async function waitUntil(check: () => boolean, what: string) {
+  while (!check()) await Bun.sleep(50);
+  return what;
+}
+`,
+  );
+  fixture(
+    "fake/deadline.test.ts",
+    `import { jest } from "bun:test";
+test("fires after a minute", () => {
+  jest.useFakeTimers();
+  const started = Date.now();
+  while (Date.now() < started + 60_000) jest.advanceTimersByTime(1_000);
+});
+`,
+  );
+  fixture(
+    "clean/tests/fixtures/child.ts",
+    `const deadline = Date.now() + 5_000;
+while (Date.now() < deadline) await Bun.sleep(10);
+`,
+  );
 });
 
 afterAll(() => {
@@ -556,6 +807,33 @@ test("every flaky shape is seen, through a variable and two directories down", (
     [14, "remaining", "toBeGreaterThan"],
     [18, "two-sided", "toBeLessThan"],
     [25, "elapsed", "toBeLessThan"],
+    // FOUND ON CI (12 Dec 2026): a difference in brackets, scaled to seconds and carried out of a
+    // helper by name or as an object's property, or rounded inside a call.
+    [37, "elapsed", "toBeLessThan"],
+    [48, "elapsed", "toBeLessThan"],
+    [52, "remaining", "toBeLessThanOrEqual"],
+  ]);
+});
+
+test("a time carried through a helper, an object or a collection is seen: returned, as a key, pushed, mapped, spread into Math.max, and destructured", () => {
+  const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("carried/"));
+  expect(hits.map((o) => [o.line, o.role, o.expression])).toEqual([
+    [30, "elapsed", "expect(slowest).toBeLessThan(150)"],
+    [
+      35,
+      "elapsed",
+      "expect(Math.max(...refused.map((each)=>each.ms))).toBeLessThan(250)",
+    ],
+    [37, "elapsed", "expect(took).toBeLessThan(100)"],
+    [38, "elapsed", 'expect((awaittimed("/light")).ms).toBeLessThan(100)'],
+    [41, "elapsed", "expect(p95(quiet)).toBeLessThan(100)"],
+    [47, "elapsed", "expect(ms).toBeLessThan(1_000)"],
+    [
+      51,
+      "remaining",
+      "expect(minutesOut(awaitstore.get())).toBeLessThanOrEqual(240)",
+    ],
+    [62, "elapsed", "expect(awaitserver.measure()).toBeLessThan(500)"],
   ]);
 });
 
@@ -567,6 +845,8 @@ test("every promise raced against a timer is seen, raced or settled by hand", ()
     [12, "race", "Promise.any"],
     [17, "watchdog", "setTimeout"],
     [29, "watchdog", "setTimeout"],
+    // A type argument with parentheses in it hides nothing.
+    [35, "watchdog", "setTimeout"],
   ]);
   expect(hits[1]?.expression).toBe(
     "Promise.race([server.stop(true),Bun.sleep(2_000)])",
@@ -643,26 +923,68 @@ test("a recorded answer's end dates read raw and handed to code on the real cloc
   ).toEqual(["shutdown_date", "retires_at", "expires_at"]);
 });
 
-test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day and a recording judged as of a fixed day are nothing", () => {
+test("every wait bounded by a deadline of its own is seen, in each loop shape, in a test and in a helper beside the tests", () => {
+  const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("waiting/"));
+  expect(hits.map((o) => [o.file, o.line, o.role, o.matcher])).toEqual([
+    ["waiting/deadlines.test.ts", 3, "deadline", "while"],
+    ["waiting/deadlines.test.ts", 13, "deadline", "if…throw"],
+    ["waiting/deadlines.test.ts", 18, "deadline", "if…break"],
+    ["waiting/deadlines.test.ts", 21, "deadline", "for"],
+    ["waiting/deadlines.test.ts", 24, "deadline", "if…return"],
+    ["waiting/deadlines.test.ts", 30, "deadline", "while"],
+    ["waiting/tests/poll.ts", 5, "deadline", "if…throw"],
+  ]);
+  expect(hits[0]?.expression).toBe("while(Date.now()<deadline)");
+  expect(hits[0]?.context).toEqual([]);
+  expect(hits[1]?.context).toEqual(['"the run finishes"']);
+});
+
+test("a deadline wait is reported by the same check as every other shape, and its allowance is held both ways", () => {
+  const source = `test("t", async () => {
+  const deadline = Date.now() + 5_000;
+  while (!done() && Date.now() < deadline) await Bun.sleep(10);
+});
+`;
+  const found = deadlineLoopsIn("x.test.ts", source);
+  expect(found.map((o) => [o.role, o.matcher, o.expression])).toEqual([
+    ["deadline", "while", "while(!done()&&Date.now()<deadline)"],
+  ]);
+  // Listed, it passes. Unlisted, it fails; and a listing whose loop is gone is stale, the same way.
+  expect(unmatched(found, found)).toEqual([]);
+  expect(unmatched(found, [])).toEqual(found);
+  const fixed = deadlineLoopsIn(
+    "x.test.ts",
+    source.replace("&& Date.now() < deadline", ""),
+  );
+  expect(fixed).toEqual([]);
+  expect(unmatched(found, fixed)).toEqual(found);
+});
+
+test("a lower bound on elapsed, an exact bracket, what a helper hands back beside a time, a count of times, a time an hour back, an order of events, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own and a program the tests start are nothing", () => {
   expect(
     report(
       scanTree(FIXTURES).filter(
         (o) =>
           !o.file.startsWith("deep/") &&
+          !o.file.startsWith("carried/") &&
           !o.file.startsWith("racing/") &&
           !o.file.startsWith("pinned/") &&
           !o.file.startsWith("dated/") &&
           !o.file.startsWith("around/") &&
           !o.file.startsWith("sameday/") &&
-          !o.file.startsWith("expiry/"),
+          !o.file.startsWith("expiry/") &&
+          !o.file.startsWith("waiting/"),
       ),
     ),
   ).toEqual([]);
   expect(testFiles(FIXTURES).map((f) => f.slice(FIXTURES.length + 1))).toEqual([
     "around/time-text.test.ts",
+    "carried/through-helpers.test.ts",
     "clean/ca-warning-midday.test.ts",
+    "clean/carried.test.ts",
     "clean/expected-alike.test.ts",
     "clean/fixed-now.test.ts",
+    "clean/loops.test.ts",
     "clean/pinned.test.ts",
     "clean/steady.test.ts",
     "clean/tests/capabilities.test.ts",
@@ -674,6 +996,7 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
     "clean/tests/ids.test.ts",
     "clean/tests/lifecycle.test.ts",
     "clean/tests/titled.test.tsx",
+    "clean/tests/wait-until.ts",
     "clean/time-text-pinned.test.ts",
     "clean/ttl.test.ts",
     "clean/waits.test.ts",
@@ -686,10 +1009,13 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
     "expiry/tests/retired.test.ts",
     "expiry/tests/routes.test.ts",
     "fake/clock.test.ts",
+    "fake/deadline.test.ts",
     "pinned/tests/clock-helper.ts",
     "pinned/two-clocks.test.ts",
     "racing/limits.test.ts",
     "sameday/ca-warning.test.ts",
+    "waiting/deadlines.test.ts",
+    "waiting/tests/poll.ts",
   ]);
 });
 

@@ -3,6 +3,6 @@
  */
 
 /**
- * How the look ended. running: still looking. quiet: nothing needed the person. raised: it raised at least one item (raised says how many). held_back: a Chief of Staff weighed what its Bots found and raised none of it (heldBack says how many). skipped: it never looked, and skipReason says why. failed: it could not finish. not_woken: an event check that did not pass the condition.
+ * How the look ended. running: still looking, or paused at its limit and waiting on the person, with the outcome's `pausedRunId` set. quiet: nothing needed the person. raised: it raised at least one item (raised says how many). held_back: a Chief of Staff weighed what its Bots found and raised none of it (heldBack says how many). skipped: it never looked, and skipReason says why. failed: it could not finish. not_woken: an event check that did not pass the condition.
  */
 export type ProactivityLookState = string;

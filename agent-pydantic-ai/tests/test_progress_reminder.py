@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import anthropic_environment, openai_environment
 from progress_reminder import REMINDER
 from progress_reminder_contract import (
+    check_each_request_extends_the_one_before,
     check_never_shown,
     check_reminder_follows,
     prefix_through_reminders,
@@ -69,6 +70,26 @@ def test_a_30_step_job_that_stays_silent_is_reminded_once_after_the_fifth_step_a
         assert reminders_in(body) == [5]
         assert prefix_through_reminders(body) == first, "an unchanged prefix, so the cache holds"
     check_never_shown(streamed)
+
+
+@pytest.mark.parametrize(
+    ("environment", "model"),
+    [
+        (anthropic_environment, "claude-haiku-5-5"),
+        (anthropic_environment, "claude-sonnet-5-5"),
+        (anthropic_environment, "claude-opus-5-5"),
+        (openai_environment, "gpt-5.5"),
+    ],
+)
+def test_the_reminder_only_adds_to_what_the_model_was_sent(monkeypatch, environment, model):
+    # Claude 5.5 refuses a request whose system prompt or earlier messages changed after it thought
+    # (check_each_request_extends_the_one_before). Pydantic AI sends Claude Haiku and Sonnet 5.5 a
+    # mid-conversation system prompt as a `<system verified>` block, and by default explains the tag
+    # in the system prompt from the first request that has one: the reminder's. Found live through
+    # the server's room on Claude Haiku 5.5, 12 Dec 2026: refused at the first reminder.
+    bodies, _ = _job(monkeypatch, environment, model, 12)
+    assert reminders_in(bodies[5]) == [5]
+    check_each_request_extends_the_one_before(bodies)
 
 
 def test_a_short_job_is_never_reminded(monkeypatch):

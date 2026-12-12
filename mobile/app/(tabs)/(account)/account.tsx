@@ -30,7 +30,7 @@ import {
 } from "../../../src/icons";
 import { unregisterPush } from "../../../src/notifications";
 import { queries } from "../../../src/queries";
-import { useShareDetails } from "../../../src/share-details";
+import { useShareDetails, VERSION_LINE } from "../../../src/share-details";
 import { useFocusRefresh } from "../../../src/use-focus-refresh";
 import { useLoad } from "../../../src/use-load";
 
@@ -186,6 +186,18 @@ export default function Account() {
       </View>
       <Text variant="caption" tone="muted" className="pt-6 text-center">
         {`Signed in to ${server}`}
+      </Text>
+      {/*
+       * Which OpenBot Mobile this is, as the web app and OpenBot Desktop show theirs beside the person's name, and
+       * as ChatGPT's and Slack's phone apps say theirs at the foot of their settings. Held to copy it into a report.
+       */}
+      <Text
+        variant="caption"
+        tone="muted"
+        selectable
+        className="pt-1 text-center tabular-nums"
+      >
+        {VERSION_LINE}
       </Text>
     </ScrollScreen>
   );

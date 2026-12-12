@@ -13,6 +13,7 @@ import {
 } from "./organization-notices-browser";
 import { test } from "./renderer-crash";
 import answers from "./what-if.fixture.json";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * "Try a change" on Admin → Activity's "Why?" opens What would happen started from the action it was
@@ -217,13 +218,16 @@ async function startsFrom(
   person: string,
 ) {
   // Given the time to read what it needs; then what the chips say is the answer, whatever it is.
+  // clock: a look for something that may not come, so it stops looking after this long.
   await chip(page, "bot")
     .filter({ hasText: bot })
     .waitFor({ timeout: 10_000 })
     .catch(() => undefined);
-  expect(await chip(page, "bot").innerText()).toContain(bot);
-  expect(await chip(page, "person").innerText()).toContain(person);
-  expect(await page.getByText("Something went wrong").count()).toBe(0);
+  await expectSettled(() => chip(page, "bot").innerText()).toContain(bot);
+  await expectSettled(() => chip(page, "person").innerText()).toContain(person);
+  await expectSettled(() =>
+    page.getByText("Something went wrong").count(),
+  ).toBe(0);
   await style(page);
   const before = server.checked.length;
   await page.getByRole("button", { name: "Check" }).click();

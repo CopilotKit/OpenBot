@@ -1983,6 +1983,16 @@ components:
             message, the Bot's or anybody's, or was started if it has none yet;
             null when the caller has none. Counts the conversations
             listConversations lists. Set on listBots.
+        lastTalkedToAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the caller last talked to this Bot themselves; null when they
+            never have. Their own acts only, from any app, the API or a chat
+            platform, never what OpenBot did on their behalf (a brief, a
+            check-in, a routine's run, a conversation it opened). A message
+            nobody was named for goes to the Bot with the latest. Set on
+            listBots; absent from a server older than it.
         builtIn:
           type: boolean
           description: >-
@@ -2559,6 +2569,14 @@ components:
         cancellable:
           type: boolean
           description: A follow-up that can still be cancelled.
+        pausedRunId:
+          type: [string, 'null']
+          description: >-
+            On a run of this Bot's that paused at its limit and waits on the
+            caller to say whether it goes on, the id answerPausedRun takes. It
+            is on the caller's Tasks list too, answered there or in its
+            conversation when `channelId` names one. Null otherwise, and
+            absent from a server that predates it.
     BotActivity:
       type: object
       required: [inProgress, scheduled, onDemand, completed]
