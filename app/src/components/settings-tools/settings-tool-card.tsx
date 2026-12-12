@@ -29,6 +29,10 @@ import {
   chiefOfStaffSettingsApprovalBodies,
   chiefOfStaffSettingsToolCards,
 } from "./settings-tool-cards-chief-of-staff";
+import {
+  conversationSettingsApprovalBodies,
+  conversationSettingsToolCards,
+} from "./settings-tool-cards-conversations";
 import { coreSettingsToolCards } from "./settings-tool-cards-core";
 import { docsSettingsToolCards } from "./settings-tool-cards-docs";
 import {
@@ -86,6 +90,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...authoringSettingsToolCards,
   ...githubSettingsToolCards,
   ...proactivityActivitySettingsToolCards,
+  ...conversationSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
@@ -102,6 +107,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...authoringSettingsApprovalBodies,
   ...githubSettingsApprovalBodies,
   ...proactivityActivitySettingsApprovalBodies,
+  ...conversationSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
