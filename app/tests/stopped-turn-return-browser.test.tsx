@@ -533,6 +533,24 @@ async function notice(page: Page) {
   };
 }
 
+/** The notice under a turn that was stopped: its kind, its roles, and whether it offers Carry on. */
+async function quietStop(page: Page) {
+  const stopped = page.getByTestId("transcript-stopped");
+  const ending = page.getByRole("group", { name: "How the turn ended" });
+  return {
+    count: await stopped.count(),
+    ending:
+      (await ending.count()) > 0
+        ? await ending.first().getAttribute("data-ending")
+        : null,
+    statuses: await stopped.getByRole("status").count(),
+    alerts: await stopped.getByRole("alert").count(),
+    carryOn: await stopped
+      .getByRole("button", { name: "Carry on", exact: true })
+      .count(),
+  };
+}
+
 describe.skipIf(!asked)("a turn that ended in an error", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
@@ -614,20 +632,37 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
     return page;
   }
 
+  /*
+   * A run stopped on the server ends the turn stopped, and says so once, quietly: a status, never an
+   * alert, and no Carry on. It said nothing before, which left a turn that ended part way with no
+   * word of why (one notice for every way a turn ends).
+   */
   for (const engine of engines)
-    test(`a run that was stopped says nothing after a slow reload, in ${engine}`, async () => {
+    test(`a run that was stopped says so quietly, live and after a slow reload, in ${engine}`, async () => {
       scene = fresh({ ending: null });
       const page = await phone(engine);
       try {
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
         await send(page, ASKED);
         await settled(page);
-        expect((await notice(page)).count).toBe(0);
+        expect(await quietStop(page)).toEqual({
+          count: 1,
+          ending: "stopped",
+          statuses: 1,
+          alerts: 0,
+          carryOn: 0,
+        });
         scene.replayAfterMs = 2_500;
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
         await settled(page);
         await shoot(page, `stopped-turn-return-stopped-slow-${engine}`);
-        expect((await notice(page)).count).toBe(0);
+        expect(await quietStop(page)).toEqual({
+          count: 1,
+          ending: "stopped",
+          statuses: 1,
+          alerts: 0,
+          carryOn: 0,
+        });
       } finally {
         await page.close();
       }

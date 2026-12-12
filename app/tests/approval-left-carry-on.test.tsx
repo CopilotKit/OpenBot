@@ -285,14 +285,22 @@ test("a decision the server could not carry the conversation on from ends the tu
   left = { done: true, message: LEFT_DONE, answer: LEFT_ANSWER };
   await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
 
-  // Not working any more, and the turn reads as stopped part way, with its one way on.
-  const stopped = await view.findByTestId("transcript-stopped");
-  expect(stopped.textContent).toContain(TURN_INTERRUPTED);
+  /*
+   * Not working any more, and the turn says how it ended, once, in the server's words: what came of
+   * the DM and why the turn went no further. FOUND ON STAGING (DB51): it was said under the step and
+   * again under the turn as "The Bot was interrupted", which was not the reason the server had.
+   */
+  const stopped = await view.findByRole("group", {
+    name: "How the turn ended",
+  });
   await waitFor(() => expect(view.container.querySelector(WORKING)).toBeNull());
-  // What came of the DM is still said under its step.
-  expect((await view.findByTestId("approval-left")).textContent).toBe(
-    LEFT_DONE,
-  );
+  expect(within(stopped).getByRole("alert").textContent).toBe(LEFT_DONE);
+  expect(stopped.textContent).not.toContain(TURN_INTERRUPTED);
+  expect(view.getAllByText(LEFT_DONE)).toHaveLength(1);
+  expect(view.queryByTestId("approval-left")).toBeNull();
+  expect(
+    view.getAllByRole("group", { name: "How the turn ended" }),
+  ).toHaveLength(1);
 
   // Carry on: one run, which tells the Bot the DM went out and asks it to go on.
   await user.click(within(stopped).getByRole("button", { name: "Carry on" }));

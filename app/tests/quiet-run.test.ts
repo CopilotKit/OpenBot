@@ -655,10 +655,11 @@ test("how a run ended is read from the server, and only a run that finished coun
   expect(asked[0]?.path).toBe(RUN);
   expect(asked[0]?.method).toBe("GET");
 
-  for (const outcome of ["failed", "cancelled"]) {
-    server(async () => ended(outcome));
-    expect(await askRunEnding("channel_1", "run-7")).toBe("stopped");
-  }
+  server(async () => ended("failed"));
+  expect(await askRunEnding("channel_1", "run-7")).toBe("stopped");
+  // Stopped, by the person or on the server: its own ending, said as a stop (NX-23).
+  server(async () => ended("cancelled"));
+  expect(await askRunEnding("channel_1", "run-7")).toBe("cancelled");
   /*
    * A run that ended to ask the person (an approval card, a question) waits on them: it never stopped.
    * FOUND IN THE SIDE BY SIDE WITH CLAUDE: read as stopped, the conversation said "The Bot stopped
