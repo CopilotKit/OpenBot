@@ -100,17 +100,20 @@
           {
             "status": [400],
             "code": "invalid_prompt",
-            "category": "usage_policy"
+            "category": "usage_policy",
+            "retry": ["as_sent", "without_reasoning"]
           },
           {
             "status": [400],
             "message": "flagged as potentially violating (?:our )?usage polic",
-            "category": "usage_policy"
+            "category": "usage_policy",
+            "retry": ["as_sent", "without_reasoning"]
           }
         ],
         "sources": [
           "developers.openai.com/api/reference/resources/chat: finish_reason \"content_filter\" when content was omitted by the content filter; Responses API incomplete_details.reason \"content_filter\" (read 2026-12-12)",
-          "OpenAI's 400 invalid_request_error, code invalid_prompt, \"Invalid prompt: your prompt was flagged as potentially violating our usage policy\": recorded on OpenBot staging through a ChatGPT plan on 12 Dec 2026 (run 7f01396a, PX-51), and reported on GPT-5 and GPT-6 at community.openai.com/t/your-prompt-was-flagged-as-potentially-violating-our-usage-policy/1060163 (read 2026-12-12); the same conversation was not flagged when sent again"
+          "OpenAI's 400 invalid_request_error, code invalid_prompt, \"Invalid prompt: your prompt was flagged as potentially violating our usage policy\": recorded on OpenBot staging through a ChatGPT plan on 12 Dec 2026 (run 7f01396a, PX-51), and reported on GPT-5 and GPT-6 at community.openai.com/t/your-prompt-was-flagged-as-potentially-violating-our-usage-policy/1060163 (read 2026-12-12); the same conversation was not flagged when sent again",
+          "The retries (sent again as it was, then once without the reasoning carried from earlier steps): OpenBot staging candidate 2, 12 Dec 2026, 3 flagged in 816 ChatGPT-plan calls against 0 in 4,809 before reasoning was carried on that route, each refused request the previous accepted one plus one step; community.openai.com/t/invalid-prompt-your-prompt-was-flagged-as-potentially-violating-our-usage-policy/1391512 (the same 400 on ordinary prompts in Codex with new models; staff: it covers classifier triggers); help.openai.com/articles/20001326 (a flag is not a finding of a violation; contact support if a legitimate request keeps being blocked) (read 2026-12-12)"
         ]
       },
       "sources": [
@@ -739,12 +742,14 @@
           {
             "status": [400],
             "code": "invalid_prompt",
-            "category": "usage_policy"
+            "category": "usage_policy",
+            "retry": ["as_sent", "without_reasoning"]
           },
           {
             "status": [400],
             "message": "flagged as potentially violating (?:our )?usage polic",
-            "category": "usage_policy"
+            "category": "usage_policy",
+            "retry": ["as_sent", "without_reasoning"]
           },
           {
             "status": [400],

@@ -7,12 +7,12 @@ import { compile } from "tailwindcss";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An interrupted turn's notice, dismissed, stays dismissed: in a real browser, through a reload.
@@ -347,9 +347,13 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
-async function shoot(page: Page, name: string) {
+async function shoot(
+  page: Page,
+  name: string,
+  { heldReads = false }: { heldReads?: boolean } = {},
+) {
   await style(page);
-  await still(page);
+  await still(page, { heldReads });
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `${name}.png`) });
@@ -521,7 +525,10 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
         await type(page, ASKED);
         const stopped = page.getByTestId("transcript-stopped");
         await stopped.waitFor({ timeout: 15_000 });
-        await shoot(page, `stopped-turn-dismiss-moving-1-before-${engine}`);
+        // The delegation is held back on purpose here, so the screen is still with its read on its way.
+        await shoot(page, `stopped-turn-dismiss-moving-1-before-${engine}`, {
+          heldReads: true,
+        });
         expect(await dismissDrawn(page)).toEqual(DRAWN);
 
         const before = await stopped.elementHandle();
