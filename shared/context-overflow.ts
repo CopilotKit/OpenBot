@@ -351,11 +351,15 @@ export function smallerOutputBudget(
 }
 
 /**
- * The fewest tokens of conversation a request can be made down to: the person's latest message, the
- * summary of what came before, and the notes that stand for cleared results. Below this, making room
- * cannot fit the request: what fills it is what is sent with every request.
+ * The fewest tokens of conversation a request can be made down to, in the PROVIDER's tokens: the
+ * person's latest message, the summary of what came before, and the notes that stand for cleared
+ * results. Below this, making room cannot fit the request: what fills it is what is sent with every
+ * request. FOUND WHEN THE ROOMS MOVED FROM 2.3 TO 3.0 CHARACTERS A TOKEN: compared in the engine's own
+ * count, the same floor rose from about 2,300 of the provider's tokens to about 3,000, and a local
+ * model with a 12,000-token window that had run was refused. So it is compared in the provider's
+ * tokens, at what it was in practice.
  */
-export const LEAST_CONVERSATION_TOKENS = 3_000;
+export const LEAST_CONVERSATION_TOKENS = 2_300;
 
 /** The share of the room a request is made down to after a refusal: our estimate is not exact. */
 export const UNDER_LIMIT_SHARE = 0.85;
@@ -427,7 +431,8 @@ export function roomAfter(
     // What every request carries: the rest of the request, and what of the count can't be cleared.
     fixed: Math.round(fixed + ratio * unclearable),
     conversation: Math.max(0, room),
-    fits: room >= unclearable + LEAST_CONVERSATION_TOKENS,
+    // In the provider's tokens, whatever the engine counts in.
+    fits: (room - unclearable) * ratio >= LEAST_CONVERSATION_TOKENS,
   };
 }
 

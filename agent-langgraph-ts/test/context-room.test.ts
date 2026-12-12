@@ -9,13 +9,24 @@
  *
  * The thread: 60 earlier tool calls, each with an 8,000-character result, then the person's latest
  * message. About 160,000 tokens as the fake counts them, so every window below refuses it whole.
+ *
+ * The rule is the one every engine keeps (shared/context-room.ts), with the provider table's numbers
+ * (`context_room` in shared/model-call-policy.json): a cleared result is the shared preview note, and
+ * Anthropic's clearing carries the table's keep and least clearing. The tests read both from there,
+ * so a change to the table is a change to what they expect.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
+import { anthropicClearing, previewNote } from "../../shared/context-room.ts";
 import {
   SUMMARY_INSTRUCTIONS,
   SUMMARY_NOTE_START,
 } from "../../shared/context-summary.ts";
+import { MOST_TRIGGER_TOKENS } from "../../shared/context-window.ts";
+import { CONTEXT_ROOM, routePolicy } from "../../shared/model-call-policy.ts";
+import { roomFor } from "../src/context-room.ts";
+import { modelMessages } from "../src/history.ts";
 import { fakeProvider, type Recorded, type Turn } from "./fake-provider.ts";
 import {
   conversation,
@@ -28,20 +39,17 @@ import {
 
 const RESULTS = 60;
 const RESULT_CHARS = 8_000;
-const CONTEXT_EDITING_BETA = "context-management-2025-06-27";
-const CONTEXT_EDITING = {
-  edits: [
-    {
-      type: "clear_tool_uses_20250919",
-      trigger: { type: "input_tokens", value: 100_000 },
-      keep: { type: "tool_uses", value: 10 },
-      clear_at_least: { type: "input_tokens", value: 20_000 },
-      exclude_tools: ["search_tools"],
-    },
-  ],
+const KEEP = CONTEXT_ROOM.keep_recent_results;
+/** Anthropic's clearing as the table gives it on Anthropic's own route, past `trigger`. */
+const clearingFor = (trigger: number, latestStepResults = 1) =>
+  anthropicClearing(routePolicy("anthropic-api"), trigger, latestStepResults)!;
+const CONTEXT_EDITING_BETA = clearingFor(100_000).beta;
+const CONTEXT_EDITING = clearingFor(100_000).contextManagement;
+/** The shared note result `i` is sent as once cleared, word for word. */
+const cleared = (id: string) => {
+  const i = Number(/^call_(\d+)$/.exec(id)?.[1]);
+  return previewNote({ callId: id, tool: toolOf(i), text: resultBody(i) });
 };
-const cleared = (id: string) =>
-  `[This result was cleared to make room in the conversation. Call recall_earlier_results with call_id "${id}" to read it again.]`;
 /**
  * The providers' own refusals, word for word, with the numbers a real provider puts in them: its
  * window, and what it counted the request at. The engine reads both (shared/context-overflow.ts).
@@ -95,10 +103,17 @@ function resultBody(i: number): string {
   );
 }
 
-/** The two oldest calls are `search_tools`, which is never cleared. */
+/**
+ * The two oldest calls are `search_tools`: cleared like any other where their answer names no tools
+ * found, as here, and Anthropic is told never to clear them.
+ */
 const toolOf = (i: number) => (i < 2 ? "search_tools" : "lookup");
 
-function longThread(latest = "Keep going LATEST_MARKER", earlier?: string) {
+function longThread(
+  latest = "Keep going LATEST_MARKER",
+  earlier?: string,
+  results = RESULTS,
+) {
   const messages: Record<string, unknown>[] = [
     {
       id: "u1",
@@ -106,7 +121,7 @@ function longThread(latest = "Keep going LATEST_MARKER", earlier?: string) {
       content: earlier ?? "Start the long task FIRST_USER_MARKER",
     },
   ];
-  for (let i = 0; i < RESULTS; i += 1) {
+  for (let i = 0; i < results; i += 1) {
     messages.push({
       id: `a${i}`,
       role: "assistant",
@@ -175,7 +190,7 @@ function afterAnthropicEditing(request: Recorded): Record<string, unknown> {
       !edit.exclude_tools.includes(names.get(String(block.tool_use_id)) ?? "")
     )
       block.content = "[cleared]";
-  if (fakeTokens(body) - fakeTokens(copy) < edit.clear_at_least.value)
+  if (fakeTokens(body) - fakeTokens(copy) < (edit.clear_at_least?.value ?? 0))
     return body;
   return copy;
 }
@@ -265,6 +280,12 @@ const anthropicEnv = (base: string) => ({
 /** On Chat Completions, whose request these tests read. */
 const OPENAI_MODEL = { model: "gpt-5.2" };
 const CLAUDE_MODEL = { model: "claude-sonnet-5-5" };
+/**
+ * A 133,000 window the server names for the run, so it clears from 100,000 (`clearTriggerFor`), the
+ * point these tests are written to. Without it each model takes its real window from the shared table
+ * (272,000 and 1,000,000) and clears from 150,000.
+ */
+const WINDOW = { openbotContextWindow: 133_000 };
 
 const lookupOnce = (_: Recorded, answered: number): Turn =>
   answered === 0
@@ -326,28 +347,34 @@ test("OpenAI: a conversation past the model's window keeps going, old results cl
   try {
     const env = openAIEnv(provider.base);
     const input = longThread();
-    input.forwardedProps = { openbotModel: OPENAI_MODEL };
+    input.forwardedProps = { openbotModel: OPENAI_MODEL, ...WINDOW };
+    // A short new result, so the step after does not pass the trigger again.
     const { first: result } = await stepAndContinue(
       env,
       input,
-      resultBody(RESULTS),
+      "NEW_SHORT_RESULT",
     );
     assert.equal(provider.requests.length, 2, "no request was refused");
 
     const first = provider.requests[0]!.body;
     const { whole, notes } = shape(first);
-    // The oldest results are notes, down to the low watermark each time the thread passed the
-    // trigger as it grew; the two search_tools results and everything since the last clearing are
-    // whole (context-room.ts, `heldClearing`).
-    assert.deepEqual(whole, [
-      "call_0",
-      "call_1",
-      ...Array.from({ length: 19 }, (_, i) => `call_${41 + i}`),
-    ]);
+    // The oldest results are the shared notes, word for word, cleared in a stretch each time the
+    // thread passed the trigger as it grew (context-room.ts, `replayedRoom`); everything since the
+    // last clearing is whole, the newest of them always.
+    assert.ok(notes.length > 0, "old results cleared");
     assert.deepEqual(
       notes,
-      Array.from({ length: 39 }, (_, i) => `call_${2 + i}`),
+      Array.from({ length: notes.length }, (_, i) => `call_${i}`),
+      "the oldest, in order",
     );
+    assert.deepEqual(
+      whole,
+      Array.from(
+        { length: RESULTS - notes.length },
+        (_, i) => `call_${notes.length + i}`,
+      ),
+    );
+    assert.ok(whole.length >= KEEP);
     // Every call still has its result, so no provider sees an orphan.
     assert.deepEqual(
       [...sentResults(first).keys()].sort(),
@@ -371,10 +398,17 @@ test("OpenAI: a conversation past the model's window keeps going, old results cl
 
     // The next step, in the run that carries the turn on, holds the boundary: the same notes, so the
     // prefix the provider cached is unchanged, and the new result whole.
-    const second = shape(provider.requests[1]!.body);
-    assert.ok(second.whole.includes("call_new"));
+    const secondBody = provider.requests[1]!.body;
+    const second = shape(secondBody);
+    assert.equal(second.results.get("call_new"), "NEW_SHORT_RESULT");
     assert.deepEqual(second.notes, notes);
-    assert.equal(second.whole.length, 22);
+    assert.deepEqual(second.whole, whole);
+    const before = first.messages as Block[];
+    assert.deepEqual(
+      (secondBody.messages as Block[]).slice(0, before.length),
+      before,
+      "what the step before sent starts this one, word for word",
+    );
 
     // Only what was sent was cut: the thread the caller holds after the run is whole.
     const stored = (
@@ -395,7 +429,7 @@ test("Claude: every request carries context editing and its beta, with the whole
   try {
     const env = anthropicEnv(provider.base);
     const input = longThread();
-    input.forwardedProps = { openbotModel: CLAUDE_MODEL };
+    input.forwardedProps = { openbotModel: CLAUDE_MODEL, ...WINDOW };
     await stepAndContinue(env, input, "a short result");
     assert.equal(provider.requests.length, 2, "no request was refused");
     for (const request of provider.requests) {
@@ -416,19 +450,102 @@ test("Claude: every request carries context editing and its beta, with the whole
 });
 
 /*
+ * WHERE ANTHROPIC'S CLEARING CAN'T KEEP UP, THE ROOM TAKES OVER BEFORE THE WINDOW. A thread whose old
+ * room is helpers' answers (`run_subagent`, which Anthropic is told never to clear) and a few reads it
+ * keeps as the newest: Anthropic has less than its clear_at_least to clear, so it clears nothing, and
+ * the request went to the window whole, was refused, and was only then cleared harder. FOUND AFTER
+ * THE CLEAR_AT_LEAST CHANGE (s7-room-quality). Past the shared ceiling (`nativeCeiling`) the room
+ * clears here, the helpers' answers oldest first, and no request is refused.
+ */
+test("Claude: where Anthropic has too little to clear, the room clears before the window and nothing is refused", async () => {
+  const provider = await fakeProvider(
+    behindWindow(128_000, ANTHROPIC_TOO_LONG, lookupOnce),
+  );
+  try {
+    const helpers = 22;
+    const messages: Record<string, unknown>[] = [
+      {
+        id: "u1",
+        role: "user",
+        content: "Start the long task FIRST_USER_MARKER",
+      },
+    ];
+    for (let i = 0; i < helpers + 4; i += 1) {
+      const helper = i < helpers;
+      messages.push(
+        {
+          id: `a${i}`,
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: `call_${i}`,
+              type: "function",
+              function: {
+                name: helper ? "run_subagent" : "lookup",
+                arguments: JSON.stringify({ q: `part ${i}` }),
+              },
+            },
+          ],
+        },
+        {
+          id: `t${i}`,
+          role: "tool",
+          toolCallId: `call_${i}`,
+          content: helper
+            ? `HELPER_${i}_ANSWER ${"the account's renewal notes ".repeat(650)}`
+            : `READ_${i} ${"a page of the notes ".repeat(300)}`,
+        },
+      );
+    }
+    messages.push({
+      id: "u2",
+      role: "user",
+      content: "Keep going LATEST_MARKER",
+    });
+    const base = conversation();
+    const input = conversation({
+      messages: [...(base.messages as unknown[]).slice(0, 2), ...messages],
+      tools: [
+        LOOKUP,
+        { ...LOOKUP, name: "run_subagent", description: "Hand off a part." },
+      ],
+    });
+    input.forwardedProps = { openbotModel: CLAUDE_MODEL, ...WINDOW };
+    await stepAndContinue(anthropicEnv(provider.base), input, "a short result");
+    assert.equal(provider.requests.length, 2, "no request was refused");
+    for (const request of provider.requests) {
+      assert.ok(fakeTokens(afterAnthropicEditing(request)) <= 128_000);
+      // Anthropic's own clearing still goes with every request.
+      assert.ok(request.body.context_management);
+      const sent = sentResults(request.body);
+      // The oldest helpers' answers made the room, as notes that say how to read them back.
+      assert.match(
+        sent.get("call_0") ?? "",
+        /^\[Earlier result of run_subagent/,
+      );
+      assert.match(sent.get(`call_${helpers + 3}`) ?? "", /^READ_/);
+    }
+  } finally {
+    await provider.close();
+  }
+});
+
+/*
  * NO LATER ON A LARGE WINDOW. The same thread, about 210,000 tokens as the engine estimates it, on
  * a model OpenBot says has a 1M window (`openbotContextWindow`). FOUND ON OPENBOT CLOUD: the trigger
  * followed the window up to about 367,000, so every step of a long run on a 1M model sent a quarter
- * of a million tokens and more. It is now 150,000 input tokens, Anthropic's default compaction
- * trigger, on any large window (shared/context-window.ts): this thread is cleared, and Anthropic is
+ * of a million tokens and more. It is now `MOST_TRIGGER_TOKENS` on any large window
+ * (shared/context-window.ts, held at 100,000 for now): this thread is cleared, and Anthropic is
  * told the same trigger. With no window said, 100,000 as before (the tests above).
  */
-test("A model with a 1M window: cleared from 150,000 tokens, not later, on any provider", async () => {
+test("A model with a 1M window: cleared from the most a run sends (MOST_TRIGGER_TOKENS), not later, on any provider", async () => {
   const provider = await fakeProvider(
     behindWindow(1_000_000, OPENAI_TOO_LONG, lookupOnce),
   );
   try {
-    const input = longThread();
+    // 80 results: about 190,000 tokens at the table's characters per token.
+    const input = longThread(undefined, undefined, 80);
     input.forwardedProps = {
       openbotModel: OPENAI_MODEL,
       openbotContextWindow: 1_000_000,
@@ -438,7 +555,7 @@ test("A model with a 1M window: cleared from 150,000 tokens, not later, on any p
     for (const request of provider.requests) {
       const { whole, notes } = shape(request.body);
       assert.ok(notes.length > 0, "old results cleared");
-      assert.ok(whole.length < RESULTS, "not every result whole");
+      assert.ok(whole.length < 80, "not every result whole");
     }
   } finally {
     await provider.close();
@@ -455,9 +572,8 @@ test("A model with a 1M window: cleared from 150,000 tokens, not later, on any p
     await stepAndContinue(anthropicEnv(claude.base), input, "a short result");
     for (const request of claude.requests)
       assert.deepEqual(
-        (request.body.context_management as typeof CONTEXT_EDITING).edits[0]
-          ?.trigger,
-        { type: "input_tokens", value: 150_000 },
+        request.body.context_management,
+        clearingFor(MOST_TRIGGER_TOKENS).contextManagement,
       );
   } finally {
     await claude.close();
@@ -477,7 +593,7 @@ test("Claude behind a proxy that refuses context editing: cleared here instead, 
   try {
     const env = anthropicEnv(provider.base);
     const input = longThread();
-    input.forwardedProps = { openbotModel: CLAUDE_MODEL };
+    input.forwardedProps = { openbotModel: CLAUDE_MODEL, ...WINDOW };
     await withEngine({ env }, async (base) => {
       const first = await run(base, input);
       assert.equal(runEnd(first.events).type, "RUN_FINISHED");
@@ -493,9 +609,11 @@ test("Claude behind a proxy that refuses context editing: cleared here instead, 
           CONTEXT_EDITING_BETA,
         ),
       );
+      // Cleared here by the same rule as on any other provider.
       const { whole, notes } = shape(request.body);
-      assert.equal(whole.length, 21);
-      assert.equal(notes.length, 39);
+      assert.ok(notes.length > 0);
+      assert.equal(whole.length + notes.length, RESULTS);
+      assert.ok(whole.includes(`call_${RESULTS - 1}`));
     }
   } finally {
     await provider.close();
@@ -510,18 +628,21 @@ test("A smaller window: the refused call is retried cleared harder, and the run 
   try {
     const env = openAIEnv(provider.base);
     const input = longThread();
-    input.forwardedProps = { openbotModel: OPENAI_MODEL };
+    input.forwardedProps = { openbotModel: OPENAI_MODEL, ...WINDOW };
     const { second } = await stepAndContinue(env, input, resultBody(61));
     // The first run: refused once, then the stage that fits. The thread keeps that stage, so the
     // run after the hand-back starts there and is not refused first: a long task carried on step
     // after step is refused once, not once a step.
     assert.equal(provider.requests.length, 3);
-    assert.equal(shape(provider.requests[0]!.body).whole.length, 21);
+    const refused = shape(provider.requests[0]!.body);
     const retried = shape(provider.requests[1]!.body);
-    // The latest three whole, the rest cleared past a quarter of what was refused.
-    assert.deepEqual(retried.whole.slice(0, 2), ["call_0", "call_1"]);
-    for (const id of ["call_57", "call_58", "call_59"])
-      assert.ok(retried.whole.includes(id), `${id} whole`);
+    // The newest whole, as many as the harder try's share of the room holds; the rest cleared.
+    assert.ok(retried.notes.length > refused.notes.length);
+    assert.ok(retried.whole.includes("call_59"), "call_59 whole");
+    const nth = (id: string) => Number(id.replace("call_", ""));
+    const newestNote = Math.max(...retried.notes.map(nth));
+    for (const id of retried.whole)
+      assert.ok(nth(id) > newestNote, `${id} whole, newer than every note`);
     /*
      * The run that carries the turn on starts at that stage and trigger, so it is not refused, and
      * is replayed like any other: what the retry cleared stays cleared, in the same words, and only
@@ -563,7 +684,7 @@ test("A latest message too long even alone ends the run with OPENBOT_MODEL_MESSA
     const latest = `HUGE_LATEST ${"paste ".repeat(70_000)}`;
     const earlier = `EARLY_LONG ${"context ".repeat(1_000)}`;
     const input = longThread(latest, earlier);
-    input.forwardedProps = { openbotModel: CLAUDE_MODEL };
+    input.forwardedProps = { openbotModel: CLAUDE_MODEL, ...WINDOW };
     const result = await withEngine({ env }, (base) => run(base, input));
     const end = runEnd(result.events);
     assert.equal(end.type, "RUN_ERROR");
@@ -597,7 +718,9 @@ test("A latest message too long even alone ends the run with OPENBOT_MODEL_MESSA
       ),
     );
     const [first, stage2, stage3] = steps.map((request) => request.body);
-    assert.equal(shape(first!).notes.length, 0, "Anthropic clears the first");
+    // Even after all Anthropic could clear, the first is past the shared ceiling, so the room clears
+    // its old results here too (`nativeCeiling`).
+    assert.ok(shape(first!).notes.length > 0, "the room clears the first");
     const firstUser = (body: Record<string, unknown>) =>
       JSON.stringify((body.messages as Block[])[0]!.content);
     // Stages 2 and 3 give up everything before the latest message for its summary, as Claude Code
@@ -643,7 +766,7 @@ test("recall_earlier_results reads a cleared result back whole by call_id, and f
   try {
     const env = openAIEnv(provider.base);
     const input = longThread();
-    input.forwardedProps = { openbotModel: OPENAI_MODEL };
+    input.forwardedProps = { openbotModel: OPENAI_MODEL, ...WINDOW };
     const result = await withEngine({ env }, (base) => run(base, input));
     assert.equal(runEnd(result.events).type, "RUN_FINISHED");
     assert.equal(provider.requests.length, 2, "a recall is answered here");
@@ -690,7 +813,9 @@ test("A Bot with no tools is not offered recall_earlier_results", async () => {
     await withEngine({ env: openAIEnv(provider.base) }, (base) =>
       run(
         base,
-        conversation({ forwardedProps: { openbotModel: OPENAI_MODEL } }),
+        conversation({
+          forwardedProps: { openbotModel: OPENAI_MODEL, ...WINDOW },
+        }),
       ),
     );
     assert.equal(provider.requests[0]!.body.tools, undefined);
@@ -759,7 +884,7 @@ test("A 200-step task: the cleared prefix changes only when the trigger is passe
             runId: `run-${i}`,
             messages: [...thread],
             tools: [LOOKUP],
-            forwardedProps: { openbotModel: OPENAI_MODEL },
+            forwardedProps: { openbotModel: OPENAI_MODEL, ...WINDOW },
           }),
         );
         assert.equal(runEnd(result.events).type, "RUN_FINISHED");
@@ -769,7 +894,8 @@ test("A 200-step task: the cleared prefix changes only when the trigger is passe
     const sent = provider.requests.map(
       (request) => request.body.messages as Block[],
     );
-    const tokens = (messages: Block[]) => JSON.stringify(messages).length / 2.3;
+    // A stretch in characters as sent: several results, never one.
+    const chars = (messages: Block[]) => JSON.stringify(messages).length;
     let changed = 0;
     for (let step = 1; step < STEPS; step += 1) {
       const before = sent[step - 1]!;
@@ -782,7 +908,7 @@ test("A 200-step task: the cleared prefix changes only when the trigger is passe
       changed += 1;
       // A step that clears frees a stretch: what it sends is well under what the step before sent.
       assert.ok(
-        tokens(now) < tokens(before) - 20_000,
+        chars(now) < chars(before) - 40_000,
         `step ${step} cleared a stretch, not one result`,
       );
     }
@@ -793,10 +919,21 @@ test("A 200-step task: the cleared prefix changes only when the trigger is passe
     );
     assert.ok(changed >= 3, `the task cleared ${changed} times`);
     assert.ok(changed <= STEPS / 10, `the prefix changed on ${changed} steps`);
-    // The last ten results always went whole.
+    // The newest results always went whole, and every cleared one as its shared note.
     const last = shape(provider.requests.at(-1)!.body).results;
-    for (let i = STEPS - 10; i < STEPS; i += 1)
+    for (let i = STEPS - KEEP; i < STEPS; i += 1)
       assert.equal(last.get(`call_${i}`), body(i));
+    let notes = 0;
+    for (const [id, content] of last) {
+      const i = Number(id.slice("call_".length));
+      if (content === body(i)) continue;
+      notes += 1;
+      assert.equal(
+        content,
+        previewNote({ callId: id, tool: "lookup", text: body(i) }),
+      );
+    }
+    assert.ok(notes > 0);
   } finally {
     await provider.close();
   }
@@ -855,7 +992,7 @@ test("A 200-step task refused once: the prefix still changes only when the lower
             runId: `run-${i}`,
             messages: [...thread],
             tools: [LOOKUP],
-            forwardedProps: { openbotModel: OPENAI_MODEL },
+            forwardedProps: { openbotModel: OPENAI_MODEL, ...WINDOW },
           }),
         );
         assert.equal(runEnd(result.events).type, "RUN_FINISHED");
@@ -877,7 +1014,8 @@ test("A 200-step task refused once: the prefix still changes only when the lower
       .map((request) => request.body.messages as Block[]);
     assert.equal(sent.length, STEPS);
     let changed = 0;
-    const tokens = (messages: Block[]) => JSON.stringify(messages).length / 2.3;
+    // A stretch in characters as sent: several results, never one.
+    const chars = (messages: Block[]) => JSON.stringify(messages).length;
     for (let step = 1; step < STEPS; step += 1) {
       const before = sent[step - 1]!;
       const now = sent[step]!;
@@ -889,10 +1027,16 @@ test("A 200-step task refused once: the prefix still changes only when the lower
       )
         continue;
       changed += 1;
-      // A step that changes the prefix clears a stretch, never one result.
+      // A step that changes the prefix clears a stretch, never one result: measured on what the
+      // step before sent, so the step's own new result doesn't hide what was cleared.
+      const kept = now.slice(0, before.length);
+      const cleared = before.filter(
+        (message, index) =>
+          JSON.stringify(message) !== JSON.stringify(kept[index]),
+      ).length;
       assert.ok(
-        tokens(now) < tokens(before) - 10_000,
-        `step ${step} cleared a stretch, not one result`,
+        cleared >= 2 && chars(kept) < chars(before),
+        `step ${step} cleared a stretch, not one result (${cleared} messages, ${chars(before)} -> ${chars(kept)})`,
       );
     }
     /*
@@ -904,5 +1048,125 @@ test("A 200-step task refused once: the prefix still changes only when the lower
     assert.ok(changed <= STEPS / 6, `the prefix changed on ${changed} steps`);
   } finally {
     await provider.close();
+  }
+});
+
+/*
+ * WHERE THE SERVER MADE ROOM, A FIRST TRY GOES AS IT CAME. OpenBot's server makes room in what it
+ * sends every Bot by the same shared rule, counted in the provider's own tokens, and forwards what it
+ * applied (`forwardedProps.openbotContextRoom`). Cleared again here, by characters, the engine would
+ * clear at other places than the server, and move what the provider cached a step apart from it. A
+ * harder try after a refusal is still made here: the refusal is the engine's to answer.
+ */
+test("Where the server made room, a step's first try is sent as it came; a harder try is still cleared here", () => {
+  const input = longThread();
+  const messages = modelMessages(
+    input.messages as Parameters<typeof modelMessages>[0],
+  );
+  const asCame = roomFor(messages, {
+    stage: 0,
+    clearsOnServer: false,
+    serverMadeRoom: true,
+  });
+  assert.deepEqual(asCame, messages);
+  for (const [at, message] of asCame.entries())
+    assert.equal(message, messages[at], "the very messages, not copies");
+
+  // Nothing forwarded: the engine makes room itself, by the same rule.
+  const own = roomFor(messages, { stage: 0, clearsOnServer: false });
+  const notes = own.filter(
+    (message) =>
+      message.getType() === "tool" &&
+      String(message.content).startsWith("[Earlier result of "),
+  );
+  assert.ok(notes.length > 0);
+
+  // After a refusal, cleared harder here even where the server made room.
+  const harder = roomFor(messages, {
+    stage: 1,
+    clearsOnServer: false,
+    serverMadeRoom: true,
+    trigger: 25_000,
+  });
+  assert.ok(
+    harder.filter(
+      (message) =>
+        message.getType() === "tool" &&
+        String(message.content).startsWith("[Earlier result of "),
+    ).length > notes.length,
+  );
+});
+
+/*
+ * NX-11: a lookup that failed, cleared to make room, still says it failed and what it named, from
+ * LangChain's own `status: "error"` and the call's arguments. FAILED BEFORE: the note kept only the
+ * first characters, which here say nothing of a failure.
+ */
+test("A failed lookup cleared to make room still says it failed, and what it named", () => {
+  const messages = [
+    new HumanMessage({ id: "ask", content: "Write the handoff page." }),
+    new AIMessage({
+      content: "",
+      tool_calls: [
+        {
+          id: "gmail-404",
+          name: "GMAIL_FETCH_MESSAGE_BY_THREAD_ID",
+          args: { thread_id: "1a1bf4bef193454c" },
+        },
+      ],
+    }),
+    new ToolMessage({
+      tool_call_id: "gmail-404",
+      status: "error",
+      content: `Lookup did not complete. ${"x".repeat(2_000)}`,
+    }),
+    ...Array.from({ length: 8 }, (_, at) => [
+      new AIMessage({
+        content: "",
+        tool_calls: [{ id: `read-${at}`, name: "read_transcript", args: {} }],
+      }),
+      new ToolMessage({
+        tool_call_id: `read-${at}`,
+        content: "[00:01] Speaker: the renewal notes. ".repeat(1_000),
+      }),
+    ]).flat(),
+  ];
+  const sent = roomFor(messages, {
+    stage: 0,
+    clearsOnServer: false,
+    trigger: 60_000,
+  });
+  const note = sent.find(
+    (message) =>
+      message.getType() === "tool" &&
+      (message as ToolMessage).tool_call_id === "gmail-404",
+  );
+  assert.ok(note);
+  assert.ok(
+    String(note.content).includes(
+      'Failed: GMAIL_FETCH_MESSAGE_BY_THREAD_ID(thread_id "1a1bf4bef193454c") → failed',
+    ),
+    String(note.content),
+  );
+  // And still marked failed to the provider.
+  assert.equal((note as ToolMessage).status, "error");
+});
+
+test("A note says how to read a result back only where the run offers recall_earlier_results", () => {
+  const messages = modelMessages(
+    longThread().messages as Parameters<typeof modelMessages>[0],
+  );
+  for (const recall of [true, false]) {
+    const sent = roomFor(messages, { stage: 0, clearsOnServer: false, recall });
+    const note = sent.find(
+      (message) =>
+        message.getType() === "tool" &&
+        String(message.content).startsWith("[Earlier result of "),
+    );
+    assert.ok(note);
+    assert.equal(
+      String(note.content).includes("recall_earlier_results"),
+      recall,
+    );
   }
 });

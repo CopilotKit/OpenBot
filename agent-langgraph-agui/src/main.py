@@ -14,7 +14,8 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+from model_call_policy import route_for
+from model_providers import bot_settings, responses_by_route, stateless_fields
 from run_model_key import RunModelKey, run_prompt_cache_key
 
 from ag_ui_langgraph import add_langgraph_fastapi_endpoint
@@ -154,6 +155,20 @@ def _provider_kwargs(provider: str, model: str, effort: str):
     """
     if provider == "openai":
         chat_only = (os.environ.get("COPILOTKIT_OPENAI_API") or "").strip() == "chat"
+        # A provider whose own row in shared/model-call-policy.json moved to the Responses API, at
+        # the address that row names (xAI): stateless as the row says, its reasoning asked back so
+        # the next step can give it back (`openAIApiOn` in shared/openai-api.ts, the same rule).
+        route = route_for(
+            base_url=(os.environ.get("OPENAI_BASE_URL") or "").strip() or None,
+            provider="openai",
+            model=model,
+        )
+        if responses_by_route(route) and not requires_responses_api(model) and not chat_only:
+            return {
+                "use_responses_api": True,
+                **stateless_fields(route),
+                **({"reasoning": {"effort": effort}} if effort else {}),
+            }
         if requires_responses_api(model) and not chat_only:
             return {
                 "use_responses_api": True,

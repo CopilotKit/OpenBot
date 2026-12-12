@@ -120,7 +120,9 @@ system messages, and every OpenBot tool it calls ends its run with the call unan
 server to answer and carry on, so it reads neither `AGENT_TOOL_TOKEN` nor `OPENBOT_TOOL_URL`. The one
 OpenBot extension it reads is the model for the run, in `forwardedProps` (`openbotModel`,
 `openbotModelRoute`, `openbotOrganization`, `openbotSendOnce`), which an agent that brings its own
-model ignores.
+model ignores. `openbotModelRoute.policy` names the provider row (in `shared/model-call-policy.json`)
+the gateway sends the run's calls on, since the gateway's address doesn't say which provider is
+behind it: on xAI's row the engine calls the Responses API, stateless, as xAI asks.
 
 ## General variables
 

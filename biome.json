@@ -16,6 +16,7 @@
       "!desktop/src-tauri/gen",
       "!**/target",
       "!app/tests/fixtures/arcade-catalogue.json",
+      "!shared/fixtures/context-room-cases.json",
       "!app/src/typeset.css",
       "!.claude/skills/impeccable/scripts",
       "!**/*.md",
