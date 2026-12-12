@@ -427,7 +427,8 @@ describe("what a leg reports", () => {
     async () => {
       // The leg's start, as clockEnv hands it to every process under it.
       const leg = {
-        DATE_BOMB_REAL_NOW: String(Date.now()),
+        // In a leg this process's own Date.now() is moved: the leg's real time is what it hands on.
+        DATE_BOMB_REAL_NOW: String(realClock()),
         DATE_BOMB_MONOTONIC: String(sharedMonotonic()),
       };
       // A test process of a shard starts seconds or minutes into the leg.
