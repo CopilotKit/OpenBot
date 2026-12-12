@@ -60,7 +60,9 @@ test("the rule, on the shapes it meets", () => {
     at(`expect(await page.getByText("The Bot's own page").count()).toBe(0);`),
   ).toEqual([{ method: "count", explained: false }]);
   expect(
-    at(`expect(\n  await dialog\n    .getByRole("button")\n    .count(),\n).toBe(0);`),
+    at(
+      `expect(\n  await dialog\n    .getByRole("button")\n    .count(),\n).toBe(0);`,
+    ),
   ).toEqual([{ method: "count", explained: false }]);
   // A state or words, inside a larger value too.
   expect(at(`expect(await button.isVisible()).toBe(true);`)).toEqual([
@@ -69,9 +71,9 @@ test("the rule, on the shapes it meets", () => {
   expect(at(`expect((await box.innerText()).trim()).toBe("Hi");`)).toEqual([
     { method: "innerText", explained: false },
   ]);
-  expect(at(`expect(await link.getAttribute("href")).not.toBe("/");`)).toEqual(
-    [{ method: "getAttribute", explained: false }],
-  );
+  expect(at(`expect(await link.getAttribute("href")).not.toBe("/");`)).toEqual([
+    { method: "getAttribute", explained: false },
+  ]);
   // One moment on purpose, said above it.
   expect(
     at(
@@ -82,7 +84,9 @@ test("the rule, on the shapes it meets", () => {
   expect(
     at(`await expectSettled(() => page.getByRole("dialog").count()).toBe(0);`),
   ).toEqual([]);
-  expect(at(`expect(items.map(async (x) => await x.count())).toHaveLength(2);`)).toEqual([]);
+  expect(
+    at(`expect(items.map(async (x) => await x.count())).toHaveLength(2);`),
+  ).toEqual([]);
   expect(at(`const n = 2;\nexpect(n).toBe(2);`)).toEqual([]);
   // A page.evaluate is not a read of a locator: what it reads, the test says.
   expect(at(`expect(await page.evaluate(() => 1)).toBe(1);`)).toEqual([]);

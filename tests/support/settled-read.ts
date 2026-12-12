@@ -39,10 +39,7 @@ type Plain<T> = Omit<Matchers<T>, "not" | "resolves" | "rejects">;
 
 export type Settled<T> = Retried<Plain<T>> & { not: Retried<Plain<T>> };
 
-function matchers<T>(
-  read: () => T | Promise<T>,
-  negated: boolean,
-): Settled<T> {
+function matchers<T>(read: () => T | Promise<T>, negated: boolean): Settled<T> {
   return new Proxy({} as Settled<T>, {
     get(_, name) {
       if (name === "not") return matchers(read, !negated);
@@ -63,10 +60,9 @@ function matchers<T>(
             }
             throw error;
           }
-          const match = (negated ? expect(value).not : expect(value)) as unknown as Record<
-            string,
-            unknown
-          >;
+          const match = (negated
+            ? expect(value).not
+            : expect(value)) as unknown as Record<string, unknown>;
           const matcher = match[name];
           if (typeof matcher !== "function")
             throw new TypeError(`expect has no matcher ${name}`);

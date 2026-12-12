@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An organization's name reads whole in the account menu's organization switcher, and the switcher
@@ -295,7 +296,9 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
         await highlighted.and(page.locator(":focus")).waitFor();
         expect(await tooltip(page)).toBe(LONG_ORGANIZATION);
         // The row's own name for assistive technology is the whole name: cutting it is only paint.
-        expect(await highlighted.textContent()).toBe(LONG_ORGANIZATION);
+        await expectSettled(() => highlighted.textContent()).toBe(
+          LONG_ORGANIZATION,
+        );
 
         // On to the next row, and the tooltip goes with the highlight.
         await page.keyboard.press("ArrowDown");
@@ -346,8 +349,8 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
         });
         await page.keyboard.press("Escape");
         await openSwitcher(page);
-        expect(
-          await page.locator('[role="menuitemradio"]').allTextContents(),
+        await expectSettled(() =>
+          page.locator('[role="menuitemradio"]').allTextContents(),
         ).toEqual(["Acme", ORGANIZATION, "Personal"]);
         // Each with its avatar: initials in a square, and the person's own, round, for Personal.
         const avatars = await page
@@ -400,9 +403,9 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
         });
         await item.waitFor();
         await item.hover();
-        expect(await item.isVisible()).toBe(true);
-        expect(
-          await page.locator('[data-slot="help-version"]').innerText(),
+        await expectSettled(() => item.isVisible()).toBe(true);
+        await expectSettled(() =>
+          page.locator('[data-slot="help-version"]').innerText(),
         ).toContain("v1.0.2");
         const box = await page
           .locator('[data-slot="help-version"]')

@@ -10,6 +10,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A reply whose socket drops part way is joined again at once, with a fresh join token, and reads
@@ -793,8 +794,12 @@ describe.skipIf(!asked)("a reply whose socket drops part way", () => {
           expect(wholeMs).not.toBeNull();
           // The reply, whole and once, with no notice under it.
           expect(text.split(flat(WHOLE)).length - 1).toBe(1);
-          expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
-          expect(await page.getByText(RUN_UNREACHABLE).count()).toBe(0);
+          await expectSettled(() =>
+            page.getByText(RUN_ENDED_UNHEARD).count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByText(RUN_UNREACHABLE).count(),
+          ).toBe(0);
           expect(
             await page.evaluate(
               () => document.documentElement.scrollWidth > innerWidth,

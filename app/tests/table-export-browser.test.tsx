@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A table of links a Bot writes, downloaded from the table's own controls in a real browser, keeps
@@ -433,7 +434,9 @@ describe.concurrent.skipIf(!asked)("a table of links a Bot writes", () => {
             "Download table",
             "View fullscreen",
           ])
-            expect(await page.getByTitle(title).first().isEnabled()).toBe(true);
+            await expectSettled(() =>
+              page.getByTitle(title).first().isEnabled(),
+            ).toBe(true);
           await pointAtTable(page);
           expect(await opacity()).toBe("1");
           // Focus in the table shows them without the pointer.
@@ -491,8 +494,8 @@ describe.concurrent.skipIf(!asked)("a table of links a Bot writes", () => {
           expect(copied.html).toContain(`href="${CLOUD}/routines"`);
           expect(copied.html).not.toContain("127.0.0.1");
           // On screen the link stays the app's own path, opened in the window.
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("link", { name: "Routines", exact: true })
               .getAttribute("href"),
           ).toBe("/routines");
@@ -625,7 +628,9 @@ describe.concurrent.skipIf(!asked)("a table's full screen", () => {
           await opener.click();
           await view.waitFor();
           await shoot(page, `fullscreen-${engine}-${surface}-open`);
-          expect(await view.getByRole("table").isVisible()).toBe(true);
+          await expectSettled(() => view.getByRole("table").isVisible()).toBe(
+            true,
+          );
           // In front: the middle of the screen is the view, not what it opened from.
           expect(
             await page.evaluate(() =>
@@ -645,7 +650,7 @@ describe.concurrent.skipIf(!asked)("a table's full screen", () => {
           await view.getByRole("button", { name: "Exit fullscreen" }).click();
           await view.waitFor({ state: "detached" });
           // What it opened from is still there, the details sheet included.
-          expect(await opener.isVisible()).toBe(true);
+          await expectSettled(() => opener.isVisible()).toBe(true);
         } finally {
           await page.close();
         }

@@ -13,6 +13,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
 import { addStyle } from "./page-style";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The Chief of Staff's screens and the card `suggest_next_step` draws, laid out in a real browser:
@@ -57,11 +58,13 @@ type Screen = {
 };
 
 const visible = async (page: Page, role: "combobox" | "button", name: string) =>
-  expect(await page.getByRole(role, { name, exact: true }).isVisible()).toBe(
-    true,
-  );
+  await expectSettled(() =>
+    page.getByRole(role, { name, exact: true }).isVisible(),
+  ).toBe(true);
 const absent = async (page: Page, role: "combobox" | "button", name: string) =>
-  expect(await page.getByRole(role, { name, exact: true }).count()).toBe(0);
+  await expectSettled(() =>
+    page.getByRole(role, { name, exact: true }).count(),
+  ).toBe(0);
 
 /**
  * Every row of a section that is out of place, by its title.
@@ -157,14 +160,14 @@ const header = async (page: Page) => {
   expect(below).not.toBeNull();
   expect(below ?? 0).toBeLessThanOrEqual(40);
   // The header's own Look now (an empty Tasks tab offers a second one).
-  expect(
-    await page
+  await expectSettled(() =>
+    page
       .getByRole("banner")
       .getByRole("button", { name: "Look now", exact: true })
       .isVisible(),
   ).toBe(true);
-  expect(
-    await page
+  await expectSettled(() =>
+    page
       .getByRole("button", { name: "Chief of Staff settings" })
       .getAttribute("href"),
   ).toBe("/chief-of-staff/settings");
@@ -175,27 +178,27 @@ const SCREENS: Record<string, Screen> = {
     ready: "Draft the Q4 renewal forecast",
     check: async (page) => {
       await header(page);
-      expect(
-        await page.getByRole("button", { name: "Work on it" }).count(),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Work on it" }).count(),
       ).toBeGreaterThan(0);
       // Cards a run is stopped on open where they are answered: Review for an approval card,
       // Answer for any other.
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("button", {
             name: "Review: Post the launch note to #general",
           })
           .getAttribute("href"),
       ).toBe("/channel/c-launch");
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("button", {
             name: "Answer: Keep going with the competitor pricing scan?",
           })
           .getAttribute("href"),
       ).toBe("/channel/c-scan");
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("button", { name: /^Show done/ })
           .getAttribute("aria-expanded"),
       ).toBe("false");
@@ -209,10 +212,8 @@ const SCREENS: Record<string, Screen> = {
     ready: "Q4 pipeline review",
     check: async (page) => {
       await header(page);
-      expect(
-        await page
-          .getByRole("link", { name: /Monday brief/ })
-          .getAttribute("href"),
+      await expectSettled(() =>
+        page.getByRole("link", { name: /Monday brief/ }).getAttribute("href"),
       ).toBe("/artifacts/a1");
     },
   },
@@ -223,18 +224,18 @@ const SCREENS: Record<string, Screen> = {
   settings: {
     ready: "Bots you start using join switched on.",
     check: async (page) => {
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("link", { name: "Sales proactivity" })
           .getAttribute("href"),
       ).toBe("/bots/sales/proactivity");
-      expect(
-        await page.locator('[data-proactivity-setting="proactivity"]').count(),
+      await expectSettled(() =>
+        page.locator('[data-proactivity-setting="proactivity"]').count(),
       ).toBe(1);
       // Pause and its Bot, there by name, and Your apps naming the apps it reads.
       await visible(page, "combobox", "Which Bot is your Chief of Staff");
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("switch", {
             name: "Pause your Chief of Staff",
             exact: true,
@@ -242,10 +243,12 @@ const SCREENS: Record<string, Screen> = {
           .isVisible(),
       ).toBe(true);
       const apps = page.locator('[data-settings-row="your-apps"]');
-      expect(await apps.getAttribute("href")).toBe(
+      await expectSettled(() => apps.getAttribute("href")).toBe(
         "/chief-of-staff/settings/apps",
       );
-      expect(await apps.textContent()).toContain("Gmail, Google Drive, Slack");
+      await expectSettled(() => apps.textContent()).toContain(
+        "Gmail, Google Drive, Slack",
+      );
       // Each Bot's row says whether it looks, as its own Proactivity tab does, beside its covered
       // switch: Support is covered with its own switch off, Recruiting paused (the fixture's server).
       const looking = async (bot: string) => {
@@ -270,16 +273,16 @@ const SCREENS: Record<string, Screen> = {
         "Read Notion",
         "Read Slack",
       ])
-        expect(
-          await page.getByRole("switch", { name, exact: true }).isVisible(),
+        await expectSettled(() =>
+          page.getByRole("switch", { name, exact: true }).isVisible(),
         ).toBe(true);
     },
   },
   "settings-off": {
     ready: "Bots you start using join switched on.",
     check: async (page) => {
-      expect(
-        await page.locator('[data-off-by="admin"]').count(),
+      await expectSettled(() =>
+        page.locator('[data-off-by="admin"]').count(),
       ).toBeGreaterThan(0);
     },
   },
@@ -287,8 +290,8 @@ const SCREENS: Record<string, Screen> = {
     ready: "Next look",
     check: async (page) => {
       await visible(page, "combobox", "How often it looks");
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("combobox", { name: "How often it looks" })
           .textContent(),
       ).toBe("Every 4 hours");
@@ -306,7 +309,9 @@ const SCREENS: Record<string, Screen> = {
     ready: "Proactivity and your Chief of Staff",
     check: async (page) => {
       const row = page.locator("[data-chief-of-staff-row]");
-      expect(await row.getAttribute("href")).toBe("/chief-of-staff/settings");
+      await expectSettled(() => row.getAttribute("href")).toBe(
+        "/chief-of-staff/settings",
+      );
       // A row of the list: its card starts where the section's title does, and its words sit 16px
       // inside the card's edge, as every row's do.
       const lefts = await page.evaluate(() =>
@@ -331,8 +336,8 @@ const SCREENS: Record<string, Screen> = {
     ready: "Remove proactive check",
     check: async (page) => {
       await visible(page, "button", "Change");
-      expect(
-        await page.getByRole("button", { name: "Change" }).getAttribute("href"),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Change" }).getAttribute("href"),
       ).toBe("/chief-of-staff/settings/schedule");
       await absent(page, "combobox", "How often");
       /*
@@ -355,8 +360,8 @@ const SCREENS: Record<string, Screen> = {
     ready: "Create routine",
     check: async (page) => {
       await page.getByRole("button", { name: "Change" }).waitFor();
-      expect(
-        await page.getByRole("button", { name: "Change" }).getAttribute("href"),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Change" }).getAttribute("href"),
       ).toBe("/chief-of-staff/settings/schedule");
       await absent(page, "combobox", "How often");
     },
@@ -615,18 +620,18 @@ for (const engine of engines)
                * the Bot's own message and its cards, and Work on it opens with the item as the app's
                * chip.
                */
-              expect(
-                await page.locator('[data-slot="live-check-in"]').count(),
+              await expectSettled(() =>
+                page.locator('[data-slot="live-check-in"]').count(),
               ).toBe(0);
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .locator('[data-slot="turn-origin"][data-kind="item"]')
                   .count(),
               ).toBe(1);
               // The row, and the two cards raised from the same two Bots.
-              expect(await page.getByText("From Sales, Support").count()).toBe(
-                3,
-              );
+              await expectSettled(() =>
+                page.getByText("From Sales, Support").count(),
+              ).toBe(3);
               const path = shot(engine, theme, width, "column");
               if (path) {
                 mkdirSync(dirname(path), { recursive: true });
@@ -757,17 +762,19 @@ for (const engine of engines)
                   name: /^Answer/,
                 });
                 await answer.click();
-                expect(await answer.getAttribute("aria-expanded")).toBe("true");
+                await expectSettled(() =>
+                  answer.getAttribute("aria-expanded"),
+                ).toBe("true");
                 await card(page, id).waitFor();
               }
               // What it found leads, with Look at it to its conversation; none without one.
-              expect(
-                await card(page, "b2")
+              await expectSettled(() =>
+                card(page, "b2")
                   .getByRole("button", { name: "Look at it" })
                   .getAttribute("href"),
               ).toBe("/channel/c-scan");
-              expect(
-                await card(page, "a1")
+              await expectSettled(() =>
+                card(page, "a1")
                   .getByRole("button", { name: "Look at it" })
                   .count(),
               ).toBe(0);
@@ -801,7 +808,7 @@ for (const engine of engines)
                 "button[aria-busy=true]",
               );
               await sending.waitFor();
-              expect(await sending.isDisabled()).toBe(true);
+              await expectSettled(() => sending.isDisabled()).toBe(true);
               await restyle(page);
               expect((await pastTheWindow(page)).out).toEqual([]);
               expect(await rowsOffTheColumn(page)).toEqual([]);

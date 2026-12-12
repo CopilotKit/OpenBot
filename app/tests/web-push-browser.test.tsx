@@ -15,6 +15,7 @@ import {
   type WebPushServer,
   webPushResponse,
 } from "./web-push-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Push notifications in this browser, in a real browser: Settings, Notifications' "Notifications in
@@ -450,7 +451,9 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         permission: "granted-by-browser",
       });
       const toggle = page.getByRole("switch", { name: TITLE });
-      expect(await toggle.getAttribute("aria-checked")).toBe("false");
+      await expectSettled(() => toggle.getAttribute("aria-checked")).toBe(
+        "false",
+      );
 
       await toggle.click();
       await until(() => saves().length === 1, "the subscription is saved");
@@ -677,9 +680,9 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           exact: false,
         })
         .waitFor();
-      expect(await page.getByRole("switch", { name: TITLE }).isDisabled()).toBe(
-        true,
-      );
+      await expectSettled(() =>
+        page.getByRole("switch", { name: TITLE }).isDisabled(),
+      ).toBe(true);
       await context.close();
     }, 60_000);
   },
@@ -763,13 +766,15 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         const row = page
           .getByText(shows, { exact: true })
           .locator("xpath=ancestor::*[@data-slot='item'][1]");
-        expect(await row.innerText()).toContain(
+        await expectSettled(() => row.innerText()).toContain(
           "add OpenBot to your Home Screen first",
         );
-        expect(await row.innerText()).toContain("iOS 16.4 or later");
-        expect(await page.getByRole("button", { name: button }).count()).toBe(
-          0,
+        await expectSettled(() => row.innerText()).toContain(
+          "iOS 16.4 or later",
         );
+        await expectSettled(() =>
+          page.getByRole("button", { name: button }).count(),
+        ).toBe(0);
         await context.close();
       }
     }, 60_000);
@@ -828,9 +833,13 @@ describe.skipIf(!asked)("notifications in this browser, on screen", () => {
             expect(rowBox).toBeTruthy();
             if (state === "home-screen") {
               // On an iPhone in Safari, what to do first, and no switch that would fail.
-              expect(await toggle.count()).toBe(0);
-              expect(await row.innerText()).toContain("Add to Home Screen");
-              expect(await row.innerText()).toContain("iOS 16.4 or later");
+              await expectSettled(() => toggle.count()).toBe(0);
+              await expectSettled(() => row.innerText()).toContain(
+                "Add to Home Screen",
+              );
+              await expectSettled(() => row.innerText()).toContain(
+                "iOS 16.4 or later",
+              );
             } else {
               const box = await toggle.boundingBox();
               expect(box && rowBox).toBeTruthy();
