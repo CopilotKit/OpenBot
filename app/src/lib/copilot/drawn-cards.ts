@@ -5,6 +5,11 @@ import {
 } from "@openbot/shared/artifacts/comment-tools";
 import { OFFER_CHECK_IN_TOOL } from "@openbot/shared/check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "@openbot/shared/connect-prompt";
+import {
+  DRAWN_CARDS_HEADER,
+  drawnCardsValue,
+  DRAWN_CARDS_PROP as SHARED_DRAWN_CARDS_PROP,
+} from "@openbot/shared/drawn-cards";
 import { GENERATE_IMAGE_TOOL } from "@openbot/shared/generate-image";
 import {
   DELEGATE_TOOL,
@@ -15,6 +20,7 @@ import {
 } from "@openbot/shared/orchestration";
 import { SEND_FILE_CONTENTS_TOOL } from "@openbot/shared/send-file";
 import { drawnSettingsToolRefs } from "@/components/settings-tools/settings-tool-card";
+import { embedConfig } from "@/lib/embed/config";
 import { LOOK_CARD_TOOL } from "./look-card-tool";
 import { MEMORY_TOOLS } from "./memory-tool";
 import { MORNING_BRIEF_TOOL } from "./morning-brief-tool";
@@ -40,7 +46,7 @@ import { SUGGEST_NEXT_STEP_TOOL } from "./next-step-tool";
  */
 
 /** The key in a run's `forwardedProps`. Declared on the server too (`DRAWN_CARDS_PROP`). */
-export const DRAWN_CARDS_PROP = "openbotCards";
+export const DRAWN_CARDS_PROP = SHARED_DRAWN_CARDS_PROP;
 
 /** Server tools whose result this app draws as a card, by the name its renderer is registered under. */
 export const DRAWN_TOOL_CARDS: readonly string[] = [
@@ -70,4 +76,18 @@ export function drawnCards(): { tools: string[]; appAccess: true } {
     tools: [...new Set([...DRAWN_TOOL_CARDS, ...drawnSettingsToolRefs()])],
     appAccess: true,
   };
+}
+
+/**
+ * The same declaration, for a request that asks the server to start a turn: a group conversation's
+ * message (sendConversationMessage) and Carry on (carryOnConversation). The server starts those
+ * turns, so without it they were told no card is shown, though this app draws every one of them.
+ *
+ * Not when embedded: the page then talks to an OpenBot on another origin, which may be older and
+ * would refuse a header its CORS doesn't list, as `OpenBot-Time-Zone` isn't sent there either. Its
+ * turns are then told no card is shown, as before.
+ */
+export function drawnCardsHeaders(): Record<string, string> {
+  if (embedConfig()) return {};
+  return { [DRAWN_CARDS_HEADER]: drawnCardsValue(drawnCards()) };
 }
