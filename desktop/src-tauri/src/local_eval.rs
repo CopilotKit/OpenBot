@@ -827,6 +827,29 @@ pub fn login_arguments(stack: &StackId) -> [&str; 5] {
 }
 
 /**
+`local renew`: a new evaluation licence for the stack, from CopilotKit, for the account signed in.
+
+The licence lasts 30 days (Intelligence `apps/ops-api/src/services/license.service.ts`) and Ops
+renews one it issued even after it has expired. The CLI saves the new one first, then applies it to
+a running stack, or leaves it for the next `local start` to apply; the stack's data stays
+(`apps/cli/src/services/local-renew.ts`).
+
+Renewal asks for the evaluation agreement again each time it is required: without
+`--accept-eula-version` the CLI renews only when Ops requires no acceptance, and otherwise answers
+`eula_acceptance_required` with nothing requested. So this is called without one to renew on
+OpenBot's own, and with the version the person accepted in OpenBot when it asked them, as setup is
+(`setup_arguments`). Their click is their acceptance; OpenBot never passes one on by itself.
+*/
+pub fn renew_arguments<'a>(stack: &'a StackId, accepted: Option<&'a EulaVersion>) -> Vec<&'a str> {
+    let mut arguments = vec!["local", "renew", "--stack", stack.as_str()];
+    if let Some(version) = accepted {
+        arguments.extend(["--accept-eula-version", version.as_str()]);
+    }
+    arguments.push("--json");
+    arguments
+}
+
+/**
 Turn what the CLI printed, and how it exited, into the facts this app keeps.
 
 `local` exits 0 with `completed`, 2 with `blocked` and 1 with `failed`. Any other code means it
@@ -840,6 +863,12 @@ pub fn normalize(action: Action, exit_code: i32, stdout: &[u8]) -> Result<Report
 /// `local setup`, held to the same rules as `status`, `start` and `stop`.
 pub fn normalize_setup(exit_code: i32, stdout: &[u8]) -> Result<Report, Failure> {
     report("local setup", exit_code, stdout)
+}
+
+/// `local renew`, held to the same rules. A completed renewal names its stack and says nothing of
+/// readiness or the licence: the `status` after it does.
+pub fn normalize_renew(exit_code: i32, stdout: &[u8]) -> Result<Report, Failure> {
+    report("local renew", exit_code, stdout)
 }
 
 fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failure> {
@@ -2681,6 +2710,15 @@ impl Limits {
         Self::for_action(Action::Start)
     }
 
+    /// `local renew`: one request to Ops, then, on a running stack, the backend's API restarted
+    /// with the new licence and waited on for up to five and a half minutes by the CLI itself.
+    pub fn for_renew() -> Self {
+        Self {
+            timeout: Duration::from_secs(10 * 60),
+            ..Self::for_action(Action::Status)
+        }
+    }
+
     /// The CopilotKit account sign-in waits on a person approving it in their browser.
     pub fn for_account_sign_in() -> Self {
         Self {
@@ -3660,7 +3698,7 @@ fn logs_its_ending(arguments: &[&str]) -> bool {
         arguments,
         [
             "local",
-            "setup" | "start" | "update" | "stop" | "delete" | "connect",
+            "setup" | "start" | "update" | "stop" | "delete" | "connect" | "renew",
             ..
         ]
     )
@@ -6196,6 +6234,34 @@ pub fn terms_once_engine_answers(
     ask_the_cli()
 }
 
+/// `local renew` for `stack`, with the agreement version the person accepted when they accepted one
+/// (`renew_arguments`).
+pub fn renew(
+    cli: &PinnedCli,
+    stack: &StackId,
+    accepted: Option<&EulaVersion>,
+    limits: Limits,
+    cancel: &Cancel,
+) -> Result<Report, Failure> {
+    let (code, bytes) = execute(cli, &renew_arguments(stack, accepted), None, limits, cancel)?;
+    normalize_renew(code, &bytes)
+}
+
+/// `local renew` against the installed CLI, after any call already running has finished.
+pub fn renew_installed(
+    attempt: &str,
+    stack: &StackId,
+    accepted: Option<&EulaVersion>,
+) -> Result<Report, Failure> {
+    let id = attempt;
+    let attempt = Attempt::register(id);
+    one_at_a_time(&attempt.0, Limits::for_renew(), |limits| {
+        let _trail = Trail::begin(id, TrailKind::Other);
+        let cli = installed()?;
+        renew(&cli, stack, accepted, limits, &attempt.0)
+    })
+}
+
 /// `local connect` in `installation` against the installed CLI, within the limits of `status`.
 pub fn connect_installed(
     attempt: &str,
@@ -7299,6 +7365,90 @@ mod tests {
             )
         );
         assert_eq!(fixture.cwd(), installation.canonicalize().unwrap());
+    }
+
+    /// `local renew`, as the CLI pinned in `desktop/intelligence-cli.json` prints it
+    /// (Intelligence `apps/cli/src/commands/local.ts`, the `renew` action).
+    fn renewed(applied: bool) -> String {
+        json!({
+            "version": 1,
+            "command": "local renew",
+            "status": "completed",
+            "stack": envelope()["stack"],
+            "renewal": { "applied": applied },
+            "nextAction": if applied { Value::Null } else { json!({ "reason": "stack_stopped" }) },
+            "error": null,
+            "diagnostics": []
+        })
+        .to_string()
+    }
+
+    /// An expired licence was a dead end: nothing in OpenBot asked CopilotKit for a new one, so
+    /// Retry read the same expired licence forever (a dogfooding Mac, 1.2.7 to 1.2.18). `local
+    /// renew` asks first with no acceptance, which renews only where none is required, and passes
+    /// an agreement version only when the person accepted it.
+    #[test]
+    fn renew_asks_for_the_stack_and_passes_only_an_accepted_agreement() {
+        let stack = StackId::parse("local-abc123").unwrap();
+        let blocked =
+            setup_blocked("eula_acceptance_required").replace("local setup", "local renew");
+        let fixture = Fixture::new("local-eval-renew-blocked", &format!("2\n{blocked}"));
+        let report = renew(
+            &fixture.cli(),
+            &stack,
+            None,
+            Limits::for_renew(),
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert_eq!(report.outcome, Outcome::Blocked);
+        assert_eq!(report.reason, Some(Reason::EulaAcceptanceRequired));
+        assert_eq!(
+            fixture.argv().unwrap(),
+            "local\nrenew\n--stack\nlocal-abc123\n--json"
+        );
+
+        let fixture = Fixture::new(
+            "local-eval-renew-accepted",
+            &format!("0\n{}", renewed(false)),
+        );
+        let version = EulaVersion::parse("developer-edition-2026-10-01-web").unwrap();
+        let report = renew(
+            &fixture.cli(),
+            &stack,
+            Some(&version),
+            Limits::for_renew(),
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert_eq!(report.outcome, Outcome::Completed);
+        assert_eq!(report.stack.unwrap().id.as_str(), "local-abc123");
+        // A renewal says nothing about the licence itself: the status after it does.
+        assert_eq!(report.licence, Licence::Unknown);
+        assert_eq!(
+            fixture.argv().unwrap(),
+            "local\nrenew\n--stack\nlocal-abc123\n--accept-eula-version\ndeveloper-edition-2026-10-01-web\n--json"
+        );
+        // How it ended is in the log, as for every call that changes the stack.
+        assert!(last_ending().is_some_and(|entry| entry.starts_with("[local renew] finished")));
+
+        // Another command's report is not a renewal.
+        assert_eq!(
+            normalize_renew(
+                0,
+                renewed(true)
+                    .replace("local renew", "local start")
+                    .as_bytes()
+            ),
+            Err(Failure::UnexpectedCommand)
+        );
+        // Signed out: the CLI's own reason, so the window offers the sign-in.
+        let signed_out =
+            setup_blocked("authentication_required").replace("local setup", "local renew");
+        assert_eq!(
+            normalize_renew(2, signed_out.as_bytes()).unwrap().reason,
+            Some(Reason::AuthenticationRequired)
+        );
     }
 
     /// The ending `execute_watching` logged on this thread, taken.
