@@ -30,6 +30,11 @@ import {
   StartPersonalAiSignInResponse,
 } from "@/lib/api/generated/models/models.zod";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import {
+  CHATGPT_DEVICE_CODE_OFF,
+  OUTSIDE_STEPS,
+  USE_AN_API_KEY_INSTEAD,
+} from "../../shared/outside-steps";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -238,9 +243,11 @@ const CHATGPT_NOT_APPROVED =
   "The ChatGPT sign-in was not approved. Sign in again.";
 /** The server's sentence when OpenAI gives it no code for ChatGPT's code sign-in. */
 const CHATGPT_NO_START = "OpenBot could not start the sign-in with OpenAI.";
-/** What the person reads then: the setting that is most likely off. */
-const CHATGPT_DEVICE_OFF =
-  "ChatGPT didn't give OpenBot a code. Device code sign-in is probably turned off. Turn it on in ChatGPT's security settings, then try again.";
+/**
+ * What the person reads then: the setting that is most likely off, for a personal account and for a
+ * work or school workspace, and a key instead. The words held to OpenAI's docs in shared/outside-steps.ts.
+ */
+const CHATGPT_DEVICE_OFF = `ChatGPT didn't give OpenBot a code. ${CHATGPT_DEVICE_CODE_OFF}`;
 /** ChatGPT's security settings, as OpenAI's help center links to them. */
 const CHATGPT_SECURITY_SETTINGS = "https://chatgpt.com/#settings/Security";
 
@@ -2432,7 +2439,7 @@ describe.concurrent.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         expect(server.opened).toContain(chatgpt);
         // No code to enter at ChatGPT, and no way to the code sign-in while this one waits.
         await expectSettled(() =>
-          chooser.getByText("Verification code").count(),
+          chooser.getByRole("group", { name: "Your code" }).count(),
         ).toBe(0);
         await expectSettled(() =>
           chooser
@@ -2582,7 +2589,7 @@ describe.concurrent.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await chooser.getByRole("button", { name: /^OpenAI/ }).click();
         // First: the setting ChatGPT needs, and the link straight to it. No page that won't load.
         for (const step of [
-          "Turn on device code sign-in in ChatGPT. Under Security and login, switch on “Enable device code sign-in”.",
+          OUTSIDE_STEPS.chatgptDeviceCodeYours.says,
           "Sign in with ChatGPT below to get a code.",
           "Enter the code on OpenAI's page and approve. It finishes on its own.",
         ])
@@ -2590,11 +2597,14 @@ describe.concurrent.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             .getByRole("listitem")
             .filter({ hasText: step })
             .waitFor();
+        // A work or school account: its admin turns it on, and a key needs neither.
         await chooser
           .getByText(
-            "On a Team or Enterprise workspace, your ChatGPT workspace admin turns it on.",
+            `${OUTSIDE_STEPS.chatgptDeviceCodeWorkspace.says} ${USE_AN_API_KEY_INSTEAD}`,
           )
+          .first()
           .waitFor();
+        await chooser.getByRole("tab", { name: "Use an API key" }).waitFor();
         const settings = chooser.getByRole("link", {
           name: "Open ChatGPT's security settings",
         });
@@ -2615,7 +2625,21 @@ describe.concurrent.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
           .click();
         // The code to enter on ChatGPT's page, and the page itself: opened, and linked.
-        await chooser.getByText("VU3W-87566").waitFor();
+        // The code stands on its own, big, with a copy button, and the line that says OpenAI's
+        // page asks for it in Codex's words (found in use, 12 Dec 2026).
+        const code = chooser.getByRole("group", { name: "Your code" });
+        const shown = code.getByText("VU3W-87566", { exact: true });
+        await shown.waitFor();
+        await style(page);
+        expect(
+          await shown.evaluate((node) =>
+            Number.parseFloat(getComputedStyle(node).fontSize),
+          ),
+        ).toBeGreaterThanOrEqual(20);
+        await code.getByRole("button", { name: "Copy the code" }).waitFor();
+        await code
+          .getByText(OUTSIDE_STEPS.chatgptDeviceCodePage.says)
+          .waitFor();
         await chooser
           .getByText(
             "OpenAI opens in your browser. Enter the code shown here, then approve. It finishes on its own.",
