@@ -395,6 +395,9 @@ export const DESKTOP_RULES: Rule[] = [
       "app / app (macos)",
       "app / app (windows)",
       "app / app (linux)",
+      // Windows' Rust tests, beside its build (desktop-build.yml's `tests`).
+      "app / tests (windows, rust)",
+      "app / tests (windows, window)",
       "live (images)",
       "live (engines)",
     ],

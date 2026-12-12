@@ -15,6 +15,7 @@ import type {
   TaskListPage,
 } from "@/lib/api/generated/model";
 import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { ME_PATH, meBody } from "./accounts-api";
 import {
   APPS_SETTING_PATH,
@@ -525,6 +526,7 @@ describe("every card a Bot draws is measured here", () => {
 describe.concurrent.skipIf(!asked)(
   "a card a Bot draws fits the chat it is drawn in",
   () => {
+    endWaitsAfterAll();
     test("every component the gallery registers has a large fixture", async () => {
       const page = await open("showRecord", COLUMNS[0], "light");
       try {

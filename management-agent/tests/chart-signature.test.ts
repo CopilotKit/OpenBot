@@ -30,6 +30,7 @@ import {
 import { rmSync } from "node:fs";
 import published from "../../shared/fixtures/releases/published-v1.1.0.json";
 import { releaseManifestDigest } from "../../shared/management-contract";
+import { waitUntil } from "../../tests/support/wait-until";
 import { ManagementAgent } from "../src/agent";
 import { ManagementClient } from "../src/client";
 import { AgentConfig, type ReadyAgent } from "../src/config";
@@ -255,12 +256,6 @@ async function desire(digest: string) {
   };
 }
 
-/** Waits, a little at a time, for `done`; the agent's operation runs beside the heartbeats. */
-async function until(done: () => boolean, seconds = 20) {
-  const deadline = Date.now() + seconds * 1000;
-  while (Date.now() < deadline && !done()) await Bun.sleep(100);
-}
-
 type Cluster = Awaited<ReturnType<typeof cluster>>;
 const pinnedProduct = (c: Cluster) => c.source("openbot")?.spec.ref?.digest;
 const check = (c: Cluster) => c.source("openbot-signature-check");
@@ -285,8 +280,11 @@ describe("the product's chart signature, checked before anything is touched", ()
       );
       await desire(UNSIGNED);
       await management.tick();
-      await until(
+      // The agent's operation runs beside the heartbeats.
+      await waitUntil(
         () => check(c)?.spec.suspend === true || pinnedProduct(c) === UNSIGNED,
+        "the signature check suspended again, or the unsigned chart pinned",
+        { every: 100 },
       );
       await management.settle();
 
@@ -348,7 +346,11 @@ describe("the product's chart signature, checked before anything is touched", ()
       );
       await desire(SIGNED);
       await management.tick();
-      await until(() => pinnedProduct(c) === SIGNED);
+      await waitUntil(
+        () => pinnedProduct(c) === SIGNED,
+        "the signed chart pinned on the product's source",
+        { every: 100 },
+      );
 
       expect(check(c)?.spec.ref?.digest).toBe(SIGNED);
       expect(pinnedProduct(c)).toBe(SIGNED);

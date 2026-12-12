@@ -309,7 +309,7 @@ export function presses() {
   ) {
     await style(page);
     await page.evaluate(() => document.fonts.ready);
-    await still(page, 10_000, { heldReads });
+    await still(page, { heldReads });
   }
 
   /** Saves the page as `<name>-<engine>-<theme>.png` under OPENBOT_APP_SHOTS, where asked. */

@@ -23,6 +23,7 @@ import {
   ReplacePersonalAiConnectionBody,
   ReplacePersonalAiConnectionResponse,
 } from "@/lib/api/generated/models/models.zod";
+import { expectSettled } from "../../tests/support/settled-read";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
 import { bundle } from "./artifacts-screens.harness";
@@ -47,7 +48,6 @@ import {
   timings,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A press on the AI connection's screens answers in the frame the server's answer lands in, and the
@@ -658,7 +658,7 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
           await shows(page, { button: "Disconnect", disabled: false }),
         ).toBe(true);
         // Still with the reads after the write held: that hold is what this step checks.
-        await still(page, 10_000, { heldReads: true });
+        await still(page, { heldReads: true });
         expect(
           await shows(
             page,

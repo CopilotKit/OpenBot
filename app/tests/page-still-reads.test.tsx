@@ -6,6 +6,7 @@ import {
   setDefaultTimeout,
 } from "bun:test";
 import type { Browser, Page, Route } from "playwright-core";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { bundle, ORIGIN } from "./artifacts-screens.harness";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -81,6 +82,8 @@ const drawn = (page: Page) =>
   page.locator("[data-probe]").getAttribute("data-probe");
 
 describe.concurrent.skipIf(!asked)("still waits for the page's reads", () => {
+  // still() waits through the shared wait, which a concurrent block ends with itself.
+  endWaitsAfterAll();
   test(`a read that fails is waited for through its retry, until the card it falls back to is drawn, in ${engine}`, async () => {
     const page = await open((route) =>
       route.fulfill({ status: 404, json: { detail: "Not found." } }),
@@ -118,7 +121,7 @@ describe.concurrent.skipIf(!asked)("still waits for the page's reads", () => {
       await route.fulfill({ json: { said: "Answered" } }).catch(() => {});
     });
     try {
-      await still(page, 10_000, { heldReads: true });
+      await still(page, { heldReads: true });
       // at once: the read is held, so the screen is the one that waits for it.
       expect(await drawn(page)).toBe("pending");
     } finally {

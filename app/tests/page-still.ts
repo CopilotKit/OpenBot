@@ -1,4 +1,5 @@
 import type { Page } from "playwright-core";
+import { waitUntil } from "../../tests/support/wait-until";
 
 /**
  * Until nothing on the page is moving, for the browser tests that measure or photograph a screen.
@@ -16,8 +17,7 @@ import type { Page } from "playwright-core";
  * shimmer) and ones driven by scrolling (the transcript's scroll fade) never end on their own, so
  * they do not count; waiting on a scroll-driven one's `finished` never returns, because its
  * timeline is the scroller, not time. Boxes are read as laid out, before transforms, so an orb that
- * breathes by scaling itself every frame does not keep the page from being still. A page that never
- * stops fails here, saying what kept moving, rather than being measured mid-move.
+ * breathes by scaling itself every frame does not keep the page from being still.
  *
  * AND NO READ ON ITS WAY. A screen drawn from the server is not done while one of its reads is still
  * out: the answer lands and the screen draws again. Between a read leaving and its answer, nothing
@@ -37,119 +37,130 @@ import type { Page } from "playwright-core";
  *
  * A test that holds a read on purpose, to look at the screen while it waits, says so with
  * `{ heldReads: true }`, and only the moving is waited for.
+ *
+ * It has no deadline of its own (tests/support/wait-until.ts says why): each frame is read in the
+ * page, one call at a time, and the test's own limit ends a page that never stops, with what kept
+ * moving, or which read never came back, written beside the test's timeout rather than the screen
+ * measured mid-move. A read the test's server never answers keeps it from settling: answer it, or
+ * pass `{ heldReads: true }` where holding it is the point.
  */
 export async function still(
   page: Page,
-  timeout = 10_000,
   { heldReads = false }: { heldReads?: boolean } = {},
 ): Promise<void> {
-  const moving = await page.evaluate(
-    async ({ timeout, heldReads }) => {
-      // A font that lands lays the text out again.
-      await document.fonts.ready;
-      const frame = () =>
-        new Promise<void>((done) => requestAnimationFrame(() => done()));
-      const name = (node: Element | null) => {
-        if (!node) return "nothing";
-        const classes = [...node.classList].slice(0, 3).join(".");
-        return classes ? `${node.localName}.${classes}` : node.localName;
-      };
-      const running = () =>
-        document
-          .getAnimations()
-          .filter(
-            (animation) =>
-              animation.playState === "running" &&
-              animation.timeline === document.timeline &&
-              Number.isFinite(
-                Number(animation.effect?.getComputedTiming().endTime),
-              ),
-          );
-      /** Every element's laid-out box, in document order. */
-      const boxes = () =>
-        [...document.querySelectorAll<HTMLElement>("body *")]
-          .filter((element) => element instanceof HTMLElement)
-          .map(
-            (element) =>
-              [
-                element,
-                `${element.offsetLeft},${element.offsetTop},${element.offsetWidth},${element.offsetHeight}`,
-              ] as const,
-          );
-      /** The first element whose box is not where it was, or null when none moved. */
-      const moved = (
-        before: ReturnType<typeof boxes>,
-        now: ReturnType<typeof boxes>,
-      ): string | null => {
-        if (before.length !== now.length)
-          return `elements came or went (${before.length} then ${now.length})`;
-        const index = now.findIndex(
-          ([element, box], at) =>
-            before[at]?.[0] !== element || before[at]?.[1] !== box,
-        );
-        if (index < 0) return null;
-        const [element, box] = now[index] as (typeof now)[number];
-        return `${name(element)} moved from ${before[index]?.[1]} to ${box}`;
-      };
-      /** The page's query client, where it has one. */
-      const client = (
-        window as {
-          __TANSTACK_QUERY_CLIENT__?: {
-            getQueryCache(): {
-              findAll(filters: { fetchStatus: "fetching" }): {
-                queryKey: readonly unknown[];
-              }[];
-            };
-          };
-        }
-      ).__TANSTACK_QUERY_CLIENT__;
-      /** The reads still on their way, by key: asked, or waiting to be asked again after a failure. */
-      const reading = () =>
-        heldReads || !client
-          ? []
-          : client
-              .getQueryCache()
-              .findAll({ fetchStatus: "fetching" })
-              .map((query) => JSON.stringify(query.queryKey));
-      const deadline = performance.now() + timeout;
-      let last = boxes();
-      for (let quiet = 0; quiet < 3; ) {
-        await frame();
-        const now = running();
-        const laid = boxes();
-        const shift = moved(last, laid);
-        const reads = reading();
-        last = laid;
-        if (now.length === 0 && shift === null && reads.length === 0) {
-          quiet += 1;
-          continue;
-        }
+  // A font that lands lays the text out again.
+  await page.evaluate(() => document.fonts.ready);
+  let quiet = 0;
+  let moving = "";
+  let first = true;
+  await waitUntil(
+    async () => {
+      const now = await page.evaluate(frameMoving, { first, heldReads });
+      first = false;
+      if (now === null) quiet += 1;
+      else {
         quiet = 0;
-        if (performance.now() > deadline)
-          return [
-            ...now.map((animation) => {
-              const target =
-                animation.effect instanceof KeyframeEffect
-                  ? animation.effect.target
-                  : null;
-              const what =
-                animation instanceof CSSTransition
-                  ? `a transition of ${animation.transitionProperty}`
-                  : animation instanceof CSSAnimation
-                    ? `the animation ${animation.animationName}`
-                    : "an animation";
-              return `${what} on ${name(target)}`;
-            }),
-            ...(shift ? [shift] : []),
-            ...reads.map((key) => `a read of ${key} still on its way`),
-          ].join(", ");
+        moving = now;
       }
-      return null;
+      return quiet >= 3;
     },
-    { timeout, heldReads },
+    () =>
+      `the page to stop moving and its reads to come back${moving ? ` (last seen: ${moving})` : ""}`,
+    { every: 0 },
   );
-  if (moving)
-    throw new Error(
-      `The page was still moving after ${timeout}ms: ${moving}. Something on it never stops, so there is no still screen to measure. A read the test's server never answers keeps it from settling: answer it, or pass { heldReads: true } where holding it is the point.`,
+}
+
+/**
+ * Runs in the page: waits a frame, then says what moved since the last call (an animation or
+ * transition that ends, still running, or an element whose box changed) and which reads are still
+ * on their way, or null when nothing is. `first` takes the boxes to compare against before the
+ * frame; `heldReads` leaves the reads out.
+ */
+async function frameMoving({
+  first,
+  heldReads,
+}: {
+  first: boolean;
+  heldReads: boolean;
+}): Promise<string | null> {
+  type Boxes = (readonly [HTMLElement, string])[];
+  const kept = window as unknown as { __stillBoxes?: Boxes };
+  const name = (node: Element | null) => {
+    if (!node) return "nothing";
+    const classes = [...node.classList].slice(0, 3).join(".");
+    return classes ? `${node.localName}.${classes}` : node.localName;
+  };
+  /** Every element's laid-out box, in document order. */
+  const boxes = (): Boxes =>
+    [...document.querySelectorAll<HTMLElement>("body *")]
+      .filter((element) => element instanceof HTMLElement)
+      .map(
+        (element) =>
+          [
+            element,
+            `${element.offsetLeft},${element.offsetTop},${element.offsetWidth},${element.offsetHeight}`,
+          ] as const,
+      );
+  /** The page's query client, where it has one. */
+  const client = (
+    window as unknown as {
+      __TANSTACK_QUERY_CLIENT__?: {
+        getQueryCache(): {
+          findAll(filters: { fetchStatus: "fetching" }): {
+            queryKey: readonly unknown[];
+          }[];
+        };
+      };
+    }
+  ).__TANSTACK_QUERY_CLIENT__;
+  const before = first || !kept.__stillBoxes ? boxes() : kept.__stillBoxes;
+  await new Promise<void>((done) => requestAnimationFrame(() => done()));
+  const running = document
+    .getAnimations()
+    .filter(
+      (animation) =>
+        animation.playState === "running" &&
+        animation.timeline === document.timeline &&
+        Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)),
     );
+  const now = boxes();
+  kept.__stillBoxes = now;
+  /** The reads still on their way, by key: asked, or waiting to be asked again after a failure. */
+  const reads =
+    heldReads || !client
+      ? []
+      : client
+          .getQueryCache()
+          .findAll({ fetchStatus: "fetching" })
+          .map((query) => JSON.stringify(query.queryKey));
+  /** The first element whose box is not where it was, or null when none moved. */
+  const shift = (() => {
+    if (before.length !== now.length)
+      return `elements came or went (${before.length} then ${now.length})`;
+    const index = now.findIndex(
+      ([element, box], at) =>
+        before[at]?.[0] !== element || before[at]?.[1] !== box,
+    );
+    if (index < 0) return null;
+    const [element, box] = now[index] as (typeof now)[number];
+    return `${name(element)} moved from ${before[index]?.[1]} to ${box}`;
+  })();
+  if (running.length === 0 && shift === null && reads.length === 0) return null;
+  return [
+    ...running.map((animation) => {
+      const target =
+        animation.effect instanceof KeyframeEffect
+          ? animation.effect.target
+          : null;
+      const what =
+        animation instanceof CSSTransition
+          ? `a transition of ${animation.transitionProperty}`
+          : animation instanceof CSSAnimation
+            ? `the animation ${animation.animationName}`
+            : "an animation";
+      return `${what} on ${name(target)}`;
+    }),
+    ...(shift ? [shift] : []),
+    ...reads.map((key) => `a read of ${key} still on its way`),
+  ].join(", ");
 }

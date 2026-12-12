@@ -7,12 +7,12 @@ import { compile } from "tailwindcss";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An interrupted turn's notice, dismissed, stays dismissed: in a real browser, through a reload.
@@ -353,7 +353,7 @@ async function shoot(
   { heldReads = false }: { heldReads?: boolean } = {},
 ) {
   await style(page);
-  await still(page, 10_000, { heldReads });
+  await still(page, { heldReads });
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `${name}.png`) });
@@ -539,6 +539,8 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
         await answered;
         // Measured again and again while what the delegation changes is drawn.
         const until = Date.now() + 2_000;
+        // Clock-bound on purpose: a hold proving Dismiss and the notice never move for the whole
+        // window in which the delegation's answer is drawn; it never waits for anything to happen.
         while (Date.now() < until) {
           expect(await dismissDrawn(page)).toEqual(DRAWN);
           expect(await before?.evaluate((row) => row.isConnected)).toBe(true);

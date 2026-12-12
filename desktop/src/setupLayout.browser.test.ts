@@ -24,6 +24,7 @@ import {
 } from "./setupLayout.browser.harness";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -93,6 +94,7 @@ const LONGEST_ROW_LINES: [string, boolean][] = [
 ];
 
 describe.concurrent.skipIf(!asked)("the window through a first run", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -170,6 +172,7 @@ describe.concurrent.skipIf(!asked)("the window through a first run", () => {
  * the background row is in view in the sidebar's foot.
  */
 describe.concurrent.skipIf(!asked)("a setup step's foot", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1016, 839],
     [720, 560],
@@ -279,6 +282,7 @@ describe.concurrent.skipIf(!asked)("a setup step's foot", () => {
 describe.concurrent.skipIf(!asked)(
   "the background row in the sidebar's foot as it changes",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1016, 839],
       [720, 560],
@@ -498,6 +502,7 @@ describe.concurrent.skipIf(!asked)(
  * step and nothing else, and the row is in view without a scroll.
  */
 describe.concurrent.skipIf(!asked)("the background row on every step", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -568,6 +573,7 @@ describe.concurrent.skipIf(!asked)("the background row on every step", () => {
 describe.concurrent.skipIf(!asked)(
   "the first screen at the window's default size",
   () => {
+    endWaitsAfterAll();
     // The window opens at 1000x800 (tauri.conf.json); a title bar takes some of that. Seen on
     // Windows: once the first screen listed where OpenBot runs and what this computer needs, the card
     // showed a scrollbar for a few pixels at that size. Everything on it has to show without one.
@@ -1115,6 +1121,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "approved layout: Cloud hosting narrow",
   () => {
+    endWaitsAfterAll();
     for (const colorScheme of ["light", "dark"] as const)
       test(`720x560 ${colorScheme}: all three choices, local install, connect and calendar stay reachable`, async () => {
         const page = await browser.newPage({
@@ -1234,6 +1241,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "the first screen while its downloads run",
   () => {
+    endWaitsAfterAll();
     const platforms = [
       {
         platform: "macos",
@@ -1403,6 +1411,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "the AI step while OpenBot installs behind it",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -1496,6 +1505,7 @@ async function anchors(page: Page) {
 describe.concurrent.skipIf(!asked)(
   "the Start screen while OpenBot updates",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -1587,6 +1597,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "the offer to pause the person's Podman",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1016, 839],
       [720, 560],
@@ -1676,6 +1687,7 @@ describe.concurrent.skipIf(!asked)(
 );
 
 describe.concurrent.skipIf(!asked)("restored provider focus", () => {
+  endWaitsAfterAll();
   test("at 720x560, Change and Escape reveal the whole previous provider and reselection reveals the form start", async () => {
     const page = await browser.newPage({
       viewport: { width: 720, height: 560 },
@@ -1797,6 +1809,7 @@ const PROVIDERS = [...PROVIDERS_FIRST, ...PROVIDERS_AFTER_MORE];
 describe.concurrent.skipIf(!asked)(
   "Connect your AI with every provider",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [1000, 600],
@@ -1911,6 +1924,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "Connect your AI: the six first, then Show more",
   () => {
+    endWaitsAfterAll();
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     for (const [width, height] of [
       [1000, 800],
@@ -2132,6 +2146,7 @@ describe.concurrent.skipIf(!asked)(
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each, light and dark.
  */
 describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const) {
     test(`an earlier version's ChatGPT sign-in is asked for again, with one press (${colorScheme})`, async () => {
       const page = await browser.newPage({
@@ -2213,6 +2228,7 @@ describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
 describe.concurrent.skipIf(!asked)(
   "Connect your AI: the key field and the tab row",
   () => {
+    endWaitsAfterAll();
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     const KEY = `sk-ant-api03-${"x".repeat(96)}`;
     const FAILED =
@@ -2492,6 +2508,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "the background row's name beside minutes of install",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1016, 839],
       [1000, 800],
@@ -2564,6 +2581,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "with scrollbars that take room, as Windows draws them",
   () => {
+    endWaitsAfterAll();
     test("at 1000x700, the background row and the providers hold still as the page's scrollbar comes and goes", async () => {
       // Its own browser for the scrollbars, launched once and never closed (see sharedChromium).
       const drawn = await sharedChromium(
@@ -2653,6 +2671,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "Finishing setup's usage data choice",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -2754,6 +2773,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "Finishing setup once OpenBot is ready",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -2869,6 +2889,7 @@ describe.concurrent.skipIf(!asked)(
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of the stopped card.
  */
 describe.concurrent.skipIf(!asked)("Finishing setup when a step stops", () => {
+  endWaitsAfterAll();
   test("offers the logs its sentence names, in view", async () => {
     const page = await browser.newPage({
       viewport: { width: 1000, height: 800 },
@@ -2932,6 +2953,7 @@ describe.concurrent.skipIf(!asked)("Finishing setup when a step stops", () => {
 describe.concurrent.skipIf(!asked)(
   "an update this computer has no room for",
   () => {
+    endWaitsAfterAll();
     const cases = [
       {
         hash: "#update-short",
@@ -3033,6 +3055,7 @@ describe.concurrent.skipIf(!asked)(
  * and says nothing about the Bot. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot, light and dark.
  */
 describe.concurrent.skipIf(!asked)("a Start whose image list is gone", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     test(`installs again by itself, and offline says the download failed, not the Bot (${colorScheme})`, async () => {
       const page = await browser.newPage({
@@ -3095,6 +3118,7 @@ async function toStart(page: Page) {
 }
 
 describe.concurrent.skipIf(!asked)("the Start screen's words and card", () => {
+  endWaitsAfterAll();
   /*
    * Seen on Windows G: "Starting OpenBot" said "This usually takes a minute or two" over a card
    * that said "About 3 minutes left", and the start took four. The card's time comes from how long
@@ -3361,6 +3385,7 @@ describe.concurrent.skipIf(!asked)("the Start screen's words and card", () => {
 describe.concurrent.skipIf(!asked)(
   "approved layout: shutdown Progress rail",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -3651,6 +3676,7 @@ function updateScreen(page: Page) {
 describe.concurrent.skipIf(!asked)(
   "approved layout: update Progress rail",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -3760,6 +3786,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "the account step for a person already signed in",
   () => {
+    endWaitsAfterAll();
     /*
      * Seen on Windows G: for two seconds before the license agreement, a signed-in person saw the
      * signed-out pitch ("It requires a free license key", "does NOT send traffic data") over
@@ -3832,6 +3859,7 @@ describe.concurrent.skipIf(!asked)(
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of the window, stopped and running.
  */
 describe.concurrent.skipIf(!asked)("the Status window after Stop", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     test(`the App row offers Start as the services row does (${colorScheme})`, async () => {
       const shots = process.env.OPENBOT_APP_SHOTS;
@@ -3899,6 +3927,7 @@ describe.concurrent.skipIf(!asked)("the Status window after Stop", () => {
 describe.concurrent.skipIf(!asked)(
   "the Status window through an update and a start",
   () => {
+    endWaitsAfterAll();
     const shots = process.env.OPENBOT_APP_SHOTS;
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     const shoot = (page: Page, name: string, colorScheme: string) =>
@@ -4019,6 +4048,7 @@ describe.concurrent.skipIf(!asked)(
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each.
  */
 describe.concurrent.skipIf(!asked)("a screen that fails to draw", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     test(`shows OpenBot hit a problem, never the bare ground (${colorScheme})`, async () => {
       const page = await browser.newPage({
@@ -4111,6 +4141,7 @@ function bundledPolicy(): { text: string; directives: Map<string, string[]> } {
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each.
  */
 describe.concurrent.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     for (const [width, height] of [
       [1000, 760],
@@ -4167,6 +4198,7 @@ describe.concurrent.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
 });
 
 describe.concurrent("the bundled window's Content Security Policy", () => {
+  endWaitsAfterAll();
   test("loads only the window's own files, its images, the IPC and the booking calendar", () => {
     const { directives } = bundledPolicy();
     expect(directives.get("default-src")).toEqual(["'self'"]);
@@ -4200,6 +4232,7 @@ describe.concurrent("the bundled window's Content Security Policy", () => {
 describe.concurrent.skipIf(!asked)(
   "the window under its Content Security Policy",
   () => {
+    endWaitsAfterAll();
     const RECORD_VIOLATIONS = `
     globalThis.__violations = [];
     document.addEventListener("securitypolicyviolation", (event) => {
@@ -4284,6 +4317,7 @@ describe.concurrent.skipIf(!asked)(
 
 /** Hold both startup phases so a one-frame legacy card cannot hide between them. */
 describe.concurrent.skipIf(!asked)("Cloud startup panel", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
