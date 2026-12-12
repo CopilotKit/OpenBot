@@ -500,6 +500,35 @@ describe("counting", () => {
     );
   });
 
+  /*
+   * FOUND BY THE LIVE TAKEOVER CHECK ON CLAUDE HAIKU 5.5: number-heavy results counted about 2.1
+   * characters a token against the table's 3.0, so each step was counted about 30% low and the room
+   * cleared a request late, past its ceiling.
+   */
+  test("what was added since the last count is counted at the density the provider's counts showed", () => {
+    // Two counts 21,000 characters apart, 10,000 tokens apart: 2.1 characters a token.
+    let held = withCount(undefined, 30_000, 60_000);
+    held = withCount(held, 51_000, 70_000);
+    expect(held.last?.rate).toBeCloseTo(2.1, 3);
+    const entries: RoomEntry[] = [{ kind: "other", chars: 72_000 }];
+    const plan = planRoom(entries, held, roomRule(150_000));
+    expect(plan.tokens).toBeCloseTo(70_000 + 21_000 / 2.1, 0);
+    // A room kept with its rate reads back with it.
+    expect(readHeldRoom(JSON.parse(JSON.stringify(held)))?.last?.rate).toBe(
+      2.1,
+    );
+    // Sparser text than the table's never counts lower than the table does.
+    const sparse = withCount(
+      withCount(undefined, 30_000, 60_000),
+      70_000,
+      70_000,
+    );
+    expect(
+      planRoom([{ kind: "other", chars: 82_000 }], sparse, roomRule(150_000))
+        .tokens,
+    ).toBeCloseTo(70_000 + 12_000 / CONTEXT_ROOM.chars_per_token_fallback, 0);
+  });
+
   test("with a provider count, that count plus only what was added since", () => {
     const entries: RoomEntry[] = [{ kind: "other", chars: 40_000 }];
     const held = withCount(undefined, 30_000, 61_000);

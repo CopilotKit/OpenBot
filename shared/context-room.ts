@@ -192,7 +192,15 @@ export type HeldRoom = {
    * The last request the provider counted: how many characters the room counted in it, and the
    * input tokens the provider said it came to, cached included.
    */
-  readonly last?: { readonly chars: number; readonly tokens: number };
+  readonly last?: {
+    readonly chars: number;
+    readonly tokens: number;
+    /**
+     * Characters a token the provider counted on what was added between its last two counts: the
+     * text's own density, whatever the instructions and tools around it weigh.
+     */
+    readonly rate?: number;
+  };
   /**
    * How hard the turn had to be cleared after a provider refused it as too long: kept so every later
    * step of the same turn starts there instead of being refused first. `turn` is the id of the
@@ -574,8 +582,18 @@ export function planRoom(
       return;
     chars += entryChars(entry, undefined);
   });
-  const cpt = rule.charsPerToken;
   const last = held?.last;
+  /*
+   * Characters a token, for what changed since the provider's last count: the table's, or fewer
+   * where the provider's own counts of this conversation, step to step, say its text packs denser
+   * (`last.rate`, never under one). FOUND BY THE LIVE TAKEOVER CHECK ON CLAUDE HAIKU 5.5:
+   * number-heavy results counted about 2.1 characters a token against the table's 3.0, so each
+   * step was counted about 30% low and the room cleared a request late, past its ceiling.
+   */
+  const cpt =
+    last?.rate !== undefined
+      ? Math.max(1, Math.min(rule.charsPerToken, last.rate))
+      : rule.charsPerToken;
   const counted = last && last.tokens > 0 ? "usage" : "estimate";
   const tokens =
     last && last.tokens > 0
@@ -814,6 +832,9 @@ export function heldAfter(
  * to, cached included, and `chars` what the room counted in it ({@link RoomPlan.chars}). A count of
  * nothing (a provider that reports no usage) changes nothing.
  */
+/** The fewest characters added between two counts that measure the text's density. */
+const MEASURED_CHARS = 2_000;
+
 export function withCount(
   held: HeldRoom | undefined,
   chars: number,
@@ -821,9 +842,22 @@ export function withCount(
 ): HeldRoom {
   const base = held ?? EMPTY_ROOM;
   if (!tokens || tokens <= 0 || !Number.isFinite(tokens)) return base;
+  const before = base.last;
+  // Measured only where the conversation grew enough between two counts to say anything.
+  const grew =
+    before && chars - before.chars >= MEASURED_CHARS && tokens > before.tokens
+      ? (chars - before.chars) / (tokens - before.tokens)
+      : undefined;
+  const rate = grew ?? before?.rate;
   return {
     ...base,
-    last: { chars: Math.round(chars), tokens: Math.round(tokens) },
+    last: {
+      chars: Math.round(chars),
+      tokens: Math.round(tokens),
+      ...(rate !== undefined && Number.isFinite(rate) && rate > 0
+        ? { rate: Math.round(rate * 1000) / 1000 }
+        : {}),
+    },
   };
 }
 
@@ -909,7 +943,15 @@ export function readHeldRoom(value: unknown): HeldRoom | undefined {
   }
   const last = raw.last as Record<string, unknown> | undefined;
   if (last && isCount(last.chars) && isCount(last.tokens))
-    room.last = { chars: last.chars, tokens: last.tokens };
+    room.last = {
+      chars: last.chars,
+      tokens: last.tokens,
+      ...(typeof last.rate === "number" &&
+      Number.isFinite(last.rate) &&
+      last.rate > 0
+        ? { rate: last.rate }
+        : {}),
+    };
   const level = raw.level as Record<string, unknown> | undefined;
   if (
     level &&

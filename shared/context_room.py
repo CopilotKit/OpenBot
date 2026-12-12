@@ -437,9 +437,16 @@ def plan_room(
         if entry.get("callIds") and all(call in left_out for call in entry["callIds"]):
             continue
         chars += _entry_chars(entry, None)
-    cpt = rule.chars_per_token
     last = (held or {}).get("last")
     usage = bool(last) and last["tokens"] > 0
+    # Characters a token for what changed since the provider's last count: the table's, or fewer
+    # where the provider's counts, step to step, say the text packs denser (see the TypeScript).
+    rate = (last or {}).get("rate")
+    cpt = (
+        max(1.0, min(rule.chars_per_token, rate))
+        if rate is not None
+        else rule.chars_per_token
+    )
     counted: Literal["usage", "estimate"] = "usage" if usage else "estimate"
     tokens = last["tokens"] + (chars - last["chars"]) / cpt if usage else chars / cpt
     unchanged = RoomPlan(
@@ -662,6 +669,10 @@ def _js_round(value: float) -> int:
     return math.floor(value + 0.5)
 
 
+# The fewest characters added between two counts that measure the text's density (see the TypeScript).
+MEASURED_CHARS = 2_000
+
+
 def with_count(
     held: dict[str, Any] | None, chars: float, tokens: float | None
 ) -> dict[str, Any]:
@@ -670,7 +681,19 @@ def with_count(
     base = held if held is not None else empty_room()
     if not tokens or tokens <= 0 or not math.isfinite(tokens):
         return base
-    return {**base, "last": {"chars": _js_round(chars), "tokens": _js_round(tokens)}}
+    before = base.get("last")
+    grew = (
+        (chars - before["chars"]) / (tokens - before["tokens"])
+        if before
+        and chars - before["chars"] >= MEASURED_CHARS
+        and tokens > before["tokens"]
+        else None
+    )
+    rate = grew if grew is not None else (before or {}).get("rate")
+    last: dict[str, Any] = {"chars": _js_round(chars), "tokens": _js_round(tokens)}
+    if rate is not None and math.isfinite(rate) and rate > 0:
+        last["rate"] = _js_round(rate * 1000) / 1000
+    return {**base, "last": last}
 
 
 def level_of(
@@ -760,6 +783,14 @@ def read_held_room(value: Any) -> dict[str, Any] | None:
         and _is_count(last.get("tokens"))
     ):
         room["last"] = {"chars": last["chars"], "tokens": last["tokens"]}
+        rate = last.get("rate")
+        if (
+            isinstance(rate, (int, float))
+            and not isinstance(rate, bool)
+            and math.isfinite(rate)
+            and rate > 0
+        ):
+            room["last"]["rate"] = rate
     level = value.get("level")
     if (
         isinstance(level, dict)
