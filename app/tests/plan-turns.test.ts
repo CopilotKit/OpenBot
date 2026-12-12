@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   PLAN_SAVED,
+  type PlanStepStatus,
   planParameters,
   readPlan,
   UPDATE_PLAN_TOOL,
@@ -290,12 +291,12 @@ const px51 = (
   },
   ...(result === null ? {} : { result }),
 });
-const PX51_LAST = ["completed", "failed", "completed"];
+const PX51_LAST: PlanStepStatus[] = ["completed", "failed", "completed"];
 
 describe("a plan at the end of its turn", () => {
   test("a Bot is offered the statuses the leaders' checklists have, and failed is not one", () => {
     // What every Bot is sent, a connected one included: the tool's schema as JSON.
-    const schema = z.toJSONSchema(planParameters) as {
+    const schema = z.toJSONSchema(planParameters) as unknown as {
       properties: {
         steps: { items: { properties: { status: { enum: string[] } } } };
       };

@@ -1,8 +1,4 @@
-import {
-  PLAN_SAVED,
-  planAsHeld,
-  UPDATE_PLAN_TOOL,
-} from "@openbot/shared/plan";
+import { PLAN_SAVED, planAsHeld, UPDATE_PLAN_TOOL } from "@openbot/shared/plan";
 import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
 import { isStartedForThePerson } from "@/lib/channels/live-check-in";
 import type { VisibleChatItem } from "./chat-messages";
