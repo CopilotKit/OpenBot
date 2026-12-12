@@ -11,6 +11,7 @@ import {
 import { useBotLook } from "@/components/agents/bot-look";
 import {
   ChatTranscript,
+  type NewerMessages,
   type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
@@ -100,6 +101,7 @@ export function ConversationView({
   readOnly = false,
   kept = false,
   older,
+  newer,
   intro,
   starterSuggestions,
   onSubmit,
@@ -235,6 +237,8 @@ export function ConversationView({
   kept?: boolean;
   /** Older messages of a long conversation still to read as the person scrolls back; see `ChatTranscript`. */
   older?: OlderMessages;
+  /** What's new couldn't be read after every try: said over the view with Try again; see `ChatTranscript`. */
+  newer?: NewerMessages;
   /**
    * The top of the conversation, drawn above the first message and scrolled away with it. Only
    * where Bots are orbs (`useBotLook`); elsewhere the transcript starts at its first message.
@@ -968,6 +972,7 @@ export function ConversationView({
           readOnly={readOnly}
           kept={kept}
           older={older}
+          {...(newer ? { newer } : {})}
           {...(stopped ? { stopped } : {})}
           {...(refusals ? { refusals } : {})}
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}

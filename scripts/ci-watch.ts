@@ -13,7 +13,8 @@
  * fix is the test's; nothing here retries anything.
  *
  * BUDGETS (scripts/ci-budget.ts). Every job of a watched workflow has a budget in
- * .github/ci-budgets.json, well under its `timeout-minutes` (which fails the job), and every
+ * .github/ci-budgets.json, well under its `timeout-minutes` (which stops the job: GitHub concludes
+ * it `cancelled`, not failed or `timed_out`, found 12 Dec 2026; scripts/timed-out.ts), and every
  * workflow has one for the whole run. After a run on main, where timings are steady, each job's
  * median over its last five such runs is held to its budget: one slow run moves
  * that median by nothing, a job that has crept moves it over. Only runs held to what the budget holds

@@ -18,6 +18,11 @@ import {
   userPreferencesQueryOptions,
 } from "@/lib/settings/message-list";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
+import { answerBotsList } from "./bots-api";
+
+const ATLAS = { id: "atlas", name: "Atlas", avatarSeed: "atlas", mine: true };
+/** The preview row's title: fixed words in the preview, not a time said off the clock. */
+const PREVIEW_TITLE = "Plan next week";
 
 const originalFetch = globalThis.fetch;
 const clients: QueryClient[] = [];
@@ -32,6 +37,9 @@ beforeEach(() => {
     preferencesResponse({ preferences: { messageListEmphasis: "agent" } });
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
+      // The preview names one of the person's own Bots, from their list.
+      const bots = answerBotsList(input, init, { visible: [ATLAS] });
+      if (bots) return bots;
       requests.push({
         path: String(input),
         method: init?.method ?? "GET",
@@ -74,7 +82,7 @@ function setup() {
 
 test("loads preferences from the account and renders the saved emphasis", async () => {
   const { view } = setup();
-  const agent = await view.findByText("General Assistant");
+  const agent = await view.findByText("Atlas");
   expect(agent.className).toContain("text-sm");
   expect(requests).toEqual([
     { path: PREFERENCES_PATH, method: "GET", body: undefined },
@@ -88,7 +96,7 @@ test("shows loading and read errors without enabling a save", async () => {
   expect(
     view.getByRole("combobox", { name: "Message list emphasis" }),
   ).toHaveProperty("disabled", true);
-  expect(view.queryByText("General Assistant")).toBeNull();
+  expect(view.queryByText("Atlas")).toBeNull();
   pending.resolve(
     Response.json({ error: "Storage unavailable" }, { status: 503 }),
   );
@@ -100,7 +108,7 @@ test("shows loading and read errors without enabling a save", async () => {
 
 test("successful writes update only the current account cache; failures preserve saved values", async () => {
   const { client, view } = setup();
-  await view.findByText("General Assistant");
+  await view.findByText("Atlas");
   const bobKey = userPreferencesQueryOptions("bob").queryKey;
   client.setQueryData(bobKey, {
     messageListEmphasis: "agent",
@@ -126,7 +134,7 @@ test("successful writes update only the current account cache; failures preserve
     });
   await mutation.execute({ messageListEmphasis: "thread" });
   await waitFor(() =>
-    expect(view.getByText("Plan next week").className).toContain("text-sm"),
+    expect(view.getByText(PREVIEW_TITLE).className).toContain("text-sm"),
   );
   expect(requests.at(-1)).toEqual({
     path: PREFERENCES_PATH,

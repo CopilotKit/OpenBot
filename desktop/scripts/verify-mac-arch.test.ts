@@ -412,6 +412,7 @@ test.skipIf(!appleSilicon || !go)(
     mkdirSync(dirname(join(dir, HELPER)), { recursive: true });
     copyFileSync(compiled.get("silent-go") as string, join(dir, HELPER));
     const result = Bun.spawnSync(["bash", script, dir, "arm64"], {
+      // Timed on purpose: the helper never answers, so its start limit running out is what this tests.
       env: { ...process.env, ROSETTA_CHECK: "1", HELPER_START_SECONDS: "2" },
       stdout: "pipe",
       stderr: "pipe",
