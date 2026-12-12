@@ -113,7 +113,8 @@ def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tup
     are base64 on the wire, as the real ones are (`label` reads one back). The call is named as the
     request offers the tool (Claude Code offers a client tool as `mcp__ag_ui__get_weather`). A
     Messages request that offers no weather tool is a framework's side request (Claude Code titles
-    a session that way): answered in words, and neither a step nor in `requests`. Yields
+    a session that way): answered in words, and neither a step nor in `requests`. A step
+    `{"overloaded": True}` is refused 529, as Anthropic refuses a request when over capacity. Yields
     `(base_url, requests)`: each request's path, body, headers and, if refused, the refusal.
     """
     requests: list[dict[str, Any]] = []
@@ -187,6 +188,9 @@ def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tup
         step = step_at(index)
         if step is None:
             return JSONResponse({"type": "error", "error": {"type": "api_error", "message": "no more steps"}}, status_code=500)
+        if step.get("overloaded"):
+            # A step the provider fails, as Anthropic does when it is over capacity.
+            return JSONResponse({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}, status_code=529)
         number = index + 1
         signature = opaque(f"sig-{number}")
         signed.add(signature)
