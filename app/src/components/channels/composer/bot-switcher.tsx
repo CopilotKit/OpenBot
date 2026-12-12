@@ -172,7 +172,10 @@ export function BotSwitcher({
                       setOpen(false);
                       trigger.current?.focus();
                     },
-                    onSettled: done,
+                    onSettled: (_changed, error) => {
+                      once.answered(error);
+                      done();
+                    },
                   },
                 ),
               );

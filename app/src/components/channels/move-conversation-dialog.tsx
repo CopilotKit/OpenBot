@@ -119,7 +119,10 @@ export function MoveConversationDialog({
                     },
                     {
                       onSuccess: () => onOpenChange(false),
-                      onSettled: done,
+                      onSettled: (_moved, error) => {
+                        once.answered(error);
+                        done();
+                      },
                     },
                   ),
                 );
