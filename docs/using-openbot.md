@@ -387,10 +387,12 @@ usage, and a Bot shows usage only in a conversation of your own, never one other
 A Bot runs on an agent, and can hand work to others: OpenBot's own, or one that runs at its own
 address. Ask any of your Bots, for example "Which agents can my Bots hand work to?", "Rename my
 research agent to Research desk", "Let Scout hand research to the research desk" or "Remove the agent
-I added last week". The Bot shows the change on a card, before and after, and you approve it there.
+I added last week". The Bot shows the change on a card, before and after.
 
 - Choosing which agents a Bot works with, sharing an agent with everyone's Bots and removing an agent
   ask you every time, and never happen in a routine or anything else you didn't start by asking.
+- Any other change to an agent, such as a new name, follows your approval settings, like any other
+  change a Bot makes for you.
 - You can change or remove an agent you added; an admin can also change or remove one shared with
   everyone. Only an admin can share an agent with everyone.
 - An agent a Bot runs on alone stays until that Bot works with another one.
