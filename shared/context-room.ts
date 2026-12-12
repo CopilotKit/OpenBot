@@ -158,6 +158,14 @@ export type RoomEntry =
       /** The result's words, as they would be sent. */
       readonly text: string;
       readonly images?: number;
+      /**
+       * The engine's own word that the call failed, where its messages carry one: AG-UI's `error`
+       * on a tool message, the AI SDK's `error-text`/`error-json` output, LangChain's
+       * `status: "error"`, Claude's `is_error`. The words are read too ({@link failureOf}).
+       */
+      readonly failed?: boolean;
+      /** The call's arguments, as the model sent them: an object, or its JSON text. */
+      readonly args?: unknown;
     }
   | {
       readonly kind: "other";
@@ -397,15 +405,209 @@ function keptNoteOf(text: string): string | undefined {
 }
 
 /**
+ * A CALL THAT FAILED STAYS FAILED, WHATEVER IS CLEARED.
+ *
+ * FOUND ON CANDIDATE 2 (NX-11, 12 Dec 2026): a Bot guessed a Gmail thread id, Gmail answered 404 "not
+ * found" at 02:15:18, the answer was cleared to make room, and six minutes later the Bot cited that id
+ * in a handoff page as "the setup email". Its call, with the id, was still in the conversation; what
+ * it came to was not. A note that keeps only a result's first characters keeps a failure only by
+ * chance (where it is written first and the id is beside it), and a step left out whole keeps nothing.
+ *
+ * The leaders keep failures through every cut (searched 12 Dec 2026): Claude Code's compaction summary
+ * has a section of its own for "Errors and fixes" (its compact prompt, v2.0.69); Anthropic's own
+ * compaction summary keeps "Errors encountered and how they were resolved" (platform.claude.com/docs/
+ * en/build-with-claude/context-editing); Gemini CLI's says "All crucial details, plans, errors, and
+ * user directives MUST be preserved" (packages/core/src/prompts/snippets.ts); Manus leaves failed
+ * actions and their errors in on purpose, "Erasing failure removes evidence" (manus.im/blog,
+ * Context Engineering for AI Agents); the OpenAI Agents SDK's `ToolOutputTrimmer` never trims an
+ * output of 500 characters or fewer, which an error almost always is.
+ *
+ * So a failed result's note keeps one line of what failed, ahead of its preview and never cut by it:
+ * the call, its key arguments and the outcome, `Failed: <tool>(<args>) → not found (404): <what the
+ * app said>`. A failure is known by the engine's own flag where its messages carry one
+ * ({@link RoomEntry} `failed`), or by its words: the openings OpenBot writes every failed app call's
+ * answer with (`call-outcome.ts` on the server, on every Bot's app calls), a runtime's `Error: `,
+ * Claude Code's `<tool_use_error>`, and a JSON answer flagged failed at its top (MCP's `isError`,
+ * `"successful": false`, `"ok": false`, `"error": true`). And where old steps are left out whole, a
+ * step that failed goes last.
+ */
+const FAILED_OPENINGS: readonly string[] = [
+  "The vendor reported an error:",
+  "That tool could not be called",
+  "That host operation could not be completed",
+];
+/** A runtime's word that a call threw (the AI SDK, CopilotKit, LangGraph's `ToolNode`). */
+const RUNTIME_ERROR = /^Error: /;
+const TOOL_USE_ERROR = /^<tool_use_error>/;
+/** Only an answer this short is read as JSON for its flag: a failure is short. */
+const FAILURE_JSON_CHARS = 20_000;
+/** How much of a failed answer is read for its status and what it said. */
+const FAILURE_WINDOW_CHARS = 4_000;
+/** How much of what a failed call said its note keeps. */
+const FAILED_SAID_CHARS = 160;
+/** How many of a call's arguments a failed call's note names, and how much of each. */
+const FAILED_ARGS = 4;
+const FAILED_ARG_CHARS = 80;
+const STATUS_FIELD =
+  /"(?:code|status|statusCode|status_code)"[ \t\r\n]*:[ \t\r\n]*"?([45][0-9][0-9])(?![0-9])/;
+const STATUS_WORDS =
+  /\b(?:HTTP(?:\/[0-9.]+)?|status(?: code)?:?)[ \t]+([45][0-9][0-9])(?![0-9])/i;
+// Words apart from letters and digits, so an app's own code counts too (`channel_not_found`).
+const NOT_FOUND_WORDS =
+  /(?<![A-Za-z0-9])(?:not[_ ]found|does not exist|doesn't exist|no such|could not find)(?![A-Za-z0-9])/i;
+const REFUSED_WORDS =
+  /(?<![A-Za-z0-9])(?:unauthori[sz]ed|forbidden|permission[_ ]denied|access denied)(?![A-Za-z0-9])/i;
+const MESSAGE_FIELD =
+  /"(?:message|error_description|detail)"[ \t\r\n]*:[ \t\r\n]*("(?:[^"\\]|\\.)*")/;
+
+/** Leading space and line breaks, as JSON and the openings above count it. */
+function leadingSpaceGone(text: string): string {
+  return text.replace(/^[ \t\r\n]+/, "");
+}
+
+/** A JSON answer flagged failed at its top, or undefined. */
+function flaggedJson(body: string): Record<string, unknown> | undefined {
+  if (!body.startsWith("{") || body.length > FAILURE_JSON_CHARS)
+    return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return undefined;
+  const top = parsed as Record<string, unknown>;
+  return top.isError === true ||
+    top.is_error === true ||
+    top.error === true ||
+    top.successful === false ||
+    top.success === false ||
+    top.ok === false ||
+    top.status === "error" ||
+    top.status === "failed"
+    ? top
+    : undefined;
+}
+
+/** What a JSON answer flagged failed says went wrong, from its own fields. */
+function saidInJson(top: Record<string, unknown>): string | undefined {
+  const error = top.error;
+  const content = top.content;
+  const first = Array.isArray(content) ? content[0] : undefined;
+  const candidates = [
+    top.message,
+    typeof error === "string" ? error : undefined,
+    error && typeof error === "object" && !Array.isArray(error)
+      ? (error as Record<string, unknown>).message
+      : undefined,
+    typeof content === "string" ? content : undefined,
+    first && typeof first === "object" && !Array.isArray(first)
+      ? (first as Record<string, unknown>).text
+      : undefined,
+  ];
+  return candidates.find(
+    (said): said is string => typeof said === "string" && squeezed(said) !== "",
+  );
+}
+
+/**
+ * Whether a result is a call that failed, and if so its outcome as its note keeps it: `not found
+ * (404): Requested entity was not found.`. Undefined for a result that did not fail.
+ */
+export function failureOf(entry: {
+  readonly text: string;
+  readonly failed?: boolean;
+}): string | undefined {
+  const text = leadingSpaceGone(entry.text);
+  const body = leadingSpaceGone(text.replace(RUNTIME_ERROR, ""));
+  const json = flaggedJson(body);
+  const failed =
+    entry.failed === true ||
+    RUNTIME_ERROR.test(text) ||
+    FAILED_OPENINGS.some((opening) => body.startsWith(opening)) ||
+    TOOL_USE_ERROR.test(body) ||
+    json !== undefined;
+  if (!failed) return undefined;
+  const window = headOf(body, FAILURE_WINDOW_CHARS);
+  const code = STATUS_FIELD.exec(window)?.[1] ?? STATUS_WORDS.exec(window)?.[1];
+  const kind =
+    code === "404"
+      ? "not found"
+      : code === "401" || code === "403"
+        ? "refused"
+        : code
+          ? "failed"
+          : NOT_FOUND_WORDS.test(window)
+            ? "not found"
+            : REFUSED_WORDS.test(window)
+              ? "refused"
+              : "failed";
+  const status = code ? `${kind} (${code})` : kind;
+  let said = json ? saidInJson(json) : undefined;
+  if (said === undefined) {
+    const field = MESSAGE_FIELD.exec(window)?.[1];
+    if (field)
+      try {
+        const value = JSON.parse(field) as unknown;
+        if (typeof value === "string" && squeezed(value)) said = value;
+      } catch {
+        // Not a JSON string after all: the first line below says it.
+      }
+  }
+  said ??= body.replace(TOOL_USE_ERROR, "").split("\n", 1)[0] ?? "";
+  const flat = squeezed(said);
+  const head = headOf(flat, FAILED_SAID_CHARS);
+  const words = (head.length < flat.length ? `${head}…` : head).replace(
+    /\.+$/,
+    "",
+  );
+  // In quotes: what an app said is its words, never OpenBot's (it may come from inside its
+  // untrusted envelope).
+  return words ? `${status}: "${words}"` : status;
+}
+
+/** A call's key arguments as a failed call's note names them: `thread_id "1a1b…", format "full"`. */
+export function keyArgsOf(args: unknown): string {
+  let value = args;
+  if (typeof value === "string") {
+    if (value.length > FAILURE_JSON_CHARS) return "";
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return "";
+    }
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  const shown: string[] = [];
+  for (const [key, field] of Object.entries(value as Record<string, unknown>)) {
+    if (shown.length >= FAILED_ARGS) break;
+    if (/^[0-9]+$/.test(key)) continue;
+    if (typeof field === "string") {
+      const flat = squeezed(field);
+      if (!flat) continue;
+      const head = headOf(flat, FAILED_ARG_CHARS);
+      shown.push(`${key} "${head}${head.length < flat.length ? "…" : ""}"`);
+    } else if (typeof field === "number" && Number.isSafeInteger(field))
+      shown.push(`${key} ${field}`);
+    else if (typeof field === "boolean") shown.push(`${key} ${field}`);
+  }
+  return shown.join(", ");
+}
+
+/**
  * What a cleared result says in its place: its tool, its first characters, how long it was, and how
  * to read it whole in one step. Written for the model. Where the result is already kept whole behind
- * a `res_` handle, that handle's own note is kept word for word, and reads it back.
+ * a `res_` handle, that handle's own note is kept word for word, and reads it back. Where the call
+ * failed, the note says so first, with what it named ({@link failureOf}).
  */
 export function previewNote(
   entry: {
     readonly callId: string;
     readonly tool: string;
     readonly text: string;
+    readonly failed?: boolean;
+    readonly args?: unknown;
   },
   previewChars: number = CONTEXT_ROOM.preview_chars,
   recall = true,
@@ -439,7 +641,12 @@ export function previewNote(
     : recall
       ? ` Call ${RECALL_EARLIER_RESULTS} with ${handle}`
       : "";
-  const note = `[Earlier result of ${tool}, ${entry.text.length.toLocaleString("en-US")} characters, cleared to make room: "${head}${more}"${how}]`;
+  const failure = found ? undefined : failureOf(entry);
+  const args = failure ? keyArgsOf(entry.args) : "";
+  const cleared = failure
+    ? `cleared to make room. Failed: ${tool}${args ? `(${args})` : ""} → ${failure}. It began`
+    : "cleared to make room";
+  const note = `[Earlier result of ${tool}, ${entry.text.length.toLocaleString("en-US")} characters, ${cleared}: "${head}${more}"${how}]`;
   return found ? `${found}\n${note}` : note;
 }
 
@@ -714,6 +921,7 @@ export function planRoom(
   const newlyLeftOut = new Set<string>();
   if (over()) {
     const old: { step: Step; gain: number; ownGain: number }[] = [];
+    const failedOld: typeof old = [];
     for (const step of steps) {
       // Not held to the boundary: leaving out old steps rewrites from the oldest on, once in a long
       // stretch, as a compaction does, and the request after it reads it from cache again.
@@ -751,8 +959,14 @@ export function planRoom(
           ? counted
           : Math.min(counted, PROVIDER_PLACEHOLDER_CHARS);
       }
-      old.push({ step, gain, ownGain });
+      const failed = answers.some((at) => {
+        const entry = at === undefined ? undefined : entries[at];
+        return entry?.kind === "result" && failureOf(entry) !== undefined;
+      });
+      (failed ? failedOld : old).push({ step, gain, ownGain });
     }
+    // A step whose call failed goes last: what it came to is what keeps it from being used again.
+    old.push(...failedOld);
     let total = old.reduce((sum, each) => sum + each.gain, 0) / cpt;
     // Only once they pass their room, and then down to a share of it: rarely, and in one go.
     if (total > rule.oldSteps)

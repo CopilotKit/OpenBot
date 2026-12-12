@@ -16,7 +16,7 @@ same preview in both; a preview is cut on a UTF-16 boundary and never inside a s
 A held room is the same plain JSON as the TypeScript's `HeldRoom`:
 `{"v": 1, "cleared": [{"callId", "note"}], "leftOut": [...], "last": {"chars", "tokens"},
 "level": {"turn", "stage", "trigger", "accepted"}}`. A room entry is a dict:
-`{"kind": "result", "callId", "tool", "text", "images"?}` or
+`{"kind": "result", "callId", "tool", "text", "images"?, "failed"?, "args"?}` or
 `{"kind": "other", "chars", "images"?, "callIds"?, "fromPerson"?, "id"?}`.
 """
 
@@ -272,6 +272,186 @@ def _kept_note_of(text: str) -> str | None:
     return note if isinstance(note, str) and _KEPT_HANDLE.search(note) else None
 
 
+# A call that failed stays failed, whatever is cleared (`failureOf` in the TypeScript, which says
+# why: NX-11, and how the leaders keep failures through every cut).
+_FAILED_OPENINGS = (
+    "The vendor reported an error:",
+    "That tool could not be called",
+    "That host operation could not be completed",
+)
+_RUNTIME_ERROR = re.compile(r"^Error: ")
+_TOOL_USE_ERROR = re.compile(r"^<tool_use_error>")
+_FAILURE_JSON_CHARS = 20_000
+_FAILURE_WINDOW_CHARS = 4_000
+_FAILED_SAID_CHARS = 160
+_FAILED_ARGS = 4
+_FAILED_ARG_CHARS = 80
+_MAX_SAFE_INTEGER = 2**53 - 1
+_STATUS_FIELD = re.compile(
+    r'"(?:code|status|statusCode|status_code)"[ \t\r\n]*:[ \t\r\n]*"?([45][0-9][0-9])(?![0-9])',
+    re.ASCII,
+)
+_STATUS_WORDS = re.compile(
+    r"\b(?:HTTP(?:/[0-9.]+)?|status(?: code)?:?)[ \t]+([45][0-9][0-9])(?![0-9])",
+    re.ASCII | re.IGNORECASE,
+)
+_NOT_FOUND_WORDS = re.compile(
+    r"(?<![A-Za-z0-9])(?:not[_ ]found|does not exist|doesn't exist|no such|could not find)"
+    r"(?![A-Za-z0-9])",
+    re.ASCII | re.IGNORECASE,
+)
+_REFUSED_WORDS = re.compile(
+    r"(?<![A-Za-z0-9])(?:unauthori[sz]ed|forbidden|permission[_ ]denied|access denied)"
+    r"(?![A-Za-z0-9])",
+    re.ASCII | re.IGNORECASE,
+)
+_MESSAGE_FIELD = re.compile(
+    '"(?:message|error_description|detail)"[ \\t\\r\\n]*:[ \\t\\r\\n]*'
+    f'("(?:[^"\\\\]|\\\\{_JS_DOT})*")'
+)
+_LEADING_SPACE = re.compile(r"^[ \t\r\n]+")
+
+
+def _no_constants(name: str) -> Any:
+    """JavaScript's `JSON.parse` takes no NaN or Infinity, so neither does this."""
+    raise ValueError(name)
+
+
+def _json_parse(text: str) -> Any:
+    """`JSON.parse` in JavaScript: raises ValueError where it throws."""
+    return json.loads(text, parse_constant=_no_constants)
+
+
+def _flagged_json(body: str) -> dict[str, Any] | None:
+    """A JSON answer flagged failed at its top, or None (`flaggedJson` in the TypeScript)."""
+    if not body.startswith("{") or _units(body) > _FAILURE_JSON_CHARS:
+        return None
+    try:
+        top = _json_parse(body)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(top, dict):
+        return None
+    flagged = (
+        top.get("isError") is True
+        or top.get("is_error") is True
+        or top.get("error") is True
+        or top.get("successful") is False
+        or top.get("success") is False
+        or top.get("ok") is False
+        or top.get("status") == "error"
+        or top.get("status") == "failed"
+    )
+    return top if flagged else None
+
+
+def _said_in_json(top: dict[str, Any]) -> str | None:
+    error = top.get("error")
+    content = top.get("content")
+    first = content[0] if isinstance(content, list) and content else None
+    candidates = [
+        top.get("message"),
+        error if isinstance(error, str) else None,
+        error.get("message") if isinstance(error, dict) else None,
+        content if isinstance(content, str) else None,
+        first.get("text") if isinstance(first, dict) else None,
+    ]
+    for said in candidates:
+        if isinstance(said, str) and _squeezed(said) != "":
+            return said
+    return None
+
+
+def failure_of(entry: dict[str, Any]) -> str | None:
+    """Whether a result is a call that failed, and if so its outcome as its note keeps it
+    (`failureOf` in the TypeScript)."""
+    text = _LEADING_SPACE.sub("", entry["text"], count=1)
+    body = _LEADING_SPACE.sub("", _RUNTIME_ERROR.sub("", text, count=1), count=1)
+    flagged = _flagged_json(body)
+    failed = (
+        entry.get("failed") is True
+        or bool(_RUNTIME_ERROR.search(text))
+        or any(body.startswith(opening) for opening in _FAILED_OPENINGS)
+        or bool(_TOOL_USE_ERROR.search(body))
+        or flagged is not None
+    )
+    if not failed:
+        return None
+    window = _head_of(body, _FAILURE_WINDOW_CHARS)
+    found = _STATUS_FIELD.search(window) or _STATUS_WORDS.search(window)
+    code = found.group(1) if found else None
+    if code == "404":
+        kind = "not found"
+    elif code in ("401", "403"):
+        kind = "refused"
+    elif code:
+        kind = "failed"
+    elif _NOT_FOUND_WORDS.search(window):
+        kind = "not found"
+    elif _REFUSED_WORDS.search(window):
+        kind = "refused"
+    else:
+        kind = "failed"
+    status = f"{kind} ({code})" if code else kind
+    said = _said_in_json(flagged) if flagged is not None else None
+    if said is None:
+        field = _MESSAGE_FIELD.search(window)
+        if field:
+            try:
+                value = _json_parse(field.group(1))
+            except ValueError:
+                value = None
+            if isinstance(value, str) and _squeezed(value):
+                said = value
+    if said is None:
+        said = _TOOL_USE_ERROR.sub("", body, count=1).split("\n", 1)[0]
+    flat = _squeezed(said)
+    head = _head_of(flat, _FAILED_SAID_CHARS)
+    words = re.sub(
+        r"\.+\Z", "", f"{head}…" if _units(head) < _units(flat) else head
+    )
+    # In quotes: what an app said is its words, never OpenBot's (see the TypeScript).
+    return f'{status}: "{words}"' if words else status
+
+
+def key_args_of(args: Any) -> str:
+    """A call's key arguments as a failed call's note names them (`keyArgsOf` in the TypeScript)."""
+    value = args
+    if isinstance(value, str):
+        if _units(value) > _FAILURE_JSON_CHARS:
+            return ""
+        try:
+            value = _json_parse(value)
+        except (ValueError, RecursionError):
+            return ""
+    if not isinstance(value, dict):
+        return ""
+    shown: list[str] = []
+    for key, field in value.items():
+        if len(shown) >= _FAILED_ARGS:
+            break
+        if not isinstance(key, str) or re.fullmatch(r"[0-9]+", key, re.ASCII):
+            continue
+        if isinstance(field, str):
+            flat = _squeezed(field)
+            if not flat:
+                continue
+            head = _head_of(flat, _FAILED_ARG_CHARS)
+            more = "…" if _units(head) < _units(flat) else ""
+            shown.append(f'{key} "{head}{more}"')
+        elif isinstance(field, bool):
+            shown.append(f"{key} {'true' if field else 'false'}")
+        elif isinstance(field, int) and abs(field) <= _MAX_SAFE_INTEGER:
+            shown.append(f"{key} {field}")
+        elif (
+            isinstance(field, float)
+            and field.is_integer()
+            and abs(field) <= _MAX_SAFE_INTEGER
+        ):
+            shown.append(f"{key} {int(field)}")
+    return ", ".join(shown)
+
+
 def preview_note(
     entry: dict[str, Any],
     preview_chars: int | None = None,
@@ -315,8 +495,16 @@ def preview_note(
         how = f" Call {RECALL_EARLIER_RESULTS} with {handle}"
     else:
         how = ""
+    # A call that failed: the note says so first, with what it named (see the TypeScript).
+    failure = None if found else failure_of(entry)
+    if failure:
+        args = key_args_of(entry.get("args"))
+        call = f"{tool}({args})" if args else tool
+        cleared = f"cleared to make room. Failed: {call} → {failure}. It began"
+    else:
+        cleared = "cleared to make room"
     note = (
-        f"[Earlier result of {tool}, {_units(text):,} characters, cleared to make room: "
+        f"[Earlier result of {tool}, {_units(text):,} characters, {cleared}: "
         f'"{head}{more}"{how}]'
     )
     return f"{found}\n{note}" if found else note
@@ -567,6 +755,7 @@ def plan_room(
     newly_left_out: set[str] = set()
     if over():
         old: list[tuple[_Step, float, float]] = []
+        failed_old: list[tuple[_Step, float, float]] = []
         for step in steps:
             # Not held to the boundary (see the TypeScript).
             if step is latest or step.id in left_out_before:
@@ -610,7 +799,15 @@ def plan_room(
                     if clear_results
                     else min(counted_chars, PROVIDER_PLACEHOLDER_CHARS)
                 )
-            old.append((step, gain, own_gain))
+            failed = any(
+                at is not None
+                and entries[at]["kind"] == "result"
+                and failure_of(entries[at]) is not None
+                for at in answers
+            )
+            (failed_old if failed else old).append((step, gain, own_gain))
+        # A step whose call failed goes last (see the TypeScript).
+        old.extend(failed_old)
         total = sum(gain for _, gain, _ in old) / cpt
         # Only once they pass their room, and then down to a share of it: rarely, and in one go.
         if total > rule.old_steps:

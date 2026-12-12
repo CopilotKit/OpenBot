@@ -198,19 +198,37 @@ def cut_note(cut):
     )
 
 
-def cleared_note(message, tool, recall):
+def cleared_note(message, tool, recall, args=None):
     """What a tool result cleared from a replay says in its place: the one context room's preview
     (shared/context_room.py), its tool, its first characters, how long it was and, where the run
-    offers recall, the handle that reads it whole. The same words the server's room writes."""
-    return preview_note(
-        {"callId": message.tool_call_id, "tool": tool, "text": message.content}, recall=recall
-    )
+    offers recall, the handle that reads it whole. The same words the server's room writes; a
+    failed call's note says so first, with the arguments it named (`args`)."""
+    return preview_note(_result_entry(message, tool, args), recall=recall)
+
+
+def _result_entry(message, tool, args):
+    """A tool result as the one context room reads it: AG-UI's own `error` says the call failed."""
+    entry = {"kind": "result", "callId": message.tool_call_id, "tool": tool, "text": message.content}
+    if getattr(message, "error", None):
+        entry["failed"] = True
+    if args is not None:
+        entry["args"] = args
+    return entry
 
 
 def _tools_called(messages):
     """The tool each call id called, from the calls in `messages`."""
     return {
         call.id: call.function.name
+        for message in messages
+        for call in getattr(message, "tool_calls", None) or []
+    }
+
+
+def _args_called(messages):
+    """The arguments each call id was called with, as the model sent them."""
+    return {
+        call.id: call.function.arguments
         for message in messages
         for call in getattr(message, "tool_calls", None) or []
     }
@@ -260,16 +278,16 @@ def with_room(messages, room, recall):
     if not held or (not held["cleared"] and not held.get("leftOut")):
         return messages
     tools = _tools_called(messages)
+    args = _args_called(messages)
     entries = []
     for message in messages:
         if _is_result(message):
             entries.append(
-                {
-                    "kind": "result",
-                    "callId": message.tool_call_id,
-                    "tool": tools.get(message.tool_call_id, ""),
-                    "text": message.content,
-                }
+                _result_entry(
+                    message,
+                    tools.get(message.tool_call_id, ""),
+                    args.get(message.tool_call_id),
+                )
             )
             continue
         calls = [call.id for call in getattr(message, "tool_calls", None) or []]
@@ -702,6 +720,7 @@ def fit_to_budget(messages, entries, budget=None, cut_all=False, recall=False, f
     newest = _latest_step_results(messages) if firm else _kept_whole(messages)
     latest = _latest_request(messages)
     tools = _tools_called(messages)
+    args = _args_called(messages)
 
     def replace(index, message):
         nonlocal total
@@ -727,7 +746,12 @@ def fit_to_budget(messages, entries, budget=None, cut_all=False, recall=False, f
                 if len(message.content) > OLD_RESULT_CHARS:
                     replace(index, _cut_result(message, OLD_RESULT_CHARS))
                 continue
-            note = cleared_note(message, tools.get(message.tool_call_id, ""), recall)
+            note = cleared_note(
+                message,
+                tools.get(message.tool_call_id, ""),
+                recall,
+                args.get(message.tool_call_id),
+            )
             if len(message.content) > len(note):
                 replace(index, message.model_copy(update={"content": note}))
     return entries

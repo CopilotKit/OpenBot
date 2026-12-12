@@ -20,6 +20,77 @@ import {
 } from "../context-room";
 import { CONTEXT_ROOM, routePolicy } from "../model-call-policy";
 import { MOST_TRIGGER_TOKENS } from "../context-window";
+import { NX11_LOOKUP } from "./context-room-cases";
+
+/*
+ * NX-11 (candidate 2, 12 Dec 2026): a Bot guessed a Gmail thread id, Gmail answered 404, the answer
+ * was cleared to make room, and six minutes later the Bot cited that id in a handoff page as "the
+ * setup email". FAILED BEFORE THIS CHANGE: the note kept only the answer's first 200 characters, so
+ * it never said which lookup failed or how, and a step left out whole kept nothing of it.
+ */
+describe("a call that failed stays failed, whatever is cleared", () => {
+  const reads = (from: number, count: number): RoomEntry[] =>
+    Array.from({ length: count }, (_, at): RoomEntry[] => [
+      { kind: "other", chars: 60, callIds: [`read-${from + at}`] },
+      {
+        kind: "result",
+        callId: `read-${from + at}`,
+        tool: "fireflies__get_transcript",
+        text: `[00:01] Speaker: the renewal notes. `.repeat(1_200),
+      },
+    ]).flat();
+
+  test("NX-11: the failed lookup's note says it failed, what it named and why", () => {
+    const entries: RoomEntry[] = [
+      { kind: "other", chars: 45, fromPerson: true, id: "ask" },
+      { kind: "other", chars: 60, callIds: ["gmail-404"] },
+      { kind: "result", callId: "gmail-404", ...NX11_LOOKUP },
+      ...reads(0, 8),
+    ];
+    const plan = planRoom(entries, undefined, roomRule(90_000));
+    const note = plan.notes.get("gmail-404") ?? "";
+    expect(isRoomNote(note)).toBe(true);
+    expect(note).toContain(
+      `Failed: ${NX11_LOOKUP.tool}(thread_id "1a1bf4bef193454c") → not found (404): "Requested entity was not found"`,
+    );
+  });
+
+  test("a step that failed is the last of the old steps left out whole", () => {
+    const entries: RoomEntry[] = [
+      { kind: "other", chars: 45, fromPerson: true, id: "ask" },
+    ];
+    for (let step = 0; step < 800; step += 1) {
+      entries.push({ kind: "other", chars: 60, callIds: [`s-${step}`] });
+      entries.push({
+        kind: "result",
+        callId: `s-${step}`,
+        tool: "gmail",
+        ...(step % 40 === 0
+          ? {
+              failed: true,
+              args: { thread_id: `guess-${step}` },
+              text: `HTTP 404: no such thread. ${"z".repeat(140)}`,
+            }
+          : { text: `R${step}: ${"y".repeat(170)}` }),
+      });
+    }
+    const plan = planRoom(entries, undefined, roomRule(50_000));
+    expect(plan.leftOutAdded.length).toBeGreaterThan(400);
+    expect(plan.leftOutAdded.filter((id) => Number(id.slice(2)) % 40 === 0)).toEqual(
+      [],
+    );
+  });
+
+  test("a result that only mentions an error is not a failure", () => {
+    const note = previewNote({
+      callId: "ok",
+      tool: "gmail",
+      args: { q: "error" },
+      text: `Ran: read only, nothing was changed. 2 items came back. The vendor reported an error: is a subject. ${"w".repeat(400)}`,
+    });
+    expect(note).not.toContain("Failed:");
+  });
+});
 
 /**
  * Tool results shaped like the parity runs' (20 office tasks on staging, 11 Dec 2026, tool_sizes.tsv:
