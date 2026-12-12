@@ -1333,6 +1333,17 @@ jobs:
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
+      # aimock, which serves every model answer a test needs (shared/aimock.py), at the version the
+      # repository pins for the TypeScript tests (package.json). It has no dependencies of its own,
+      # so it alone is installed, not the whole workspace.
+      - name: Install aimock
+        run: |
+          set -euo pipefail
+          version=$(jq -r '.devDependencies["@copilotkit/aimock"]' package.json)
+          mkdir -p "$RUNNER_TEMP/aimock"
+          jq -n --arg version "$version" '{private: true, dependencies: {"@copilotkit/aimock": $version}}' > "$RUNNER_TEMP/aimock/package.json"
+          (cd "$RUNNER_TEMP/aimock" && bun install --ignore-scripts)
+          echo "OPENBOT_AIMOCK_CLI=$RUNNER_TEMP/aimock/node_modules/@copilotkit/aimock/dist/cli.js" >> "$GITHUB_ENV"
       - name: Regressions
         env:
           HARNESS: ${{ matrix.harness }}
