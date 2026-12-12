@@ -1,11 +1,21 @@
 /**
- * The GitHub CLI for a CI script's TypeScript: `Bun.spawnSync([...GH, "api", path])` runs
- * `gh api path` through scripts/gh.sh, which tries a 5xx, a rate limit or a dropped connection again
- * and fails anything else at once, as gh's own (scripts/ci-downloads.test.ts holds every gh call to it).
+ * `gh` for a CI script in TypeScript: `Bun.spawnSync([...GH, "api", path])` runs `gh api path`
+ * through scripts/gh.sh, the one place CI's `gh` calls meet GitHub's API: it tries a 5xx or a dropped
+ * connection again, waits out a rate limit as GitHub documents it, keeps a sweep's reserve, and exits
+ * RATE_LIMITED rather than failing for GitHub's sake. scripts/ci-downloads.test.ts holds every gh
+ * call to it. Shared (.github/shared-ci.json): a script another repository runs from this one brings
+ * its own scripts/gh.sh beside it.
  */
 import { join } from "node:path";
 
-export const GH: readonly string[] = ["bash", join(import.meta.dir, "gh.sh")];
+/** The policy script, beside this file. */
+export const GH_SH = join(import.meta.dir, "gh.sh");
+
+/** The command that runs `gh` through the policy: spawn `[...GH, ...args]`. */
+export const GH: readonly string[] = ["bash", GH_SH];
+
+/** gh.sh's exit status when GitHub's rate limit, or a sweep's reserve, kept a call from answering. */
+export const RATE_LIMITED = 75;
 
 /**
  * gh's words when GitHub's API failed for a moment, as scripts/gh.sh reads them, for a script that

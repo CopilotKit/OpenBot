@@ -10,6 +10,7 @@ import {
 } from "../src/artifact-print/contract";
 import { DASHBOARD, DECK, JOBS } from "./artifact-print.fixture";
 import { marksPlugin } from "./marks-plugin";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The built print page, loaded exactly as the export worker loads it: from `app/dist` under a fake
@@ -226,7 +227,7 @@ describe.skipIf(!asked)("the print page in a browser", () => {
     });
     expect(refused).toEqual([]);
     const slides = page.locator(PRINT_SELECTORS.slide);
-    expect(await slides.count()).toBe(DECK.slides.length);
+    await expectSettled(() => slides.count()).toBe(DECK.slides.length);
     for (let index = 0; index < DECK.slides.length; index += 1) {
       const slide = page.locator(`[data-print-slide="${index}"]`);
       const box = await slide.boundingBox();
@@ -239,14 +240,16 @@ describe.skipIf(!asked)("the print page in a browser", () => {
       }
     }
     // The stored picture is drawn; the one from the web is a placeholder, never fetched.
-    expect(await page.locator('img[src^="data:image/svg+xml"]').count()).toBe(
-      1,
-    );
-    expect(
-      await page.locator('[data-slot="artifact-image-placeholder"]').count(),
+    await expectSettled(() =>
+      page.locator('img[src^="data:image/svg+xml"]').count(),
+    ).toBe(1);
+    await expectSettled(() =>
+      page.locator('[data-slot="artifact-image-placeholder"]').count(),
     ).toBeGreaterThan(0);
     // The HTML block's script never reached the page.
-    expect(await page.locator("[data-print-root] script").count()).toBe(0);
+    await expectSettled(() =>
+      page.locator("[data-print-root] script").count(),
+    ).toBe(0);
     const pdf = await page.pdf({
       preferCSSPageSize: true,
       printBackground: true,
@@ -307,10 +310,8 @@ describe.skipIf(!asked)("the print page in a browser", () => {
         );
       }
       // And it is the viewer's slide inside each printed page, not one of the page's own.
-      expect(
-        await page
-          .locator('[data-print-slide] > * [data-slot="slide"]')
-          .count(),
+      await expectSettled(() =>
+        page.locator('[data-print-slide] > * [data-slot="slide"]').count(),
       ).toBe(DECK.slides.length);
     } finally {
       await page.context().close();
@@ -448,11 +449,15 @@ describe.skipIf(!asked)("the print page in a browser", () => {
     });
     expect((await ready(page)).state).toBe("true");
     expect(refused).toEqual([]);
-    expect(await page.locator("[data-print-diagram] svg").count()).toBe(1);
-    expect(await page.locator('[data-slot="artifact-chart"]').count()).toBe(1);
+    await expectSettled(() =>
+      page.locator("[data-print-diagram] svg").count(),
+    ).toBe(1);
+    await expectSettled(() =>
+      page.locator('[data-slot="artifact-chart"]').count(),
+    ).toBe(1);
     // The app's own document: its gallery cards for the figures, notes and the quotation.
-    expect(
-      await page
+    await expectSettled(() =>
+      page
         .locator('[data-kind="document"] [data-slot="gallery-frame"]')
         .count(),
     ).toBeGreaterThanOrEqual(6);
@@ -488,10 +493,10 @@ describe.skipIf(!asked)("the print page in a browser", () => {
     const root = page.locator(PRINT_SELECTORS.root);
     const box = await root.boundingBox();
     expect(box?.width).toBe(1280);
-    expect(await page.locator("[data-print-filters]").textContent()).toBe(
-      "Region: EMEA · Owner: All",
-    );
-    expect(await page.locator("[data-widget]").count()).toBe(12);
+    await expectSettled(() =>
+      page.locator("[data-print-filters]").textContent(),
+    ).toBe("Region: EMEA · Owner: All");
+    await expectSettled(() => page.locator("[data-widget]").count()).toBe(12);
     if (shots) {
       await root.screenshot({ path: join(shots, "dashboard.png") });
       await page.pdf({
@@ -646,6 +651,73 @@ describe.skipIf(!asked)("the print page in a browser", () => {
     expect(refused).toEqual([]);
     await page.context().close();
   }, 120_000);
+
+  /*
+   * THE PRINT PAGE NEVER RUNS THE APP PAGE. Vite 8's Rolldown put a module the print page loads
+   * later (Mermaid's, a document's) in the app page's entry chunk, and loading a chunk runs all of it:
+   * the app mounted over the drawing, a document came out on Letter and a figure never drew
+   * (app/vite.config.ts, startChunk). Every target, and each kind, loads neither the app page's entry
+   * script nor its stylesheet, and draws what it was given.
+   */
+  test("whatever it draws, it never loads the app page's entry", async () => {
+    const entry =
+      /<script type="module"[^>]*\ssrc="\/(assets\/([\w-]+)-[\w-]+\.js)"/.exec(
+        readFileSync(join(DIST, "index.html"), "utf8"),
+      );
+    expect(entry).not.toBeNull();
+    const [, script, name] = entry as RegExpExecArray;
+    const appOnly = (file: string) =>
+      file === script ||
+      (file.startsWith(`assets/${name}-`) && file.endsWith(".css"));
+    const figures: PrintJob[] = [
+      {
+        target: "figure",
+        fence: "mermaid",
+        body: "flowchart LR\n  A[Start] --> B[Done]",
+        width: 600,
+      },
+      {
+        target: "figure",
+        fence: "chart",
+        body: JSON.stringify({
+          chart: "bar",
+          title: "Bookings",
+          labels: ["Q1", "Q2"],
+          series: [{ name: "Bookings", values: [3, 5] }],
+        }),
+        width: 600,
+      },
+    ];
+    for (const job of [...Object.values(JOBS), ...figures]) {
+      const { page, refused, served } = await open(job, {
+        width: 900,
+        height: 900,
+      });
+      const kind = "kind" in job ? job.kind : job.target;
+      expect({ kind, state: (await ready(page)).state }).toEqual({
+        kind,
+        state: "true",
+      });
+      expect({ kind, refused }).toEqual({ kind, refused: [] });
+      expect({ kind, app: served.filter(appOnly) }).toEqual({ kind, app: [] });
+      await expectSettled(async () => ({
+        kind,
+        drawn: await page.locator("[data-print-root]").count(),
+      })).toEqual({ kind, drawn: 1 });
+      if (job.target === "figure") {
+        // The fence drawn as the document draws it: the diagram's SVG, or the chart.
+        const drawn =
+          job.fence === "mermaid"
+            ? "[data-print-figure] [data-print-diagram] svg"
+            : '[data-print-figure] [data-slot="artifact-chart"]';
+        await expectSettled(async () => ({
+          fence: job.fence,
+          drawn: await page.locator(drawn).count(),
+        })).toEqual({ fence: job.fence, drawn: 1 });
+      }
+      await page.context().close();
+    }
+  }, 180_000);
 
   test("opened without a job, it says there is nothing to print", async () => {
     const { page, refused } = await open(undefined, {

@@ -364,6 +364,31 @@ own loader has never heard of, nor against a provider their own loader names whe
 row for it. Either refusal names the key that is wrong, at startup rather than at the first model
 call, in either language.
 
+## The model-call policy
+
+`shared/model-call-policy.json` says, for each way OpenBot reaches a model, how that provider is
+best called: how it caches a prompt (a per-conversation key and routing headers, explicit cache
+marks, or nothing to send), how long a cached prompt lives and the fewest tokens it caches, how a
+model's reasoning is carried from one step to the next, how tools load on demand without changing
+the start of the prompt, what clearing or compaction the provider offers itself, and where a
+provider bills a whole request at a higher rate past a size. The model gateway, the built-in Bots
+and the engines all read it, so a change to how one provider works is made once. Every fact names
+the provider page it was read from.
+
+One row per route: the OpenAI API, a ChatGPT plan, the Anthropic API, a Claude plan, Claude and
+other models on Amazon Bedrock, the Gemini API, xAI, and any other OpenAI-compatible address. A
+route is picked by the sign-in a call uses, then by its address, then, at an address no row names
+(a router, a proxy, a gateway of your own), by the family of the model behind it: Claude or Gemini
+behind OpenRouter or LiteLLM gets the cache marks those models need, and anything else is called
+the OpenAI way. The table marks which hints such an endpoint may refuse (a cache key, a cache
+mark), so a caller can drop one an endpoint refuses rather than fail a message over it.
+
+TypeScript reads it through `shared/model-call-policy.ts` (`routeFor`), Python through
+`shared/model_call_policy.py` (`route_for`), and any other language straight as JSON; both readers
+are held to the same real addresses in `shared/fixtures/model-call-routes.json`. A row may
+`extends` another and say only what differs. A row the file gets wrong stops the process at startup
+with the path of the key.
+
 ## OpenAI-compatible endpoints
 
 `OPENAI_BASE_URL` decides where an OpenAI-shaped request is answered. Unset, that is OpenAI. Set, it is any endpoint speaking the same API: a gateway in front of several providers, a proxy, or a model on hardware you control.
@@ -1529,6 +1554,41 @@ A command on the computer inherits PATH, locale and terminal names, and the prox
 the rest of the process environment. Userinfo is stripped from a proxy URL, so a password in
 `HTTP_PROXY` is not in `env`. `COMPUTER_SHELL_ENV` is a comma-separated list of extra names to
 pass. Naming a secret or a credentialed proxy there is an operator's decision; the default does not.
+
+### A Bot's browser console and network log
+
+A Bot's browser keeps a log of what its pages do: what each page wrote to its console, with its
+uncaught errors, and the network requests it made. A person and the Bot read the same log.
+
+- **The person** presses **Developer tools** at the end of the Bot's browser bar. A panel opens under
+  the screen with **Console** and **Network**. A failed request and an error are marked; selecting a
+  request shows its headers and its body. Anybody who may watch the Bot's screen may open it, without
+  taking control. It is on the web app and OpenBot Desktop, not on OpenBot Mobile.
+- **The Bot** has three tools for it, the names and shapes of Chrome DevTools MCP's and Playwright
+  MCP's: `openbot_browser_console_messages` (the console, by level), `openbot_browser_network_requests`
+  (the requests, all or only the failed ones) and `openbot_browser_network_request` (one request's
+  headers and, when asked, its body). A Bot reaches for them when a page misbehaves, a form fails or a
+  request errors, so you can ask it "why won't this form submit?". Every Bot holds them, a Bot
+  connected over AG-UI as much as a built-in one, in a conversation, a routine and a task. They are
+  reads: they ask nobody's approval and need nobody to hand over control. They need the Bots'
+  browser switch (`cloudBrowser`), as every browser tool does, and a computer that is asleep is not
+  woken to read them: its browser has no log yet.
+
+What is kept, and what isn't:
+
+- The last 500 console messages and the last 500 requests of each tab, in the computer's memory
+  only. Nothing is written to disk or to the database. **Clear browser data** and closing the
+  browser drop the log, and a request's detail is gone once it falls out of the last 500.
+- Text and addresses are cut to 2,048 characters and masked by the computer's secret masking, so a
+  key or a token in a console message or a URL never reaches the person's panel or the Bot. The
+  values of headers that carry credentials (`Cookie`, `Set-Cookie`, `Authorization`,
+  `Proxy-Authorization`, and any the masking treats as secret) read `[redacted]`. A response body is
+  read only when asked for, for text types only, and only its first 65,536 characters, masked.
+- Reading the log leaves no row on the audit trail. It shows what the person watching the screen
+  can already see.
+
+The API is `listBotBrowserConsoleMessages`, `listBotBrowserNetworkRequests` and
+`getBotBrowserNetworkRequest` under Browsers, served where the deployment answers `botBrowserLogs`.
 
 ### Per-Bot egress
 

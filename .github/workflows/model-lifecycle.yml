@@ -1,0 +1,108 @@
+name: Model lifecycle
+
+# Is any model ID OpenBot ships retired, closed to new users, or on its way out, by its provider's
+# own word? On 2026-12-01 Google shut gemini-2.5-flash and gemini-2.5-pro to new users; the model
+# lock kept verifying both and nobody saw it for nine days. scripts/model-lifecycle.ts checks every
+# model the lock verifies and every default OpenBot ships against each provider's published
+# deprecation schedule (Anthropic's, OpenAI's and Google's deprecations pages, read live: they need
+# no key) and against the providers' catalogues as last recorded (the four model lists and Google's
+# countTokens, scripts/fixtures/model-lifecycle/catalogues.json). See docs/releasing.md,
+# "Model lifecycle".
+#
+# NO PROVIDER KEY IS READ, and no model provider's API is called: the keyed catalogues are recorded
+# by a person on their own machine (`bun scripts/model-lifecycle.ts record`), never here.
+# scripts/no-live-model-providers.test.ts fails CI if a workflow reads a provider key again.
+#
+# Daily, and on a pull request that changes the lock, the defaults, the recording or the check, so a
+# pull request can't ship a retired ID. A daily run that fails posts one line with the run's link to
+# #staging-alerts.
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+    inputs:
+      alert:
+        description: "Post to #staging-alerts if it fails, as the daily run does."
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - "shared/model-lock.json"
+      - "shared/model-providers.json"
+      - "shared/ai-providers.ts"
+      # The other files a default is written in (SOURCE_DEFAULTS in the script), and the examples.
+      - "desktop/src-tauri/src/learning_model.rs"
+      - "app/src/lib/ai-connection/providers.ts"
+      - "desktop/src/ProviderPicker.tsx"
+      - "examples/*/src/**"
+      - "scripts/model-lifecycle.ts"
+      - "scripts/fixtures/model-lifecycle/**"
+      - ".github/workflows/model-lifecycle.yml"
+
+permissions: {}
+
+concurrency:
+  group: model-lifecycle-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Every shipped model ID is current with its provider
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      line: ${{ steps.check.outputs.line }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Check every shipped model ID against the providers' schedules and recorded catalogues
+        id: check
+        run: |
+          set +e
+          bun scripts/model-lifecycle.ts --summary "$RUNNER_TEMP/lifecycle.md" \
+            --alert "$RUNNER_TEMP/alert.txt" --out "$RUNNER_TEMP/model-lifecycle.json"
+          code=$?
+          if [ -f "$RUNNER_TEMP/lifecycle.md" ]; then cat "$RUNNER_TEMP/lifecycle.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -s "$RUNNER_TEMP/alert.txt" ]; then
+            echo "line=$(head -c 1500 "$RUNNER_TEMP/alert.txt" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$code" -ne 0 ]; then
+            echo "::error::A model ID OpenBot ships is retired, closed to new users, missing, or a default with a shutdown date. See the summary."
+          fi
+          exit "$code"
+
+  alert:
+    name: "Post to #staging-alerts"
+    needs: check
+    if: failure() && (github.event_name == 'schedule' || inputs.alert)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: STAGING_ALERTS_SLACK_WEBHOOK
+        env:
+          STAGING_ALERTS_SLACK_WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK != '' }}
+      - name: "Post to #staging-alerts"
+        env:
+          WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK }}
+          LINE: ${{ needs.check.outputs.line }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WEBHOOK" ]; then
+            echo "::warning::STAGING_ALERTS_SLACK_WEBHOOK is not set; nothing posted."
+            exit 0
+          fi
+          text="${LINE:-Model lifecycle check failed before it could say which model.} $RUN"
+          jq -n --arg text "$text" '{text: $text}' |
+            curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 --fail --silent --show-error -H 'content-type: application/json' --data-binary @- "$WEBHOOK"

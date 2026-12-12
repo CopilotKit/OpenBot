@@ -8,6 +8,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationOf, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Moving a conversation to another Bot, in a real browser, every way a person does it.
@@ -420,8 +421,8 @@ describe.skipIf(!asked)("moving a conversation to another Bot", () => {
             expect(server.moves).toEqual([]);
             // A conversation the person named: its name above the Bots, every part inside.
             expect(drawn["card-named"]?.title).toBe("Move a conversation");
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator(
                   `[data-part="card-named"] [data-move-conversation="${NAMED}"]`,
                 )

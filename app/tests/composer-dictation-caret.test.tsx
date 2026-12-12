@@ -207,9 +207,7 @@ async function open(
   if (theme === "dark") query.set("theme", "dark");
   if (source === "recording" && toneMicrophone) query.set("microphone", "tone");
   await page.goto(`${ORIGIN}/?${query}`);
-  await page
-    .getByRole("button", { name: "Dictate a message" })
-    .waitFor({ timeout: 8000 });
+  await page.getByRole("button", { name: "Dictate a message" }).waitFor();
   await style(page);
   return { page, context, box: page.getByRole("textbox", { name: "Message" }) };
 }
@@ -310,7 +308,7 @@ describe.skipIf(!asked)("The caret after dictation", () => {
           await box.press("Enter");
           await page
             .getByRole("button", { name: "Dictate a message" })
-            .waitFor({ timeout: 8000 });
+            .waitFor();
           await until(() => caret(page), caretAt(WEB_HEARD));
 
           // And typing goes on from there, not from the start of the line.
@@ -336,9 +334,7 @@ describe.skipIf(!asked)("The caret after dictation", () => {
         await box.press("Enter");
         const kept = `Existing draft ${TRANSCRIPT}`;
         await until(() => box.textContent(), kept);
-        await page
-          .getByRole("button", { name: "Dictate a message" })
-          .waitFor({ timeout: 8000 });
+        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
         await until(() => caret(page), caretAt(kept));
       } finally {
         await context.close();
@@ -367,9 +363,7 @@ describe.skipIf(!asked)("The caret after dictation", () => {
         await shot(page, engine, "web-locked");
         await until(() => caret(page), caretAt(heard));
         await box.press("Enter");
-        await page
-          .getByRole("button", { name: "Dictate a message" })
-          .waitFor({ timeout: 8000 });
+        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
         await page.keyboard.type(" now");
         await until(() => caret(page), caretAt(`${heard} now`));
       } finally {
@@ -412,7 +406,7 @@ describe.skipIf(!asked)("The caret after dictation", () => {
             const stop = page.getByRole("button", {
               name: "Stop and transcribe",
             });
-            await stop.waitFor({ timeout: 8000 });
+            await stop.waitFor();
             await until(() => stop.isEnabled(), true);
             await until(
               () =>

@@ -672,17 +672,18 @@ describe("a pull request push", () => {
   });
   test("scheduled cross-browser jobs cover listed files without duplicate partial work", () => {
     const listed = "app/tests/composer-dictation-language.test.tsx";
-    const unlisted = "app/tests/artifact-print-browser.test.ts";
+    // In `app (real browser)` since it builds the app first: a job that runs covers it too.
+    const printPage = "app/tests/artifact-print-browser.test.ts";
     const desktop = "desktop/src/setupLayout.browser.test.ts";
     for (const extra of [false, true]) {
-      const files = [listed, ...(extra ? [unlisted, desktop] : [])];
+      const files = [listed, ...(extra ? [printPage, desktop] : [])];
       const base = deps({
         passed: { c2: ALL_CI },
         changes: { c2: ["app/src/main.tsx", ...files] },
         files: {
           [listed]:
             "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
-          [unlisted]:
+          [printPage]:
             "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
           ".github/workflows/ci.yml": readTracked(
             ".github/workflows/ci.yml",
@@ -697,12 +698,13 @@ describe("a pull request push", () => {
             : base.diff(from, to),
       });
       expect(result.run.app_browser_webkit).toBe(true);
-      expect(result.browserTests).toEqual(extra ? [unlisted] : []);
-      expect(result.webkitTests).toEqual(extra ? [unlisted] : []);
-      // The app changed, so the desktop setup window's job runs its whole file: no second run.
+      expect(result.browserTests).toEqual([]);
+      expect(result.webkitTests).toEqual([]);
+      // The app changed, so `app (real browser)` runs the print page's file and the desktop setup
+      // window's job runs its whole file: no second run of either.
       expect(result.run.app_browser).toBe(true);
       expect(result.desktopBrowserTests).toEqual([]);
-      expect(result.run.partial).toBe(extra);
+      expect(result.run.partial).toBe(false);
     }
   });
   test("sharded full-array coverage requires the complete supported engine and shard matrix", () => {
@@ -1976,7 +1978,7 @@ describe("the checkout a passing run proves", () => {
     expect(result.static).toBe("false");
     expect(result.suite).toBe("true");
   });
-  test("restoring an unlisted browser file remains owed even when its old main tree passed", async () => {
+  test("restoring a browser file a job lists owes nothing once its old main tree passed", async () => {
     const file = "app/tests/artifact-print-browser.test.ts";
     const content = "process.env.OPENBOT_APP_BROWSER";
     const result = await actionsDecision({
@@ -2021,8 +2023,11 @@ describe("the checkout a passing run proves", () => {
         },
       }),
     });
-    expect(JSON.parse(result.browser_tests)).toEqual([file]);
-    expect(result.partial).toBe("true");
+    // The print page's test is in `app (real browser)` now, which main's own push runs whole: a pull
+    // request that only sits on main's restoring it owes nothing. Before, it was in no job, so it
+    // was owed here (IN_NO_JOB in scripts/browser-files.ts, now empty).
+    expect(JSON.parse(result.browser_tests)).toEqual([]);
+    expect(result.partial).toBe("false");
     expect(result.suite).toBe("false");
     expect(result.static).toBe("false");
     expect(result.app_browser).toBe("false");
@@ -2730,16 +2735,34 @@ describe("the rules name the jobs the workflows run", () => {
     ]) {
       expect(parsed.jobs[job]?.env?.PLAYWRIGHT_IMAGE ?? "").toMatch(pinned);
     }
-    // And every other place a workflow names the image (the changed tests, the release's tests).
-    for (const file of ["ci.yml", "publish-release.yml"]) {
+    // And every other place any workflow names the image (the changed tests, the release's tests,
+    // the scheduled date-bomb run), so a bump that misses one workflow fails here, not on a
+    // schedule weeks later.
+    const workflows = readdirSync(join(ROOT, ".github/workflows")).filter(
+      (file) => file.endsWith(".yml") || file.endsWith(".yaml"),
+    );
+    const naming: string[] = [];
+    for (const file of workflows) {
+      const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
       const named = [
-        ...readFileSync(join(ROOT, ".github/workflows", file), "utf8").matchAll(
-          /PLAYWRIGHT_IMAGE: (\S+)/g,
+        ...text.matchAll(
+          /(?:PLAYWRIGHT_IMAGE: |image: )(mcr\.microsoft\.com\/playwright\S*)/g,
         ),
       ].map((match) => match[1]);
-      expect(named.length).toBeGreaterThan(0);
-      for (const image of named) expect(image ?? "").toMatch(pinned);
+      if (named.length > 0) naming.push(file);
+      for (const image of named)
+        expect({ file, image }).toEqual({
+          file,
+          image: expect.stringMatching(pinned),
+        });
     }
+    expect(naming).toEqual(
+      expect.arrayContaining([
+        "ci.yml",
+        "publish-release.yml",
+        "date-bomb.yml",
+      ]),
+    );
   });
 
   test("ci.yml: runs on main's pushes and on pull requests, with no merge queue, and `verify` reports", () => {

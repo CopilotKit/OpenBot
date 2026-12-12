@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Report a bug, in a real browser, in light and in dark, at a desktop window's width and a phone's.
@@ -277,12 +278,12 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
       try {
         const notice = page.getByTestId("transcript-stopped");
         await notice.getByRole("button", { name: "Carry on" }).waitFor();
-        expect(
-          await notice.getByRole("button", { name: "Report a bug" }).count(),
+        await expectSettled(() =>
+          notice.getByRole("button", { name: "Report a bug" }).count(),
         ).toBe(0);
         // The response's options menu held only Report a problem, so it goes too.
-        expect(
-          await page.getByRole("button", { name: "Response options" }).count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Response options" }).count(),
         ).toBe(0);
         await shoot(page, "off-conversation", `${engine}-390-light`);
       } finally {
@@ -299,8 +300,8 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
       try {
         await page.getByLabel("Error details").waitFor();
         await page.getByRole("button", { name: "Reload" }).waitFor();
-        expect(
-          await page.getByRole("button", { name: "Report a bug" }).count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Report a bug" }).count(),
         ).toBe(0);
         await shoot(page, "off-failed-page", `${engine}-390-light`);
       } finally {
@@ -318,7 +319,9 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
         const details = await page.getByLabel("Error details").textContent();
         await page.getByRole("button", { name: "Report a bug" }).click();
         await page.getByText("View error details").click();
-        expect(await page.locator("details pre").textContent()).toBe(details);
+        await expectSettled(() =>
+          page.locator("details pre").textContent(),
+        ).toBe(details);
         expect(page.url()).not.toContain("private");
         await page.getByRole("button", { name: "Send report" }).click();
         await page.getByText(SENT, { exact: true }).waitFor();
@@ -354,7 +357,6 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
                 );
               },
               [REPLY, shown] as const,
-              { timeout: 5_000 },
             );
           const openReport = async () => {
             await reply.scrollIntoViewIfNeeded();
@@ -389,8 +391,8 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
 
             await openReport();
             await shoot(page, "from-reply", name);
-            expect(
-              await page.getByRole("button", { name: "Cancel" }).count(),
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Cancel" }).count(),
             ).toBe(1);
             await page.getByRole("button", { name: "Cancel" }).click();
             await backAtTheReply();
@@ -492,10 +494,8 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
               )
               .waitFor();
             // OpenBot keeps no list of reports, so nothing offers one.
-            expect(
-              await page
-                .getByText("Your bug reports", { exact: false })
-                .count(),
+            await expectSettled(() =>
+              page.getByText("Your bug reports", { exact: false }).count(),
             ).toBe(0);
             await shoot(page, "sent", name);
             expect((await frame(page)).sideways).toBe(false);

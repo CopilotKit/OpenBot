@@ -15,6 +15,7 @@ import {
   MINE_CALLS,
   mineWaitingRequests,
 } from "./settings-tool-cards-mine.calls";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The person's-own cards hold their layout in a conversation and read as the screens they list or
@@ -435,14 +436,14 @@ describe.skipIf(!asked)(
                 const key = scene.path.split("/").pop() ?? "";
                 const calls = MINE_CALLS.filter((call) => call.scene === key);
                 // Each call that ran or was refused is its own card.
-                expect(await page.locator("[data-settings-card]").count()).toBe(
-                  calls.filter((call) => call.state !== "waiting").length,
-                );
+                await expectSettled(() =>
+                  page.locator("[data-settings-card]").count(),
+                ).toBe(calls.filter((call) => call.state !== "waiting").length);
                 const waiting = page.getByRole("region", {
                   name: "Waiting for your approval",
                 });
-                expect(
-                  await waiting
+                await expectSettled(() =>
+                  waiting
                     .locator(
                       "[data-slot=decision-card] figcaption > div > p:first-child",
                     )

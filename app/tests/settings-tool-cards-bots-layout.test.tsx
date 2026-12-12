@@ -14,6 +14,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { CALLS, waitingRequests } from "./settings-tool-cards-bots.calls";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The Bots settings tools' cards (`manage_bot`, `share_bot`) hold their layout in a conversation, and
@@ -489,8 +490,8 @@ describe.skipIf(!asked)(
                   const scene = screen.path.split("/").pop() ?? "";
                   const calls = CALLS.filter((call) => call.scene === scene);
                   // Each call that ran or was refused is drawn as its own card, in the transcript.
-                  expect(
-                    await page.locator("[data-slot=bot-card]").count(),
+                  await expectSettled(() =>
+                    page.locator("[data-slot=bot-card]").count(),
                   ).toBe(
                     calls.filter((call) => call.state !== "waiting").length,
                   );
@@ -498,8 +499,8 @@ describe.skipIf(!asked)(
                   const waiting = page.getByRole("region", {
                     name: "Waiting for your approval",
                   });
-                  expect(
-                    await waiting
+                  await expectSettled(() =>
+                    waiting
                       .locator(
                         "[data-slot=decision-card] figcaption > div > p:first-child",
                       )

@@ -8,6 +8,7 @@ import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Back goes back to where the person came from, the way a desktop app and a browser do.
@@ -359,8 +360,8 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
         // A page with a Back of its own (Setup's, to the Bot) goes back to the conversation instead.
         await page.getByRole("link", { name: "Add a key" }).click();
         await on(page, "Setup");
-        expect(
-          await page.getByRole("button", { name: "Research Bot" }).count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Research Bot" }).count(),
         ).toBe(0);
         await page
           .getByRole("button", { name: "Research", exact: true })
@@ -373,10 +374,8 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
           .click();
         await on(page, "Research Bot");
         await still(page);
-        expect(
-          await page
-            .getByRole("button", { name: "Research", exact: true })
-            .count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Research", exact: true }).count(),
         ).toBe(0);
       } finally {
         await page.context().close();

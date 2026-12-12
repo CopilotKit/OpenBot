@@ -21,12 +21,23 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
  * transcript, and a real AG-UI agent read by `useModelFallbacks`, as the conversation screen reads
  * it. The run is sent whole, as a reload's replay sends it.
  *
- * `?theme=dark` draws it in the dark theme.
+ * `?theme=dark` draws it in the dark theme. `?case=retired` draws a run on a model its provider
+ * retired, moved to the named successor for the rest of the conversation, as the server sends it.
  */
 setCurrentOrganization("default");
-if (new URLSearchParams(location.search).get("theme") === "dark") {
+const search = new URLSearchParams(location.search);
+if (search.get("theme") === "dark") {
   document.documentElement.classList.add("dark");
 }
+const SWITCH =
+  search.get("case") === "retired"
+    ? {
+        from: "gpt-5-mini",
+        to: "gpt-6.1-terra",
+        category: "retired",
+        forConversation: true,
+      }
+    : { from: "claude-opus-5-5", to: "claude-opus-4-8", category: "cyber" };
 
 class SwitchedBot extends AbstractAgent {
   constructor() {
@@ -50,11 +61,7 @@ class SwitchedBot extends AbstractAgent {
       {
         type: EventType.CUSTOM,
         name: "openbot.model-fallback",
-        value: {
-          from: "claude-opus-5-5",
-          to: "claude-opus-4-8",
-          category: "cyber",
-        },
+        value: SWITCH,
       },
       {
         type: EventType.TEXT_MESSAGE_START,
