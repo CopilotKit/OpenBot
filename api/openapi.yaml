@@ -3436,6 +3436,52 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/openbot-update:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organization settings
+      operationId: getOpenBotUpdate
+      summary: Read whether a newer OpenBot is out
+      description: 'Return the release this OpenBot runs beside the newest one published, and whether this release has a security problem, so its administrators know to update it. An OpenBot a company runs itself can''t update itself, so it tells them. It looks once a day, from the server and never from a browser, and sends nothing about itself: it reads the newest release from the repository it was built from, and the signed security floor of OpenBot by CopilotKit. The answer is kept between looks, so asking costs nothing. An OpenBot is updated as a whole, so this is answered only in the organization `default`, and only to its administrators. Where it doesn''t look (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn''t a release, an installation whose check was turned off with OPENBOT_UPDATE_CHECK=off, and any organization but `default`) it answers 404 with the code UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show. getDeployment''s openbotUpdates says beforehand whether it looks.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      responses:
+        '200':
+          description: This OpenBot's release, and the newest one published.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenBotUpdate'
+              examples:
+                behind:
+                  $ref: '#/components/examples/OpenBotUpdateExample'
+                security:
+                  $ref: '#/components/examples/OpenBotUpdateSecurityExample'
+                current:
+                  $ref: '#/components/examples/OpenBotUpdateCurrentExample'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OpenBotUpdateUnavailable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/join-tokens:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -3807,7 +3853,7 @@ paths:
         - Conversations
       operationId: markConversationRead
       summary: Mark a conversation read
-      description: Record that the caller has the conversation open now, so nothing in it counts as unread for them.
+      description: Record that the caller has the conversation open now, so nothing in it counts as unread for them. With messageId, also where they read to, which the caller's list then gives as lastReadMessageId, so the conversation can open again at the first message after it. Without it, the list's lastReadMessageId becomes null. The body may be left out, as before messageId; a body that names no message reads as no messageId.
       security:
         - webSession: []
         - appOAuth:
@@ -3815,6 +3861,16 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkConversationReadRequest'
+            examples:
+              request:
+                value:
+                  messageId: msg_01JD8Q2X4N7K
       responses:
         '204':
           description: The conversation is read.
@@ -6832,7 +6888,7 @@ paths:
         - Apps
       operationId: replaceApp
       summary: Add or replace a server at a chosen id
-      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. On a server already at the id, an absent title or url keeps the one it has too, so a change sends only what changes (where the deployment says partialAppChanges); adding one needs both. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
       security:
         - webSession: []
         - appOAuth:
@@ -6867,6 +6923,12 @@ paths:
                   title: Acme Wiki
                   url: https://mcp.acme.com/mcp
                   credentialId: 3b9a5f8e-6c1d-4e2a-9f47-1d2c3b4a5e6f
+              hostAppChange:
+                summary: Change only how a server already here is reached as the person; its name and address stay as they are.
+                value:
+                  hostToken:
+                    tokenEndpoint: https://auth.example.com/oauth/token
+                    scope: orders:write
       responses:
         '200':
           description: The server, as saved.
@@ -37230,6 +37292,9 @@ components:
         partialBotChanges:
           type: boolean
           description: 'Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.'
+        partialAppChanges:
+          type: boolean
+          description: 'Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them.'
         conversationSearchWords:
           type: boolean
           description: Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.
@@ -37389,6 +37454,9 @@ components:
               - grants
               - deliveries
               - memory
+        openbotUpdates:
+          type: boolean
+          description: 'Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.'
     AllowlistEntry:
       type: string
       minLength: 1
@@ -38528,6 +38596,41 @@ components:
                       docsUrl:
                         type: string
                   - type: 'null'
+    OpenBotUpdate:
+      type: object
+      description: This OpenBot's release beside the newest one published, for the administrators who update it.
+      required:
+        - current
+        - latest
+        - updateAvailable
+        - security
+        - checkedAt
+      properties:
+        current:
+          $ref: '#/components/schemas/ClientRelease'
+          description: The release this OpenBot runs, such as 1.2.10.
+        latest:
+          oneOf:
+            - $ref: '#/components/schemas/ClientRelease'
+            - type: 'null'
+          description: 'The newest stable release published, such as 1.2.18. Null while it isn''t known: before the first look, or when every look so far failed, as it does where this OpenBot can''t reach the internet.'
+        updateAvailable:
+          type: boolean
+          description: True when latest is newer than current.
+        security:
+          type: boolean
+          description: True when OpenBot by CopilotKit has said this release has a security problem (the signed security floor names a lowest safe release above current), so updating fixes it. False when it hasn't, or when that isn't known.
+        releaseNotesUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Where the newest release's notes are. Absent while latest is null.
+        checkedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When this OpenBot last read the newest release successfully. Null when it never has.
     Problem:
       type: object
       description: RFC 9457 problem details, in the shape CopilotKit Intelligence's v2 API uses. status equals the HTTP status; code and type name the same stable error. detail is the sentence a person reads.
@@ -39602,6 +39705,12 @@ components:
             - 'null'
           format: date-time
           description: When the caller last had it open. Null for never.
+        lastReadMessageId:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: 'The newest message the caller had on screen when they last read it, as their app named it to markConversationRead: where they left off. A conversation with something new opens at the first message after it. Null when that read named no message (never read, or read by an app that doesn''t say). Absent from a server that predates it. An app reads null and absence alike, and opens as it did before.'
         canRename:
           type: boolean
           description: Whether the caller started it, and so may rename it.
@@ -39801,6 +39910,16 @@ components:
         threadId:
           type: string
           description: The caller's own thread in the conversation now, when its Bot was changed. The new Bot's history is on it, so its messages, approvals and reactions name this one from here on.
+    MarkConversationReadRequest:
+      type: object
+      description: Where the caller read to, when their app knows. Keys it doesn't name are ignored, as every body this operation took before it was.
+      additionalProperties: true
+      properties:
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The newest message the caller has on screen in the conversation, by the id its transcript gives it. The caller's list gives it back as lastReadMessageId until their next read.
     ConversationActivity:
       type: object
       additionalProperties: false
@@ -41665,22 +41784,20 @@ components:
     ReplaceAppRequest:
       type: object
       additionalProperties: false
-      required:
-        - title
-        - url
+      description: 'Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url. Where the deployment doesn''t say partialAppChanges, the server needs title and url every time.'
       properties:
         title:
           type: string
           minLength: 1
           maxLength: 200
           pattern: \S
-          description: What people will call the server. Trimmed.
+          description: What people will call the server. Trimmed. Needed to add one; absent keeps the name a server at the id has.
         url:
           type: string
           minLength: 1
           maxLength: 2048
           pattern: \S
-          description: The server's HTTPS address, with no key in it. Trimmed. An address on a private network, or over plain HTTP, is refused.
+          description: The server's HTTPS address, with no key in it. Trimmed. An address on a private network, or over plain HTTP, is refused. Needed to add one; absent keeps the address a server at the id has.
         credentialId:
           type: string
           minLength: 1
@@ -62618,6 +62735,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    OpenBotUpdateUnavailable:
+      description: 'This OpenBot doesn''t look for newer releases: OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn''t a release, an installation whose check was turned off, or an organization other than `default`.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/update-check-unavailable
+                title: Update checks aren't available here.
+                status: 404
+                detail: This OpenBot doesn't check for newer releases.
+                code: UPDATE_CHECK_UNAVAILABLE
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     NoBotToAnswer:
       description: 'No Bot can answer the message: the caller has none, none offers every skill asked for, or more than one has the name the message used. Or the Idempotency-Key was already used for a different request.'
       headers:
@@ -71465,6 +71603,33 @@ components:
       value:
         url: https://openbot.acme.com/api/auth/company-sign-in/link?ticket=cst_EXAMPLEEXAMPLEEXAMPLEEXAMPLE
         expiresAt: '2026-11-20T06:02:00.000Z'
+    OpenBotUpdateExample:
+      summary: A newer release is out.
+      value:
+        current: 1.2.10
+        latest: 1.2.18
+        updateAvailable: true
+        security: false
+        releaseNotesUrl: https://open.bot/changelog
+        checkedAt: '2026-12-11T09:00:00Z'
+    OpenBotUpdateSecurityExample:
+      summary: This release has a security problem, and a newer one fixes it.
+      value:
+        current: 1.2.10
+        latest: 1.2.18
+        updateAvailable: true
+        security: true
+        releaseNotesUrl: https://open.bot/changelog
+        checkedAt: '2026-12-11T09:00:00Z'
+    OpenBotUpdateCurrentExample:
+      summary: This OpenBot runs the newest release.
+      value:
+        current: 1.2.18
+        latest: 1.2.18
+        updateAvailable: false
+        security: false
+        releaseNotesUrl: https://open.bot/changelog
+        checkedAt: '2026-12-11T09:00:00Z'
     ConversationPageExample:
       summary: One page of conversations, and the last.
       value:
@@ -71483,6 +71648,7 @@ components:
             createdAt: '2026-11-13T09:00:00.000Z'
             pinned: false
             lastReadAt: '2026-11-14T12:00:05.000Z'
+            lastReadMessageId: msg_01JD8Q2X4N7K
             canRename: true
             task: false
             work: []

@@ -128,6 +128,12 @@ export type DeploymentCapabilities = {
    */
   botBrowserSignIns?: boolean;
   /**
+   * Whether this OpenBot keeps the console and network log of a Bot's browser, which the person reads
+   * in the browser's Developer tools panel (`lib/bot-browser/queries.ts`). Absent from a server older
+   * than it, where the panel is not offered.
+   */
+  botBrowserLogs?: boolean;
+  /**
    * Whether a person who took over a Bot's browser to sign in can go back to the private sign-in
    * form (`backToSignInForm`). Absent from a server older than it, where the take-over is answered
    * only by signing in by hand or cancelling.
@@ -201,6 +207,12 @@ export type DeploymentCapabilities = {
    * does and visibility on every change: a change there sends those as the Bot was last read.
    */
   partialBotChanges?: boolean;
+  /**
+   * Whether replaceApp on a server already here may leave out its title and url, each kept as the
+   * server has it (`partialAppChanges`). False from a server that doesn't say, which needs both on
+   * every replaceApp: a change there sends them as the server was last read.
+   */
+  partialAppChanges?: boolean;
   /**
    * Whether a conversation search can leave out its Bots' names (`match=words` on
    * listConversations), so the Bots search lists the conversations that match by their own words
@@ -555,6 +567,8 @@ export function deploymentCapabilitiesQueryOptions() {
         botComputers: body.botComputers !== false,
         botBrowserSignIns:
           body.botComputers !== false && body.botBrowserSignIns === true,
+        botBrowserLogs:
+          body.botComputers !== false && body.botBrowserLogs === true,
         signInBackToForm: body.signInBackToForm === true,
         hostedSignIn: body.hostedSignIn === true,
         computerStepsByReference: body.computerStepsByReference === true,
@@ -575,6 +589,7 @@ export function deploymentCapabilitiesQueryOptions() {
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
         partialBotChanges: body.partialBotChanges === true,
+        partialAppChanges: body.partialAppChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
@@ -649,6 +664,16 @@ export function useNoBotComputers(): boolean | undefined {
 export function useOffersBotBrowserSignIns(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.botBrowserSignIns === true;
+}
+
+/**
+ * Whether this OpenBot keeps a Bot's browser's console and network log, so its bar offers Developer
+ * tools: true only once the server has said so, so an older server is never asked for a log it
+ * doesn't have.
+ */
+export function useOffersBotBrowserLogs(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.botBrowserLogs === true;
 }
 
 /**

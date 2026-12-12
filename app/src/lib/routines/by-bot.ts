@@ -2,7 +2,7 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
 import { checkInWhen, type MergedRoutine, routineDoes } from "./merged";
-import { lastRunLabel, scheduleWords } from "./words";
+import { lastRunLabel, lastRunNeedsYou, scheduleWords } from "./words";
 
 export type RowTone = "running" | "warning" | "muted" | "normal";
 
@@ -53,12 +53,7 @@ export function rowName(row: MergedRoutine): string {
 function warning(row: MergedRoutine): string | null {
   switch (row.kind) {
     case "routine": {
-      const status = row.routine.lastRun?.status;
-      if (
-        status === "failed" ||
-        status === "skipped" ||
-        status === STOPPED_STATUS
-      )
+      if (lastRunNeedsYou(row.routine.lastRun?.status))
         return lastRunLabel(row.routine.lastRun).text;
       return row.routine.conversation.gone
         ? "Its conversation was deleted"
