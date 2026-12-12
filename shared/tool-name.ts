@@ -1391,6 +1391,24 @@ export function isAppToolAction(action: {
   );
 }
 
+/**
+ * What the thing an action names by its id is, as the app described it when the card was raised:
+ * who a draft goes to, its subject and a preview, a file's name, an event's title and time. The
+ * server sends it as `target.item` beside what the action was aimed at; a server that sends none, or
+ * an action that names nothing by id, has none. Read by the same names as an action's arguments
+ * (`actionSummary`), so it needs no list of apps.
+ */
+export function approvalItemOf(
+  target: unknown,
+): Record<string, unknown> | undefined {
+  if (!target || typeof target !== "object" || Array.isArray(target))
+    return undefined;
+  const item = (target as { item?: unknown }).item;
+  return item && typeof item === "object" && !Array.isArray(item)
+    ? (item as Record<string, unknown>)
+    : undefined;
+}
+
 /** Argument words a person reads in capitals. */
 const ACRONYMS: Record<string, string> = { url: "URL", id: "ID" };
 

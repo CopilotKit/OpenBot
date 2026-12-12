@@ -4,7 +4,11 @@ import {
   answeredWords,
 } from "@openbot/shared/approval-choices";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
-import { approvalPhrase, isAppToolAction } from "@openbot/shared/tool-name";
+import {
+  approvalItemOf,
+  approvalPhrase,
+  isAppToolAction,
+} from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useState } from "react";
@@ -206,7 +210,10 @@ export function InlineApproval({
               ) : share?.text || share?.files.length ? (
                 <ShareText files={share.files} text={share.text} />
               ) : isAppToolAction(request.action) ? (
-                <ActionDetails args={request.action.args} />
+                <ActionDetails
+                  args={request.action.args}
+                  item={approvalItemOf(request.action.target)}
+                />
               ) : null}
             </DecisionCard>
           </motion.section>
