@@ -394,12 +394,20 @@ describe.skipIf(!asked)("a turn the server gave up carrying on", () => {
             await page.goto(
               `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
             );
-            const stopped = page.getByTestId("transcript-stopped");
+            const stopped = page.getByRole("group", {
+              name: "How the turn ended",
+            });
             await stopped.waitFor({ timeout: 15_000 });
+            // In the server's words, once: under the turn, not under the step as well.
             await expectSettled(() =>
               stopped.getByRole("alert").textContent(),
-            ).toBe(TURN_INTERRUPTED);
-            await page.getByTestId("approval-left").waitFor();
+            ).toBe(LEFT_DONE);
+            await expectSettled(() =>
+              page.getByTestId("approval-left").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByText(TURN_INTERRUPTED).count(),
+            ).toBe(0);
             // Nothing says the Bot is still working: no turning step, no Stop.
             await expectSettled(() =>
               page.locator(".tool-line-running").count(),
