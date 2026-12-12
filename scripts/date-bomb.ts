@@ -10,8 +10,9 @@ import { spawn } from "node:child_process";
  * wall clock every dynamically linked process reads through the C library: the test runner, every
  * process it spawns (LD_PRELOAD is inherited), and a container started with the library mounted and
  * the same variables passed in (a browser, a database). Built from a pinned commit of its newest
- * release, with one change (patchLibfaketime): a signal handler that runs while its thread waits
- * reads the moved clock, as PostgreSQL's timeouts need. Bun's own `setSystemTime` moves only the
+ * release, with two changes (patchLibfaketime): a signal handler that runs while its thread waits
+ * reads the moved clock, as PostgreSQL's timeouts need; and a thread that reads the time file while
+ * another does never finds its name gone and takes the real clock. Bun's own `setSystemTime` moves only the
  * runner's clock, and a test that calls it with no date puts the real one back; Linux time
  * namespaces move CLOCK_MONOTONIC and CLOCK_BOOTTIME, never the wall clock (time_namespaces(7)).
  * The monotonic clock is left alone
@@ -97,7 +98,7 @@ export const LIBFAKETIME = {
     "https://codeload.github.com/wolfcw/libfaketime/tar.gz/c88b79b4e9cc1c94294037b4677b69185861c2a1",
   sha256: "3c5db61c08753e98bff2c4c7e924f4d0af017e837143ba4de776d2877ea15bd3",
   /** Names the change patchLibfaketime makes, so a library built without it is never reused. */
-  patch: "waits-keep-faking-1",
+  patch: "waits-keep-faking-1+file-names-per-call-1",
 };
 
 /**
@@ -166,10 +167,37 @@ export function patchLibfaketime(source: string): string {
     "  } while (0)",
     "",
   ].join("\n");
+  if (source.split(SHARED_FILE_NAMES).length !== 2) {
+    throw new Error(
+      "libfaketime's source does not hold the time file's name in the one shared buffer this patch was written for",
+    );
+  }
   return source
     .replace(calls, "DONT_FAKE_TIME_WAIT($1")
-    .replace(marker, `${waitMacro}${marker}`);
+    .replace(marker, `${waitMacro}${marker}`)
+    .replace(SHARED_FILE_NAMES, FILE_NAMES_PER_CALL);
 }
+
+/**
+ * libfaketime reads the time file (FAKETIME_TIMESTAMP_FILE) into its configuration, on every clock
+ * call where FAKETIME_NO_CACHE is set, as on a time-of-day leg: read_config_file. It held the file's
+ * name in a buffer shared by every thread (`static`), and emptied it before filling it again on each
+ * read. A thread reading at that moment found no name, read no file, fell back to an offset of
+ * nothing, and returned the REAL time; every thread did, until the next read put the offset back. So
+ * a process with threads (Bun's event loop, its HTTP client and its garbage collector all read the
+ * clock) read the real clock for an instant now and then: a token minted on one clock and checked
+ * on the other (401), a sign-in state that expired the moment it was made, a signed request a store
+ * refused as skewed (12 Dec 2026). Upstream's source still holds it so (libfaketime master, 12 Dec
+ * 2026). Each call keeps its names on its own stack instead.
+ */
+const SHARED_FILE_NAMES =
+  "  static char custom_filename[BUFSIZ];\n  static char filename[BUFSIZ];\n  const char *custom_env;";
+const FILE_NAMES_PER_CALL = [
+  "  /* Per call, not static: shared, another thread emptied them mid-read (scripts/date-bomb.ts). */",
+  "  char custom_filename[BUFSIZ];",
+  "  char filename[BUFSIZ];",
+  "  const char *custom_env;",
+].join("\n");
 
 export const LABEL = "date-bomb";
 export const TITLE = "Date bomb: tests that fail with the clock moved forward";
