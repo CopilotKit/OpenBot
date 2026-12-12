@@ -143,7 +143,13 @@ import {
   RECONNECTING,
   Retries,
 } from "./retry.ts";
-import { type Carry, counted, type RunContext, runOf } from "./run-context.ts";
+import {
+  type Carry,
+  counted,
+  type Emit,
+  type RunContext,
+  runOf,
+} from "./run-context.ts";
 import {
   asAgui,
   clearHarder,
