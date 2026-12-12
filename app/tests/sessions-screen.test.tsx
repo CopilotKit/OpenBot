@@ -244,7 +244,10 @@ test("Cancel ends nothing", async () => {
     await view.findByRole("button", { name: "Sign out Chrome on Windows" }),
   );
   const dialog = await view.findByRole("dialog");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  // Focus starts on Cancel, so a stray Enter never signs anybody out.
+  const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+  await waitFor(() => expect(document.activeElement).toBe(cancel));
+  fireEvent.click(cancel);
 
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
   expect(ended).toEqual([]);

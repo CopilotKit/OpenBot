@@ -1,6 +1,6 @@
 import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Fragment, useId, useState } from "react";
+import { Fragment, type ReactNode, useId, useRef, useState } from "react";
 import {
   IconDeviceDesktop,
   IconDeviceMobile,
@@ -19,7 +19,6 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -189,48 +188,23 @@ function SessionRow({ session }: { session: SignInSession }) {
         )}
       </Item>
       {session.current ? null : (
-        <Dialog onOpenChange={setAsking} open={asking}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Sign out {device.name}?</DialogTitle>
-              <DialogDescription>
-                {sessionDescription(session)}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogBody className="mt-4 text-sm">
-              <p>
-                It's signed out right away. Whoever uses it has to sign in to
-                OpenBot again.
-              </p>
-              {signOut.error ? (
-                <p className="mt-2 text-destructive" role="alert">
-                  {failureSaid(signOut.error)}
-                </p>
-              ) : null}
-            </DialogBody>
-            <DialogFooter className="mt-4">
-              <Button
-                onClick={() => setAsking(false)}
-                size="sm"
-                variant="ghost"
-              >
-                Cancel
-              </Button>
-              <Button
-                disabled={signOut.isPending}
-                onClick={() =>
-                  signOut.mutate(session.id, {
-                    onSuccess: () => setAsking(false),
-                  })
-                }
-                size="sm"
-                variant="destructive"
-              >
-                {signOut.isPending ? "Signing out…" : "Sign out"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <SignOutConfirm
+          action="Sign out"
+          error={signOut.error}
+          onConfirm={() =>
+            signOut.mutate(session.id, { onSuccess: () => setAsking(false) })
+          }
+          onOpenChange={setAsking}
+          open={asking}
+          pending={signOut.isPending}
+          pendingAction="Signing out…"
+          title={`Sign out ${device.name}?`}
+        >
+          <p>
+            It's signed out right away. Whoever uses it has to sign in to
+            OpenBot again.
+          </p>
+        </SignOutConfirm>
       )}
     </>
   );
@@ -260,42 +234,91 @@ function SignOutOthers({ others }: { others: SignInSession[] }) {
       >
         {signOut.isPending ? "Signing out…" : "Sign out of all other devices"}
       </Button>
-      <Dialog onOpenChange={setAsking} open={asking}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Sign out of all other devices?</DialogTitle>
-          </DialogHeader>
-          <DialogBody className="mt-4 text-sm">
-            <p>
-              {count} {others.length === 1 ? "is" : "are"} signed out right
-              away. You stay signed in here.
-            </p>
-            {signOut.error ? (
-              <p className="mt-2 text-destructive" role="alert">
-                {failureSaid(signOut.error)}
-              </p>
-            ) : null}
-          </DialogBody>
-          <DialogFooter className="mt-4">
-            <Button onClick={() => setAsking(false)} size="sm" variant="ghost">
-              Cancel
-            </Button>
-            <Button
-              disabled={signOut.isPending}
-              onClick={() =>
-                signOut.mutate(
-                  others.map((session) => session.id),
-                  { onSuccess: () => setAsking(false) },
-                )
-              }
-              size="sm"
-              variant="destructive"
-            >
-              {signOut.isPending ? "Signing out…" : "Sign out"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <SignOutConfirm
+        action="Sign out"
+        error={signOut.error}
+        onConfirm={() =>
+          signOut.mutate(
+            others.map((session) => session.id),
+            { onSuccess: () => setAsking(false) },
+          )
+        }
+        onOpenChange={setAsking}
+        open={asking}
+        pending={signOut.isPending}
+        pendingAction="Signing out…"
+        title="Sign out of all other devices?"
+      >
+        <p>
+          {count} {others.length === 1 ? "is" : "are"} signed out right away.
+          You stay signed in here.
+        </p>
+      </SignOutConfirm>
     </>
+  );
+}
+
+/**
+ * Asked before a sign-out, in the shape every destructive confirm in OpenBot takes (API keys'
+ * Revoke): the question as the title, what stops working in the body, focus on Cancel so a stray
+ * Enter never signs anybody out, a danger button named for the action, and a refusal said inside
+ * the dialog, which stays open. Same props as the shared confirm dialog, so it can take its place.
+ */
+function SignOutConfirm({
+  open,
+  onOpenChange,
+  title,
+  children,
+  action,
+  pendingAction,
+  pending,
+  error,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  children: ReactNode;
+  action: string;
+  pendingAction: string;
+  pending: boolean;
+  error?: { readonly message: string } | null | undefined;
+  onConfirm: () => void;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent initialFocus={cancel}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <DialogBody className="mt-4 text-sm">
+          {children}
+          {error ? (
+            <p className="text-destructive" role="alert">
+              {failureSaid(error)}
+            </p>
+          ) : null}
+        </DialogBody>
+        <DialogFooter className="mt-4">
+          <Button
+            onClick={() => onOpenChange(false)}
+            ref={cancel}
+            size="sm"
+            variant="ghost"
+          >
+            Cancel
+          </Button>
+          <Button
+            disabled={pending}
+            onClick={onConfirm}
+            size="sm"
+            variant="destructive"
+          >
+            {pending ? pendingAction : action}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
