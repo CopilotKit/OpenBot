@@ -1553,7 +1553,7 @@ jobs:
   #
   # Only on pull requests from this repository: a fork's run gets no secrets, so a maintainer
   # re-opens a fork's change from a branch here before it merges. A few API requests a run: one to
-  # start the server's check, and one each 20 seconds while it runs.
+  # start the server's check, and one a minute while it runs.
   #
   # Off by decision: no GitHub App is set up for it, so SERVER_CHECK_APP_CLIENT_ID stays unset and this
   # job says so and passes. The same ground is covered from the server's side instead: the server's
@@ -1632,8 +1632,9 @@ jobs:
           echo "run=$run_id" >> "$GITHUB_OUTPUT"
           echo "The server's check for $CANDIDATE is run $run_id."
           while :; do
-            sleep 20
-            # retried: this loop reads the run again 20 s later
+            # A look a minute: each is a request of the token's hour (scripts/api-polls.ts).
+            sleep 60
+            # retried: this loop reads the run again a minute later
             state="$(bash scripts/gh.sh api "repos/$SERVER_REPOSITORY/actions/runs/$run_id" --jq '"\(.status) \(.conclusion // "")"')" \
               || { echo "Could not read the run; trying again."; continue; }
             [ "${state%% *}" = completed ] && break

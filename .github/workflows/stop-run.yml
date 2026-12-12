@@ -80,9 +80,12 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ inputs.run_id }}
           JOB: ${{ inputs.job }}
-          # Seconds between looks at the failed job, and how many looks at most.
+          # Seconds before the second look at the failed job, doubling up to MAX_EVERY, and how many
+          # looks at most (about 6 minutes in all). It used to look every 3 seconds, up to 100 times,
+          # each look a request against the token's hourly quota.
           EVERY: "3"
-          LOOKS: "100"
+          MAX_EVERY: "30"
+          LOOKS: "15"
         run: |
           set -uo pipefail
           # gh, tried again as scripts/gh.sh tries it (a called workflow checks nothing out, so the script is not
@@ -128,11 +131,13 @@ jobs:
           fi
           # The jobs with a failed step that have not ended yet. Cancelled while still running, one
           # would be recorded as cancelled.
+          every="$EVERY"
           for ((look = 1; look <= LOOKS; look++)); do
             running=$(retry gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
               --jq '.jobs[] | select(.status != "completed" and any(.steps[]?; .conclusion == "failure")) | .name') || running="?"
             [ -z "$running" ] && break
-            sleep "$EVERY"
+            sleep "$every"
+            every=$((every * 2 > MAX_EVERY ? MAX_EVERY : every * 2))
           done
           # One request ("Cancel a workflow run"); `gh run cancel` reads the run and its workflow
           # first, three requests of the Actions token's hour for one cancel.

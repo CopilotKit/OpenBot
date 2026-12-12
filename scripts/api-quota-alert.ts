@@ -129,7 +129,7 @@ async function main() {
         "--body-file",
         "-",
       ],
-      `The workflow token's API quota is low: ${counts}.\n\nEvery workflow in this repository shares it, so a required check, a gate or a deploy can fail on a rate limit until it resets. The scheduled sweeps already stop at ${30}% (scripts/gh.sh, scripts/fetch-retry.ts). Find what spends it: the Actions usage of the last hour, the newest workflow or the one running far more often than before, and .github/api-budgets.json, which holds each script to its calls. The CI sweep closes this once every count is over ${BACK_PERCENT}% again.`,
+      `The workflow token's API quota is low: ${counts}.\n\nEvery workflow in this repository shares it, so a required check, a gate or a deploy can fail on a rate limit until it resets. The scheduled sweeps already stop at ${30}% (scripts/gh.sh, scripts/fetch-retry.ts). Find what spends it: each CI sweep tick's \`API spend\` notice ranks the workflows by what their runs since the tick before declare (\`per run\` in .github/api-budgets.json) beside the measured count, and says when the measured is past the declared; .github/api-budgets.json also holds each script to its calls. The CI sweep closes this once every count is over ${BACK_PERCENT}% again.`,
     );
     return summary(`Opened ${url}.`);
   }

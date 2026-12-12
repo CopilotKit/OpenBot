@@ -71,6 +71,13 @@ import {
   RESERVE_PERCENT,
   reserveText,
 } from "./fetch-retry";
+import {
+  type Carried,
+  carriedFrom,
+  carriedText,
+  perRunOf,
+  spendOf,
+} from "./api-spend";
 import { type FinishedRun, GitHub, watchRun } from "./flaky-tests-watch";
 
 /** This workflow's file, whose earlier runs say where they stopped. */
@@ -204,15 +211,22 @@ export type Annotation = { title: string | null; message: string };
 export function sweptTo(annotations: Annotation[]): string | undefined {
   for (const annotation of annotations) {
     if (annotation.title !== NOTE_TITLE) continue;
-    const at = /^Swept to (\S+?)\.?$/.exec(annotation.message.trim())?.[1];
+    const at = /^Swept to ([^\s;]+?)\.?(?:;.*)?$/.exec(annotation.message.trim())?.[1];
     if (at && !Number.isNaN(Date.parse(at))) return at;
   }
   return undefined;
 }
 
-/** The notice a tick leaves: where the next one starts. */
-export function noteFor(to: string): string {
-  return `::notice title=${NOTE_TITLE}::Swept to ${to}.`;
+/** The token's counts the tick before left in its notice (scripts/api-spend.ts), or undefined. */
+export function carriedIn(annotations: Annotation[]): Carried | undefined {
+  for (const annotation of annotations)
+    if (annotation.title === NOTE_TITLE) return carriedFrom(annotation.message);
+  return undefined;
+}
+
+/** The notice a tick leaves: where the next one starts, and the token's count as it ended. */
+export function noteFor(to: string, count?: Carried): string {
+  return `::notice title=${NOTE_TITLE}::Swept to ${to}${count ? `; ${carriedText(count)}` : ""}.`;
 }
 
 export type Window = { from: string; to: string };
@@ -350,7 +364,7 @@ async function previousStop(
   repository: string,
   own: SweptRun,
   ticks: SweptRun[],
-): Promise<string | undefined> {
+): Promise<{ at: string; carried?: Carried } | undefined> {
   const earlier = ticks
     .filter((tick) => tick.id !== own.id && tick.created_at <= own.created_at)
     .slice(0, EARLIER_TICKS);
@@ -359,15 +373,33 @@ async function previousStop(
       `repos/${repository}/actions/runs/${tick.id}/jobs?per_page=10`,
     );
     for (const job of jobs) {
-      const at = sweptTo(
-        await get<Annotation[]>(
-          `repos/${repository}/check-runs/${job.id}/annotations?per_page=50`,
-        ),
+      const annotations = await get<Annotation[]>(
+        `repos/${repository}/check-runs/${job.id}/annotations?per_page=50`,
       );
-      if (at) return at;
+      const at = sweptTo(annotations);
+      if (at) return { at, carried: carriedIn(annotations) };
     }
   }
   return undefined;
+}
+
+/** The workflow file of every run created since `since`, for the tick's spend report. */
+async function createdSince(
+  get: ReturnType<typeof api>["get"],
+  repository: string,
+  since: string,
+): Promise<string[]> {
+  const paths: string[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const { workflow_runs } = await get<{
+      workflow_runs: { path?: string; name?: string }[];
+    }>(
+      `repos/${repository}/actions/runs?created=%3E%3D${since}&per_page=100&page=${page}`,
+    );
+    paths.push(...workflow_runs.map((run) => run.path ?? run.name ?? "?"));
+    if (workflow_runs.length < 100) break;
+  }
+  return paths;
 }
 
 /** Every completed run of the watched workflows created since `since`. */
@@ -408,10 +440,13 @@ async function main() {
   // and as it ends: what the hour really spent, read from the runs.
   const sayCounts = async (when: string) => {
     try {
-      say(`GitHub API ${when}: ${countsText(await counts())}.`);
+      const resources = await counts();
+      say(`GitHub API ${when}: ${countsText(resources)}.`);
+      return resources;
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       say(`GitHub API ${when}: not read (${error.message}).`);
+      return undefined;
     }
   };
   await sayCounts("as this tick starts");
@@ -422,6 +457,8 @@ async function main() {
   /** Every run this tick listed, for each run's earlier failed runs. */
   let listed: SweptRun[] | undefined;
   let window: Window | undefined;
+  /** The token's count the tick before ended with. */
+  let carried: Carried | undefined;
   if (runArgument > 0) {
     runs = [
       await get<SweptRun>(
@@ -439,7 +476,8 @@ async function main() {
       ticks.find((tick) => tick.id === ownId) ??
       (await get<SweptRun>(`repos/${repository}/actions/runs/${ownId}`));
     const previous = await previousStop(get, repository, own, ticks);
-    window = windowOf(own.run_started_at ?? own.created_at, previous);
+    carried = previous?.carried;
+    window = windowOf(own.run_started_at ?? own.created_at, previous?.at);
     const since = iso(Date.parse(window.from) - RUN_HOURS * 3_600_000);
     listed = await completedSince(get, repository, since);
     runs = due(listed, window);
@@ -570,10 +608,40 @@ async function main() {
   say(
     `CI watch read ${handed} run(s); ${skipped} could show neither a flake nor a budget breach, so were left.`,
   );
-  await sayCounts("as this tick ends");
+  // What the hour went on since the tick before (scripts/api-spend.ts): measured, and by workflow.
+  let spendTable: string | undefined;
+  let endCount: Carried | undefined;
+  if (window) {
+    try {
+      const listedAt = Date.now();
+      const created = await createdSince(get, repository, window.from);
+      const core = (await sayCounts("as this tick ends"))?.core;
+      if (
+        core?.used !== undefined &&
+        core.limit !== undefined &&
+        core.reset !== undefined
+      ) {
+        const count = { used: core.used, limit: core.limit, reset: core.reset };
+        endCount = { used: count.used, reset: count.reset };
+        const spend = spendOf({
+          now: listedAt,
+          count,
+          previous: carried,
+          runs: created,
+          perRun: perRunOf(root),
+        });
+        console.log(`::notice title=API spend::${spend.line}`);
+        said.push(`- API spend: ${spend.line}`);
+        spendTable = spend.table;
+      }
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      say(`API spend not read: ${error.message}.`);
+    }
+  } else await sayCounts("as this tick ends");
 
   // Where the next tick starts. Not on a dry run or a single run, which sweep no window.
-  if (window && !dryRun) console.log(noteFor(stoppedAt ?? window.to));
+  if (window && !dryRun) console.log(noteFor(stoppedAt ?? window.to, endCount));
 
   const lines = verdicts(overRun);
   for (const line of lines) {
@@ -593,7 +661,7 @@ async function main() {
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,
-      `### CI sweep\n\n${said.join("\n")}\n`,
+      `### CI sweep\n\n${said.join("\n")}\n${spendTable ? `\n#### API spend since the last tick\n\n${spendTable}\n` : ""}`,
     );
   if (lines.length || failedRuns.length) process.exit(1);
 }

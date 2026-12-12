@@ -244,6 +244,14 @@ function serve(world: World) {
             total_count: runs.length,
             workflow_runs: page === 1 ? runs : [],
           });
+      // "List workflow runs for a repository": every run, of every workflow (the spend report).
+      if (path.endsWith("/actions/runs")) {
+        const all = [...world.ci, ...world.desktop];
+        return ok({
+          total_count: all.length,
+          workflow_runs: page === 1 ? all : [],
+        });
+      }
       const jobs = /actions\/runs\/(\d+)\/jobs$/.exec(path);
       if (jobs)
         return ok({
@@ -536,7 +544,7 @@ describe("each tick", () => {
     // Tick t3 reads from t2's notice; tick t4 from the notice t3 left.
     const first = await tick(t3, world());
     expect(first.exit).toBe(0);
-    const left = /::notice title=CI sweep window::Swept to (\S+?)\./.exec(
+    const left = /::notice title=CI sweep window::Swept to ([^\s;]+?)[.;]/.exec(
       first.out,
     )?.[1];
     expect(left).toBe(started(t3));
@@ -610,13 +618,26 @@ describe("each tick", () => {
     const listings = sweep.filter((p) =>
       /\/actions\/workflows\/(ci|desktop)\.yml\/runs/.test(p),
     );
-    expect(sweep.length - listings.length).toBeLessThanOrEqual(
+    // The spend report's one listing of every run created since the tick before (one page here).
+    const report = sweep.filter((p) => /\/actions\/runs\?created=/.test(p));
+    expect(report.length).toBeLessThanOrEqual(
+      budgets["ci-sweep per tick, the spend report, per 100 runs created"]
+        ?.rest ?? -1,
+    );
+    expect(
+      sweep.length - listings.length - report.length,
+    ).toBeLessThanOrEqual(
       budgets["ci-sweep per tick, finding its window"]?.rest ?? -1,
     );
     expect(listings.length).toBeLessThanOrEqual(
       2 * (budgets["ci-sweep per tick, per workflow listed"]?.rest ?? -1),
     );
     expect(result.watched.length).toBeGreaterThan(0);
+    // The tick says what the hour went on, and carries the token's count to the next tick.
+    expect(result.out).toContain("::notice title=API spend::");
+    expect(result.out).toMatch(
+      /::notice title=CI sweep window::Swept to \S+; REST used \d+, resets \d+\./,
+    );
     // CI watch from the sweep never lists the commit's failed runs.
     expect(ghLogs.flat().some((r) => r.includes("status=failure"))).toBe(false);
   });
@@ -652,7 +673,7 @@ describe("each tick", () => {
     expect(low.watched).toEqual([]);
     const [firstDue] = due(all, { from: started(t3), to: started(t4) });
     expect(low.out).toContain(
-      `::notice title=CI sweep window::Swept to ${firstDue?.updated_at}.`,
+      `::notice title=CI sweep window::Swept to ${firstDue?.updated_at};`,
     );
     expect(low.out).toContain("::warning title=CI sweep::");
   });
@@ -677,7 +698,7 @@ describe("each tick", () => {
       ).length,
     );
     expect(result.out).toContain(
-      `::notice title=CI sweep window::Swept to ${started(t4)}.`,
+      `::notice title=CI sweep window::Swept to ${started(t4)};`,
     );
   });
 
