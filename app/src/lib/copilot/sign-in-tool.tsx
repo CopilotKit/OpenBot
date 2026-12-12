@@ -44,6 +44,11 @@ type Outcome = {
   requestId?: string;
   result?: string;
   reason?: string;
+  /**
+   * The app the Bot holds, connected, that does what the sign-in was for. Set when the server asked
+   * nobody to sign in and pointed the Bot at the app instead.
+   */
+  connectedApp?: string;
 };
 
 function parse(result: string | undefined): Outcome {
@@ -206,6 +211,18 @@ function SignInCard({
       return true;
     });
   }, [asked]);
+  /*
+   * NOBODY WAS ASKED: the Bot holds this site's app, connected, and was pointed at it instead. Not a
+   * failed sign-in, and the server's sentence is for the Bot, so the person reads only what happened.
+   */
+  if (!running && outcome.connectedApp)
+    return (
+      <ToolLine label="No sign-in needed" detail={site}>
+        <p className="text-muted-foreground text-sm">
+          {outcome.connectedApp} is connected, so your Bot uses it instead.
+        </p>
+      </ToolLine>
+    );
   return (
     <div className="flex flex-col gap-2">
       <ToolLine
