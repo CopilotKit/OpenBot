@@ -1,6 +1,6 @@
 import {
   PLAN_SAVED,
-  planParameters,
+  planAsHeld,
   readPlan,
   UPDATE_PLAN_TOOL,
 } from "@openbot/shared/plan";
@@ -40,13 +40,14 @@ export function startsAPlan(item: VisibleChatItem): boolean {
 }
 
 /**
- * Whether a call's arguments are a whole plan the server would take. An update still arriving is
- * JSON cut off part way: drawn as it came, the checklist dropped to its first step and its done
- * steps went back to not started, on every update.
+ * Whether a call's arguments are a whole plan. An update still arriving is JSON cut off part way:
+ * drawn as it came, the checklist dropped to its first step and its done steps went back to not
+ * started, on every update. Read as a conversation holds a plan (`planAsHeld`), so one sent while
+ * plans could still mark a step failed is drawn as it was.
  */
 function isWholePlan(args: string): boolean {
   try {
-    return planParameters.safeParse(JSON.parse(args)).success;
+    return planAsHeld.safeParse(JSON.parse(args)).success;
   } catch {
     return false;
   }
@@ -76,20 +77,22 @@ export function latestPlanPerTurn(
   return tickedOnAnswer(onePlanPerJob(items), lastJobOpen);
 }
 
-/** The steps of a plan with every one still open (pending or in progress) shown done. */
+/** Whether a step is still open: pending or in progress. */
+const isOpen = (status: string) =>
+  status === "pending" || status === "in_progress";
+
+/**
+ * The steps of a plan with every one still open (pending or in progress) shown done. A step the Bot
+ * cancelled, or marked failed in a plan sent before failed was taken out, stays as it was sent.
+ */
 function allTicked(args: string): string | null {
   const steps = readPlan(args);
   if (!steps || steps.length === 0) return null;
-  if (
-    steps.every(
-      (step) => step.status !== "pending" && step.status !== "in_progress",
-    )
-  )
-    return null;
+  if (!steps.some((step) => isOpen(step.status))) return null;
   return JSON.stringify({
     steps: steps.map((step) => ({
       step: step.step,
-      status: step.status === "failed" ? "failed" : "completed",
+      status: isOpen(step.status) ? "completed" : step.status,
     })),
   });
 }
@@ -117,7 +120,7 @@ export function asksInWords(text: string): boolean {
  * just before the answer. A step is a model call of its own, about two seconds before the model
  * writes a word, and the answer already says the job is done. So the checklist is ticked here, by
  * code, once the job is over and its last word is the Bot's: every step still pending or in progress
- * is drawn done, and a step the Bot marked failed stays failed.
+ * is drawn done, and a step the Bot cancelled (or marked failed, in an older plan) stays as it was.
  *
  * HERE, AND NOT AS A CALL THE SERVER ADDS AFTER THE ANSWER: a conversation that ends on a call and
  * its result reads as a turn not yet answered (`turnAnswered`, `endsOnStep` in

@@ -22,6 +22,8 @@ setCurrentOrganization("default");
  * inbox and ticked the first step. `?state=asking`: its last words ask the person which tone to use,
  * in plain words, so the job waits on them and its open steps stay open. `?state=answered`: its last
  * words are the final answer, so every open step is drawn done (plan-turns.ts, `tickedOnAnswer`).
+ * `?state=cancelled`: it couldn't save the drafts and marked that step cancelled, which stays not
+ * done after its answer while the open steps show done.
  */
 
 const STEPS = [
@@ -104,13 +106,38 @@ const QUESTION =
 const ANSWER =
   "I drafted replies to the four customer emails that needed one and saved them in Gmail as drafts: Acme's invoice question, Lakeside's delivery date, Northwind's refund and Fabrikam's login trouble.";
 
+const NOT_SAVED =
+  "I drafted replies to the four customer emails that needed one. I didn't save them in Gmail, because it isn't connected, so the drafts are below.";
+
 const state = new URLSearchParams(location.search).get("state") ?? "answered";
 const messages: Message[] = [
   ...WORK,
+  // `?state=cancelled`: the Bot couldn't save the drafts, and says so beside its next call.
+  ...(state === "cancelled"
+    ? call(3, [
+        {
+          id: "plan-3",
+          name: UPDATE_PLAN_TOOL,
+          args: planOf(["completed", "completed", "in_progress", "cancelled"]),
+          result: PLAN_SAVED,
+        },
+        {
+          id: "gmail-3",
+          name: "mcp__composio-gmail__GMAIL_FETCH_MESSAGE_BY_THREAD_ID",
+          args: JSON.stringify({ thread_id: "18c2f0b1" }),
+          result: '{"messages":[{"subject":"Refund","snippet":"Hello"}]}',
+        },
+      ])
+    : []),
   {
     id: "last",
     role: "assistant",
-    content: state === "asking" ? QUESTION : ANSWER,
+    content:
+      state === "asking"
+        ? QUESTION
+        : state === "cancelled"
+          ? NOT_SAVED
+          : ANSWER,
   },
 ];
 

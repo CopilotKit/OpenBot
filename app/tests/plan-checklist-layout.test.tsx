@@ -114,7 +114,7 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 type Window = { width: number; height: number };
-type State = "asking" | "answered";
+type State = "asking" | "answered" | "cancelled";
 
 /** The app's stylesheet for every class now on the page, and its fonts. */
 async function style(page: Page) {
@@ -199,15 +199,26 @@ const EXPECTED: Record<State, { count: string; states: string[] }> = {
     count: "4 of 4 done",
     states: [", done", ", done", ", done", ", done"],
   },
+  // A step the Bot didn't do stays not done once it has answered; the open ones show done.
+  cancelled: {
+    count: "3 of 4 done",
+    states: [", done", ", done", ", done", ", not done"],
+  },
 };
 
 describe.skipIf(!asked)("a Bot's plan in a finished turn", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       for (const window of WINDOWS)
-        for (const state of ["asking", "answered"] as const) {
+        for (const state of ["asking", "answered", "cancelled"] as const) {
           const name = `${state}-${engine}-${theme}-${window.width}`;
-          test(`is drawn ${state === "asking" ? "open while the Bot waits on the person" : "done after the final answer"}, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const drawn = {
+            asking: "open while the Bot waits on the person",
+            answered: "done after the final answer",
+            cancelled:
+              "done after the final answer, but for a step it didn't do",
+          }[state];
+          test(`is drawn ${drawn}, in ${engine}, ${theme}, ${window.width}px`, async () => {
             const page = await open(engine, theme, window, state);
             try {
               await shoot(page, `plan-${name}`);
