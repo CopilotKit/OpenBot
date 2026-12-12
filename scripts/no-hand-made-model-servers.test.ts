@@ -135,7 +135,6 @@ const BACKLOG = new Set<string>([
   "agent-pydantic-ai/tests/test_main.py",
   "shared/harness_contract.py",
   "shared/progress_reminder_contract.py",
-  "tests/learning_harness_contract.py",
 ]);
 
 describe("no test serves a model provider's route itself", () => {
