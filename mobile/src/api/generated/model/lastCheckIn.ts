@@ -10,7 +10,7 @@ import type { RunStopReason } from "./runStopReason";
  * A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.
  */
 export interface LastCheckIn {
-  /** quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). */
+  /** quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). A run paused at its limit and waiting on the person reads running, with `pausedRunId` set. */
   outcome: LastCheckInOutcome;
   /** What started it. */
   trigger: LastCheckInTrigger;
@@ -34,4 +34,9 @@ export interface LastCheckIn {
    * @nullable
    */
   finishedAt: string | null;
+  /**
+   * While the run is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list. Null otherwise, and absent from a server that predates it.
+   * @nullable
+   */
+  pausedRunId?: string | null;
 }
