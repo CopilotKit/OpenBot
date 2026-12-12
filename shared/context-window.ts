@@ -34,6 +34,8 @@
  * Python (`agent-claude-sdk/src/replay.py`).
  */
 
+import { priceCliff, type RouteQuestion, routeFor } from "./model-call-policy";
+
 /** Past this many input tokens old tool results are cleared, when the model's window is unknown. */
 export const UNKNOWN_WINDOW_TRIGGER_TOKENS = 100_000;
 
@@ -70,14 +72,45 @@ export function contextWindowOf(value: unknown): number | undefined {
     : undefined;
 }
 
-/** Past how many input tokens a run on a model with this window clears its old tool results. */
-export function clearTriggerFor(window: unknown): number {
+/**
+ * Past how many input tokens a run on a model with this window clears its old tool results.
+ *
+ * AND NEVER SO LATE THAT A STEP CROSSES THE MODEL'S PRICE CLIFF, where it has one
+ * (`priceCliffTokens`): past it the provider bills every token of the whole request at a higher
+ * rate (xAI's Grok 4 models from 200,000 prompt tokens, docs.x.ai Pricing; Claude Haiku 5.5 from
+ * 100,000, platform.claude.com Pricing; both read 2026-12-11). A step can add a turn's answer and
+ * its next results before the next check, so the clearing starts that far below the cliff, as it
+ * starts that far below a small window. Read from the provider table, so the rule holds if either
+ * number moves.
+ */
+export function clearTriggerFor(
+  window: unknown,
+  priceCliffTokens?: number,
+): number {
   const tokens = contextWindowOf(window);
-  if (tokens === undefined) return UNKNOWN_WINDOW_TRIGGER_TOKENS;
-  return Math.min(
-    MOST_TRIGGER_TOKENS,
-    Math.max(tokens - WINDOW_RESERVE_TOKENS, Math.floor(tokens / 2)),
-  );
+  const byWindow =
+    tokens === undefined
+      ? UNKNOWN_WINDOW_TRIGGER_TOKENS
+      : Math.min(
+          MOST_TRIGGER_TOKENS,
+          Math.max(tokens - WINDOW_RESERVE_TOKENS, Math.floor(tokens / 2)),
+        );
+  const cliff = contextWindowOf(priceCliffTokens);
+  return cliff === undefined
+    ? byWindow
+    : Math.min(
+        byWindow,
+        Math.max(cliff - WINDOW_RESERVE_TOKENS, Math.floor(cliff / 2)),
+      );
+}
+
+/**
+ * The input size past which this model, on the route its call takes, is billed at a higher rate for
+ * the whole request (shared/model-call-policy.json `price_cliffs`), or undefined where it has none.
+ * What {@link clearTriggerFor} keeps every step under.
+ */
+export function priceCliffTokens(question: RouteQuestion): number | undefined {
+  return priceCliff(routeFor(question), question.model)?.above_input_tokens;
 }
 
 /**

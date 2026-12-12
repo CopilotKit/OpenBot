@@ -1,0 +1,67 @@
+{
+  "_readme": "Which OpenAI-wire API a Bot calls a model on, and what a stateless request carries: real connections as OpenBot saves them. Read by shared/tests/openai-api.test.ts (openAIApiOn, statelessFields) and agent-langgraph-agui/tests/test_openai_api.py (openai_api, stateless_fields), so every engine in either language picks the same.",
+  "cases": [
+    {
+      "why": "A Grok model on an xAI key: xAI's own row says Responses, stateless, encrypted reasoning asked back",
+      "base_url": "https://api.x.ai/v1",
+      "model": "grok-4.7",
+      "api": "responses",
+      "stateless": {
+        "store": false,
+        "include": ["reasoning.encrypted_content"]
+      }
+    },
+    {
+      "why": "xAI's US regional address is xAI's too",
+      "base_url": "https://us.api.x.ai/v1",
+      "model": "grok-4.3",
+      "api": "responses",
+      "stateless": {
+        "store": false,
+        "include": ["reasoning.encrypted_content"]
+      }
+    },
+    {
+      "why": "An OpenAI model that takes tools only on Responses, on OpenAI's own API: as before",
+      "base_url": null,
+      "model": "gpt-6.1-sol",
+      "api": "responses",
+      "stateless": { "store": false }
+    },
+    {
+      "why": "An OpenAI model that takes tools on Chat Completions stays there until the OpenAI route moves it",
+      "base_url": null,
+      "model": "gpt-4.1-mini",
+      "api": "chat",
+      "stateless": { "store": false }
+    },
+    {
+      "why": "A Grok model behind a router: the router's row (the OpenAI way), never xAI's wire",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "x-ai/grok-4.7",
+      "api": "chat",
+      "stateless": {}
+    },
+    {
+      "why": "OpenBot's gateway with nothing said of the provider behind it: as before",
+      "base_url": "http://openbot:8080/api/model-provider/v1",
+      "model": "grok-4.7",
+      "api": "chat",
+      "stateless": {}
+    },
+    {
+      "why": "A Gemini key on Google's OpenAI-compatible address: Chat Completions, as before",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model": "gemini-3.8-flash",
+      "api": "chat",
+      "stateless": {}
+    },
+    {
+      "why": "A local model server",
+      "base_url": "http://localhost:11434/v1",
+      "model": "llama3.1:8b",
+      "api": "chat",
+      "stateless": {}
+    }
+  ]
+}
