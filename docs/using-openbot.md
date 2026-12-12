@@ -226,7 +226,7 @@ every time. A Bot never signs out on its own in a routine, a goal or a hand-off.
 site also signs it out of the other sites on the same domain (admin.example.com and www.example.com
 go together), and the card names each of them.
 
-## Put a Bot's computer back to an earlier day
+## Restore a Bot's computer from a saved copy
 
 Where your OpenBot keeps saved copies of computers, it saves each Bot computer's files and browser
 sign-ins once a day and keeps the last 7. To go back to one, open the Bot's page, and on its
