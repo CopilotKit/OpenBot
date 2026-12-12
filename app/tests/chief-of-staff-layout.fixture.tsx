@@ -686,7 +686,11 @@ const paused = (
         : run.verdict === "looping"
           ? "Something's wrong"
           : "Keep going?",
-    detail: run.found ?? run.repeated ?? run.summary,
+    // The server's one line under the heading: what it found or kept doing, as plain words.
+    detail: (run.found ?? run.repeated ?? run.summary)
+      .replaceAll("**", "")
+      .replace(/^- /gm, "")
+      .replaceAll("\n", ". "),
     ask: "decision",
     speed: "now",
     rank,

@@ -348,7 +348,8 @@ function PausedEntryRow({ entry }: { entry: PausedEntry }) {
             Answer
           </Button>
         }
-        detail={entry.detail}
+        // Open, its card says how far it got, so the row doesn't say it twice.
+        detail={open ? null : entry.detail}
         icon={<IconPlayerPause />}
         meta={entryMeta(
           entry,

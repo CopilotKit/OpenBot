@@ -521,6 +521,21 @@ async function open(
   return page;
 }
 
+/**
+ * The stylesheet again, for what was drawn after the page loaded: a row's card, opened with a press,
+ * has classes the first sheet was never built for, and drew with the browser's own radios and no
+ * padding until they were styled too.
+ */
+async function restyle(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await addStyle(page, await stylesheet([...new Set(classes)]));
+  await still(page);
+}
+
 /** Whether anything in `selector` runs past its own box or the window. */
 async function overflowing(page: Page, selector: string) {
   return page.evaluate((within) => {
@@ -721,7 +736,7 @@ for (const engine of engines)
               engine,
               "tasks-paused",
               width,
-              "Renewals due this month",
+              "Read 40 of the 120 renewal emails",
               theme,
             );
             try {
@@ -787,7 +802,7 @@ for (const engine of engines)
               );
               await sending.waitFor();
               expect(await sending.isDisabled()).toBe(true);
-              await still(page);
+              await restyle(page);
               expect((await pastTheWindow(page)).out).toEqual([]);
               expect(await rowsOffTheColumn(page)).toEqual([]);
               // Each card sits inside its row.
