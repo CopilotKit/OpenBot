@@ -11,6 +11,7 @@ import {
   IconPuzzle,
   IconTool,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -598,6 +599,7 @@ export function PluginPage({
     ...disconnectBrokeredMutationOptions(queryClient),
     ...report,
   });
+  const [disconnectingSelf, setDisconnectingSelf] = useState(false);
   const entry = catalogue.data?.find((item) => item.key === key);
   const server = plugins.data?.find((item) => item.id === key);
   /*
@@ -1719,7 +1721,8 @@ export function PluginPage({
                           disabled={disconnectSelf.isPending}
                           onClick={() => {
                             setError(null);
-                            disconnectSelf.mutate(key);
+                            disconnectSelf.reset();
+                            setDisconnectingSelf(true);
                           }}
                           size="sm"
                           type="button"
@@ -1729,6 +1732,27 @@ export function PluginPage({
                         </Button>
                       </ItemFooter>
                     ) : null}
+                    <ConfirmDialog
+                      action="Disconnect"
+                      error={disconnectSelf.error}
+                      onConfirm={() =>
+                        disconnectSelf.mutate(key, {
+                          onSuccess: () => setDisconnectingSelf(false),
+                        })
+                      }
+                      onOpenChange={setDisconnectingSelf}
+                      open={disconnectingSelf}
+                      pending={disconnectSelf.isPending}
+                      pendingAction="Disconnecting…"
+                      title={`Disconnect your ${vendorNameOf(title)} account?`}
+                    >
+                      <p>
+                        {personal
+                          ? `Your Bots can't use your ${vendorNameOf(title)} as you anymore.`
+                          : `Bots can't use your ${vendorNameOf(title)} as you anymore.`}{" "}
+                        You can connect it again.
+                      </p>
+                    </ConfirmDialog>
                   </Item>
                 )}
               </>

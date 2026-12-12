@@ -16,6 +16,7 @@ import {
   IconPlugOff,
   IconUsers,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -343,6 +344,7 @@ function AppConnectionPage({
     ...disconnectBrokeredMutationOptions(queryClient),
     onError: (thrown: Error) => setNotice(thrown),
   });
+  const [disconnecting, setDisconnecting] = useState(false);
 
   const entry = catalogue.data?.find((item) => item.key === key);
   const server = (plugins.data ?? []).find((s) => s.id === key);
@@ -1052,7 +1054,8 @@ function AppConnectionPage({
                       disabled={disconnect.isPending}
                       onClick={() => {
                         setNotice(null);
-                        disconnect.mutate(key);
+                        disconnect.reset();
+                        setDisconnecting(true);
                       }}
                       className="whitespace-nowrap"
                       variant="destructive"
@@ -1095,6 +1098,23 @@ function AppConnectionPage({
           {switchRow}
         </PageRows>
       </PageSection>
+
+      <ConfirmDialog
+        action="Disconnect"
+        error={disconnect.error}
+        onConfirm={() =>
+          disconnect.mutate(key, { onSuccess: () => setDisconnecting(false) })
+        }
+        onOpenChange={setDisconnecting}
+        open={disconnecting}
+        pending={disconnect.isPending}
+        pendingAction="Disconnecting…"
+        title={`Disconnect your ${app.title} account?`}
+      >
+        <p>
+          Bots can't use {app.title} as you anymore. You can connect it again.
+        </p>
+      </ConfirmDialog>
 
       {connection && !withdrawn ? (
         <PageSection

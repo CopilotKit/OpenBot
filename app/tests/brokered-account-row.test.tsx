@@ -1363,6 +1363,7 @@ function accountState(overrides: Partial<BrokeredAccount>): BrokeredAccount {
     connected: false,
     connecting: false,
     disconnect: () => {},
+    disconnectError: null,
     disconnected: false,
     disconnecting: false,
     fields: null,
@@ -1402,6 +1403,7 @@ function accountState(overrides: Partial<BrokeredAccount>): BrokeredAccount {
     connectingAnother: false,
     makeDefault: () => {},
     disconnectAccount: () => {},
+    disconnectAccountError: null,
     changingAccount: null,
     ...overrides,
   };
@@ -2732,7 +2734,7 @@ function AccountProbe() {
       <button onClick={account.recheck} type="button">
         Re-check
       </button>
-      <button onClick={account.disconnect} type="button">
+      <button onClick={() => account.disconnect()} type="button">
         Disconnect
       </button>
     </div>

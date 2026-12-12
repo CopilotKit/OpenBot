@@ -22,6 +22,7 @@ import {
   IconDeviceDesktopOff,
   IconSearch,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -242,6 +243,17 @@ export function ComputersPage({
   const stopHostAccess = useMutation(
     stopHostAccessMutationOptions(queryClient),
   );
+  /** The folder revoke or the stop asked about first, kept while the dialog closes. */
+  const [hostAsk, setHostAsk] = useState<
+    { kind: "revoke"; grant: HostFolderGrant } | { kind: "stop" } | null
+  >(null);
+  const [askingHost, setAskingHost] = useState(false);
+  const askHost = (
+    which: { kind: "revoke"; grant: HostFolderGrant } | { kind: "stop" },
+  ) => {
+    setHostAsk(which);
+    setAskingHost(true);
+  };
   /*
    * Each Bot's folder request and each folder's revoke, on its own row: one mutation's variables
    * named only the last press, so a second Revoke took the first one's "Revoking…" away while it
@@ -287,8 +299,8 @@ export function ComputersPage({
   const hostUnread = hostAccess.error ?? (agentId ? null : agents.error);
   const hostProblem =
     requestGrant.error ??
-    revokeGrant.error ??
-    stopHostAccess.error ??
+    // A refused revoke or stop is said in the dialog that asked, while it is open.
+    (askingHost ? null : (revokeGrant.error ?? stopHostAccess.error)) ??
     (held && isHeld(hostUnread) ? null : hostUnread);
 
   const run = (
@@ -418,8 +430,18 @@ export function ComputersPage({
           loading={hostAccess.isPending || agents.isPending}
           nameFor={nameFor}
           onGrant={(botId) => requestGrant.mutate({ botId })}
-          onRevoke={(grantId) => revokeGrant.mutate({ grantId })}
-          onStop={() => stopHostAccess.mutate()}
+          onRevoke={(grantId) => {
+            const grant = hostAccess.data?.grants.find(
+              (one) => one.id === grantId,
+            );
+            if (!grant) return;
+            revokeGrant.reset();
+            askHost({ kind: "revoke", grant });
+          }}
+          onStop={() => {
+            stopHostAccess.reset();
+            askHost({ kind: "stop" });
+          }}
           pending={hostAccess.data?.pending ?? []}
           personal={personal}
           problem={hostProblem}
@@ -429,6 +451,37 @@ export function ComputersPage({
           stopping={stopHostAccess.isPending}
         />
       )}
+      <ConfirmDialog
+        action={hostAsk?.kind === "stop" ? "Stop folder access" : "Revoke"}
+        error={
+          hostAsk?.kind === "stop" ? stopHostAccess.error : revokeGrant.error
+        }
+        onConfirm={() => {
+          const done = { onSuccess: () => setAskingHost(false) };
+          if (hostAsk?.kind === "stop") stopHostAccess.mutate(undefined, done);
+          else if (hostAsk?.kind === "revoke")
+            revokeGrant.mutate({ grantId: hostAsk.grant.id }, done);
+        }}
+        onOpenChange={setAskingHost}
+        open={askingHost}
+        pending={
+          hostAsk?.kind === "stop"
+            ? stopHostAccess.isPending
+            : revokeGrant.isPending
+        }
+        pendingAction={hostAsk?.kind === "stop" ? "Stopping…" : "Revoking…"}
+        title={
+          hostAsk?.kind === "revoke"
+            ? `Revoke ${nameFor(hostAsk.grant.botId)}'s access to ${hostAsk.grant.displayName}?`
+            : "Stop folder access for every Bot?"
+        }
+      >
+        <p>
+          {hostAsk?.kind === "revoke"
+            ? `${nameFor(hostAsk.grant.botId)} can't read this folder anymore. You can choose it again.`
+            : "No Bot can read a folder on this computer until you choose its folders again."}
+        </p>
+      </ConfirmDialog>
 
       {agentId && !admin ? null : (
         <PageSection

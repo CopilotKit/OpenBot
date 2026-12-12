@@ -2,6 +2,7 @@ import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { IconArrowUpRight } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import { ConnectionFields } from "@/components/plugins/connection-fields";
 import { ConsentHandoffDialog } from "@/components/plugins/consent-handoff";
 import { Button } from "@/components/ui/button";
@@ -217,8 +218,10 @@ export type BrokeredAccount = {
   connectOnArrival: () => void;
   /** A connect started on arrival answered with a key form, not a sign-in. */
   keyInstead: boolean;
-  /** End the account at Composio, not only here. */
-  disconnect: () => void;
+  /** End the account at Composio, not only here. `done` runs once it has landed. */
+  disconnect: (done?: () => void) => void;
+  /** Why the last disconnect was refused, said in the dialog that asked first. */
+  disconnectError: Error | null;
   connecting: boolean;
   disconnecting: boolean;
   /**
@@ -290,8 +293,10 @@ export type BrokeredAccount = {
   connectingAnother: boolean;
   /** Make one of the person's accounts the one their Bots use when they name none. */
   makeDefault: (accountId: string) => void;
-  /** Disconnect one of the person's accounts and keep the rest. */
-  disconnectAccount: (accountId: string) => void;
+  /** Disconnect one of the person's accounts and keep the rest. `done` runs once it has landed. */
+  disconnectAccount: (accountId: string, done?: () => void) => void;
+  /** Why the last disconnect of one account was refused, said in the dialog that asked first. */
+  disconnectAccountError: Error | null;
   /** Which account a press is in flight for, so only its buttons wait. */
   changingAccount: string | null;
   /** A sign-in through Composio held for OpenBot's step before it, or null. */
@@ -821,10 +826,11 @@ export function useBrokeredAccount(input: {
     },
     keyInstead,
     connecting: connect.isPending,
-    disconnect: () => {
+    disconnect: (done?: () => void) => {
       report(null);
-      disconnect.mutate(serverId);
+      disconnect.mutate(serverId, { onSuccess: () => done?.() });
     },
+    disconnectError: disconnect.error,
     disconnecting: disconnect.isPending,
     /*
      * A disconnect this person made, rather than an account that was never there. Held by the
@@ -866,10 +872,14 @@ export function useBrokeredAccount(input: {
       report(null);
       makeDefault.mutate({ serverId, accountId });
     },
-    disconnectAccount: (accountId: string) => {
+    disconnectAccount: (accountId: string, done?: () => void) => {
       report(null);
-      disconnectAccount.mutate({ serverId, accountId });
+      disconnectAccount.mutate(
+        { serverId, accountId },
+        { onSuccess: () => done?.() },
+      );
     },
+    disconnectAccountError: disconnectAccount.error,
     changingAccount: makeDefault.isPending
       ? (makeDefault.variables?.accountId ?? null)
       : disconnectAccount.isPending
@@ -1222,6 +1232,20 @@ export function BrokeredAccountRow({
    * itself — see `connection-fields.tsx` — so closing this forgets it.
    */
   const [asking, setAsking] = useState(false);
+  /**
+   * The Disconnect being asked about: the one account, or one of several. Kept while the dialog
+   * closes, so its words hold.
+   */
+  const [disconnecting, setDisconnecting] = useState<
+    { all: true } | { id: string; label: string } | null
+  >(null);
+  const [askingDisconnect, setAskingDisconnect] = useState(false);
+  const askDisconnect = (
+    which: { all: true } | { id: string; label: string },
+  ) => {
+    setDisconnecting(which);
+    setAskingDisconnect(true);
+  };
 
   /*
    * A connection that landed takes its own form off the screen.
@@ -1528,7 +1552,7 @@ export function BrokeredAccountRow({
             {several ? null : (
               <Button
                 disabled={account.disconnecting}
-                onClick={account.disconnect}
+                onClick={() => askDisconnect({ all: true })}
                 size="sm"
                 type="button"
                 variant="outline"
@@ -1539,6 +1563,48 @@ export function BrokeredAccountRow({
           </ItemFooter>
         ) : null}
       </Item>
+
+      <ConfirmDialog
+        action="Disconnect"
+        error={
+          disconnecting && "all" in disconnecting
+            ? account.disconnectError
+            : account.disconnectAccountError
+        }
+        onConfirm={() => {
+          if (!disconnecting) return;
+          const done = () => setAskingDisconnect(false);
+          if ("all" in disconnecting) account.disconnect(done);
+          else account.disconnectAccount(disconnecting.id, done);
+        }}
+        onOpenChange={setAskingDisconnect}
+        open={askingDisconnect}
+        pending={
+          disconnecting && "id" in disconnecting
+            ? account.changingAccount === disconnecting.id
+            : account.disconnecting
+        }
+        pendingAction="Disconnecting…"
+        title={
+          disconnecting && "id" in disconnecting
+            ? `Disconnect ${disconnecting.label}?`
+            : account.shared
+              ? `Disconnect the shared ${vendorNameOf(title)} account?`
+              : `Disconnect your ${vendorNameOf(title)} account?`
+        }
+      >
+        <p>
+          {disconnecting && "id" in disconnecting
+            ? `Bots can't use this ${vendorNameOf(title)} account anymore. Your other accounts stay connected.`
+            : account.shared
+              ? `Bots with these tools can't use ${vendorNameOf(title)} until someone connects a shared account again.`
+              : `Bots can't use your ${vendorNameOf(title)} as you anymore.`}
+          {account.kind === "fields" &&
+          !(disconnecting && "id" in disconnecting)
+            ? ` Your key still works at ${vendorNameOf(title)}. Change it there to stop all access.`
+            : null}
+        </p>
+      </ConfirmDialog>
 
       {/*
        * ONE ROW PER ACCOUNT, where there are several: its name, whether Bots use it by default, and
@@ -1552,7 +1618,9 @@ export function BrokeredAccountRow({
               isDefault={held.isDefault}
               key={held.id}
               label={held.label}
-              onDisconnect={() => account.disconnectAccount(held.id)}
+              onDisconnect={() =>
+                askDisconnect({ id: held.id, label: held.label })
+              }
               onMakeDefault={() => account.makeDefault(held.id)}
             />
           ))
