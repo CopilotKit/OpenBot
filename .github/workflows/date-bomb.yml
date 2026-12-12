@@ -33,6 +33,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The tests set aside (the open flaky-test issues), read once for the whole run with one request and
+  # handed to every leg, whose steps hold no token, as CI's `changes` does
+  # (.github/actions/flaky-tests-list). A read that fails sets aside what the last good read did, with
+  # a warning, and never fails this job.
+  set-aside:
+    name: the tests set aside
+    if: github.repository == 'CopilotKit/OpenBot'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5 # as CI's `changes`, which reads the same list; usually under half a minute
+    permissions:
+      issues: read
+    outputs:
+      flaky_tests: ${{ steps.flaky.outputs.list }}
+    steps:
+      - id: flaky
+        uses: $/.github/actions/flaky-tests-list
+
   # The suite, as CI's `tests` shards run it, at each offset; and, 7 days ahead, with every test
   # started at a moment around midnight UTC (scripts/date-bomb-time-of-day.ts). A run moved by whole
   # days keeps the time of day it runs at, so a test that only fails near midnight needs these:
@@ -41,6 +58,7 @@ jobs:
   # 2026: scripts/date-bomb.fixtures/same-day-a-minute-later.fixture.ts has its shape).
   tests:
     name: tests (+${{ matrix.when.days }} days${{ matrix.when.at && format(' at {0} UTC', matrix.when.at) || '' }}, shard ${{ matrix.shard }} of 5)
+    needs: set-aside
     if: github.repository == 'CopilotKit/OpenBot'
     # Depot's 16 cores, as ci.yml's (scripts/runner-class.test.ts).
     runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
@@ -75,6 +93,12 @@ jobs:
         working-directory: agent-mastra
       - run: bun install --frozen-lockfile
         working-directory: desktop
+      # The tests set aside, as `set-aside` read them for the run, as in CI's `tests` shards
+      # (.github/actions/flaky-tests-quarantine): a test set aside still runs, and is still named in
+      # this leg's result, but does not fail the leg.
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.set-aside.outputs.flaky_tests }}
       - uses: $/.github/actions/date-bomb
         with:
           days: ${{ matrix.when.days }}
