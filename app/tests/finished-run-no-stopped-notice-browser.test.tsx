@@ -5,7 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD, RUN_UNREACHABLE } from "@/lib/copilot/quiet-run";
-import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { atTestEnd, endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -806,6 +806,7 @@ async function drawn(page: Page): Promise<string> {
 describe.concurrent.skipIf(!asked)(
   "a reply whose page was away with no network",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines)
       for (const one of CASES)
         for (const viewport of WIDTHS)

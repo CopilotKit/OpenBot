@@ -36,6 +36,7 @@ import {
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * Admin → AI providers: an admin changes the organization's AI, disconnects it and connects another,
@@ -696,6 +697,7 @@ function section(page: Page, title: string) {
 describe.concurrent.skipIf(!asked)(
   "Admin → AI providers: the organization's AI",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines)
       for (const theme of THEMES)
         for (const window of [WIDE, PHONE])
@@ -1137,6 +1139,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "Admin → AI providers: an admin's own sign-in, shared as the organization's AI",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines)
       for (const theme of THEMES)
         for (const window of [WIDE, PHONE])

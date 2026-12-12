@@ -9,6 +9,7 @@ import { selectedEngines } from "./browser-engines";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * The template library, in a real browser, on the whole app (bot-templates-library.fixture.tsx: the
@@ -320,6 +321,7 @@ for (const engine of engines)
   describe.concurrent.skipIf(!asked)(
     `the template library, in ${engine}`,
     () => {
+    endWaitsAfterAll();
       let browser: Browser;
 
       beforeAll(async () => {

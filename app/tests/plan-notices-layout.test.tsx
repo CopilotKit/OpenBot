@@ -12,6 +12,7 @@ import {
   withPlanBrowser,
 } from "./plan-notices-layout.harness";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * Where an organization's plan shows, drawn by a real Chromium with the app's stylesheet: the bar
@@ -38,6 +39,7 @@ const { open } = await withPlanBrowser(
 describe.concurrent.skipIf(!asked)(
   "an organization's plan, where people see it",
   () => {
+    endWaitsAfterAll();
     for (const scene of SCENES)
       for (const state of STATES)
         test(`${scene}, ${state.name}`, async () => {
@@ -103,6 +105,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "OpenBot Cloud's sign-in, wide and on a phone, light and dark",
   () => {
+    endWaitsAfterAll();
     for (const theme of THEMES)
       for (const width of WINDOWS) {
         /*

@@ -46,6 +46,7 @@ import {
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * After a move to OpenBot Cloud, the apps the move listed to connect again (their sign-ins stay on
@@ -1040,6 +1041,7 @@ async function reconnectThrough(
 }
 
 describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
+    endWaitsAfterAll();
   for (const engine of engines)
     test(`the person works through the list and is taken home when done, in ${engine}`, async () => {
       const server = new FakeServer([finishedMove([GMAIL, CALENDAR])]);

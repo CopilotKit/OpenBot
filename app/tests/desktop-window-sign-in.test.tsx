@@ -7,7 +7,7 @@ import { parse } from "yaml";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { GetServiceTermsResponse } from "@/lib/api/generated/people/people.zod";
-import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { atTestEnd, endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import handOff from "./fixtures/desktop-window-signed-in-address.json";
@@ -539,6 +539,7 @@ const fragment = (next: string) =>
 describe.concurrent.skipIf(!asked)(
   "/desktop/signed-in swaps the code for the window's cookie",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`reads the fragment, takes it off the address, posts it, and goes on to next, in ${engine}`, async () => {
         let release = () => {};
@@ -734,6 +735,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "Signing in inside Desktop in cookie mode",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`OpenBot Cloud's Sign in asks Desktop to sign in in the browser, with where to come back, in ${engine}`, async () => {
         await inWindow(
@@ -881,6 +883,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "OpenBot ending the window's session",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`a 401 in cookie mode goes to the sign-in screen and never asks Desktop to sign out, in ${engine}`, async () => {
         await inWindow(
@@ -982,6 +985,7 @@ const WINDOW_SIGN_IN_START =
 describe.concurrent.skipIf(!asked)(
   "Desktop's sign-in in the person's own browser",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`signed in already, the sign-in screen opens the server's window sign-in as a page, in ${engine}`, async () => {
         await inWindow(
@@ -1046,6 +1050,7 @@ const renewedAndDone = (page: Page) =>
 describe.concurrent.skipIf(!asked)(
   "A hosted sign-in renewal inside Desktop in cookie mode",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`opens in the person's browser, keeps the window, and sends the write once when the window has the focus again, in ${engine}`, async () => {
         await inWindow(

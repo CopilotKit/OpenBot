@@ -10,6 +10,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * An unsent reply, and the files attached to it, stay with their conversation, in a real browser.
@@ -482,6 +483,7 @@ async function switchTo(page: Page, summary: string) {
 describe.concurrent.skipIf(!asked)(
   "an unsent reply stays with its conversation",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines)
       for (const theme of ["light", "dark"] as const)
         test(`the reply and its files come back after switching and after a reload, in ${engine}, ${theme}`, async () => {

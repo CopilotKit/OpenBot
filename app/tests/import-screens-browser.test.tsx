@@ -33,7 +33,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { packFiles } from "@/lib/imports/pack";
 import { PROJECT_PROMPT } from "@/lib/imports/project-prompt";
-import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { atTestEnd, endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { answerAppsApi } from "./apps-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -949,6 +949,7 @@ function arrivedWhole(server: FakeServer, importId: string, whole: Buffer) {
 }
 
 describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
+    endWaitsAfterAll();
   for (const engine of engines)
     test(`the export goes up in parts, imports, and says what came in, in ${engine}`, async () => {
       const server = new FakeServer();

@@ -10,7 +10,7 @@ import type {
 } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
-import { waitUntil } from "../../tests/support/wait-until";
+import { endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -1294,6 +1294,7 @@ async function newPage(engine: string): Promise<Page> {
 describe.concurrent.skipIf(!asked)(
   "a conversation with one very long turn, opened again",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`opened cold in a new tab, it shows its answer soon with its renderer's memory bounded, in ${engine}`, async () => {
         const page = await newPage(engine);
@@ -1355,6 +1356,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "a very long turn, followed while it runs",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`keeps its page the same size however many steps it takes, and shows its answer, in ${engine}`, async () => {
         startRunning();
@@ -1454,6 +1456,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "an ordinary conversation, opened again",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`shows its folded line, each step once it is opened, and each step's result once that is, in ${engine}`, async () => {
         const page = await newPage(engine);

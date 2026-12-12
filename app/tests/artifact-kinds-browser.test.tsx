@@ -9,7 +9,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { atTestEnd, endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
@@ -367,6 +367,7 @@ function textContrasts(page: Page) {
 }
 
 describe.concurrent.skipIf(!asked)("a person's theme stays readable", () => {
+    endWaitsAfterAll();
   for (const theme of THEMES)
     test(`a cream deck and dashboard read in ${theme}: every text at WCAG AA on what it sits on`, async () => {
       const { page, errors } = await open(
@@ -469,6 +470,7 @@ describe.concurrent.skipIf(!asked)("a person's theme stays readable", () => {
 describe.concurrent.skipIf(!asked)(
   "each kind draws, in light and dark, narrow and wide",
   () => {
+    endWaitsAfterAll();
     for (const kind of Object.keys(READY))
       for (const theme of THEMES)
         for (const width of WIDTHS)
@@ -491,6 +493,7 @@ describe.concurrent.skipIf(!asked)(
 );
 
 describe.concurrent.skipIf(!asked)("slides", () => {
+    endWaitsAfterAll();
   test("arrow keys, the rail and Present move through the deck; notes follow", async () => {
     const { page, errors } = await open(
       "slides",
@@ -705,6 +708,7 @@ describe.concurrent.skipIf(!asked)("slides", () => {
 });
 
 describe.concurrent.skipIf(!asked)("dashboard", () => {
+    endWaitsAfterAll();
   test("a filter narrows every widget and Clear filters brings them back", async () => {
     const { page, errors } = await open(
       "dashboard",
@@ -787,6 +791,7 @@ describe.concurrent.skipIf(!asked)("dashboard", () => {
 });
 
 describe.concurrent.skipIf(!asked)("sheet", () => {
+    endWaitsAfterAll();
   test("tabs, sorting, the formula bar and a header that stays put", async () => {
     const { page, errors } = await open(
       "sheet",
@@ -847,6 +852,7 @@ describe.concurrent.skipIf(!asked)("sheet", () => {
 });
 
 describe.concurrent.skipIf(!asked)("diagrams and documents", () => {
+    endWaitsAfterAll();
   test("Mermaid draws in OpenBot's colours and draws again in dark", async () => {
     const colours: string[] = [];
     for (const theme of THEMES) {
@@ -944,6 +950,7 @@ describe.concurrent.skipIf(!asked)("diagrams and documents", () => {
 describe.concurrent.skipIf(!asked || !shots)(
   "side by side with the app's own cards",
   () => {
+    endWaitsAfterAll();
     for (const theme of THEMES)
       for (const kind of ["dashboard", "document", "slides", "sheet"])
         test(`${kind}, ${theme}`, async () => {

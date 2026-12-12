@@ -16,6 +16,7 @@ import {
   UNAVAILABLE,
 } from "./organization-notices-browser";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * A hold that lasts longer than one Retry-After: the page that was open fills in by itself once
@@ -59,6 +60,7 @@ function pathOf(page: Page): string {
 }
 
 describe.concurrent.skipIf(!asked)("a hold longer than one Retry-After", () => {
+    endWaitsAfterAll();
   for (const engine of engines)
     for (const hold of HOLDS)
       for (const look of LOOKS) {

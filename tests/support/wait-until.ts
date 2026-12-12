@@ -39,7 +39,7 @@
  * scripts/real-clock-bounds.ts (DEADLINE) fails a test or helper that waits on a deadline of its own
  * again, and tests/wait-until.test.ts proves both halves on the real runner.
  */
-import { onTestFinished } from "bun:test";
+import { afterAll, onTestFinished } from "bun:test";
 import { AsyncResource } from "node:async_hooks";
 
 export type WaitOptions = {
@@ -48,8 +48,43 @@ export type WaitOptions = {
 };
 
 /**
+ * CONCURRENT TESTS. bun runs no hook of a concurrent test's own: `onTestFinished`, `afterEach` and
+ * `afterAll` all throw when called inside one ("It cannot be called inside a concurrent test", bun
+ * 1.4, https://bun.com/docs/test/lifecycle). So nothing can tell a wait in a concurrent test that its
+ * test is over. The block those tests run in can: `endWaitsAfterAll()`, called first in the
+ * `describe.concurrent(…)` block (or at the top of a file of `test.concurrent(…)`), ends every wait
+ * still running and runs every `atTestEnd` cleanup left by its tests once they are all done, before
+ * the block's own `afterAll` closes what they read. A wait or a cleanup in a concurrent test of a
+ * block that does not call it fails at once, saying so, rather than leave a wait that can throw after
+ * its test.
+ */
+const leftByConcurrentTests: (() => unknown)[] = [];
+let blocksEndingWaits = 0;
+
+export function endWaitsAfterAll(): void {
+  blocksEndingWaits += 1;
+  afterAll(async () => {
+    blocksEndingWaits -= 1;
+    for (const cleanup of leftByConcurrentTests.splice(0)) {
+      try {
+        await cleanup();
+      } catch (error) {
+        // Every test of the block is over: nothing it says can fail one of them any more.
+        process.stderr.write(
+          `atTestEnd: a cleanup left by a concurrent test threw: ${String(error)}\n`,
+        );
+      }
+    }
+  });
+}
+
+/** A wait or a cleanup in a concurrent test whose block does not call `endWaitsAfterAll()`. */
+class ConcurrentWithoutEnd extends Error {}
+
+/**
  * Runs `cleanup` once the current test (or hook) has ended, however it ended, timed out included,
- * in the async context it was registered from.
+ * in the async context it was registered from. In a concurrent test: once every test of its block
+ * has ended (`endWaitsAfterAll`, above).
  *
  * Use it, not `onTestFinished` itself. Inside an AsyncLocalStorage scope bun 1.4 takes any function
  * handed to `onTestFinished` for one that takes a `done` callback: one that does not call `done`
@@ -59,14 +94,23 @@ export type WaitOptions = {
  */
 export function atTestEnd(cleanup: () => unknown): void {
   const run = AsyncResource.bind(cleanup);
-  onTestFinished((done: (error?: unknown) => void) => {
-    Promise.resolve()
-      .then(run)
-      .then(
-        () => done(),
-        (error) => done(error),
+  try {
+    onTestFinished((done: (error?: unknown) => void) => {
+      Promise.resolve()
+        .then(run)
+        .then(
+          () => done(),
+          (error) => done(error),
+        );
+    });
+  } catch (error) {
+    if (!/concurrent test/.test(String(error))) throw error;
+    if (blocksEndingWaits === 0)
+      throw new ConcurrentWithoutEnd(
+        "A wait or a cleanup in a concurrent test needs endWaitsAfterAll() called first in its describe.concurrent block (tests/support/wait-until.ts): bun runs no hook of a concurrent test's own.",
       );
-  });
+    leftByConcurrentTests.push(run);
+  }
 }
 
 export async function waitUntil<T>(
@@ -80,7 +124,8 @@ export async function waitUntil<T>(
     atTestEnd(() => {
       over = true;
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ConcurrentWithoutEnd) throw error;
     // Not inside a test or a hook (a module's top level): nothing ends this wait but its check.
   }
   for (;;) {

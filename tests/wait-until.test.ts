@@ -46,10 +46,12 @@ test("the next test", async () => {
 });
 `;
 
-async function runPlanted(wait: string) {
+const runPlanted = (wait: string) => runPlantedSource(planted(wait));
+
+async function runPlantedSource(source: string) {
   const dir = mkdtempSync(join(tmpdir(), "wait-until-"));
   try {
-    writeFileSync(join(dir, "planted.test.ts"), planted(wait));
+    writeFileSync(join(dir, "planted.test.ts"), source);
     const child = Bun.spawn(["bun", "test", "./planted.test.ts"], {
       cwd: dir,
       stdout: "pipe",
@@ -82,6 +84,48 @@ test("a wait that outlives its test ends with it: its test fails, says what it w
   const old = await runPlanted(OLD_WAIT);
   expect(old.output).toContain("Unhandled error between tests");
   expect(old.output).toMatch(/\b1 error\b/);
+});
+
+/**
+ * The same, in tests that run concurrently, where bun runs no hook of a test's own: the block ends
+ * its waits once all its tests are over, before its own teardown takes away what they read.
+ */
+const plantedConcurrent = (ends: boolean) => `
+import { afterAll, describe, expect, test } from "bun:test";
+import { endWaitsAfterAll, waitUntil } from ${JSON.stringify(SHARED)};
+describe.concurrent("a page", () => {
+  ${ends ? "endWaitsAfterAll();" : ""}
+  let page: { kept: number } | null = { kept: 0 };
+  afterAll(async () => {
+    page = null;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  test("the click is kept", async () => {
+    await waitUntil(() => {
+      if (!page) throw new Error("the page is closed");
+      return page.kept === 1;
+    }, "the click kept");
+  }, 100);
+  test("the next test", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(page).not.toBeNull();
+  });
+});
+`;
+
+test("in concurrent tests, the block ends its waits before its teardown, and a block that does not is told at once", async () => {
+  const ended = await runPlantedSource(plantedConcurrent(true));
+  expect(ended.output).toContain("(fail) a page > the click is kept");
+  expect(ended.output).toContain(
+    "waitUntil: the test ended while waiting for the click kept",
+  );
+  expect(ended.output).not.toContain("Unhandled error between tests");
+  expect(ended.output).toMatch(/\b1 pass\b/);
+  expect(ended.output).toMatch(/\b1 fail\b/);
+
+  const unended = await runPlantedSource(plantedConcurrent(false));
+  expect(unended.output).toContain("needs endWaitsAfterAll()");
+  expect(unended.output).not.toContain("Unhandled error between tests");
 });
 
 test("a wait hands back what it found, as soon as it holds", async () => {

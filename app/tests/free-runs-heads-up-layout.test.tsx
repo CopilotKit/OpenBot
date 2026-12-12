@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * The heads-ups before the free Bot runs are used up, and the Plan and Pricing rows in Settings,
@@ -224,6 +225,7 @@ const looks: Look[] = engines.flatMap((engine) =>
 describe.concurrent.skipIf(!asked)(
   "the free-runs heads-ups, in a real browser",
   () => {
+    endWaitsAfterAll();
     for (const look of looks) {
       const where = `${look.engine}, ${look.theme}, ${look.width}px`;
       for (const [used, admin] of [

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
-import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { atTestEnd, endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
@@ -484,6 +484,7 @@ function greetingsOf(frames: Frame[]): string[] {
 }
 
 describe.concurrent.skipIf(!asked)("Home while it loads", () => {
+    endWaitsAfterAll();
   for (const engine of engines)
     for (const edition of EDITIONS)
       for (const theme of THEMES)
@@ -805,6 +806,7 @@ describe.concurrent.skipIf(!asked)("Home while it loads", () => {
  * home-slash-menu-<engine>-<w>x<h>-<theme>.png.
  */
 describe.concurrent.skipIf(!asked)("Home's / menu", () => {
+    endWaitsAfterAll();
   const WINDOWS = [
     { width: 1280, height: 800 },
     { width: 1340, height: 560 },
@@ -967,6 +969,7 @@ function meanDifference(page: Page, a: Buffer, b: Buffer): Promise<number> {
  * link, is shot with the field and without it: the field must show there.
  */
 describe.concurrent.skipIf(!asked)("Home's field at zoom", () => {
+    endWaitsAfterAll();
   const WINDOW = { width: 1340, height: 560 };
   for (const engine of engines)
     for (const theme of THEMES)

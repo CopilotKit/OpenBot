@@ -35,6 +35,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * Connect your AI, on an OpenBot that provides no AI of its own (OpenBot Cloud).
@@ -1108,6 +1109,7 @@ const heading = (page: Page, name: string) =>
   page.getByRole("heading", { level: 1, name }).waitFor();
 
 describe.concurrent.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
+    endWaitsAfterAll();
   for (const engine of engines)
     test(`a new person is held at Connect your AI until they connect, then goes in, in ${engine}`, async () => {
       const server = new FakeServer("none");
