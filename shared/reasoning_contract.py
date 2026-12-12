@@ -172,8 +172,8 @@ def reasoning_fixtures(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for name in WEATHER_NAMES:
         for index, step in enumerate(steps):
             number = index + 1
-            # A step's reasoning text, where it gives one (`thinking`), so a test can tell whether
-            # it was sent on as words: empty otherwise, as Opus 5.5 gives it by default.
+            # A step's reasoning text where it gives one (`thinking`), so a test can tell whether it
+            # was sent on as words: empty otherwise, as Opus 5.5 gives it by default.
             response: dict[str, Any] = {
                 "reasoning": step.get("thinking", ""),
                 "reasoningSignature": opaque(f"sig-{number}"),
