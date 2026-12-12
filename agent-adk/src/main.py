@@ -16,15 +16,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from empty_turns import without_empty_turns
 from progress_reminder import with_litellm_reminders
-from model_providers import bot_settings, litellm_model_id
+from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
 import gemini_signatures
+import reasoning_wire
 
 # A tool call handed back to Gemini 3 by a process that did not make it goes with Google's
 # placeholder for its thought signature: `ag_ui_adk` sends no signature out with a client tool's
 # call, so the thread has none to bring back. The process that made the call keeps the real one
 # in its session. See gemini_signatures.py.
 gemini_signatures.install()
+# Each step's reasoning back to the model on every later step and turn, from the thread, not only
+# from this process's session: Claude's signed thinking and the Responses API's encrypted items.
+# `ag_ui_adk` sends reasoning out but never reads it back, and ADK hands a Responses item back as
+# its words only. See reasoning_wire.py.
+reasoning_wire.setup("agent-adk")
 
 from ag_ui.core import (
     AssistantMessage,
@@ -368,16 +374,26 @@ def _model_id() -> str:
     `openai/openai/gpt-5.6-terra`. Treating a slash as "already a provider" dropped the prefix,
     and litellm then either routed to a provider nobody configured (`LLM Provider NOT provided`)
     or sent only the second half to the endpoint.
+
+    THE MODEL DECIDES WHICH OPENAI API, by the rule every Bot in the box shares (`openai_api` in
+    model_providers.py): a model that needs the Responses API is named `openai/responses/<model>`,
+    LiteLLM's own way to send a chat call there
+    (https://docs.litellm.ai/docs/providers/openai/responses_api, "Chat Completions Bridge"). Otherwise
+    LiteLLM sends `gpt-6.1-sol` to Chat Completions, which hands no reasoning back at all.
     """
     settings = bot_settings("agent-adk")
     provider = settings.provider
     model = settings.model
+    if provider == "openai" and openai_api(model) == "responses":
+        return litellm_model_id(provider, f"responses/{model}")
     return litellm_model_id(provider, model)
 
 
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)
+# And each step's reasoning, read from the thread and written to it. See reasoning_wire.py.
+app.add_middleware(reasoning_wire.ReasoningCarry)
 
 
 @app.middleware("http")
