@@ -31,6 +31,8 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LLMock } from "@copilotkit/aimock";
+import { fetchWithRetry } from "./fetch-retry";
+import { inCi } from "./model-replay";
 
 type Provider = "anthropic" | "openai" | "google";
 
@@ -100,6 +102,13 @@ function parse(argv: string[]) {
   };
 }
 
+if (inCi()) {
+  console.error(
+    "record-model-fixtures calls a model provider with a real key, and never runs in CI. Run it on your own machine.",
+  );
+  process.exit(2);
+}
+
 const options = parse(process.argv.slice(2));
 const upstream = UPSTREAMS[options.provider];
 const key = process.env[upstream.key]?.trim();
@@ -120,11 +129,16 @@ const relay = Bun.serve({
       headers.delete(name);
     for (const [name, value] of Object.entries(upstream.auth(key)))
       headers.set(name, value);
-    const answer = await fetch(`${upstream.base}${upstream.path(path)}`, {
-      method: request.method,
-      headers,
-      body: request.method === "GET" ? undefined : await request.arrayBuffer(),
-    });
+    const answer = await fetchWithRetry(
+      `${upstream.base}${upstream.path(path)}`,
+      {
+        method: request.method,
+        headers,
+        body:
+          request.method === "GET" ? undefined : await request.arrayBuffer(),
+      },
+      { timeoutMs: 240_000 },
+    );
     const body = await answer.text();
     if (answer.status >= 400)
       refusals.push({ path, status: answer.status, body });

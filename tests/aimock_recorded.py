@@ -15,11 +15,12 @@ test with `OPENBOT_AIMOCK_RECORDING` naming its recording aimock, which this the
 import contextlib
 import json
 import os
+import queue
+import re
 import shutil
-import socket
 import subprocess
+import threading
 import time
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,10 +31,14 @@ def _version() -> str:
     return package["devDependencies"]["@copilotkit/aimock"]
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+_LISTENING = re.compile(r"listening on (http://127\.0\.0\.1:\d+)")
+
+
+def _drain(stream, lines: "queue.Queue[str]") -> None:
+    """Reads aimock's output to the end, so it never blocks on a full pipe."""
+    for line in stream:
+        lines.put(line)
+    lines.put("")
 
 
 @contextlib.contextmanager
@@ -46,7 +51,8 @@ def recorded(fixture: Path):
     bun = shutil.which("bun")
     if not bun:
         raise RuntimeError("aimock runs on Bun, and no `bun` is on PATH: install it from https://bun.sh")
-    port = _free_port()
+    # Port 0: aimock binds a free port itself and names it in its first line, so no port is
+    # probed and handed over (another process could take it in between).
     process = subprocess.Popen(
         [
             bun,
@@ -60,29 +66,34 @@ def recorded(fixture: Path):
             "--host",
             "127.0.0.1",
             "--port",
-            str(port),
+            "0",
             "--log-level",
-            "warn",
+            "info",
         ],
         cwd=ROOT,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
     )
-    url = f"http://127.0.0.1:{port}"
+    lines: "queue.Queue[str]" = queue.Queue()
+    threading.Thread(target=_drain, args=(process.stdout, lines), daemon=True).start()
+    # The first start may download aimock.
     deadline = time.monotonic() + 120
+    seen: list[str] = []
     try:
-        while True:
+        url = None
+        while url is None:
             try:
-                with urllib.request.urlopen(f"{url}/health", timeout=1):
-                    break
-            except OSError:
-                if process.poll() is not None:
-                    raise RuntimeError(
-                        f"aimock exited {process.returncode}: {process.stderr.read().decode()[-2000:]}"
-                    ) from None
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(0.2)
+                line = lines.get(timeout=max(0.1, deadline - time.monotonic()))
+            except queue.Empty:
+                raise RuntimeError(f"aimock did not start in 120 seconds: {''.join(seen)[-2000:]}") from None
+            if line == "":
+                process.wait()
+                raise RuntimeError(f"aimock exited {process.returncode}: {''.join(seen)[-2000:]}")
+            seen.append(line)
+            match = _LISTENING.search(line)
+            if match:
+                url = match.group(1)
         yield url
     finally:
         process.terminate()

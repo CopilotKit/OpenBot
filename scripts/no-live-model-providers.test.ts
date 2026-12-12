@@ -17,7 +17,7 @@
  *    (503) anything nobody recorded.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelLock } from "../shared/model-lock";
@@ -30,6 +30,9 @@ import {
   replayedModels,
   startReplay,
 } from "./model-replay";
+
+// It starts processes and an aimock server; the slowest test takes about 3 seconds.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const SELF = "scripts/no-live-model-providers.test.ts";
@@ -159,6 +162,15 @@ describe("the commands that call providers refuse to run in CI", () => {
     ["scripts/model-lifecycle.ts", "record"],
     ["scripts/model-lifecycle.ts", "--live"],
     ["scripts/model-compat.ts", "--live", "--harness", "agent-adk"],
+    [
+      "scripts/record-model-fixtures.ts",
+      "--provider",
+      "openai",
+      "--fixture",
+      "nowhere.json",
+      "--",
+      "true",
+    ],
   ]) {
     test(command.join(" "), () => {
       const run = Bun.spawnSync([process.execPath, ...command], {

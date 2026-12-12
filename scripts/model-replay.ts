@@ -48,6 +48,7 @@ import { join } from "node:path";
 // this module for its rules (`model-compat.ts harnesses`, `model-lifecycle.ts`) run with no install.
 import type { LLMock } from "@copilotkit/aimock";
 import type { LockProvider, ModelLock } from "../shared/model-lock";
+import { fetchWithRetry } from "./fetch-retry";
 import type { ProviderId } from "./model-compat";
 
 const ROOT = join(import.meta.dir, "..");
@@ -332,7 +333,9 @@ async function record(argv: string[]): Promise<number> {
       const fixtures: ReplayFixture[] = [];
       for (const model of models) {
         const { url, init } = recordRequest(provider, model, key, recorder.url);
-        const response = await fetch(url, init);
+        const response = await fetchWithRetry(url, init, {
+          timeoutMs: 120_000,
+        });
         const text = await response.text();
         // What the recorder wrote for this request: the files that were not there before it.
         const files = fixtureFiles(scratch).filter((file) => !seen.has(file));
