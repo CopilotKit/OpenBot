@@ -1253,6 +1253,10 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).toContain("name the apps it needs");
     expect(said).toContain("about 300 words or a table");
     expect(said).toContain("marked partial");
+    // A gap is closed or named, never dropped (candidate 3, PX-52).
+    expect(said).toContain(
+      "name in your answer anything you still did not read",
+    );
     // How many run at once is the connection's, no longer a set number.
     expect(said).not.toContain("a set number");
   });
