@@ -41,8 +41,9 @@ try {
     mastraClient: client as never,
     resourceId: "bot",
   });
-  const agent = agents.openbot;
-  if (!agent) throw new Error("the Mastra server serves no openbot agent");
+  const listed = agents.openbot;
+  if (!listed) throw new Error("the Mastra server serves no openbot agent");
+  const agent = listed;
   agent.threadId = "thread-1";
   const context = process.env.TURN_ROUTE
     ? [{ description: "OpenBot model route", value: process.env.TURN_ROUTE }]
@@ -52,13 +53,13 @@ try {
   async function turn(messages: Message[], name: string): Promise<Message[]> {
     let thread = messages;
     for (let step = 0; step < 10; step += 1) {
-      agent!.setMessages(thread);
-      await agent!.runAgent({
+      agent.setMessages(thread);
+      await agent.runAgent({
         runId: `${name}-${step}`,
         tools: [TOOL],
         context,
       });
-      thread = structuredClone(agent!.messages);
+      thread = structuredClone(agent.messages);
       const answered = new Set(
         thread.flatMap((message) =>
           message.role === "tool" ? [message.toolCallId] : [],

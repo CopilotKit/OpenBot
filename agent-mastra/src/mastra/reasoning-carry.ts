@@ -89,9 +89,14 @@ function withOptions<M>(
   const inner = model as unknown as Model;
   const merged = (options: Options): Options => {
     const add = extra(options);
-    const providerOptions: ProviderOptions = { ...(options.providerOptions ?? {}) };
+    const providerOptions: ProviderOptions = {
+      ...(options.providerOptions ?? {}),
+    };
     for (const [provider, values] of Object.entries(add))
-      providerOptions[provider] = { ...values, ...(providerOptions[provider] ?? {}) };
+      providerOptions[provider] = {
+        ...values,
+        ...(providerOptions[provider] ?? {}),
+      };
     return { ...options, providerOptions };
   };
   return {

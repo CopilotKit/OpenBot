@@ -126,7 +126,11 @@ function responses(body: Record<string, unknown>, step: Step): Response {
   /** An output item opened; its index. */
   const item = (added: Record<string, unknown>) => {
     const output_index = output.length;
-    events.push({ type: "response.output_item.added", output_index, item: added });
+    events.push({
+      type: "response.output_item.added",
+      output_index,
+      item: added,
+    });
     return output_index;
   };
   for (const reasoning of step.reasoning ?? []) {
@@ -141,7 +145,11 @@ function responses(body: Record<string, unknown>, step: Step): Response {
       type: "reasoning",
       summary: [],
     });
-    events.push({ type: "response.output_item.done", output_index, item: done });
+    events.push({
+      type: "response.output_item.done",
+      output_index,
+      item: done,
+    });
     output.push(done);
   }
   if (step.text) {

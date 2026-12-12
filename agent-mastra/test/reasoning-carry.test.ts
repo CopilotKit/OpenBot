@@ -42,7 +42,11 @@ async function twoTurns(env: Record<string, string>, steps: Step[]) {
   const err = join(directory, "stderr");
   try {
     const child = Bun.spawn(
-      [Bun.argv[0], "--no-env-file", join(import.meta.dir, "reasoning-turns.ts")],
+      [
+        Bun.argv[0],
+        "--no-env-file",
+        join(import.meta.dir, "reasoning-turns.ts"),
+      ],
       {
         env: {
           PATH: process.env.PATH ?? "/opt/homebrew/bin:/usr/bin:/bin",
@@ -108,8 +112,14 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
         ANTHROPIC_BASE_URL: "{provider}",
       },
       [
-        { thinking: [{ thinking: "", signature: "sig-1" }], calls: [call("c1")] },
-        { thinking: [{ thinking: "", signature: "sig-2" }], calls: [call("c2")] },
+        {
+          thinking: [{ thinking: "", signature: "sig-1" }],
+          calls: [call("c1")],
+        },
+        {
+          thinking: [{ thinking: "", signature: "sig-2" }],
+          calls: [call("c2")],
+        },
         { thinking: [{ thinking: "", signature: "sig-3" }], text: "All read." },
         { thinking: [{ thinking: "", signature: "sig-4" }], text: "Twelve." },
       ],
@@ -140,9 +150,11 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
     expect(sentBack(2)).toEqual(["sig-1", "sig-2"]);
     expect(sentBack(3)).toEqual(["sig-1", "sig-2", "sig-3"]);
     // Thinking first in its message, then the step's call, as Claude answered it.
-    expect(assistantBlocks(requests[1]).at(-1)?.map((block) => block.type)).toEqual(
-      ["thinking", "tool_use"],
-    );
+    expect(
+      assistantBlocks(requests[1])
+        .at(-1)
+        ?.map((block) => block.type),
+    ).toEqual(["thinking", "tool_use"]);
 
     // The thread holds it the AG-UI way: an encrypted value on the reasoning before each step.
     expect(
@@ -176,8 +188,14 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
         TURN_ROUTE: JSON.stringify({ via: "openai", token: "run-token" }),
       },
       [
-        { reasoning: [{ id: "rs_1", encrypted: "enc-1" }], calls: [call("c1")] },
-        { reasoning: [{ id: "rs_2", encrypted: "enc-2" }], calls: [call("c2")] },
+        {
+          reasoning: [{ id: "rs_1", encrypted: "enc-1" }],
+          calls: [call("c1")],
+        },
+        {
+          reasoning: [{ id: "rs_2", encrypted: "enc-2" }],
+          calls: [call("c2")],
+        },
         { reasoning: [{ id: "rs_3", encrypted: "enc-3" }], text: "All read." },
         { reasoning: [{ id: "rs_4", encrypted: "enc-4" }], text: "Twelve." },
       ],
@@ -220,7 +238,10 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
         ANTHROPIC_BASE_URL: "{provider}",
       },
       [
-        { thinking: [{ thinking: "", signature: "sig-1" }], calls: [call("c1")] },
+        {
+          thinking: [{ thinking: "", signature: "sig-1" }],
+          calls: [call("c1")],
+        },
         { thinking: [{ thinking: "", signature: "sig-2" }], text: "All read." },
         { thinking: [{ thinking: "", signature: "sig-3" }], text: "Twelve." },
       ],
