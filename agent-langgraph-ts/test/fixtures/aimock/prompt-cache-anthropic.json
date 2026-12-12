@@ -1,0 +1,189 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "Read every record in register 1.",
+        "model": "claude-sonnet-5-5",
+        "turnIndex": 75,
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "I'm still reading register 1 one record at a time. I'm at r74 and moving on to r75.",
+        "toolCalls": [
+          {
+            "name": "lookup_record_1",
+            "arguments": "{\"id\": \"r75\"}",
+            "id": "toolu_01GkjA1hhCvhMEwt3FLkUNC7"
+          }
+        ],
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 66473,
+          "cache_read_input_tokens": 2157,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 66473,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 193
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 2270,
+        "interChunkDelaysMs": [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ],
+        "totalDurationMs": 2270
+      },
+      "metadata": {
+        "systemHash": "97780c6b",
+        "toolsHash": "5e49117e",
+        "requestHash": "f2f8d6880c732674"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Read every record in register 1.",
+        "model": "claude-sonnet-5-5",
+        "turnIndex": 76,
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Still reading register 1 record by record. I'm at r75 and will keep going until the records run out.",
+        "toolCalls": [
+          {
+            "name": "lookup_record_1",
+            "arguments": "{\"id\": \"r76\"}",
+            "id": "toolu_01UjZsH6qppULWf6etSC4x1S"
+          }
+        ],
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 4518,
+          "cache_read_input_tokens": 68630,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 4518,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 222
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 2297,
+        "interChunkDelaysMs": [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ],
+        "totalDurationMs": 2297
+      },
+      "metadata": {
+        "systemHash": "97780c6b",
+        "toolsHash": "5e49117e",
+        "requestHash": "0993056184b52b53"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Read every record in register 1.",
+        "model": "claude-sonnet-5-5",
+        "turnIndex": 77,
+        "hasToolResult": true
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "lookup_record_1",
+            "arguments": "{\"id\": \"r77\"}",
+            "id": "toolu_01Koip4YAHRqQDiSgMeoiLfW"
+          }
+        ],
+        "usage": {
+          "input_tokens": 80,
+          "cache_creation_input_tokens": 4494,
+          "cache_read_input_tokens": 73148,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 4494,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 229
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 2643,
+        "interChunkDelaysMs": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "totalDurationMs": 2643
+      },
+      "metadata": {
+        "systemHash": "97780c6b",
+        "toolsHash": "5e49117e",
+        "requestHash": "d5c30be57a7644c9"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "What is the weather in Paris right now?",
+        "model": "claude-sonnet-5-5",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "get_weather",
+            "arguments": "{\"city\": \"Paris\"}",
+            "id": "toolu_01CbT6To7dKXEAN8zDsb3oxn"
+          }
+        ],
+        "usage": {
+          "input_tokens": 4,
+          "cache_creation_input_tokens": 16654,
+          "cache_read_input_tokens": 2157,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 16654,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 50
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 612,
+        "interChunkDelaysMs": [0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "totalDurationMs": 612
+      },
+      "metadata": {
+        "systemHash": "44f927c1",
+        "toolsHash": "5e49117e",
+        "requestHash": "a8131fcd246bea9a"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "What is the weather in Paris right now?",
+        "model": "claude-sonnet-5-5",
+        "turnIndex": 1,
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Using get_weather, it's currently 14 °C with light rain in Paris.",
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 70,
+          "cache_read_input_tokens": 18811,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 70,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 27
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 734,
+        "interChunkDelaysMs": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "totalDurationMs": 734
+      },
+      "metadata": {
+        "systemHash": "44f927c1",
+        "toolsHash": "5e49117e",
+        "requestHash": "f6020ad58d22b610"
+      }
+    }
+  ]
+}
