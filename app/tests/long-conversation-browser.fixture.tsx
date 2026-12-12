@@ -59,9 +59,31 @@ const stored = readableTurns(
 declare global {
   interface Window {
     olderReads: number;
+    /** With `?notice=1`: show or take away the notice under the transcript. */
+    showNotice: (shown: boolean) => void;
   }
 }
 window.olderReads = 0;
+window.showNotice = () => {};
+
+/*
+ * `?notice=1`: a notice line under the transcript, as the conversation's column draws one above its
+ * box (a history notice, a model notice): shown as it opens, and taken away or put back by the test.
+ */
+const withNotice = search.get("notice") === "1";
+
+function Notice() {
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    window.showNotice = setShown;
+  }, []);
+  // Its height inline, so it is the same before the stylesheet goes in and after.
+  return shown ? (
+    <p role="status" style={{ height: 27, margin: 0 }}>
+      Couldn’t load voice calls. Try again in a moment.
+    </p>
+  ) : null;
+}
 
 /*
  * `?opening=late`: the conversation opens as one whose store is slow does. Its history placeholder
@@ -109,13 +131,22 @@ function Conversation() {
       });
     }, delay);
   };
-  return (
+  const transcript = (
     <ChatTranscript
       busy={false}
       messages={held}
       restoring={restoring}
       {...(more && held.length > 0 ? { older: { reading, failed, load } } : {})}
     />
+  );
+  // As the conversation lays it out: the transcript takes what the column under it leaves.
+  return withNotice ? (
+    <>
+      <div className="flex min-h-0 flex-1">{transcript}</div>
+      <Notice />
+    </>
+  ) : (
+    transcript
   );
 }
 

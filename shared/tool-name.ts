@@ -2,13 +2,18 @@ import { appName, brokeredApp } from "./app-name";
 import {
   ARTIFACT_COMMENT_REPLY_TOOL,
   ARTIFACT_COMMENT_RESOLVE_TOOL,
+  ARTIFACT_COMMENT_TOOL,
+  ARTIFACT_COMMENT_TOOL_REF,
   ARTIFACT_COMMENTS_READ_TOOL,
+  artifactCommentAsk,
 } from "./artifacts/comment-tools";
 import {
   ARTIFACT_CREATE_TOOL,
   ARTIFACT_EDIT_TOOL,
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_LIST_TOOL,
+  ARTIFACT_MANAGE_TOOL,
+  ARTIFACT_MANAGE_TOOL_REF,
   ARTIFACT_PATCH_TOOL,
   ARTIFACT_PIN_TOOL,
   ARTIFACT_READ_TOOL,
@@ -18,6 +23,7 @@ import {
   ARTIFACT_SHARE_TOOL,
   ARTIFACT_SHARE_TOOL_REF,
   ARTIFACT_VERSIONS_TOOL,
+  artifactManageAsk,
   artifactShareAsk,
 } from "./artifacts/tools";
 import { READ_BOT_FINDINGS_TOOL } from "./bot-findings";
@@ -183,6 +189,16 @@ const ROUTINES_SCREEN_TOOLS: Readonly<
   },
   // Look now on the Chief of Staff's page, or Run now on any proactive check.
   run_check_in: { running: "Starting a look", done: "Started a look" },
+  // Triggers on a goal's page, and Repositories on GitHub's page in Apps.
+  update_trigger: { running: "Changing a trigger", done: "Changed a trigger" },
+  list_github_event_sources: {
+    running: "Checking GitHub repositories",
+    done: "Checked GitHub repositories",
+  },
+  disconnect_github_events: {
+    running: "Disconnecting a repository",
+    done: "Disconnected a repository",
+  },
 };
 
 /**
@@ -390,6 +406,8 @@ function settingsAsk(
       return "get code from GitHub";
     case "manage_bot":
       return manageBotAsk(asked, botNamed(target), templateNamed(target));
+    case "manage_agents":
+      return manageAgentsAsk(asked, args, target);
     case "report_a_bug":
       return "send a bug report to OpenBot by CopilotKit";
     case "share_bot":
@@ -489,6 +507,8 @@ function settingsAsk(
           settings: "change your organization's approval settings",
           guidance: "change the guidance for auto-review",
           reset_shared_bot_answers: "make shared Bots ask again",
+          remove_conversation_allow:
+            "turn off something you allowed in a conversation",
         }[String(asked)] ?? "change approval rules"
       );
     }
@@ -538,6 +558,7 @@ function settingsAsk(
           revoke_folder: "take a folder back from a Bot",
           stop_folders: "stop every Bot reading your folders",
           clear_my_browser: "clear your OpenBot browser",
+          check_key: "check that an app's key still works",
         }[String(asked)] ?? "change what you've connected"
       );
     }
@@ -564,6 +585,9 @@ function settingsAsk(
         {
           mark_done: "mark a task done",
           keep_open: "keep a task open",
+          reopen: "reopen a task",
+          retry: "try a task again",
+          stop: "stop a task",
         }[String(asked)] ?? "change your Tasks list"
       );
     case "manage_morning_brief":
@@ -576,6 +600,19 @@ function settingsAsk(
           resume: "resume the hourly enterprise history sync",
           disconnect: "disconnect enterprise history",
         }[String(asked)] ?? "change your organization's enterprise history"
+      );
+    // A conversation's menu and a group's People list, as they say it. The card's body names which.
+    case "manage_conversation":
+      return (
+        {
+          rename: "rename a conversation",
+          pin: "pin a conversation to the top of your list",
+          unpin: "unpin a conversation",
+          delete: "delete a conversation",
+          add_person: "add someone to a group conversation",
+          remove_person: "take someone out of a group conversation",
+          leave: "leave a group conversation",
+        }[String(asked)] ?? "change your conversations"
       );
     case "manage_app_for_org":
       return (
@@ -636,6 +673,16 @@ function routinesAsk(tool: string, target: unknown): string | undefined {
       return name ? `remove the check-in ${name}` : "remove a check-in";
     case "run_check_in":
       return name ? `have ${name} look now` : "have a check-in look now";
+    // Named by the goal the trigger is on, as its Triggers section sits on that goal's page.
+    case "update_trigger":
+      return name
+        ? `change a trigger on the goal ${name}`
+        : "change a goal's trigger";
+    // Named by the repository, owner/name, as its row under Repositories is.
+    case "disconnect_github_events":
+      return name
+        ? `stop ${name} sending events to your goals`
+        : "stop a repository sending events to your goals";
     default:
       return undefined;
   }
@@ -648,6 +695,43 @@ function botNamed(target: unknown): string {
       ? (target as { change?: { bot?: { name?: unknown } } }).change
       : undefined;
   return typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+}
+
+/**
+ * What `manage_agents` asks to do, naming the agent by its preview's name (`change.before.name`)
+ * and the Bot whose agents change by `change.bot`: "remove the agent Researcher", "change which
+ * agents Scout works with".
+ */
+function manageAgentsAsk(
+  asked: unknown,
+  args: unknown,
+  target: unknown,
+): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { before?: { name?: unknown } } }).change
+      : undefined;
+  const name =
+    typeof change?.before?.name === "string" ? change.before.name.trim() : "";
+  const agent = name ? `the agent ${name}` : "an agent";
+  const visibility =
+    args && typeof args === "object"
+      ? (args as { visibility?: unknown }).visibility
+      : undefined;
+  switch (asked) {
+    case "change":
+      return visibility === "public"
+        ? `share ${agent} with everyone's Bots`
+        : `change ${agent}`;
+    case "delete":
+      return `remove ${agent}`;
+    case "set_delegation": {
+      const bot = botNamed(target);
+      return `change which agents ${bot || "a Bot"} works with`;
+    }
+    default:
+      return "change your agents";
+  }
 }
 
 /**
@@ -707,6 +791,11 @@ function manageBotAsk(action: unknown, name: string, template = ""): string {
       return `tell ${bot} whether what it raised was useful`;
     case "turn_proactivity_back_on":
       return `turn ${name ? `${name}'s` : "a Bot's"} proactivity back on`;
+    // A Bot's Activity and Computer pages, as Stop and Restore say it.
+    case "stop_handed_work":
+      return `stop ${name ? `${name}'s` : "a Bot's"} delegated task`;
+    case "restore_computer":
+      return `restore ${name ? `${name}'s` : "a Bot's"} computer from a saved copy`;
     default:
       return `change ${bot}`;
   }
@@ -885,6 +974,23 @@ function approvalParts(action: {
   if (action.toolRef === ARTIFACT_SHARE_TOOL_REF)
     return {
       action: artifactShareAsk(action.args, action.target),
+      place: "",
+      joiner: null,
+    };
+  /*
+   * Deleting, copying, asking for access to or turning down a request for an artifact, and starting,
+   * deleting or reopening a comment on one, by what it is: "delete “Q4 launch plan” and every version
+   * of it", "comment on “Q4 launch plan”". The card's sentence and rows say what follows.
+   */
+  if (action.toolRef === ARTIFACT_MANAGE_TOOL_REF)
+    return {
+      action: artifactManageAsk(action.args, action.target),
+      place: "",
+      joiner: null,
+    };
+  if (action.toolRef === ARTIFACT_COMMENT_TOOL_REF)
+    return {
+      action: artifactCommentAsk(action.args, action.target),
       place: "",
       joiner: null,
     };
@@ -1784,6 +1890,16 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     attempted: "Pin an artifact",
     failed: "Didn't pin the artifact",
   },
+  /*
+   * Delete, duplicate, ask for access, list and turn down requests: one tool, so the step reads the
+   * same for each, and its card says which it was ("Deleted", "Copied", "Asked for access").
+   */
+  [ARTIFACT_MANAGE_TOOL]: {
+    running: "Working on an artifact",
+    done: "Worked on an artifact",
+    attempted: "Change an artifact",
+    failed: "Didn't change the artifact",
+  },
   // The comments people leave on an artifact.
   [ARTIFACT_COMMENTS_READ_TOOL]: {
     running: "Reading comments",
@@ -1800,6 +1916,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Resolved a comment",
     attempted: "Resolve a comment",
     failed: "Didn't resolve the comment",
+  },
+  // Start, delete and reopen are one tool; the card says which it was.
+  [ARTIFACT_COMMENT_TOOL]: {
+    running: "Commenting on an artifact",
+    done: "Commented on an artifact",
+    attempted: "Comment on an artifact",
+    failed: "Didn't change the comments",
   },
 
   // Skills: the ones it learned, and the ones a person writes with it.
