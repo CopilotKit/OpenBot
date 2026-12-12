@@ -67,8 +67,10 @@ const messages: Message[] = [
       answer:
         "| Deal | Amount | Closed | Why |\n| --- | --- | --- | --- |\n| Northwind Traders | $100,000 | Aug 4 | No response after the proposal |\n| Fabrikam | $100,000 | Jul 20 | Chose to build in-house |\n\nNot read: Tailspin Toys (Jun 25), Wingtip Supply (Aug 18).",
       threadId: PARTIAL_THREAD,
-      steps: 15,
+      steps: 50,
       partial: true,
+      limit: "tool_calls",
+      modelSteps: 12,
       next: "This answer is partial.",
     }),
   },

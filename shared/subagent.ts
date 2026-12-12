@@ -31,6 +31,20 @@ export const SUBAGENTS_PER_ANSWER = 100;
 export const ANSWERED_DIRECTLY = "Answered directly";
 
 /**
+ * The limits a subagent works within, as its result names the one that stopped it: its model steps,
+ * its tool calls, its reading (input), its time, and failed results in a row.
+ */
+export const SUBAGENT_LIMITS = [
+  "steps",
+  "tool_calls",
+  "input",
+  "time",
+  "failures",
+] as const;
+
+export type SubagentLimit = (typeof SUBAGENT_LIMITS)[number];
+
+/**
  * What a subagent hands back to the Bot that started it, and what its card is drawn from.
  *
  * `steps` is how many tools it called. A subagent that called none hands back no count: a finished
@@ -63,6 +77,16 @@ export type SubagentResult =
        * finished, and in a result from before subagents had a budget.
        */
       partial?: true;
+      /**
+       * With a partial answer, which of its limits stopped it ({@link SUBAGENT_LIMITS}). Absent when
+       * it stopped for repeating itself, and in a result from before the limit was named.
+       */
+      limit?: SubagentLimit;
+      /**
+       * With a partial answer, its model steps that called tools: what its step limit counts.
+       * `steps` counts its tool calls, which a step can make several of at once.
+       */
+      modelSteps?: number;
       /** For the model, with a partial answer: what it may do with the rest. */
       next?: string;
     }
@@ -112,9 +136,18 @@ export function readSubagentResult(text: string): SubagentResult | null {
     (result.steps !== undefined && typeof result.steps !== "number") ||
     (result.model !== undefined && typeof result.model !== "string") ||
     (result.bot !== undefined && typeof result.bot !== "string") ||
-    (result.partial !== undefined && result.partial !== true)
+    (result.partial !== undefined && result.partial !== true) ||
+    (result.modelSteps !== undefined && typeof result.modelSteps !== "number")
   )
     return null;
+  // A limit this app does not know (a newer server's) is dropped, never the whole result.
+  if (
+    result.limit !== undefined &&
+    !SUBAGENT_LIMITS.includes(result.limit as SubagentLimit)
+  ) {
+    const { limit: _unknown, ...known } = result;
+    return readSubagentResult(JSON.stringify(known));
+  }
   if (typeof result.answer === "string") return result as SubagentResult;
   if (typeof result.error === "string") return result as SubagentResult;
   const handedBack = result.handedBack as Record<string, unknown> | undefined;

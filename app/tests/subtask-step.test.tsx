@@ -269,12 +269,27 @@ test("a subtask given a model of its own names that model on its line", async ()
  * a subagent that reached its `maxTurns`. Its line says it was stopped, beside its steps, so the
  * person never reads it as a part that was done in full. One that finished says nothing more.
  */
-test("a subtask stopped at its limit says so on its line; one that finished does not", async () => {
+test("a subtask stopped at its limit names the limit and counts its model steps; one that finished does not", async () => {
   const threadId = await subagentThreadId(
     answered.parentThreadId,
     answered.call.id,
   );
+  const stopped = (limit: string, modelSteps: number) => ({
+    answer: "Found two of five.",
+    threadId,
+    // Its tool calls: never the count a stopped line shows.
+    steps: 53,
+    partial: true,
+    limit,
+    modelSteps,
+  });
   for (const [result, words] of [
+    [stopped("steps", 30), "Stopped at its limit: steps · 30 steps"],
+    [stopped("tool_calls", 12), "Stopped at its limit: tool calls · 12 steps"],
+    [stopped("input", 9), "Stopped at its limit: reading · 9 steps"],
+    [stopped("time", 7), "Stopped at its limit: time · 7 steps"],
+    [stopped("failures", 1), "Stopped at its limit: repeated errors · 1 step"],
+    // From before the limit was named: still stopped, counted as it was.
     [
       { answer: "Found two of five.", threadId, steps: 15, partial: true },
       "Stopped at its limit · 15 steps",

@@ -11,7 +11,8 @@ import { test } from "./renderer-crash";
  * A SUBTASK OPENBOT STOPPED AT ITS LIMIT, IN A REAL BROWSER, CLOSED AND OPENED, IN LIGHT AND DARK.
  *
  * Subagents work within a budget, and one that reaches it hands back what it found, marked partial;
- * its line says "Stopped at its limit" beside its steps, and a finished one's says only its steps.
+ * its line says "Stopped at its limit", which limit, and its model steps, and a finished one's says
+ * only its steps.
  * The conversation is bundled from subtask-partial.fixture.tsx with the app's own stylesheet:
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/subtask-partial-browser.test.ts
@@ -199,7 +200,10 @@ describe.if(asked)("a subtask stopped at its limit, in a real browser", () => {
             const finishedCount = await finished.count();
             const finishedSays = await finished.innerText();
             expect(stoppedCount).toBe(1);
-            expect(stoppedSays).toContain("15 steps");
+            // The limit it reached, and its model steps: not its 50 tool calls.
+            expect(stoppedSays).toContain(
+              "Stopped at its limit: tool calls · 12 steps",
+            );
             expect(finishedCount).toBe(1);
             expect(finishedSays).not.toContain("Stopped at its limit");
             // The line never runs past the window.

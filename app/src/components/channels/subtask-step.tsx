@@ -1,5 +1,8 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
-import { ANSWERED_DIRECTLY } from "@openbot/shared/subagent";
+import {
+  ANSWERED_DIRECTLY,
+  type SubagentLimit,
+} from "@openbot/shared/subagent";
 import type { SubtaskEndingKind } from "@openbot/shared/subtask-ending";
 import { humanise, readToolName } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
@@ -130,8 +133,10 @@ export function SubtaskStep({
             ) : null}
             <SubtaskStatus
               answered={result !== null && "answer" in result}
-              partial={
+              stopped={
                 result !== null && "answer" in result && result.partial === true
+                  ? { limit: result.limit, modelSteps: result.modelSteps }
+                  : undefined
               }
               count={count}
               handedBack={handedBack !== null}
@@ -242,6 +247,15 @@ function endingSentence(
   return undefined;
 }
 
+/** Each limit a subtask can stop at, in the words its line names it by. */
+const LIMIT_WORDS: Record<SubagentLimit, string> = {
+  steps: "steps",
+  tool_calls: "tool calls",
+  input: "reading",
+  time: "time",
+  failures: "repeated errors",
+};
+
 /**
  * How the subtask ended, beside its line. A finished one says only how many steps it took, and one
  * that answered without calling a tool says so: it did the work, so it never reads as no steps. One
@@ -259,7 +273,7 @@ function SubtaskStatus({
   neverStarted,
   handedBack,
   answered,
-  partial,
+  stopped,
   count,
   model,
   bot,
@@ -279,9 +293,10 @@ function SubtaskStatus({
   answered: boolean;
   /**
    * OpenBot stopped it at its limit before it finished: its answer is what it found and what it did
-   * not get to (`SubagentResult.partial`). Said beside its steps, so its line never reads as done.
+   * not get to (`SubagentResult.partial`). Said with the limit it reached and its model steps, so
+   * its line never reads as done and the count is the one the limit counts.
    */
-  partial?: boolean;
+  stopped?: { limit?: SubagentLimit; modelSteps?: number } | undefined;
   count: number;
   /** The model the Bot gave it, when not the conversation's. */
   model?: string | undefined;
@@ -313,11 +328,24 @@ function SubtaskStatus({
   const ended = endingWord(step.subtask?.ending, neverStarted);
   if (ended)
     return <span className="shrink-0 text-muted-foreground">{by(ended)}</span>;
+  /*
+   * STOPPED, WITH WHICH LIMIT AND THE STEPS IT COUNTS. Found in the fused candidate (12 Dec 2026): a
+   * large part's line read "Stopped at its limit · 50 steps" against a limit of 30, because the count
+   * was its tool calls, and it never said which limit it reached.
+   */
+  const stoppedSteps =
+    stopped?.modelSteps !== undefined
+      ? `${stopped.modelSteps} ${stopped.modelSteps === 1 ? "step" : "steps"}`
+      : steps;
   const said = [
     bot,
     model,
-    partial ? "Stopped at its limit" : "",
-    steps || (answered ? ANSWERED_DIRECTLY : ""),
+    stopped
+      ? stopped.limit
+        ? `Stopped at its limit: ${LIMIT_WORDS[stopped.limit]}`
+        : "Stopped at its limit"
+      : "",
+    (stopped ? stoppedSteps : steps) || (answered ? ANSWERED_DIRECTLY : ""),
   ]
     .filter(Boolean)
     .join(" · ");
