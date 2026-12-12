@@ -5,7 +5,9 @@
  */
 import {
   afterAll,
+  afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   test,
@@ -40,13 +42,16 @@ const heartbeat = () => ({
   sentAt: new Date().toISOString(),
 });
 
-beforeAll(async () => {
+beforeAll(() => {
   pki = makePki(installId, ["127.0.0.1"]);
+});
+// Each test its own service: what one test sent it is never counted in the next, in any order.
+beforeEach(async () => {
   service = new FakeManagementService(pki, installId);
   url = `https://127.0.0.1:${await service.start()}`;
 });
+afterEach(() => service.stop());
 afterAll(() => {
-  service.stop();
   rmSync(pki.directory, { recursive: true, force: true });
 });
 
@@ -87,7 +92,7 @@ describe("management client", () => {
       ca: pki.ca,
     });
     await expect(anonymous.heartbeat(heartbeat())).rejects.toThrow();
-    expect(service.heartbeats).toHaveLength(1);
+    expect(service.heartbeats).toHaveLength(0);
   });
 
   test("a server the agent's CA did not issue is refused", async () => {
