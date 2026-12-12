@@ -7,11 +7,7 @@ import {
   roomRuleFor,
 } from "../context-room";
 import { contextWindowFor } from "../context-window";
-import {
-  MODEL_CALL_ROUTES,
-  ROUTE_IDS,
-  roomRuleOf,
-} from "../model-call-policy";
+import { MODEL_CALL_ROUTES, ROUTE_IDS, roomRuleOf } from "../model-call-policy";
 
 /**
  * THE CLAUDE ROUTES KEEP A LONG RUN'S HISTORY AS CLAUDE CODE DOES (`claude_code`, kind `compact`).
@@ -24,7 +20,12 @@ import {
  * less 33,000, and Anthropic's own clearing never sent.
  */
 describe("Claude Code's rule on every Claude route", () => {
-  const CLAUDE = ["anthropic-api", "claude-plan", "bedrock-claude", "compat-claude"];
+  const CLAUDE = [
+    "anthropic-api",
+    "claude-plan",
+    "bedrock-claude",
+    "compat-claude",
+  ];
 
   test("exactly the Claude routes name it", () => {
     const named = ROUTE_IDS.filter(
@@ -122,7 +123,9 @@ describe("Claude Code's rule on every Claude route", () => {
       last: { chars: sent.chars - 27_000, tokens: 380_000 },
     };
     const fallback = planRoom(entries, held, rule, 0);
-    expect(fallback.added.length + fallback.leftOutAdded.length).toBeGreaterThan(0);
+    expect(
+      fallback.added.length + fallback.leftOutAdded.length,
+    ).toBeGreaterThan(0);
     expect(fallback.tokens).toBeLessThanOrEqual(rule.low + 30_000);
     // Counted under the point after a compaction, the room waits again.
     const compacted = planRoom(
