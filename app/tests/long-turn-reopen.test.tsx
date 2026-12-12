@@ -1464,20 +1464,18 @@ describe.concurrent.skipIf(!asked)(
           await page.goto(`${origin()}/channel/short-turn`);
           await answerShown(page, SHORT_NEWEST, 30_000);
           const messages = page.getByRole("region", { name: "Messages" });
-          await expect(
-            messages.getByText(SHORT_NEWEST).isVisible(),
-          ).resolves.toBe(true);
+          expect(await messages.getByText(SHORT_NEWEST).isVisible()).toBe(true);
           // The turn's work, folded, as it always was: one line, its steps not shown.
           const steps = messages.getByRole("list", { name: "Tool steps" });
           const result = messages.getByText(SHORT_RESULT_WORDS).first();
           await shoot(page, `ordinary-folded-${engine}`);
-          await expect(steps.isVisible()).resolves.toBe(false);
+          expect(await steps.isVisible()).toBe(false);
           await messages.getByText("Worked through 2 steps").click();
           // Opened, each step's line, and nothing a step got back until it is opened.
           await steps.waitFor({ timeout: 5_000 });
           // Drawn at rest, as history: not faded or slid in as a row arriving live does.
-          await expect(
-            page.evaluate(() => {
+          expect(
+            await page.evaluate(() => {
               const rows = [
                 ...document.querySelectorAll(
                   "[data-slot=worked-for] [data-slot=message-arriving]",
@@ -1495,9 +1493,9 @@ describe.concurrent.skipIf(!asked)(
                 })
               );
             }),
-          ).resolves.toBe(true);
-          await expect(steps.locator(":scope > li").count()).resolves.toBe(2);
-          await expect(result.isVisible()).resolves.toBe(false);
+          ).toBe(true);
+          expect(await steps.locator(":scope > li").count()).toBe(2);
+          expect(await result.isVisible()).toBe(false);
           await shoot(page, `ordinary-opened-${engine}`);
           // A step opened: what it got back, cut short with Show all under it.
           const first = steps.locator(":scope > li").first();
@@ -1526,7 +1524,7 @@ describe.concurrent.skipIf(!asked)(
           await shoot(page, `ordinary-step-open-${engine}`);
           // Folded and opened again, the step keeps what the person opened in it: all of it.
           await line.click();
-          await expect(result.isVisible()).resolves.toBe(false);
+          expect(await result.isVisible()).toBe(false);
           await line.click();
           await result.waitFor({ timeout: 5_000 });
           expect(await box()).toBeGreaterThan(400);

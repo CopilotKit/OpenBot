@@ -490,9 +490,9 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
           // not lifted over the modal's backdrop, which then takes the press, as it never does in
           // the app.
           await style(page);
-          await expect(
-            dialog.getByText("API key", { exact: true }).count(),
-          ).resolves.toBe(1);
+          expect(
+            await dialog.getByText("API key", { exact: true }).count(),
+          ).toBe(1);
           await shoot(page, "current", engine, theme, window);
           await dialog
             .getByRole("button", { name: "Change", exact: true })

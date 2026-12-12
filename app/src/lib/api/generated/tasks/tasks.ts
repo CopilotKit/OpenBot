@@ -1776,7 +1776,7 @@ export const getGetMorningBriefSettingsUrl = (
 };
 
 /**
- * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
+ * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief starts within half an hour after that time, at the same minute every day: a minute of the person's own, so briefs set for the same time don't all start at once. nextAt is that minute. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
  * @summary Read a person's morning brief settings
  */
 export const getMorningBriefSettings = async (

@@ -1672,7 +1672,7 @@ export const KeepTaskOpenResponse = zod
   .describe("One entry on a person's Tasks list.");
 
 /**
- * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
+ * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief starts within half an hour after that time, at the same minute every day: a minute of the person's own, so briefs set for the same time don't all start at once. nextAt is that minute. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
  * @summary Read a person's morning brief settings
  */
 
@@ -1719,7 +1719,7 @@ export const GetMorningBriefSettingsResponse = zod
       .string()
       .regex(getMorningBriefSettingsResponseTimeRegExp)
       .describe(
-        "The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.",
+        "The local time the person set, 24-hour HH:MM. 08:00 unless the person chose otherwise. The brief starts within half an hour after it, at the same minute every day (nextAt), not at this exact time.",
       ),
     timeZone: zod
       .stringFormat(
@@ -1729,7 +1729,7 @@ export const GetMorningBriefSettingsResponse = zod
       .min(1)
       .max(getMorningBriefSettingsResponseTimeZoneMax)
       .describe(
-        "The IANA time zone the time is read in: the person's own, or UTC when OpenBot doesn't know theirs yet. While it doesn't, no brief comes and nextAt is null: the person is never briefed at UTC's time. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person's Slack or Teams profile; or the person sets it here.",
+        "The IANA time zone the time is read in: the person's own. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person's Slack or Teams profile; or the person sets it here. Until it knows theirs, the brief still comes, read in a best guess: the zone of the person's newest routine, else the zone their own activity over the last 14 days puts the start of their working day in, else their organization's most common zone, else UTC. This field is then that guess. A guess from activity, the organization or UTC is never saved as the person's zone: the first real zone replaces it at once, and a day already briefed isn't briefed again.",
       ),
     weekdays: zod
       .array(
@@ -1742,7 +1742,7 @@ export const GetMorningBriefSettingsResponse = zod
       .datetime({ offset: true })
       .nullable()
       .describe(
-        "When it next briefs. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.",
+        "When the next brief starts: the person's own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff. Set while OpenBot doesn't know their time zone yet too, in the zone timeZone names.",
       ),
     lastAt: zod.iso
       .datetime({ offset: true })
@@ -1813,7 +1813,9 @@ export const UpdateMorningBriefSettingsBody = zod.object({
     .string()
     .regex(updateMorningBriefSettingsBodyTimeRegExp)
     .optional()
-    .describe("The local time to brief at, 24-hour HH:MM."),
+    .describe(
+      "The local time to brief at, 24-hour HH:MM. The brief starts within half an hour after it, at the same minute every day.",
+    ),
   timeZone: zod
     .stringFormat(
       "iana-time-zone",
@@ -1849,7 +1851,7 @@ export const UpdateMorningBriefSettingsResponse = zod
       .string()
       .regex(updateMorningBriefSettingsResponseTimeRegExp)
       .describe(
-        "The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.",
+        "The local time the person set, 24-hour HH:MM. 08:00 unless the person chose otherwise. The brief starts within half an hour after it, at the same minute every day (nextAt), not at this exact time.",
       ),
     timeZone: zod
       .stringFormat(
@@ -1859,7 +1861,7 @@ export const UpdateMorningBriefSettingsResponse = zod
       .min(1)
       .max(updateMorningBriefSettingsResponseTimeZoneMax)
       .describe(
-        "The IANA time zone the time is read in: the person's own, or UTC when OpenBot doesn't know theirs yet. While it doesn't, no brief comes and nextAt is null: the person is never briefed at UTC's time. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person's Slack or Teams profile; or the person sets it here.",
+        "The IANA time zone the time is read in: the person's own. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person's Slack or Teams profile; or the person sets it here. Until it knows theirs, the brief still comes, read in a best guess: the zone of the person's newest routine, else the zone their own activity over the last 14 days puts the start of their working day in, else their organization's most common zone, else UTC. This field is then that guess. A guess from activity, the organization or UTC is never saved as the person's zone: the first real zone replaces it at once, and a day already briefed isn't briefed again.",
       ),
     weekdays: zod
       .array(
@@ -1872,7 +1874,7 @@ export const UpdateMorningBriefSettingsResponse = zod
       .datetime({ offset: true })
       .nullable()
       .describe(
-        "When it next briefs. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.",
+        "When the next brief starts: the person's own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff. Set while OpenBot doesn't know their time zone yet too, in the zone timeZone names.",
       ),
     lastAt: zod.iso
       .datetime({ offset: true })
