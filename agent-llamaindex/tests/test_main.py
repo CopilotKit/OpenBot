@@ -1,18 +1,21 @@
+"""A run reaches the provider and model the setup screen chose, and its answer reaches the browser.
+
+The real LlamaIndex, Anthropic and OpenAI clients run here; the model is aimock
+(`shared/aimock.py`), strict, answering in each provider's own wire format. What the provider
+received is read from aimock's journal.
+"""
+
 import importlib
 import json
-import socket
 import sys
-import threading
-import time
 from pathlib import Path
 
 import pytest
-import uvicorn
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock  # noqa: E402
 
 TOKEN = "test-token"
 RUN = {
@@ -24,109 +27,37 @@ RUN = {
     "context": [],
     "forwardedProps": {},
 }
-
-
-def _sse(events):
-    async def stream():
-        for event in events:
-            yield event
-
-    return StreamingResponse(stream(), media_type="text/event-stream")
-
-
-def _provider_app(seen):
-    app = FastAPI()
-
-    @app.post("/v1/chat/completions")
-    async def openai_chat(request: Request):
-        body = await request.json()
-        seen.append(("openai", body["model"]))
-        if not body.get("stream"):
-            return JSONResponse(
-                {
-                    "id": "c",
-                    "object": "chat.completion",
-                    "created": 0,
-                    "model": body["model"],
-                    "choices": [
-                        {
-                            "index": 0,
-                            "finish_reason": "stop",
-                            "message": {"role": "assistant", "content": "hello"},
-                        }
-                    ],
-                }
-            )
-        chunk = {
-            "id": "c",
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": body["model"],
-            "choices": [
-                {
-                    "index": 0,
-                    "delta": {"role": "assistant", "content": "hello"},
-                    "finish_reason": None,
-                }
-            ],
-        }
-        done = {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
-        return _sse(
-            [f"data: {json.dumps(chunk)}\n\n", f"data: {json.dumps(done)}\n\n", "data: [DONE]\n\n"]
-        )
-
-    @app.post("/v1/messages")
-    async def anthropic_messages(request: Request):
-        body = await request.json()
-        seen.append(("anthropic", body["model"]))
-        message = {
-            "id": "msg",
-            "type": "message",
-            "role": "assistant",
-            "model": body["model"],
-            "stop_sequence": None,
-        }
-        if not body.get("stream"):
-            return JSONResponse(
-                {
-                    **message,
-                    "content": [{"type": "text", "text": "hello"}],
-                    "stop_reason": "end_turn",
-                    "usage": {"input_tokens": 1, "output_tokens": 1},
-                }
-            )
-        events = [
-            ("message_start", {"type": "message_start", "message": {**message, "content": [], "stop_reason": None, "usage": {"input_tokens": 1, "output_tokens": 0}}}),
-            ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
-            ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "hello"}}),
-            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-            ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 1}}),
-            ("message_stop", {"type": "message_stop"}),
-        ]
-        return _sse([f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events])
-
-    return app
+ANSWER = "Hello from the model."
+# The provider each API belongs to: Anthropic's Messages, OpenAI's Chat Completions. Any other
+# route, the Responses API included, shows as itself.
+WIRES = {"/v1/messages": "anthropic", "/v1/chat/completions": "openai"}
 
 
 @pytest.fixture
 def provider():
-    seen = []
-    # Bound here and handed to the server, so the port is never free for another process.
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    port = listener.getsockname()[1]
-    server = uvicorn.Server(
-        uvicorn.Config(_provider_app(seen), log_level="error")
+    # Answers only a request that carries the person's message.
+    with aimock([{"match": {"userMessage": "Say hello"}, "response": {"content": ANSWER}}]) as mock:
+        yield mock
+
+
+def _received(mock):
+    """Each request the provider received, as (provider, model), in order."""
+    received = []
+    for entry in mock.journal():
+        route = str(entry.get("path") or "").split("?")[0]
+        body = entry.get("requestBody") or entry.get("body") or {}
+        received.append((WIRES.get(route, route), body.get("model")))
+    return received
+
+
+def _answered(response):
+    """The run's words, as the browser assembles them from its events."""
+    events = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+    assert events and events[-1]["type"] == "RUN_FINISHED", events
+    assert not [e for e in events if e["type"] == "RUN_ERROR"], events
+    return "".join(
+        e.get("delta") or "" for e in events if e["type"] in ("TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_CHUNK")
     )
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started and time.monotonic() < deadline:
-        time.sleep(0.01)
-    yield f"http://127.0.0.1:{port}", seen
-    server.should_exit = True
-    thread.join(timeout=10)
-    listener.close()
 
 
 CHOICES = {
@@ -188,11 +119,10 @@ CHOICES = {
 
 @pytest.mark.parametrize("choice", list(CHOICES))
 def test_a_run_reaches_the_model_the_setup_screen_chose(monkeypatch, provider, choice):
-    base, seen = provider
     environment, expected = CHOICES[choice]
     monkeypatch.delenv("OPENAI_API_BASE", raising=False)
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
-    for key, value in environment(base).items():
+    for key, value in environment(provider.url).items():
         monkeypatch.setenv(key, value)
 
     from src import main
@@ -203,6 +133,5 @@ def test_a_run_reaches_the_model_the_setup_screen_chose(monkeypatch, provider, c
     )
 
     assert response.status_code == 200
-    assert '"RUN_FINISHED"' in response.text
-    assert '"RUN_ERROR"' not in response.text
-    assert seen == [expected]
+    assert _answered(response) == ANSWER
+    assert _received(provider) == [expected]

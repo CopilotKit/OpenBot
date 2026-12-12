@@ -1,19 +1,22 @@
+"""A run reaches the provider and model the setup screen chose, and its answer reaches the browser.
+
+The real AG2, Anthropic and OpenAI clients run here; the model is aimock (`shared/aimock.py`),
+strict, answering in each provider's own wire format. What the provider received is read from
+aimock's journal.
+"""
+
 import importlib
 import json
-import socket
 import sys
-import threading
-import time
 from pathlib import Path
 
 import httpx2
 import pytest
-import uvicorn
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock  # noqa: E402
 
 TOKEN = "test-token"
 RUN = {
@@ -25,109 +28,55 @@ RUN = {
     "context": [],
     "forwardedProps": {},
 }
-
-
-def _sse(events):
-    async def stream():
-        for event in events:
-            yield event
-
-    return StreamingResponse(stream(), media_type="text/event-stream")
-
-
-def _provider_app(seen):
-    app = FastAPI()
-
-    @app.post("/v1/chat/completions")
-    async def openai_chat(request: Request):
-        body = await request.json()
-        seen.append(("openai", body["model"]))
-        if not body.get("stream"):
-            return JSONResponse(
-                {
-                    "id": "c",
-                    "object": "chat.completion",
-                    "created": 0,
-                    "model": body["model"],
-                    "choices": [
-                        {
-                            "index": 0,
-                            "finish_reason": "stop",
-                            "message": {"role": "assistant", "content": "hello"},
-                        }
-                    ],
-                }
-            )
-        chunk = {
-            "id": "c",
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": body["model"],
-            "choices": [
-                {
-                    "index": 0,
-                    "delta": {"role": "assistant", "content": "hello"},
-                    "finish_reason": None,
-                }
-            ],
-        }
-        done = {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
-        return _sse(
-            [f"data: {json.dumps(chunk)}\n\n", f"data: {json.dumps(done)}\n\n", "data: [DONE]\n\n"]
-        )
-
-    @app.post("/v1/messages")
-    async def anthropic_messages(request: Request):
-        body = await request.json()
-        seen.append(("anthropic", body["model"]))
-        message = {
-            "id": "msg",
-            "type": "message",
-            "role": "assistant",
-            "model": body["model"],
-            "stop_sequence": None,
-        }
-        if not body.get("stream"):
-            return JSONResponse(
-                {
-                    **message,
-                    "content": [{"type": "text", "text": "hello"}],
-                    "stop_reason": "end_turn",
-                    "usage": {"input_tokens": 1, "output_tokens": 1},
-                }
-            )
-        events = [
-            ("message_start", {"type": "message_start", "message": {**message, "content": [], "stop_reason": None, "usage": {"input_tokens": 1, "output_tokens": 0}}}),
-            ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
-            ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "hello"}}),
-            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-            ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 1}}),
-            ("message_stop", {"type": "message_stop"}),
-        ]
-        return _sse([f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events])
-
-    return app
+ANSWER = "Hello from the model."
+# The provider each API belongs to: Anthropic's Messages, OpenAI's Chat Completions. Any other
+# route, the Responses API included, shows as itself.
+WIRES = {"/v1/messages": "anthropic", "/v1/chat/completions": "openai"}
 
 
 @pytest.fixture
 def provider():
-    seen = []
-    # Bound here and handed to the server, so the port is never free for another process.
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    port = listener.getsockname()[1]
-    server = uvicorn.Server(
-        uvicorn.Config(_provider_app(seen), log_level="error")
+    # Answers only a request that carries the person's message.
+    with aimock([{"match": {"userMessage": "Say hello"}, "response": {"content": ANSWER}}]) as mock:
+        yield mock
+
+
+def _received(mock):
+    """Each request the provider received, as (provider, model), in order."""
+    received = []
+    for entry in mock.journal():
+        route = str(entry.get("path") or "").split("?")[0]
+        body = entry.get("requestBody") or entry.get("body") or {}
+        received.append((WIRES.get(route, route), body.get("model")))
+    return received
+
+
+def _answered(response):
+    """The run's words, as the browser assembles them from its events."""
+    events = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+    assert events and events[-1]["type"] == "RUN_FINISHED", events
+    assert not [e for e in events if e["type"] == "RUN_ERROR"], events
+    return "".join(
+        e.get("delta") or "" for e in events if e["type"] in ("TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_CHUNK")
     )
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started and time.monotonic() < deadline:
-        time.sleep(0.01)
-    yield f"http://127.0.0.1:{port}", seen
-    server.should_exit = True
-    thread.join(timeout=10)
-    listener.close()
+
+
+def _reroute(monkeypatch, mock, destinations):
+    """Send what the real clients build to aimock, noting where each request was addressed."""
+    original = httpx2.AsyncHTTPTransport.handle_async_request
+    port = int(mock.url.rsplit(":", 1)[1])
+
+    async def forward(transport, request):
+        bearer = request.headers.get("authorization") or ""
+        # Anthropic's SDK sends the key as `x-api-key` up to 1.x and as `Authorization: Bearer`
+        # from 2.x; either is the key reaching the provider.
+        key = request.headers.get("x-api-key") or bearer.removeprefix("Bearer ") or None
+        destinations.append((str(request.url), key))
+        request.url = request.url.copy_with(scheme="http", host="127.0.0.1", port=port)
+        return await original(transport, request)
+
+    # Keep the real AG2, Anthropic and OpenAI clients; only the address they reach changes.
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", forward)
 
 
 CHOICES = {
@@ -169,11 +118,10 @@ CHOICES = {
 
 @pytest.mark.parametrize("choice", list(CHOICES))
 def test_a_run_reaches_the_model_the_setup_screen_chose(monkeypatch, provider, choice):
-    base, seen = provider
     environment, expected = CHOICES[choice]
     monkeypatch.delenv("OPENAI_API_BASE", raising=False)
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
-    for key, value in environment(base).items():
+    for key, value in environment(provider.url).items():
         monkeypatch.setenv(key, value)
 
     from src import main
@@ -184,38 +132,13 @@ def test_a_run_reaches_the_model_the_setup_screen_chose(monkeypatch, provider, c
     )
 
     assert response.status_code == 200
-    assert '"RUN_FINISHED"' in response.text
-    assert '"RUN_ERROR"' not in response.text
-    assert seen == [expected]
+    assert _answered(response) == ANSWER
+    assert _received(provider) == [expected]
 
 
-def test_an_anthropic_key_uses_the_official_endpoint_when_compose_sets_a_blank_url(monkeypatch):
-    seen = []
-
-    async def respond(transport, request):
-        body = json.loads(request.content)
-        # Anthropic's SDK sends the key as `x-api-key` up to 1.x and as `Authorization: Bearer` from
-        # 2.x; either is the key reaching Anthropic, which is what this test is about.
-        bearer = request.headers.get("authorization") or ""
-        key = request.headers.get("x-api-key") or bearer.removeprefix("Bearer ") or None
-        seen.append((str(request.url), key, body["model"]))
-        return httpx2.Response(
-            200,
-            request=request,
-            json={
-                "id": "msg",
-                "type": "message",
-                "role": "assistant",
-                "model": body["model"],
-                "content": [{"type": "text", "text": "hello"}],
-                "stop_reason": "end_turn",
-                "stop_sequence": None,
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            },
-        )
-
-    # Keep the real AG2 and Anthropic clients; replace only the network transport.
-    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", respond)
+def test_an_anthropic_key_uses_the_official_endpoint_when_compose_sets_a_blank_url(monkeypatch, provider):
+    destinations = []
+    _reroute(monkeypatch, provider, destinations)
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
     monkeypatch.setenv("BOT_PROVIDER", "anthropic")
     monkeypatch.setenv("BOT_MODEL", "claude-sonnet-4-5")
@@ -232,27 +155,17 @@ def test_an_anthropic_key_uses_the_official_endpoint_when_compose_sets_a_blank_u
         "/", json=RUN, headers={"x-openbot-agent-token": TOKEN}
     )
 
-    assert seen == [("https://api.anthropic.com/v1/messages", "test-key", "claude-sonnet-4-5")]
+    assert destinations == [("https://api.anthropic.com/v1/messages", "test-key")]
+    assert _received(provider) == [("anthropic", "claude-sonnet-4-5")]
     assert response.status_code == 200
-    assert '"RUN_FINISHED"' in response.text
-    assert '"RUN_ERROR"' not in response.text
-    assert "hello" in response.text
+    assert _answered(response) == ANSWER
 
 
-def test_an_openai_key_uses_the_official_endpoint_when_compose_sets_a_blank_url(monkeypatch):
+def test_an_openai_key_uses_the_official_endpoint_when_compose_sets_a_blank_url(monkeypatch, provider):
     # The same "" Compose writes for ANTHROPIC_BASE_URL above, on the other provider: the model screen
     # sets only the key for a plain OpenAI key, and the SDK treats "" as an address, not as absent.
-    seen = []
-    provider_seen = []
-    provider_app = _provider_app(provider_seen)
-
-    async def respond(transport, request):
-        seen.append((str(request.url), request.headers.get("authorization")))
-        async with httpx2.ASGITransport(app=provider_app) as local_provider:
-            return await local_provider.handle_async_request(request)
-
-    # Keep the real AG2 and OpenAI clients; replace only the network transport.
-    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", respond)
+    destinations = []
+    _reroute(monkeypatch, provider, destinations)
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
     monkeypatch.setenv("BOT_PROVIDER", "openai")
     monkeypatch.setenv("BOT_MODEL", "gpt-5.2")
@@ -268,9 +181,7 @@ def test_an_openai_key_uses_the_official_endpoint_when_compose_sets_a_blank_url(
         "/", json=RUN, headers={"x-openbot-agent-token": TOKEN}
     )
 
-    assert seen == [("https://api.openai.com/v1/chat/completions", "Bearer test-key")]
-    assert provider_seen == [("openai", "gpt-5.2")]
+    assert destinations == [("https://api.openai.com/v1/chat/completions", "test-key")]
+    assert _received(provider) == [("openai", "gpt-5.2")]
     assert response.status_code == 200
-    assert '"RUN_FINISHED"' in response.text
-    assert '"RUN_ERROR"' not in response.text
-    assert "hello" in response.text
+    assert _answered(response) == ANSWER
