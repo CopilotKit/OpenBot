@@ -1,0 +1,210 @@
+import { describe, expect, test } from "bun:test";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import cases from "../fixtures/model-call-routes.json";
+import {
+  CONTEXT_ROOM,
+  MODEL_CALL_ROUTES,
+  ROUTE_IDS,
+  familyOf,
+  marksApply,
+  minCacheableTokens,
+  priceCliff,
+  routeFor,
+} from "../model-call-policy";
+
+type Case = {
+  name: string;
+  sign_in?: string;
+  base_url?: string;
+  provider?: string;
+  model?: string;
+  route: string;
+  min_cacheable_tokens?: number;
+  price_cliff_tokens?: number;
+  marks_apply?: boolean;
+};
+
+const SHARED = join(import.meta.dir, "..");
+
+describe("the route a real call takes", () => {
+  for (const c of cases.cases as Case[]) {
+    test(c.name, () => {
+      const route = routeFor({
+        signIn: c.sign_in,
+        baseUrl: c.base_url,
+        provider: c.provider,
+        model: c.model,
+      });
+      expect(route.id).toBe(c.route as (typeof ROUTE_IDS)[number]);
+      if (c.min_cacheable_tokens !== undefined)
+        expect(minCacheableTokens(route, c.model)).toBe(c.min_cacheable_tokens);
+      if (c.price_cliff_tokens !== undefined)
+        expect(priceCliff(route, c.model)?.above_input_tokens).toBe(
+          c.price_cliff_tokens,
+        );
+      if (c.marks_apply !== undefined)
+        expect(marksApply(route, c.model)).toBe(c.marks_apply);
+    });
+  }
+});
+
+describe("what every route says, once its extends are merged", () => {
+  test("a route that extends another keeps what it does not say and replaces what it does", () => {
+    const plan = MODEL_CALL_ROUTES["chatgpt-plan"];
+    const api = MODEL_CALL_ROUTES["openai-api"];
+    // Kept from the OpenAI API row.
+    expect(plan.wire).toBe("openai.responses");
+    expect(plan.cache.key_field).toBe("prompt_cache_key");
+    expect(plan.reasoning).toEqual(api.reasoning);
+    // Its own: the headers the plan routes its cache by, and no hosted tool search.
+    expect(plan.cache.session_headers).toEqual([
+      "session-id",
+      "thread-id",
+      "x-client-request-id",
+    ]);
+    expect(plan.tools.on_demand).toBe("additional_tools_item");
+    expect(plan.tools.defer_field).toBeNull();
+    // An explicit null replaces: no speed tier on a plan.
+    expect(plan.speed_tier).toBeNull();
+  });
+
+  test("Claude on Bedrock is the Anthropic row except where Bedrock differs", () => {
+    const bedrock = MODEL_CALL_ROUTES["bedrock-claude"];
+    const anthropic = MODEL_CALL_ROUTES["anthropic-api"];
+    expect(bedrock.reasoning).toEqual(anthropic.reasoning);
+    expect(bedrock.tools).toEqual(anthropic.tools);
+    expect(bedrock.wire).toBe("bedrock.invoke_anthropic");
+    expect(bedrock.cache.marks?.automatic_top_level).toBe(false);
+    expect(bedrock.betas_in).toBe("body.anthropic_beta");
+    expect(bedrock.always_send_max_tokens).toBe(true);
+  });
+
+  test("every route that caches by explicit marks says where they go, four at most", () => {
+    for (const id of ROUTE_IDS) {
+      const { cache } = MODEL_CALL_ROUTES[id];
+      if (cache.mode !== "explicit_marks") continue;
+      expect(cache.marks).not.toBeNull();
+      expect(cache.marks?.max).toBeGreaterThan(0);
+      expect(cache.marks?.max).toBeLessThanOrEqual(4);
+      expect(cache.marks?.places.length).toBe(cache.marks?.max);
+    }
+  });
+
+  test("Anthropic's four marks are the tools, the system prompt, the step before and the moving end", () => {
+    expect(MODEL_CALL_ROUTES["anthropic-api"].cache.marks?.places).toEqual([
+      "tools",
+      "system",
+      "previous_step",
+      "moving_end",
+    ]);
+  });
+
+  test("a hint a strict endpoint may refuse is marked so, only off the providers' own addresses", () => {
+    for (const id of ROUTE_IDS) {
+      const route = MODEL_CALL_ROUTES[id];
+      const own = route.hosts.length > 0 || route.sign_in !== undefined;
+      if (own) expect(route.cache.key_refusable).toBe(false);
+    }
+    expect(MODEL_CALL_ROUTES["openai-compatible"].cache.key_refusable).toBe(true);
+  });
+
+  test("every row cites where its facts came from", () => {
+    for (const id of ROUTE_IDS)
+      expect(MODEL_CALL_ROUTES[id].sources.length).toBeGreaterThan(0);
+  });
+
+  test("the context room keeps the newest results whole and the rest as a short preview", () => {
+    expect(CONTEXT_ROOM.keep_recent_results).toBeGreaterThanOrEqual(3);
+    expect(CONTEXT_ROOM.keep_recent_results).toBeLessThanOrEqual(5);
+    expect(CONTEXT_ROOM.preview_chars).toBe(200);
+    expect(CONTEXT_ROOM.hold_boundary).toBe(true);
+    expect(CONTEXT_ROOM.low_share).toBe(0.6);
+    expect(CONTEXT_ROOM.clear_at_least_tokens).toBe(20000);
+  });
+});
+
+describe("the model family behind an address", () => {
+  test("a router's namespace, a Bedrock profile and a Vertex path all name their family", () => {
+    expect(familyOf("anthropic/claude-sonnet-5.5")).toBe("claude");
+    expect(familyOf("global.anthropic.claude-opus-5-5-v1:0")).toBe("claude");
+    expect(familyOf("publishers/google/models/gemini-3.8-flash")).toBe("gemini");
+    expect(familyOf("x-ai/grok-4.7")).toBe("grok");
+    expect(familyOf("openai/gpt-6.1-sol")).toBe("gpt");
+    expect(familyOf("o3-pro")).toBe("gpt");
+  });
+
+  test("a model of no family named is none, never a guess", () => {
+    expect(familyOf("llama3.3")).toBeUndefined();
+    expect(familyOf("deepseek-v4")).toBeUndefined();
+    expect(familyOf("")).toBeUndefined();
+    expect(familyOf(undefined)).toBeUndefined();
+  });
+});
+
+describe("a wrong file stops the process at startup with the key it got wrong", () => {
+  /** Loads the module beside a changed copy of the file, in its own process. */
+  function loadWith(change: (file: Record<string, any>) => void): {
+    code: number;
+    said: string;
+  } {
+    const dir = mkdtempSync(join(tmpdir(), "model-call-policy-"));
+    copyFileSync(join(SHARED, "model-call-policy.ts"), join(dir, "model-call-policy.ts"));
+    const file = JSON.parse(
+      readFileSync(join(SHARED, "model-call-policy.json"), "utf8"),
+    );
+    change(file);
+    writeFileSync(join(dir, "model-call-policy.json"), JSON.stringify(file));
+    const run = Bun.spawnSync({
+      cmd: [process.execPath, "-e", `await import(${JSON.stringify(join(dir, "model-call-policy.ts"))})`],
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+    return { code: run.exitCode, said: run.stderr.toString() };
+  }
+
+  test("the file as it is loads", () => {
+    expect(loadWith(() => {}).code).toBe(0);
+  });
+
+  test("a route nobody has heard of", () => {
+    const { code, said } = loadWith((file) => {
+      file.routes["mystery"] = file.routes["openai-compatible"];
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain("routes has a mystery row");
+  });
+
+  test("an extends that names no route", () => {
+    const { code, said } = loadWith((file) => {
+      file.routes["claude-plan"].extends = "anthropic";
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain("routes.claude-plan.extends names no route");
+  });
+
+  test("a wire nobody speaks", () => {
+    const { code, said } = loadWith((file) => {
+      file.routes["xai-api"].wire = "grpc";
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain("routes.xai-api.wire must be one of");
+  });
+
+  test("explicit marks with nowhere to put them", () => {
+    const { code, said } = loadWith((file) => {
+      file.routes["anthropic-api"].cache.marks = null;
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain("routes.anthropic-api.cache.marks must say where the marks go");
+  });
+
+  test("a host pattern that is not one", () => {
+    const { code, said } = loadWith((file) => {
+      file.routes["openai-api"].hosts = ["(api.openai.com"];
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain("routes.openai-api.hosts[0] is not a regular expression");
+  });
+});

@@ -1,0 +1,334 @@
+"""How each model provider is called, read from `model-call-policy.json`, for the Python Bots.
+
+The twin of `shared/model-call-policy.ts`, which the model gateway, the built-in agent and the
+TypeScript engines read. Both read every fact from the file beside them and are held to the same
+cases (`fixtures/model-call-routes.json`): this one by
+`agent-langgraph-agui/tests/test_model_call_policy.py`, that one by
+`shared/tests/model-call-policy.test.ts`. Why the table exists, and how a route is picked, is
+written once, in `model-call-policy.ts`.
+
+A row may name another it `extends`: objects merge key by key, anything else (a list, a value, an
+explicit null) replaces. A wrong or missing file stops the process at import with the path of the
+offending key, as `model_providers.py` does, rather than at the first model call.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+_WHERE = "shared/model-call-policy.json"
+
+WIRES: tuple[str, ...] = (
+    "openai.responses",
+    "openai.chat",
+    "anthropic.messages",
+    "bedrock.invoke_anthropic",
+    "bedrock.converse",
+    "gemini.generate_content",
+)
+CACHE_MODES: tuple[str, ...] = ("automatic", "explicit_marks")
+REASONING_CARRIES: tuple[str, ...] = (
+    "encrypted_item",
+    "signed_block",
+    "signed_block_where_returned",
+    "thought_signature",
+    "where_returned",
+    "none",
+)
+ON_DEMAND_TOOLS: tuple[str, ...] = (
+    "native_tool_search",
+    "native_tool_retrieval",
+    "additional_tools_item",
+    "call_found_tool",
+)
+ROUTE_IDS: tuple[str, ...] = (
+    "openai-api",
+    "chatgpt-plan",
+    "anthropic-api",
+    "claude-plan",
+    "bedrock-claude",
+    "bedrock-other",
+    "gemini-api",
+    "xai-api",
+    "openai-compatible",
+    "compat-claude",
+    "compat-gemini",
+)
+# Where anything no row names goes: the OpenAI way.
+DEFAULT_ROUTE = "openai-compatible"
+
+_REQUIRED = (
+    "label",
+    "provider",
+    "hosts",
+    "cache.key_field",
+    "cache.key_refusable",
+    "cache.session_headers",
+    "cache.marks",
+    "cache.instructions_placement",
+    "cache.lifetime_seconds",
+    "reasoning.field",
+    "tools.defer_field",
+    "context.native_clearing",
+    "context.native_compaction",
+    "continuation",
+    "speed_tier",
+    "price_cliffs",
+    "step_budget.default_max_output_tokens",
+    "sources",
+)
+
+_MISSING = object()
+
+
+def _fail(problem: str) -> RuntimeError:
+    return RuntimeError(f"{_WHERE}: {problem}")
+
+
+def _merged(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    """`over` on top of `base`: objects merge key by key; a list, a value or a None replaces."""
+    out = dict(base)
+    for key, value in over.items():
+        below = out.get(key)
+        out[key] = (
+            _merged(below, value) if isinstance(value, dict) and isinstance(below, dict) else value
+        )
+    return out
+
+
+def _at(row: dict[str, Any], path: str) -> Any:
+    value: Any = row
+    for part in path.split("."):
+        if not isinstance(value, dict) or part not in value:
+            return _MISSING
+        value = value[part]
+    return value
+
+
+def _require_one_of(row: dict[str, Any], path: str, where: str, allowed: tuple[str, ...]) -> None:
+    value = _at(row, path)
+    if not isinstance(value, str) or value not in allowed:
+        raise _fail(f"{where}.{path} must be one of {', '.join(allowed)}.")
+
+
+def _require_pattern(value: Any, where: str) -> None:
+    if not isinstance(value, str) or not value:
+        raise _fail(f"{where} must be a pattern.")
+    try:
+        re.compile(value)
+    except re.error as error:
+        raise _fail(f"{where} is not a regular expression: {value}") from error
+
+
+def _require_per_model(row: dict[str, Any], path: str, where: str) -> None:
+    rules = _at(row, path)
+    if not isinstance(rules, list):
+        raise _fail(f"{where}.{path} must be a list.")
+    for index, rule in enumerate(rules):
+        if not isinstance(rule, dict):
+            raise _fail(f"{where}.{path}[{index}] must be an object.")
+        _require_pattern(rule.get("model"), f"{where}.{path}[{index}].model")
+
+
+def _load() -> tuple[dict[str, dict[str, Any]], list[tuple[str, re.Pattern[str]]], dict[str, Any]]:
+    path = Path(__file__).resolve().with_name("model-call-policy.json")
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{_WHERE} not found at {path}. The file sits beside this loader in shared/; a Bot "
+            "without it has no model-call policy to keep."
+        )
+    try:
+        policy = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise _fail(f"not JSON: {error}") from error
+    if not isinstance(policy, dict):
+        raise _fail("must hold an object.")
+
+    raw_routes = policy.get("routes")
+    if not isinstance(raw_routes, dict):
+        raise _fail("routes must be an object.")
+    for route_id in raw_routes:
+        if route_id not in ROUTE_IDS:
+            raise _fail(f"routes has a {route_id} row this module has never heard of.")
+
+    def resolve(route_id: str, seen: tuple[str, ...]) -> dict[str, Any]:
+        row = raw_routes.get(route_id)
+        if not isinstance(row, dict):
+            raise _fail(f"routes is missing its {route_id} row.")
+        parent = row.get("extends")
+        if parent is None:
+            return row
+        if not isinstance(parent, str) or parent not in raw_routes:
+            raise _fail(f"routes.{route_id}.extends names no route: {json.dumps(parent)}.")
+        if parent in seen:
+            raise _fail(f"routes.{route_id}.extends goes round: {' -> '.join((*seen, parent))}.")
+        own = {key: value for key, value in row.items() if key != "extends"}
+        return _merged(resolve(parent, (*seen, parent)), own)
+
+    routes: dict[str, dict[str, Any]] = {}
+    for route_id in ROUTE_IDS:
+        row = resolve(route_id, (route_id,))
+        where = f"routes.{route_id}"
+        for required in _REQUIRED:
+            if _at(row, required) is _MISSING:
+                raise _fail(f"{where}.{required} is missing.")
+        _require_one_of(row, "wire", where, WIRES)
+        _require_one_of(row, "cache.mode", where, CACHE_MODES)
+        _require_one_of(row, "reasoning.carry", where, REASONING_CARRIES)
+        _require_one_of(row, "tools.on_demand", where, ON_DEMAND_TOOLS)
+        cache = row.get("cache")
+        if isinstance(cache, dict) and cache.get("mode") == "explicit_marks":
+            if not isinstance(cache.get("marks"), dict):
+                raise _fail(
+                    f"{where}.cache.marks must say where the marks go: the mode is explicit_marks."
+                )
+        _require_per_model(row, "cache.min_cacheable_tokens", where)
+        _require_per_model(row, "price_cliffs", where)
+        hosts = row.get("hosts")
+        if not isinstance(hosts, list):
+            raise _fail(f"{where}.hosts must be a list.")
+        for index, host in enumerate(hosts):
+            _require_pattern(host, f"{where}.hosts[{index}]")
+        routes[route_id] = {**row, "id": route_id}
+
+    raw_families = policy.get("families")
+    if not isinstance(raw_families, dict):
+        raise _fail("families must be an object.")
+    families: list[tuple[str, re.Pattern[str]]] = []
+    for family, pattern in raw_families.items():
+        if family.startswith("_"):
+            continue
+        _require_pattern(pattern, f"families.{family}")
+        families.append((family, re.compile(pattern)))
+    names = {name for name, _ in families}
+    for route_id, row in routes.items():
+        family = row.get("family")
+        if family is not None and family not in names:
+            raise _fail(f"routes.{route_id}.family names no family: {family}.")
+
+    room = policy.get("context_room")
+    if not isinstance(room, dict):
+        raise _fail("context_room must be an object.")
+    for key in (
+        "keep_recent_results",
+        "preview_chars",
+        "clear_at_least_tokens",
+        "chars_per_token_fallback",
+    ):
+        value = room.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+            raise _fail(f"context_room.{key} must be a number above zero.")
+    low_share = room.get("low_share")
+    if (
+        isinstance(low_share, bool)
+        or not isinstance(low_share, (int, float))
+        or not 0 < low_share < 1
+    ):
+        raise _fail("context_room.low_share must be a share between 0 and 1.")
+    if not isinstance(room.get("hold_boundary"), bool):
+        raise _fail("context_room.hold_boundary must be true or false.")
+
+    return routes, families, room
+
+
+MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM = _load()
+
+
+def route_policy(route_id: str) -> dict[str, Any]:
+    """One route's policy, its `extends` merged in."""
+    return MODEL_CALL_ROUTES[route_id]
+
+
+def family_of(model: str | None) -> str | None:
+    """The family of the model behind an address (`claude`, `gemini`, `grok`, `gpt`), if any."""
+    model_id = (model or "").strip().lower()
+    if not model_id:
+        return None
+    return next((name for name, pattern in _FAMILIES if pattern.search(model_id)), None)
+
+
+def _host_of(base_url: str | None) -> str | None:
+    text = (base_url or "").strip()
+    if not text:
+        return None
+    try:
+        host = urlsplit(text).hostname
+    except ValueError:
+        return None
+    return host.lower() if host else None
+
+
+def route_for(
+    *,
+    sign_in: str | None = None,
+    base_url: str | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """The route a call takes, in the order `routeFor` in model-call-policy.ts picks it: a sign-in,
+    then an address a row names (the row for the model's family where rows share it), then the
+    provider's own row when no address is set, then the row for the family behind any other
+    address, else the OpenAI way."""
+    wanted = (sign_in or "").strip().lower()
+    if wanted:
+        for route_id in ROUTE_IDS:
+            if MODEL_CALL_ROUTES[route_id].get("sign_in") == wanted:
+                return MODEL_CALL_ROUTES[route_id]
+    family = family_of(model)
+    host = _host_of(base_url)
+    if host:
+        at_host = [
+            route_id
+            for route_id in ROUTE_IDS
+            if any(re.search(pattern, host) for pattern in MODEL_CALL_ROUTES[route_id]["hosts"])
+        ]
+        for_family = next(
+            (r for r in at_host if MODEL_CALL_ROUTES[r].get("family") == family), None
+        )
+        for_any = next((r for r in at_host if MODEL_CALL_ROUTES[r].get("family") is None), None)
+        chosen = (for_family if family else None) or for_any or (at_host[0] if at_host else None)
+        if chosen:
+            return MODEL_CALL_ROUTES[chosen]
+    elif not (base_url or "").strip():
+        named = (provider or "").strip().lower() or "openai"
+        for route_id in ROUTE_IDS:
+            row = MODEL_CALL_ROUTES[route_id]
+            if row["provider"] == named and row["hosts"]:
+                return row
+    if family is not None:
+        for route_id in ROUTE_IDS:
+            row = MODEL_CALL_ROUTES[route_id]
+            if row.get("family") == family and not row["hosts"]:
+                return row
+    return MODEL_CALL_ROUTES[DEFAULT_ROUTE]
+
+
+def _first_for(rules: list[dict[str, Any]], model: str | None) -> dict[str, Any] | None:
+    model_id = (model or "").strip().lower()
+    return next((rule for rule in rules if re.search(rule["model"], model_id)), None)
+
+
+def min_cacheable_tokens(route: dict[str, Any], model: str | None) -> int:
+    """The fewest tokens a prefix must hold before this route caches it, for this model."""
+    rule = _first_for(route["cache"]["min_cacheable_tokens"], model)
+    return rule["tokens"] if rule else 0
+
+
+def price_cliff(route: dict[str, Any], model: str | None) -> dict[str, Any] | None:
+    """The input size past which this model on this route is billed higher for the whole request."""
+    return _first_for(route["price_cliffs"], model)
+
+
+def marks_apply(route: dict[str, Any], model: str | None) -> bool:
+    """Whether this route's cache marks apply to this model (some Bedrock models take none)."""
+    marks = route["cache"].get("marks")
+    if not marks:
+        return False
+    only = marks.get("only_models")
+    if not only:
+        return True
+    return bool(re.search(only, (model or "").strip().lower()))

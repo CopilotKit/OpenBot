@@ -1,0 +1,520 @@
+/**
+ * HOW EACH MODEL PROVIDER IS CALLED: ONE TABLE, READ BY THE GATEWAY, THE BUILT-IN AGENT AND EVERY
+ * ENGINE.
+ *
+ * Every provider caches a prompt, carries a model's reasoning between steps, loads tools on demand
+ * and clears a long history its own way. Until this table each place that called a model decided
+ * those for itself, from a host name it recognised: the gateway's cache policy, the built-in
+ * agent's own cache marks, the LangGraph engine's request shape, and the five copies of trimming.
+ * They disagreed, and a Claude or Gemini model behind a router got no caching at all, because the
+ * router's address named neither. The parity runs of 11 Dec 2026 read 79.6% of their input from
+ * cache against the leaders' 90%+ (OpenAI's guide, Manus, Claude Code at 89%, Cursor at 95%).
+ *
+ * THE VALUES LIVE IN `model-call-policy.json`, beside this file: one row per route (the OpenAI API,
+ * a ChatGPT plan, Anthropic's API, a Claude plan, Claude and other models on Bedrock, Gemini, xAI,
+ * and any other OpenAI-compatible address, with Claude and Gemini behind one each given their own
+ * row). Every fact in it was read from the provider's own docs, with the source beside it. This
+ * module adds types and validation, the same as `model-providers.ts` does for its file, and picks a
+ * route: a sign-in first, then the address, then, at an address no row names, the family of the
+ * model behind it. `shared/model_call_policy.py` is its Python twin, held to the same cases
+ * (`fixtures/model-call-routes.json`).
+ *
+ * A row may name another it `extends`: objects merge key by key, anything else (a list, a value,
+ * an explicit null) replaces. A route whose rows the file gets wrong stops the process at startup
+ * with the path of the key, never at the first model call.
+ *
+ * Facts only, as `model-providers.ts` is: which of these a caller acts on is the caller's decision,
+ * beside the code that builds its request.
+ */
+
+import policyJson from "./model-call-policy.json";
+
+const WHERE = "shared/model-call-policy.json";
+
+export const WIRES = [
+  "openai.responses",
+  "openai.chat",
+  "anthropic.messages",
+  "bedrock.invoke_anthropic",
+  "bedrock.converse",
+  "gemini.generate_content",
+] as const;
+export type Wire = (typeof WIRES)[number];
+
+export const CACHE_MODES = ["automatic", "explicit_marks"] as const;
+export type CacheMode = (typeof CACHE_MODES)[number];
+
+export const REASONING_CARRIES = [
+  "encrypted_item",
+  "signed_block",
+  "signed_block_where_returned",
+  "thought_signature",
+  "where_returned",
+  "none",
+] as const;
+export type ReasoningCarry = (typeof REASONING_CARRIES)[number];
+
+export const ON_DEMAND_TOOLS = [
+  "native_tool_search",
+  "native_tool_retrieval",
+  "additional_tools_item",
+  "call_found_tool",
+] as const;
+export type OnDemandTools = (typeof ON_DEMAND_TOOLS)[number];
+
+/** Where a cache mark goes: the tool list, the system prompt, the step before, the moving end. */
+export type MarkPlace = "tools" | "system" | "previous_step" | "moving_end";
+
+/** A rule picked per model: the first whose `model` pattern matches the model's id wins. */
+export type PerModel<T> = ReadonlyArray<{ readonly model: string } & T>;
+
+export type CacheMarks = {
+  readonly max: number;
+  readonly field: "cache_control" | "cachePoint";
+  readonly places: readonly MarkPlace[];
+  /** Whether one top-level mark that follows the conversation is taken here. */
+  readonly automatic_top_level: boolean;
+  readonly automatic_top_level_verified?: boolean;
+  readonly lookback_blocks?: number;
+  /** Models these marks apply to, where only some take them. */
+  readonly only_models?: string;
+  /** Whether an endpoint here may refuse the marks: dropped once and remembered per connection. */
+  readonly refusable?: boolean;
+};
+
+export type CachePolicy = {
+  readonly mode: CacheMode;
+  /** The body field a per-thread key goes in, or null where the provider reads none. */
+  readonly key_field: string | null;
+  /** Whether an endpoint on this route may refuse the key: dropped once, remembered per connection. */
+  readonly key_refusable: boolean;
+  /** Headers that carry the same per-thread value for routing to the machine that holds the cache. */
+  readonly session_headers: readonly string[];
+  readonly marks: CacheMarks | null;
+  readonly instructions_placement: string;
+  /** How long an entry lives unread, in seconds; null where the provider names no number. */
+  readonly lifetime_seconds: number | null;
+  readonly long_lifetime_seconds: number | null;
+  readonly long_lifetime_when?: string;
+  /** A longer life tried on these marks, against the default, until a live check settles it. */
+  readonly long_lifetime_trial?: {
+    readonly places: readonly MarkPlace[];
+    readonly verified: boolean;
+  };
+  readonly lifetime_field?: string;
+  readonly explicit_cache?: {
+    readonly field: string;
+    readonly only_models: string;
+    readonly default_on: boolean;
+  };
+  readonly min_cacheable_tokens: PerModel<{ readonly tokens: number }>;
+};
+
+export type ReasoningPolicy = {
+  readonly carry: ReasoningCarry;
+  readonly field: string | null;
+  readonly include?: readonly string[];
+  readonly store: boolean | null;
+  /** Whether the provider refuses or drops a reasoning artefact sent back changed. */
+  readonly must_be_unmodified: boolean;
+  /** Whether a change to the history before a reasoning artefact drops it or is refused. */
+  readonly history_before_must_be_unchanged: boolean;
+  readonly pin_per_conversation?: string;
+};
+
+export type ToolsPolicy = {
+  readonly on_demand: OnDemandTools;
+  readonly defer_field: string | null;
+  readonly search_tool?: string;
+  readonly add_mid_thread: string | null;
+  readonly narrow_without_change: string | null;
+};
+
+export type NativeClearing = {
+  readonly kind: string;
+  readonly edit: string;
+  readonly beta: string;
+  readonly trigger_tokens: number;
+  readonly keep: number;
+  readonly clear_at_least: boolean;
+};
+
+export type NativeCompaction = {
+  readonly kind: string;
+  readonly edit?: string;
+  readonly beta?: string;
+  readonly threshold_field?: string;
+  readonly trigger_item?: string;
+  readonly trigger_tokens?: number;
+  readonly min_trigger_tokens?: number;
+  readonly keeps_reasoning: boolean;
+};
+
+export type Continuation = {
+  readonly mode: "websocket";
+  readonly max_connection_seconds: number;
+  readonly max_in_flight: number;
+  readonly on_miss: "full_request";
+  readonly verified: boolean;
+};
+
+export type PriceCliff = {
+  readonly model: string;
+  readonly above_input_tokens: number;
+  readonly applies_to: "whole_request";
+};
+
+export type RoutePolicy = {
+  readonly id: RouteId;
+  readonly label: string;
+  readonly provider: string;
+  /** Host patterns (anchored regular expressions) this route answers at. */
+  readonly hosts: readonly string[];
+  /** The model family a route at a shared address is for. */
+  readonly family?: string;
+  /** The sign-in this route serves. */
+  readonly sign_in?: string;
+  readonly wire: Wire;
+  readonly cache: CachePolicy;
+  readonly reasoning: ReasoningPolicy;
+  readonly tools: ToolsPolicy;
+  readonly context: {
+    readonly native_clearing: NativeClearing | null;
+    readonly native_compaction: NativeCompaction | null;
+  };
+  readonly continuation: Continuation | null;
+  readonly speed_tier: {
+    readonly field: string;
+    readonly value: string;
+    readonly default_on: boolean;
+  } | null;
+  readonly price_cliffs: readonly PriceCliff[];
+  readonly step_budget: { readonly default_max_output_tokens: number | null };
+  /** Where a beta flag goes, where it is not the `anthropic-beta` header. */
+  readonly betas_in?: string;
+  readonly always_send_max_tokens?: boolean;
+  readonly sources: readonly string[];
+};
+
+export const ROUTE_IDS = [
+  "openai-api",
+  "chatgpt-plan",
+  "anthropic-api",
+  "claude-plan",
+  "bedrock-claude",
+  "bedrock-other",
+  "gemini-api",
+  "xai-api",
+  "openai-compatible",
+  "compat-claude",
+  "compat-gemini",
+] as const;
+export type RouteId = (typeof ROUTE_IDS)[number];
+
+/** Where anything no row names goes: the OpenAI way. */
+export const DEFAULT_ROUTE: RouteId = "openai-compatible";
+
+export type ContextRoom = {
+  /** How many of the newest tool results every engine keeps whole. */
+  readonly keep_recent_results: number;
+  /** How much of an older result stays in the conversation, beside the handle to read it back. */
+  readonly preview_chars: number;
+  /** Whether what was cleared stays cleared, so the next step reads the same prefix from cache. */
+  readonly hold_boundary: boolean;
+  /** After a clearing, the share of the trigger the room drops to and then holds. */
+  readonly low_share: number;
+  /** A clearing runs only if it frees at least this many tokens, so the miss it causes pays. */
+  readonly clear_at_least_tokens: number;
+  /** Characters per token, only where a provider reported no usage to count by. */
+  readonly chars_per_token_fallback: number;
+};
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type JsonObject = { [key: string]: Json };
+
+function fail(problem: string): never {
+  throw new Error(`${WHERE}: ${problem}`);
+}
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** `over` on top of `base`: objects merge key by key; a list, a value or a null replaces. */
+function merged(base: JsonObject, over: JsonObject): JsonObject {
+  const out: JsonObject = { ...base };
+  for (const [key, value] of Object.entries(over)) {
+    const below = out[key];
+    out[key] =
+      isObject(value) && isObject(below) ? merged(below, value) : value;
+  }
+  return out;
+}
+
+function at(row: JsonObject, path: string): Json | undefined {
+  let value: Json | undefined = row;
+  for (const part of path.split(".")) {
+    if (!isObject(value) || !Object.hasOwn(value, part)) return undefined;
+    value = value[part];
+  }
+  return value;
+}
+
+function requireOneOf<T extends string>(
+  row: JsonObject,
+  path: string,
+  where: string,
+  allowed: readonly T[],
+): T {
+  const value = at(row, path);
+  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value))
+    fail(`${where}.${path} must be one of ${allowed.join(", ")}.`);
+  return value as T;
+}
+
+function requirePresent(row: JsonObject, path: string, where: string): void {
+  if (at(row, path) === undefined) fail(`${where}.${path} is missing.`);
+}
+
+function requirePattern(value: unknown, where: string): void {
+  if (typeof value !== "string" || !value) fail(`${where} must be a pattern.`);
+  try {
+    new RegExp(value);
+  } catch {
+    fail(`${where} is not a regular expression: ${value}`);
+  }
+}
+
+function requirePerModel(row: JsonObject, path: string, where: string): void {
+  const rules = at(row, path);
+  if (!Array.isArray(rules)) fail(`${where}.${path} must be a list.`);
+  rules.forEach((rule, index) => {
+    if (!isObject(rule)) fail(`${where}.${path}[${index}] must be an object.`);
+    requirePattern(rule.model, `${where}.${path}[${index}].model`);
+  });
+}
+
+/** Every row as the callers read it: its `extends` chain merged in, then checked. */
+function readPolicy(): {
+  routes: Record<RouteId, RoutePolicy>;
+  families: ReadonlyArray<readonly [string, RegExp]>;
+  room: ContextRoom;
+} {
+  const file = policyJson as unknown as JsonObject;
+  const rawRoutes = file.routes;
+  if (!isObject(rawRoutes)) fail("routes must be an object.");
+  for (const id of Object.keys(rawRoutes))
+    if (!(ROUTE_IDS as readonly string[]).includes(id))
+      fail(`routes has a ${id} row this module has never heard of.`);
+
+  const resolve = (id: string, seen: readonly string[]): JsonObject => {
+    const row = rawRoutes[id];
+    if (!isObject(row)) fail(`routes is missing its ${id} row.`);
+    const parent = row.extends;
+    if (parent === undefined) return row;
+    if (typeof parent !== "string" || !Object.hasOwn(rawRoutes, parent))
+      fail(`routes.${id}.extends names no route: ${JSON.stringify(parent)}.`);
+    if (seen.includes(parent))
+      fail(`routes.${id}.extends goes round: ${[...seen, parent].join(" -> ")}.`);
+    const { extends: _parent, ...own } = row;
+    return merged(resolve(parent, [...seen, parent]), own);
+  };
+
+  const routes = {} as Record<RouteId, RoutePolicy>;
+  for (const id of ROUTE_IDS) {
+    const row = resolve(id, [id]);
+    const where = `routes.${id}`;
+    for (const path of [
+      "label",
+      "provider",
+      "hosts",
+      "cache.key_field",
+      "cache.key_refusable",
+      "cache.session_headers",
+      "cache.marks",
+      "cache.instructions_placement",
+      "cache.lifetime_seconds",
+      "reasoning.field",
+      "tools.defer_field",
+      "context.native_clearing",
+      "context.native_compaction",
+      "continuation",
+      "speed_tier",
+      "price_cliffs",
+      "step_budget.default_max_output_tokens",
+      "sources",
+    ])
+      requirePresent(row, path, where);
+    requireOneOf(row, "wire", where, WIRES);
+    requireOneOf(row, "cache.mode", where, CACHE_MODES);
+    requireOneOf(row, "reasoning.carry", where, REASONING_CARRIES);
+    requireOneOf(row, "tools.on_demand", where, ON_DEMAND_TOOLS);
+    if (row.cache && isObject(row.cache)) {
+      if (row.cache.mode === "explicit_marks" && !isObject(row.cache.marks))
+        fail(`${where}.cache.marks must say where the marks go: the mode is explicit_marks.`);
+    }
+    requirePerModel(row, "cache.min_cacheable_tokens", where);
+    requirePerModel(row, "price_cliffs", where);
+    const hosts = row.hosts;
+    if (!Array.isArray(hosts)) fail(`${where}.hosts must be a list.`);
+    hosts.forEach((host, index) => requirePattern(host, `${where}.hosts[${index}]`));
+    routes[id] = { ...(row as unknown as RoutePolicy), id };
+  }
+
+  const rawFamilies = file.families;
+  if (!isObject(rawFamilies)) fail("families must be an object.");
+  const families: Array<readonly [string, RegExp]> = [];
+  for (const [family, pattern] of Object.entries(rawFamilies)) {
+    if (family.startsWith("_")) continue;
+    requirePattern(pattern, `families.${family}`);
+    families.push([family, new RegExp(pattern as string)]);
+  }
+  for (const id of ROUTE_IDS) {
+    const family = routes[id].family;
+    if (family !== undefined && !families.some(([name]) => name === family))
+      fail(`routes.${id}.family names no family: ${family}.`);
+  }
+
+  const room = file.context_room;
+  if (!isObject(room)) fail("context_room must be an object.");
+  for (const key of [
+    "keep_recent_results",
+    "preview_chars",
+    "clear_at_least_tokens",
+    "chars_per_token_fallback",
+  ] as const) {
+    const value = room[key];
+    if (typeof value !== "number" || !(value > 0))
+      fail(`context_room.${key} must be a number above zero.`);
+  }
+  const lowShare = room.low_share;
+  if (typeof lowShare !== "number" || !(lowShare > 0 && lowShare < 1))
+    fail("context_room.low_share must be a share between 0 and 1.");
+  if (typeof room.hold_boundary !== "boolean")
+    fail("context_room.hold_boundary must be true or false.");
+
+  return {
+    routes,
+    families,
+    room: room as unknown as ContextRoom,
+  };
+}
+
+const { routes: ROUTES, families: FAMILIES, room: ROOM } = readPolicy();
+
+/** Every route, its `extends` merged in. */
+export const MODEL_CALL_ROUTES: Readonly<Record<RouteId, RoutePolicy>> = ROUTES;
+
+/** What every engine keeps of a long run, whatever the provider. */
+export const CONTEXT_ROOM: ContextRoom = ROOM;
+
+/** One route's policy. */
+export function routePolicy(id: RouteId): RoutePolicy {
+  return ROUTES[id];
+}
+
+/** The family of the model behind an address (`claude`, `gemini`, `grok`, `gpt`), if any. */
+export function familyOf(model: string | undefined): string | undefined {
+  const id = model?.trim().toLowerCase();
+  if (!id) return undefined;
+  return FAMILIES.find(([, pattern]) => pattern.test(id))?.[0];
+}
+
+function hostOf(baseUrl: string | undefined): string | undefined {
+  if (!baseUrl?.trim()) return undefined;
+  try {
+    return new URL(baseUrl.trim()).hostname.toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+export type RouteQuestion = {
+  /** A person's own sign-in the call is served through (`chatgpt`, `claude`, `xai`). */
+  readonly signIn?: string | undefined;
+  /** The address the call goes to; unset for a provider's own default address. */
+  readonly baseUrl?: string | undefined;
+  /** The provider a connection was saved as, read only where no address is set. */
+  readonly provider?: string | undefined;
+  /** The model's id, as the call names it. */
+  readonly model?: string | undefined;
+};
+
+/**
+ * The route a call takes:
+ * 1. A sign-in names its route (a ChatGPT plan, a Claude plan, an xAI sign-in).
+ * 2. An address a row names: that row, and where rows share the address (Bedrock), the one for the
+ *    model's family, else the one for no family.
+ * 3. No address: the provider's own row (OpenAI's API for `openai`, and so on).
+ * 4. Any other address: the row for the model's family behind it (Claude or Gemini behind a router
+ *    gets the marks its family needs), else the OpenAI way.
+ */
+export function routeFor(question: RouteQuestion): RoutePolicy {
+  const signIn = question.signIn?.trim().toLowerCase();
+  if (signIn) {
+    const bySignIn = ROUTE_IDS.find((id) => ROUTES[id].sign_in === signIn);
+    if (bySignIn) return ROUTES[bySignIn];
+  }
+  const family = familyOf(question.model);
+  const host = hostOf(question.baseUrl);
+  if (host) {
+    const atHost = ROUTE_IDS.filter((id) =>
+      ROUTES[id].hosts.some((pattern) => new RegExp(pattern).test(host)),
+    );
+    const forFamily = atHost.find((id) => ROUTES[id].family === family);
+    const forAny = atHost.find((id) => ROUTES[id].family === undefined);
+    const chosen = (family && forFamily) || forAny || atHost[0];
+    if (chosen) return ROUTES[chosen];
+  } else if (!question.baseUrl?.trim()) {
+    const provider = (question.provider?.trim().toLowerCase() || "openai");
+    const own = ROUTE_IDS.find(
+      (id) => ROUTES[id].provider === provider && ROUTES[id].hosts.length > 0,
+    );
+    if (own) return ROUTES[own];
+  }
+  const compat = ROUTE_IDS.find(
+    (id) =>
+      family !== undefined &&
+      ROUTES[id].family === family &&
+      ROUTES[id].hosts.length === 0,
+  );
+  return ROUTES[compat ?? DEFAULT_ROUTE];
+}
+
+function firstFor<T extends { readonly model: string }>(
+  rules: ReadonlyArray<T>,
+  model: string | undefined,
+): T | undefined {
+  const id = model?.trim().toLowerCase() ?? "";
+  return rules.find((rule) => new RegExp(rule.model).test(id));
+}
+
+/** The fewest tokens a prefix must hold before this route caches it, for this model. */
+export function minCacheableTokens(
+  route: RoutePolicy,
+  model: string | undefined,
+): number {
+  return firstFor(route.cache.min_cacheable_tokens, model)?.tokens ?? 0;
+}
+
+/**
+ * The input size past which this model on this route is billed at a higher rate for the whole
+ * request, if it has one (Grok 4 at 200,000, Claude Haiku 5.5 at 100,000).
+ */
+export function priceCliff(
+  route: RoutePolicy,
+  model: string | undefined,
+): PriceCliff | undefined {
+  return firstFor(route.price_cliffs, model);
+}
+
+/** Whether this route's cache marks apply to this model (some Bedrock models take none). */
+export function marksApply(
+  route: RoutePolicy,
+  model: string | undefined,
+): boolean {
+  const marks = route.cache.marks;
+  if (!marks) return false;
+  if (!marks.only_models) return true;
+  return new RegExp(marks.only_models).test(model?.trim().toLowerCase() ?? "");
+}

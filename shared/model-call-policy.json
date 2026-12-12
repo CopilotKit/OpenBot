@@ -1,0 +1,490 @@
+{
+  "_readme": "How each model provider caches, carries reasoning, loads tools, clears and compacts, and what each call may cost: one row per route, read by the model gateway, the built-in agent and every engine, in TypeScript (shared/model-call-policy.ts) and Python (shared/model_call_policy.py), or straight as JSON. A fix for how one provider works lands here once. A route is chosen by routeFor/route_for: a sign-in first, then the address (hosts), then, at an address no row names, the family of the model behind it, so Claude or Gemini behind a router gets the marks its family needs. Every fact here was read from the provider's own docs on 2026-12-11; the source is beside it under 'sources'. A fact not verified is written 'verified': false, and code that reads it treats it as unknown. Snake_case because every language reads it. See docs/configuration.md, 'The model-call policy'.",
+  "version": 1,
+  "families": {
+    "_readme": "The model family behind an address, by the model's id, lowercased. Matched against the whole id, so a router's namespace (openrouter 'anthropic/claude-sonnet-5.5'), a Bedrock profile ('global.anthropic.claude-opus-5-5-v1:0') and a Vertex path ('publishers/google/models/gemini-3.8-flash') all name their family. First match wins.",
+    "claude": "(^|[./:])claude-",
+    "gemini": "(^|[./:])gemini-",
+    "grok": "(^|[./:])grok-",
+    "gpt": "(^|[./:])(gpt-|o[0-9]+(-|$)|codex-)"
+  },
+  "context_room": {
+    "_readme": "What every engine keeps of a long run, whatever the provider: one mechanism (keep the newest results whole, older ones as a preview and a handle to read them back), counted in the provider's own token usage. clear_trigger_tokens lives in shared/context-window.ts (150,000, or earlier on a small window).",
+    "keep_recent_results": 4,
+    "preview_chars": 200,
+    "hold_boundary": true,
+    "low_share": 0.6,
+    "clear_at_least_tokens": 20000,
+    "chars_per_token_fallback": 3.4,
+    "sources": [
+      "platform.claude.com/docs/en/build-with-claude/context-editing: clear_tool_uses_20250919 keeps 3 tool uses by default, clears from 100,000; clear_at_least so the boundary holds (read 2026-12-11)",
+      "openai.github.io/openai-agents-python/ref/extensions/tool_output_trimmer: older outputs trimmed to a 200-character preview (read 2026-12-11)",
+      "Claude Code compaction keeps the five most recently used files (anthropic.com/engineering/effective-context-engineering-for-ai-agents, read 2026-12-11)",
+      "low_share: after a clearing the room drops to 60% of the trigger and holds there, the share every engine's room already used; clear_at_least_tokens: a clearing runs only if it frees at least this much, Anthropic's clear_at_least idea, so each cache miss it causes pays for itself",
+      "chars_per_token_fallback: 3.4 measured on the tool results of 20 office-task runs on 11 Dec 2026; used only where a provider gave no usage"
+    ]
+  },
+  "routes": {
+    "openai-api": {
+      "label": "OpenAI API",
+      "provider": "openai",
+      "hosts": ["^api\\.openai\\.com$"],
+      "wire": "openai.responses",
+      "cache": {
+        "mode": "automatic",
+        "key_field": "prompt_cache_key",
+        "key_refusable": false,
+        "session_headers": [],
+        "marks": null,
+        "instructions_placement": "first_developer_message",
+        "lifetime_seconds": 1800,
+        "long_lifetime_seconds": 43200,
+        "lifetime_field": "prompt_cache_options.ttl",
+        "min_cacheable_tokens": [{ "model": ".*", "tokens": 1024 }]
+      },
+      "reasoning": {
+        "carry": "encrypted_item",
+        "field": "encrypted_content",
+        "store": false,
+        "must_be_unmodified": true,
+        "history_before_must_be_unchanged": true
+      },
+      "tools": {
+        "on_demand": "native_tool_search",
+        "defer_field": "defer_loading",
+        "add_mid_thread": "additional_tools_item",
+        "narrow_without_change": "allowed_tools"
+      },
+      "context": {
+        "native_clearing": null,
+        "native_compaction": {
+          "kind": "openai_context_management",
+          "threshold_field": "context_management.compact_threshold",
+          "trigger_item": "compaction_trigger",
+          "keeps_reasoning": true
+        }
+      },
+      "continuation": {
+        "mode": "websocket",
+        "max_connection_seconds": 3600,
+        "max_in_flight": 16,
+        "on_miss": "full_request",
+        "verified": true
+      },
+      "speed_tier": { "field": "service_tier", "value": "fast", "default_on": false },
+      "price_cliffs": [],
+      "step_budget": { "default_max_output_tokens": null },
+      "sources": [
+        "developers.openai.com/api/docs/guides/prompt-caching: min 1,024 tokens on GPT-5.6+, prompt_cache_options.ttl 30m default or 12h, instructions after input on GPT-6.2+ (read 2026-12-11)",
+        "developers.openai.com/api/docs/guides/reasoning: stateless reasoning items carry encrypted_content; prefix_mismatch drops them on GPT-6.2+ (read 2026-12-11)",
+        "developers.openai.com/api/docs/guides/tools-tool-search: found tools injected at the end, designed to preserve the cache (read 2026-12-11)",
+        "developers.openai.com/api/docs/guides/compaction: context_management.compact_threshold, compaction_trigger, keeps later reasoning (read 2026-12-11)",
+        "developers.openai.com/api/docs/guides/websocket-mode: incremental input, up to ~40% faster for 20+ tool calls, 60-minute connections, 16 in flight, previous_response_not_found on a miss with store=false (read 2026-12-11)",
+        "developers.openai.com/api/docs/guides/priority-processing: service_tier \"fast\" (renamed from \"priority\", which still works) is up to 2.5x faster at twice the price; off by default here, a setting per connection (decision 1) (read 2026-12-11)"
+      ]
+    },
+    "chatgpt-plan": {
+      "extends": "openai-api",
+      "label": "ChatGPT plan",
+      "provider": "openai",
+      "hosts": ["^chatgpt\\.com$"],
+      "sign_in": "chatgpt",
+      "cache": {
+        "session_headers": ["session-id", "thread-id", "x-client-request-id"]
+      },
+      "tools": {
+        "on_demand": "additional_tools_item",
+        "defer_field": null
+      },
+      "continuation": {
+        "mode": "websocket",
+        "max_connection_seconds": 3600,
+        "max_in_flight": 16,
+        "on_miss": "full_request",
+        "verified": false
+      },
+      "speed_tier": null,
+      "sources": [
+        "openai/codex codex-rs/core/src/client.rs @ d5532b08: ChatGPT derives cache affinity from the session-id header; store=false required (read 2026-12-11)",
+        "pydantic.dev/docs/ai/models/openai-codex: session-id, thread-id and x-client-request-id from the conversation id; streaming only (read 2026-12-11)",
+        "The plan route refuses hosted tool_search but takes additional_tools and allowed_tools (tried 11 Dec 2026); WebSocket continuation on the plan route is not verified"
+      ]
+    },
+    "anthropic-api": {
+      "label": "Anthropic API",
+      "provider": "anthropic",
+      "hosts": ["^api\\.anthropic\\.com$"],
+      "wire": "anthropic.messages",
+      "cache": {
+        "mode": "explicit_marks",
+        "key_field": null,
+        "key_refusable": false,
+        "session_headers": [],
+        "marks": {
+          "max": 4,
+          "field": "cache_control",
+          "places": ["tools", "system", "previous_step", "moving_end"],
+          "automatic_top_level": true,
+          "lookback_blocks": 20
+        },
+        "instructions_placement": "system",
+        "lifetime_seconds": 300,
+        "long_lifetime_seconds": 3600,
+        "long_lifetime_when": "before_known_long_wait",
+        "long_lifetime_trial": {
+          "places": ["tools", "system"],
+          "verified": false
+        },
+        "lifetime_field": "cache_control.ttl",
+        "min_cacheable_tokens": [
+          { "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5", "tokens": 512 },
+          { "model": "opus-4-7|opus-4\\.7|mythos-preview", "tokens": 2048 },
+          { "model": "opus-4-[56]|opus-4\\.[56]|haiku-4", "tokens": 4096 },
+          { "model": ".*", "tokens": 1024 }
+        ]
+      },
+      "reasoning": {
+        "carry": "signed_block",
+        "field": "signature",
+        "store": null,
+        "must_be_unmodified": true,
+        "history_before_must_be_unchanged": true
+      },
+      "tools": {
+        "on_demand": "native_tool_search",
+        "defer_field": "defer_loading",
+        "search_tool": "tool_search_tool_bm25_20251119",
+        "add_mid_thread": null,
+        "narrow_without_change": null
+      },
+      "context": {
+        "native_clearing": {
+          "kind": "anthropic_context_editing",
+          "edit": "clear_tool_uses_20250919",
+          "beta": "context-management-2025-06-27",
+          "trigger_tokens": 100000,
+          "keep": 3,
+          "clear_at_least": true
+        },
+        "native_compaction": {
+          "kind": "anthropic_compaction",
+          "edit": "compact_20260112",
+          "beta": "compact-2026-01-12",
+          "trigger_tokens": 150000,
+          "min_trigger_tokens": 50000,
+          "keeps_reasoning": false
+        }
+      },
+      "continuation": null,
+      "speed_tier": null,
+      "price_cliffs": [
+        { "model": "haiku-5", "above_input_tokens": 100000, "applies_to": "whole_request" }
+      ],
+      "step_budget": { "default_max_output_tokens": 32000 },
+      "sources": [
+        "platform.claude.com/docs/en/build-with-claude/prompt-caching: up to 4 breakpoints, 20-block lookback, 5-minute or 1-hour life, minimums 512/1,024/2,048/4,096 by model, automatic top-level cache_control (read 2026-12-11)",
+        "platform.claude.com/docs/en/build-with-claude/thinking: pass every thinking block back unmodified with its signature; on Opus/Sonnet/Haiku 5.5 any change before a block fails the prefix check (read 2026-12-11)",
+        "platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool: defer_loading, deferred tools excluded from the cached prefix (read 2026-12-11)",
+        "platform.claude.com/docs/en/build-with-claude/context-editing and /compaction-threshold: clear_tool_uses_20250919 from 100,000 keeping 3; compact_20260112 from 150,000, at least 50,000 (read 2026-12-11)",
+        "platform.claude.com/docs/en/about-claude/pricing: Haiku 5.5 prompts over 100,000 tokens pay higher prices for the whole request; other 4.6+ models have one price across the window (read 2026-12-11)",
+        "code.claude.com/docs/en/env-vars: CLAUDE_CODE_MAX_OUTPUT_TOKENS defaults to 32000 for a model it can't resolve (read 2026-12-11)",
+        "long_lifetime_trial: a hypothesis to measure, not a rule. Claude Code asks 1 hour for a subscription's main conversation and 5 minutes on an API key (code.claude.com/docs/en/prompt-caching, read 2026-12-11); an internal test on another product saw a 1-hour life on the fixed start turn writes into reads. Unverified here until a live check on OpenBot's own tasks compares it with the 5-minute default"
+      ]
+    },
+    "claude-plan": {
+      "extends": "anthropic-api",
+      "label": "Claude plan",
+      "provider": "anthropic",
+      "hosts": [],
+      "sign_in": "claude",
+      "sources": ["A Claude plan sign-in is sent to api.anthropic.com by OpenBot's gateway, so the Anthropic API row applies."]
+    },
+    "bedrock-claude": {
+      "extends": "anthropic-api",
+      "label": "Claude on Amazon Bedrock",
+      "provider": "bedrock",
+      "hosts": ["^bedrock-runtime(-fips)?\\.[a-z0-9-]+\\.amazonaws\\.com$"],
+      "family": "claude",
+      "wire": "bedrock.invoke_anthropic",
+      "cache": {
+        "mode": "explicit_marks",
+        "key_field": null,
+        "key_refusable": false,
+        "session_headers": [],
+        "marks": {
+          "max": 4,
+          "field": "cache_control",
+          "places": ["tools", "system", "previous_step", "moving_end"],
+          "automatic_top_level": false,
+          "automatic_top_level_verified": false,
+          "lookback_blocks": 20
+        },
+        "instructions_placement": "system",
+        "lifetime_seconds": 300,
+        "long_lifetime_seconds": 3600,
+        "long_lifetime_when": "before_known_long_wait",
+        "lifetime_field": "cache_control.ttl",
+        "min_cacheable_tokens": [
+          { "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5", "tokens": 512 },
+          { "model": "opus-4-[567]|opus-4\\.[567]|haiku-4", "tokens": 4096 },
+          { "model": ".*", "tokens": 1024 }
+        ]
+      },
+      "betas_in": "body.anthropic_beta",
+      "always_send_max_tokens": true,
+      "context": {
+        "native_clearing": {
+          "kind": "anthropic_context_editing",
+          "edit": "clear_tool_uses_20250919",
+          "beta": "context-management-2025-06-27",
+          "trigger_tokens": 100000,
+          "keep": 3,
+          "clear_at_least": true
+        },
+        "native_compaction": null
+      },
+      "sources": [
+        "docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: Claude caches only with explicit marks, 4 checkpoints, 5-minute or 1-hour life, minimum 4,096 on Opus 4.7 (read 2026-12-11)",
+        "platform.claude.com/docs/en/build-with-claude/prompt-caching: a top-level cache_control is a 400 on bedrock-runtime; AWS says it is supported: unresolved, so off until a live probe (read 2026-12-11)",
+        "platform.claude.com/docs/en/api/beta-headers: InvokeModel reads betas from the body's anthropic_beta (read 2026-12-11)",
+        "Tool search works on InvokeModel, not Converse (platform.claude.com tool-search-tool, read 2026-12-11); on-demand compaction on bedrock-runtime unclear, so off"
+      ]
+    },
+    "bedrock-other": {
+      "label": "Other models on Amazon Bedrock",
+      "provider": "bedrock",
+      "hosts": ["^bedrock-runtime(-fips)?\\.[a-z0-9-]+\\.amazonaws\\.com$"],
+      "wire": "bedrock.converse",
+      "cache": {
+        "mode": "explicit_marks",
+        "key_field": null,
+        "key_refusable": false,
+        "session_headers": [],
+        "marks": {
+          "max": 4,
+          "field": "cachePoint",
+          "places": ["tools", "system", "previous_step", "moving_end"],
+          "automatic_top_level": false,
+          "only_models": "(^|[./])(amazon\\.)?nova-|(^|[./])(openai\\.)?gpt-oss"
+        },
+        "instructions_placement": "system",
+        "lifetime_seconds": 300,
+        "long_lifetime_seconds": null,
+        "min_cacheable_tokens": [{ "model": ".*", "tokens": 1024 }]
+      },
+      "reasoning": {
+        "carry": "signed_block_where_returned",
+        "field": "reasoningContent.reasoningText.signature",
+        "store": null,
+        "must_be_unmodified": true,
+        "history_before_must_be_unchanged": false
+      },
+      "tools": {
+        "on_demand": "call_found_tool",
+        "defer_field": null,
+        "add_mid_thread": null,
+        "narrow_without_change": null
+      },
+      "context": { "native_clearing": null, "native_compaction": null },
+      "continuation": null,
+      "speed_tier": null,
+      "price_cliffs": [],
+      "always_send_max_tokens": true,
+      "step_budget": { "default_max_output_tokens": 32000 },
+      "sources": [
+        "docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: cachePoint on Converse for the models AWS lists (read 2026-12-11)",
+        "docs.aws.amazon.com/general/latest/gr/bedrock.html: input plus max_tokens is reserved when a call starts; Converse defaults maxTokens to the model's maximum (read 2026-12-11)",
+        "docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html: reasoning sent back with its signature, unmodified (read 2026-12-11)"
+      ]
+    },
+    "gemini-api": {
+      "label": "Google Gemini API",
+      "provider": "google",
+      "hosts": ["^generativelanguage\\.googleapis\\.com$"],
+      "wire": "gemini.generate_content",
+      "cache": {
+        "mode": "automatic",
+        "key_field": null,
+        "key_refusable": false,
+        "session_headers": [],
+        "marks": null,
+        "instructions_placement": "system_instruction",
+        "lifetime_seconds": null,
+        "long_lifetime_seconds": null,
+        "explicit_cache": {
+          "field": "cachedContent",
+          "only_models": "gemini-(2\\.5|3)",
+          "default_on": false
+        },
+        "min_cacheable_tokens": [{ "model": ".*", "tokens": 4096 }]
+      },
+      "reasoning": {
+        "carry": "thought_signature",
+        "field": "thoughtSignature",
+        "store": null,
+        "must_be_unmodified": true,
+        "history_before_must_be_unchanged": false,
+        "pin_per_conversation": "thinking_level"
+      },
+      "tools": {
+        "on_demand": "native_tool_retrieval",
+        "defer_field": null,
+        "add_mid_thread": null,
+        "narrow_without_change": null
+      },
+      "context": { "native_clearing": null, "native_compaction": null },
+      "continuation": null,
+      "speed_tier": null,
+      "price_cliffs": [],
+      "step_budget": { "default_max_output_tokens": null },
+      "sources": [
+        "aistudio.google.com/docs/caching: implicit caching on by default for Gemini 2.5+, 4,096-token minimum on Gemini 4 and 3.x, static content (tools, system instruction, thinking level) first; explicit cache objects only on Gemini 3 and 2.5 generateContent (read 2026-12-11)",
+        "aistudio.google.com/docs/thought-signatures: return thought signatures with the parts they came on (read 2026-12-11)",
+        "aistudio.google.com/docs/tool-retrieval: found schemas appended inline (read 2026-12-11)",
+        "Explicit cache off by default, a setting per connection (decision 2)"
+      ]
+    },
+    "xai-api": {
+      "label": "xAI (Grok)",
+      "provider": "xai",
+      "hosts": ["^api\\.x\\.ai$", "^us\\.api\\.x\\.ai$"],
+      "sign_in": "xai",
+      "wire": "openai.responses",
+      "cache": {
+        "mode": "automatic",
+        "key_field": "prompt_cache_key",
+        "key_refusable": false,
+        "session_headers": ["x-grok-conv-id"],
+        "marks": null,
+        "instructions_placement": "first_system_message",
+        "lifetime_seconds": null,
+        "long_lifetime_seconds": null,
+        "min_cacheable_tokens": [{ "model": ".*", "tokens": 0 }]
+      },
+      "reasoning": {
+        "carry": "encrypted_item",
+        "field": "encrypted_content",
+        "include": ["reasoning.encrypted_content"],
+        "store": false,
+        "must_be_unmodified": true,
+        "history_before_must_be_unchanged": false
+      },
+      "tools": {
+        "on_demand": "call_found_tool",
+        "defer_field": null,
+        "add_mid_thread": null,
+        "narrow_without_change": null
+      },
+      "context": { "native_clearing": null, "native_compaction": null },
+      "continuation": null,
+      "speed_tier": null,
+      "price_cliffs": [
+        { "model": "grok-4", "above_input_tokens": 200000, "applies_to": "whole_request" }
+      ],
+      "step_budget": { "default_max_output_tokens": null },
+      "sources": [
+        "docs.grok.com/developers/advanced-api-usage/prompt-caching/maximizing-cache-hits: x-grok-conv-id works identically to prompt_cache_key on Responses and Chat Completions; prompt_cache_key wins when both are set (read 2026-12-11)",
+        "docs.grok.com/developers/advanced-api-usage/troubleshooting-reasoning: carry reasoning.encrypted_content; lost reasoning returns 200 and worse results (read 2026-12-11)",
+        "docs.x.ai/developers/pricing: long-context rates for every token of a request once its prompt reaches 200k on grok-4.x (read 2026-12-11)",
+        "docs.grok.com: xAI lists Chat Completions as deprecated in favour of the Responses API; called stateless (store false) with the history kept here (read 2026-12-11)"
+      ]
+    },
+    "openai-compatible": {
+      "label": "Any other OpenAI-compatible address",
+      "provider": "other",
+      "hosts": [],
+      "wire": "openai.chat",
+      "cache": {
+        "mode": "automatic",
+        "key_field": "prompt_cache_key",
+        "key_refusable": true,
+        "session_headers": ["x-session-id", "x-session-affinity"],
+        "marks": null,
+        "instructions_placement": "first_system_message",
+        "lifetime_seconds": null,
+        "long_lifetime_seconds": null,
+        "min_cacheable_tokens": [{ "model": ".*", "tokens": 0 }]
+      },
+      "reasoning": {
+        "carry": "where_returned",
+        "field": null,
+        "store": null,
+        "must_be_unmodified": false,
+        "history_before_must_be_unchanged": false
+      },
+      "tools": {
+        "on_demand": "call_found_tool",
+        "defer_field": null,
+        "add_mid_thread": null,
+        "narrow_without_change": null
+      },
+      "context": { "native_clearing": null, "native_compaction": null },
+      "continuation": null,
+      "speed_tier": null,
+      "price_cliffs": [],
+      "step_budget": { "default_max_output_tokens": null },
+      "sources": [
+        "openrouter.ai/docs/features/prompt-caching: sticky routing by body session_id, then the x-session-id header, then prompt_cache_key (read 2026-12-11)",
+        "docs.fireworks.ai/guides/prompt-caching: the x-session-affinity header or prompt_cache_key or user routes to the same replica (read 2026-12-11)",
+        "api-docs.deepseek.com/guides/kv_cache: automatic prefix caching (read 2026-12-11)",
+        "key_refusable: a strict endpoint may refuse a field it does not know; the hint is dropped once and remembered per connection, never failing a message"
+      ]
+    },
+    "compat-claude": {
+      "extends": "openai-compatible",
+      "label": "Claude behind an OpenAI-compatible address",
+      "family": "claude",
+      "cache": {
+        "mode": "explicit_marks",
+        "key_field": "prompt_cache_key",
+        "key_refusable": true,
+        "session_headers": ["x-session-id", "x-session-affinity"],
+        "marks": {
+          "max": 4,
+          "field": "cache_control",
+          "places": ["tools", "system", "previous_step", "moving_end"],
+          "automatic_top_level": false,
+          "lookback_blocks": 20,
+          "refusable": true
+        },
+        "instructions_placement": "first_system_message",
+        "lifetime_seconds": 300,
+        "long_lifetime_seconds": null,
+        "min_cacheable_tokens": [
+          { "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5", "tokens": 512 },
+          { "model": ".*", "tokens": 1024 }
+        ]
+      },
+      "sources": [
+        "openrouter.ai/docs/features/prompt-caching: Anthropic caching is opt-in, up to four explicit cache_control breakpoints on content blocks (read 2026-12-11)",
+        "docs.litellm.ai/docs/completion/prompt_caching: cache_control on OpenAI-format messages for Claude (read 2026-12-11)",
+        "code.claude.com/docs/en/prompt-caching: a gateway that refuses cache_control gets the marker moved; one that strips it silently bills every turn uncached (read 2026-12-11)"
+      ]
+    },
+    "compat-gemini": {
+      "extends": "openai-compatible",
+      "label": "Gemini behind an OpenAI-compatible address",
+      "family": "gemini",
+      "cache": {
+        "mode": "explicit_marks",
+        "key_field": "prompt_cache_key",
+        "key_refusable": true,
+        "session_headers": ["x-session-id", "x-session-affinity"],
+        "marks": {
+          "max": 1,
+          "field": "cache_control",
+          "places": ["moving_end"],
+          "automatic_top_level": false,
+          "refusable": true
+        },
+        "instructions_placement": "first_system_message",
+        "lifetime_seconds": 300,
+        "long_lifetime_seconds": null,
+        "min_cacheable_tokens": [{ "model": ".*", "tokens": 4096 }]
+      },
+      "sources": [
+        "openrouter.ai/docs/features/prompt-caching: Gemini on OpenRouter needs explicit cache_control breakpoints; only the last one is used; writes live 5 minutes (read 2026-12-11)"
+      ]
+    }
+  }
+}
