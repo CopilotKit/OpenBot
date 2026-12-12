@@ -1,13 +1,26 @@
 /**
- * Anthropic's prompt cache, measured on Anthropic's real API: a two-step tool turn, sent the way
- * OpenBot's model gateway sends it (`openbotModelRoute` via `anthropic`, the body passed through
- * unchanged), must read the second step's prefix back from the cache.
+ * Anthropic's prompt cache, for a turn sent the way OpenBot's model gateway sends it
+ * (`openbotModelRoute` via `anthropic`, the body passed through unchanged).
  *
- * Runs only with OPENBOT_LIVE_ANTHROPIC_KEY set (it spends a few cents); skipped otherwise. The request-shape
- * test in prompt-cache.test.ts holds the same rule in CI without a key.
+ * Anthropic reads a prompt back from its cache only up to where the request before it was the same,
+ * byte for byte (https://platform.claude.com/docs/en/build-with-claude/prompt-caching). So each step
+ * here must send what the step before sent, unchanged, with only the new turn after it: the same
+ * tools, the same system prompt, every earlier message as it was, and the cache marks.
+ *
+ * Anthropic's answers to these very turns were recorded from its API once
+ * (test/fixtures/aimock/prompt-cache-anthropic.json) and are replayed by aimock: no test calls
+ * Anthropic. The recording is the proof that a turn laid out this way is read back from the cache
+ * (its usage says so, and is checked here); the requests are this engine's, sent now. To record it
+ * again, outside CI (a dollar or so: the long task is three calls of about 110,000 tokens):
+ *
+ *   bun --env-file=.env scripts/record-model-fixtures.ts --provider anthropic --cwd agent-langgraph-ts \
+ *     --fixture agent-langgraph-ts/test/fixtures/aimock/prompt-cache-anthropic.json -- \
+ *     node --import ./src/json-modules.ts --test test/prompt-cache-anthropic.test.ts
+ *
+ * prompt-cache.test.ts holds where the marks go, for every route.
  */
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   createServer,
   type IncomingMessage,
@@ -15,10 +28,12 @@ import {
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
+import { recorded, type Upstream } from "./aimock.ts";
 import { conversation, run, WEATHER_TOOL, withEngine } from "./helpers.ts";
 
-const KEY = process.env.OPENBOT_LIVE_ANTHROPIC_KEY?.trim();
 const MODEL = "claude-sonnet-5-5";
+/** A fresh thread while recording, so no earlier run warms the cache; a fixed one on replay. */
+const NONCE = process.env.OPENBOT_AIMOCK_RECORDING ? randomUUID() : "replay";
 
 type Usage = {
   input_tokens?: number;
@@ -26,34 +41,42 @@ type Usage = {
   cache_creation_input_tokens?: number;
 };
 
+type Sent = {
+  tools?: unknown[];
+  system?: unknown;
+  messages: unknown[];
+  cache_control?: unknown;
+};
+
 /**
- * OpenBot's model gateway in miniature: `/anthropic/v1/messages` passed on to Anthropic byte for
- * byte, as the server forwards an API-key connection, with each answer's usage read
- * off its `message_start`.
+ * OpenBot's model gateway in miniature: `/anthropic/v1/messages` passed on to the provider byte
+ * for byte, as the server forwards an API-key connection. Here the provider is aimock with
+ * Anthropic's recorded answers. Each request is kept, and each answer's usage read off its
+ * `message_start`.
  */
-async function passthrough() {
+async function passthrough(provider: Upstream) {
   const usage: Usage[] = [];
+  const sent: Sent[] = [];
   const server = createServer(
     async (request: IncomingMessage, response: ServerResponse) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
+      const body = Buffer.concat(chunks);
+      sent.push(JSON.parse(body.toString("utf8")) as Sent);
       const path = (request.url ?? "/").replace(/^\/anthropic/, "");
       const headers: Record<string, string> = {
         "content-type": "application/json",
         "anthropic-version": String(
           request.headers["anthropic-version"] ?? "2023-06-01",
         ),
-        "x-api-key": String(request.headers["x-api-key"] ?? ""),
+        "x-api-key": "sk-aimock-replay",
       };
-      const authorization = request.headers.authorization;
-      if (authorization) headers.authorization = String(authorization);
-      if (!headers["x-api-key"]) delete headers["x-api-key"];
       const beta = request.headers["anthropic-beta"];
       if (beta) headers["anthropic-beta"] = String(beta);
-      const upstream = await fetch(`https://api.anthropic.com${path}`, {
+      const upstream = await fetch(`${provider.url}${path}`, {
         method: request.method ?? "POST",
         headers,
-        body: Buffer.concat(chunks),
+        body,
       });
       const text = await upstream.text();
       for (const line of text.split("\n")) {
@@ -77,12 +100,33 @@ async function passthrough() {
   return {
     base: `http://127.0.0.1:${port}`,
     usage,
+    sent,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();
         server.close(() => resolve());
       }),
   };
+}
+
+/**
+ * `next` sends all of `before` unchanged, with only new messages after it: the prefix Anthropic
+ * reads back from its cache, and the marks that tell it where that prefix ends.
+ */
+function extends_(before: Sent, next: Sent, label: string) {
+  assert.deepEqual(next.tools, before.tools, `${label}: the same tools`);
+  assert.deepEqual(next.system, before.system, `${label}: the same system`);
+  assert.deepEqual(
+    next.messages.slice(0, before.messages.length),
+    before.messages,
+    `${label}: every earlier message as it was`,
+  );
+  assert.ok(
+    next.messages.length > before.messages.length,
+    `${label}: and the new turn after them`,
+  );
+  assert.deepEqual(next.cache_control, before.cache_control);
+  assert.ok(next.cache_control, `${label}: the conversation is marked`);
 }
 
 /** A built-in Bot's instructions are about ten thousand tokens; these are as long. */
@@ -115,12 +159,12 @@ const EXTRA_TOOLS = Array.from({ length: 12 }, (_, index) => ({
 }));
 
 /** A long task's thread: `count` lookups, each answered with about 2,000 tokens of text. */
-function longTask(count: number, nonce: string) {
+function longTask(count: number) {
   const messages: Record<string, unknown>[] = [
     {
       id: "standing-role:test-bot",
       role: "system",
-      content: `${longRole()}\nRun ${nonce}.`,
+      content: `${longRole()}\nRun ${NONCE}.`,
     },
     { id: "u1", role: "user", content: "Read every record in register 1." },
   ];
@@ -143,7 +187,7 @@ function longTask(count: number, nonce: string) {
     // Ids and digests, which tokenise as densely as real tool output does.
     const rows = Array.from({ length: 60 }, (_, row) => {
       const digest = createHash("sha256")
-        .update(`${nonce}:${i}:${row}`)
+        .update(`${NONCE}:${i}:${row}`)
         .digest("hex");
       return `{"record":"r${i}","row":${row},"etag":"${digest}","owner":"${digest.slice(0, 12)}"}`;
     }).join("\n");
@@ -157,17 +201,20 @@ function longTask(count: number, nonce: string) {
   return messages;
 }
 
-test("a long Claude task past the clearing trigger reads its prefix back on every step", {
-  skip: !KEY && "OPENBOT_LIVE_ANTHROPIC_KEY is not set",
-}, async () => {
-  const gateway = await passthrough();
+const total = (usage: Usage) =>
+  (usage.input_tokens ?? 0) +
+  (usage.cache_read_input_tokens ?? 0) +
+  (usage.cache_creation_input_tokens ?? 0);
+
+test("a long Claude task past the clearing trigger sends each step's prefix unchanged, and Anthropic read it back", async () => {
+  const anthropic = await recorded("prompt-cache-anthropic");
+  const gateway = await passthrough(anthropic);
   try {
     const env = { OPENBOT_MODEL_GATEWAY_URL: gateway.base };
     const forwardedProps = {
       openbotModel: { model: MODEL },
-      openbotModelRoute: { via: "anthropic", token: KEY },
+      openbotModelRoute: { via: "anthropic", token: "sk-aimock-replay" },
     };
-    const nonce = `${Date.now()}-${Math.random()}`;
     const tools = [WEATHER_TOOL, ...EXTRA_TOOLS];
     /** Each run's first model call: a run may also answer a recall itself and ask again. */
     const firsts: number[] = [];
@@ -175,12 +222,12 @@ test("a long Claude task past the clearing trigger reads its prefix back on ever
       // Three steps of one task, each a run with one more result, as the server carries it on:
       // about 110,000 tokens, past the trigger, so Anthropic clears old results on its side.
       for (const count of [75, 76, 77]) {
-        firsts.push(gateway.usage.length);
+        firsts.push(gateway.sent.length);
         const result = await run(
           base,
           conversation({
             runId: `run-${count}`,
-            messages: longTask(count, nonce),
+            messages: longTask(count),
             tools,
             forwardedProps,
           }),
@@ -193,42 +240,39 @@ test("a long Claude task past the clearing trigger reads its prefix back on ever
         );
       }
     });
-    console.log("long task usage", JSON.stringify(gateway.usage));
-    const total = (usage: Usage) =>
-      (usage.input_tokens ?? 0) +
-      (usage.cache_read_input_tokens ?? 0) +
-      (usage.cache_creation_input_tokens ?? 0);
     for (const step of [1, 2]) {
-      const before = gateway.usage[firsts[step - 1]!]!;
-      const now = gateway.usage[firsts[step]!]!;
-      // All the step before sent is read back; only the newest result is new.
+      const before = firsts[step - 1]!;
+      const now = firsts[step]!;
+      extends_(gateway.sent[before]!, gateway.sent[now]!, `step ${step + 1}`);
+      // What Anthropic said when this exact layout reached it: all the step before sent was read
+      // back; only the newest result was new.
       assert.ok(
-        (now.cache_read_input_tokens ?? 0) >= total(before) - 50,
-        `step ${step + 1} reads back what step ${step} sent: ${JSON.stringify({ before, now })}`,
+        (gateway.usage[now]!.cache_read_input_tokens ?? 0) >=
+          total(gateway.usage[before]!) - 50,
+        `step ${step + 1} read back what step ${step} sent: ${JSON.stringify(gateway.usage)}`,
       );
     }
   } finally {
     await gateway.close();
+    await anthropic.close();
   }
 });
 
-test("a two-step tool turn reads its prefix back from Anthropic's cache on the second step", {
-  skip: !KEY && "OPENBOT_LIVE_ANTHROPIC_KEY is not set",
-}, async () => {
-  const gateway = await passthrough();
+test("a two-step tool turn sends the first step's prefix unchanged, and Anthropic read it back from its cache", async () => {
+  const anthropic = await recorded("prompt-cache-anthropic");
+  const gateway = await passthrough(anthropic);
   try {
     const env = { OPENBOT_MODEL_GATEWAY_URL: gateway.base };
     const forwardedProps = {
       openbotModel: { model: MODEL },
-      openbotModelRoute: { via: "anthropic", token: KEY },
+      openbotModelRoute: { via: "anthropic", token: "sk-aimock-replay" },
     };
-    // A fresh thread each time, so no earlier run of this test warms the cache for it.
-    const nonce = `${Date.now()}-${Math.random()}`;
     const messages = [
       {
         id: "standing-role:test-bot",
         role: "system",
-        content: `${longRole()}\nRun ${nonce}.`,
+        // Its own instructions, so the long task above never warms the cache for it.
+        content: `${longRole()}\nRun ${NONCE}, a two-step turn.`,
       },
       {
         id: "u1",
@@ -287,18 +331,19 @@ test("a two-step tool turn reads its prefix back from Anthropic's cache on the s
         "the second step finishes",
       );
     });
-    assert.equal(gateway.usage.length, 2);
+    assert.equal(gateway.sent.length, 2);
+    extends_(gateway.sent[0]!, gateway.sent[1]!, "the second step");
     const [one, two] = gateway.usage as [Usage, Usage];
-    console.log("step usage", JSON.stringify(gateway.usage));
     assert.ok(
       (one.cache_creation_input_tokens ?? 0) > 5_000,
-      `the first step writes the prefix to the cache: ${JSON.stringify(one)}`,
+      `the first step wrote the prefix to the cache: ${JSON.stringify(one)}`,
     );
     assert.ok(
       (two.cache_read_input_tokens ?? 0) > 5_000,
-      `the second step reads it back: ${JSON.stringify(two)}`,
+      `the second step read it back: ${JSON.stringify(two)}`,
     );
   } finally {
     await gateway.close();
+    await anthropic.close();
   }
 });

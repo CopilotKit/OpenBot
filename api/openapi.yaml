@@ -33771,6 +33771,72 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/paused-runs/{pausedRunId}/answer:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - name: pausedRunId
+        in: path
+        required: true
+        description: 'The paused run''s id: the `pausedRun.id` of its entry on the Tasks list, an Activity item''s `pausedRunId`, or a check-in''s `lastRun.pausedRunId`.'
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+    post:
+      tags:
+        - Tasks
+      operationId: answerPausedRun
+      summary: Answer a run paused at its limit
+      description: 'The person''s answer to a run nobody was watching that paused at its step or spending limit to ask whether to go on: a scheduled check, a Chief of Staff''s look, a routine, a goal or a task. Keep going gives it a fresh allowance and it carries on from where it stopped, to its own end. Stop here gives it one last step with no tools, to write its answer from what it has, and it ends as stopped short. Either way the run carries on on the server, whether or not any app stays open, and the entry leaves the Tasks list. It is the same answer as the one given on the run''s card in its conversation, or from Slack or Teams: whichever comes first is the answer, and the rest are told it was answered. A paused run that is another person''s is not found.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerPausedRunBody'
+            examples:
+              keepGoing:
+                value:
+                  choice: keep_going
+      responses:
+        '202':
+          description: The answer is taken, and the run is carrying on or wrapping up on the server.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PausedRunAnswer'
+              examples:
+                answer:
+                  $ref: '#/components/examples/PausedRunAnswerExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PausedRunNotFound'
+        '409':
+          $ref: '#/components/responses/PausedRunConflict'
+        '410':
+          $ref: '#/components/responses/PausedRunGone'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/morning-brief:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -45136,7 +45202,7 @@ components:
             - raised
             - failed
             - skipped
-          description: quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).
+          description: quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). A run paused at its limit and waiting on the person reads running, with `pausedRunId` set.
         trigger:
           type: string
           enum:
@@ -45171,6 +45237,11 @@ components:
             - 'null'
           format: date-time
           description: When it ended, or null while it runs.
+        pausedRunId:
+          type:
+            - string
+            - 'null'
+          description: While the run is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list. Null otherwise, and absent from a server that predates it.
     CheckIn:
       type: object
       description: One thing a Bot checks in on for a person, and how often.
@@ -50526,6 +50597,11 @@ components:
         cancellable:
           type: boolean
           description: A follow-up that can still be cancelled.
+        pausedRunId:
+          type:
+            - string
+            - 'null'
+          description: On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.
     BotActivity:
       type: object
       required:
@@ -60242,7 +60318,7 @@ components:
         - task
         - handoff
         - card
-      description: 'What the entry is: an item a Bot raised (a check-in item), an action waiting for the person''s approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task''s own conversation is never an entry of its own: the task is listed, needing the person''s input. A client that doesn''t know a kind reads it as other and opens its conversation.'
+      description: 'What the entry is: an item a Bot raised (a check-in item), an action waiting for the person''s approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task''s own conversation is never an entry of its own: the task is listed, needing the person''s input. A run paused at its limit is the exception: it is a card with `pausedRun` set, its `ask` is decision, it is answered with answerPausedRun wherever it ran (a scheduled check or a Chief of Staff''s look has no conversation, and its `conversationId` is null), and a paused task is listed once, as this card, with the task''s `taskId`. A client that doesn''t know a kind reads it as other and opens its conversation.'
     TaskListState:
       type: string
       x-extensible-enum:
@@ -60319,6 +60395,79 @@ components:
           type: string
           format: date-time
           description: When it said so.
+    TaskListPausedRunReason:
+      type: string
+      x-extensible-enum:
+        - step_limit
+        - cost_limit
+      description: 'Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn''t know a reason reads it as a limit.'
+    TaskListPausedRunVerdict:
+      type: string
+      x-extensible-enum:
+        - progressing
+        - found
+        - looping
+      description: 'How the run was going, as OpenBot''s check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry''s title is the heading for it. A client that doesn''t know one reads it as progressing.'
+    TaskListPausedRunHostKind:
+      type: string
+      x-extensible-enum:
+        - check-in
+        - routine
+        - goal
+        - task
+        - turn
+      description: 'What the run was: a scheduled or event-woken check (a Chief of Staff''s look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.'
+    TaskListPausedRunHost:
+      type: object
+      description: What the paused run was doing it for.
+      required:
+        - kind
+        - title
+      properties:
+        kind:
+          $ref: '#/components/schemas/TaskListPausedRunHostKind'
+        title:
+          type:
+            - string
+            - 'null'
+          description: The check's focus, the routine's or the goal's title, or the task's; null when it has none.
+    TaskListPausedRun:
+      type: object
+      description: A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).
+      required:
+        - id
+        - reason
+        - verdict
+        - steps
+        - host
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+          description: The paused run's id, for answerPausedRun.
+        reason:
+          $ref: '#/components/schemas/TaskListPausedRunReason'
+        verdict:
+          $ref: '#/components/schemas/TaskListPausedRunVerdict'
+        steps:
+          type: integer
+          minimum: 0
+          description: The steps it took since it was started or last kept going.
+        host:
+          $ref: '#/components/schemas/TaskListPausedRunHost'
+        summary:
+          type: string
+          description: 'How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry''s `detail`.'
+        found:
+          type:
+            - string
+            - 'null'
+          description: What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.
+        repeated:
+          type:
+            - string
+            - 'null'
+          description: What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.
     TaskListEntry:
       type: object
       description: One entry on a person's Tasks list.
@@ -60351,7 +60500,7 @@ components:
           $ref: '#/components/schemas/TaskListEntryKind'
         sourceId:
           type: string
-          description: 'The id of what it is, for the operations that act on it: a check-in item''s id (startCheckInItem, dismissCheckInItem), an approval''s (decideApproval), a question''s (respondToQuestion), a task''s (resolveTask, keepTaskOpen, retryTask). For a card, the card''s own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.'
+          description: 'The id of what it is, for the operations that act on it: a check-in item''s id (startCheckInItem, dismissCheckInItem), an approval''s (decideApproval), a question''s (respondToQuestion), a task''s (resolveTask, keepTaskOpen, retryTask). For a card, the card''s own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`, or, for a run paused at its limit, with answerPausedRun and `pausedRun.id`.'
         state:
           $ref: '#/components/schemas/TaskListState'
         speed:
@@ -60380,7 +60529,7 @@ components:
           type:
             - string
             - 'null'
-          description: 'The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.'
+          description: 'The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and null on a card, except a card a task''s run paused at its limit on, which stands for the task.'
         conversationId:
           type:
             - string
@@ -60426,6 +60575,11 @@ components:
             - 'null'
           format: date-time
           description: When it was done, for an entry in Done; null otherwise.
+        pausedRun:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListPausedRun'
+            - type: 'null'
+          description: 'On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.'
     TaskListCounts:
       type: object
       description: How many entries the whole list has, whatever the page and the filters.
@@ -60468,6 +60622,60 @@ components:
             - string
             - 'null'
           description: Pass as cursor for the next page; null on the last.
+    PausedRunChoice:
+      type: string
+      enum:
+        - keep_going
+        - stop
+      description: 'The person''s answer. keep_going: it carries on from where it stopped, with a fresh allowance. stop: one last step with no tools, its answer written from what it has, and it ends as stopped short.'
+    AnswerPausedRunBody:
+      type: object
+      additionalProperties: false
+      required:
+        - choice
+      properties:
+        choice:
+          $ref: '#/components/schemas/PausedRunChoice'
+    PausedRunChoiceAnswer:
+      type: string
+      x-extensible-enum:
+        - keep_going
+        - stop
+      description: The answer given, as PausedRunChoice says it. A client that doesn't know one reads it as answered.
+    PausedRunAnswer:
+      type: object
+      description: The answer, as taken.
+      required:
+        - id
+        - choice
+        - answeredAt
+        - conversationId
+      properties:
+        id:
+          type: string
+          description: The paused run's id.
+        choice:
+          $ref: '#/components/schemas/PausedRunChoiceAnswer'
+        answeredAt:
+          type: string
+          format: date-time
+          description: When the answer was taken.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: 'The conversation the run carries on in, where its answer will be, or null for a run with no conversation (a scheduled check, a Chief of Staff''s look): what it finds reaches the Tasks list.'
+    PausedRunAnsweredProblem:
+      description: 'The paused run was already answered: here, on its card in the conversation, or from Slack or Teams. Nothing changed.'
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            choice:
+              oneOf:
+                - $ref: '#/components/schemas/PausedRunChoiceAnswer'
+                - type: 'null'
+              description: How it was answered, or null when it was answered by a reply typed in its conversation. Only on PAUSED_RUN_ANSWERED.
     MorningBriefSettings:
       type: object
       description: The person's morning brief.
@@ -70499,6 +70707,86 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    PausedRunNotFound:
+      description: 'No paused run of the person''s has this id: it is unknown or another person''s, or the organization does not exist.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/paused-run-not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that paused run.
+                code: PAUSED_RUN_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    PausedRunConflict:
+      description: 'The paused run was already answered (PAUSED_RUN_ANSWERED, with how in `choice`): nothing changed. Or the Idempotency-Key was used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/PausedRunAnsweredProblem'
+          examples:
+            answered:
+              value:
+                type: https://open.bot/errors/paused-run-answered
+                title: Already answered.
+                status: 409
+                detail: This was already answered.
+                code: PAUSED_RUN_ANSWERED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                choice: keep_going
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    PausedRunGone:
+      description: What the paused run was for is gone (its Bot, its check, routine or goal, or its conversation), so nothing can carry on. The wait is closed by this call and leaves the Tasks list.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            gone:
+              value:
+                type: https://open.bot/errors/paused-run-gone
+                title: It can't carry on.
+                status: 410
+                detail: What this run was for was deleted, so it can't carry on.
+                code: PAUSED_RUN_GONE
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     MorningBriefNotFound:
       description: The brief does not exist or is another person's, or the organization does not exist.
       headers:
@@ -77764,11 +78052,47 @@ components:
             raisedAt: '2026-12-09T09:10:00Z'
             updatedAt: '2026-12-09T09:30:00Z'
             doneAt: null
+            pausedRun: null
+          - id: card:thread_7d2e:call_5b1f
+            kind: card
+            sourceId: thread_7d2e:call_5b1f
+            state: needs_you
+            speed: now
+            rank: 3
+            title: Keep going?
+            detail: Read 40 of the 120 renewal emails and drafted replies to 12.
+            ask: decision
+            bots:
+              - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Sales Bot
+                avatarSeed: null
+                role: holder
+            taskId: null
+            conversationId: null
+            link: null
+            sourceApp: null
+            waitingOn: null
+            looksDone: null
+            returnedAt: null
+            raisedAt: '2026-12-09T09:12:00Z'
+            updatedAt: '2026-12-09T09:12:00Z'
+            doneAt: null
+            pausedRun:
+              id: 3f0c9a7e2b5d41c8a6e91d04b7f2c853
+              reason: step_limit
+              verdict: progressing
+              steps: 100
+              host:
+                kind: check-in
+                title: Renewals due this month
+              summary: Read 40 of the 120 renewal emails and drafted replies to 12.
+              found: null
+              repeated: null
         counts:
-          needsYou: 2
+          needsYou: 3
           beingHandled: 0
           done: 0
-          now: 2
+          now: 3
         nextCursor: null
     TaskListTaskEntryExample:
       summary: A task a Bot says looks finished.
@@ -77800,6 +78124,13 @@ components:
         raisedAt: '2026-12-09T09:40:00Z'
         updatedAt: '2026-12-09T10:12:00Z'
         doneAt: null
+    PausedRunAnswerExample:
+      summary: A scheduled check kept going.
+      value:
+        id: 3f0c9a7e2b5d41c8a6e91d04b7f2c853
+        choice: keep_going
+        answeredAt: '2026-12-11T09:14:00Z'
+        conversationId: null
     MorningBriefSettingsExample:
       summary: On, at 8:00 on weekdays.
       value:
