@@ -51,6 +51,12 @@
  *  - A word now and then on a long job (`progress-reminder.ts`): after five tool steps in a row with
  *    nothing said to the person, the next model call is sent a short reminder to say a line. It is
  *    only in what the model is sent, never in the thread, the events or the snapshot.
+ *
+ * WHERE EACH PART LIVES. This file runs the steps: the graph, the stream of one model call and its
+ * events, the tries after a passing failure, a provider's refusals, the run's start and end. What a
+ * step sends as the conversation, and what it keeps of its answer, is `step-history.ts` (room, the
+ * reminder, each provider's form, the stage kept between runs). Which tools it is bound with, and the
+ * recall answered here, is `step-tools.ts`. What a run holds while it answers is `run-context.ts`.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -59,17 +65,13 @@ import {
   type Message,
   type RunAgentInput,
   type TokenUsage,
-  type Tool,
-  tokenUsageFromLangChainMetadata,
 } from "@ag-ui/core";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
   AIMessage,
   type AIMessageChunk,
   type BaseMessage,
-  HumanMessage,
-  SystemMessage,
-  ToolMessage,
+  type ToolMessage,
 } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { ChatGoogle } from "@langchain/google";
@@ -80,12 +82,7 @@ import {
   START,
   StateGraph,
 } from "@langchain/langgraph";
-import {
-  roomAfter,
-  smallerOutputBudget,
-  UNDER_LIMIT_SHARE,
-} from "../../shared/context-overflow.ts";
-import { cachedSummary, transcriptOf } from "../../shared/context-summary.ts";
+import { smallerOutputBudget } from "../../shared/context-overflow.ts";
 import { clearTriggerFor } from "../../shared/context-window.ts";
 import {
   learnFrom,
@@ -93,34 +90,20 @@ import {
   startingFor,
 } from "../../shared/learned-window.ts";
 import {
-  CHARS_PER_TOKEN,
   clearsOnServer,
-  conversationTokens,
-  earlierSaid,
-  estimateTokens,
-  harderTrigger,
-  LAST_STAGE,
-  needsEarlierMade,
-  nextStage,
-  RECALL,
-  recall,
   refusesContextEditing,
-  roomFor,
   runContextWindow,
   stopContextEditing,
   tooBig,
-  withRecall,
 } from "./context-room.ts";
 import {
   declinedByGateway,
   droppedConnection,
-  MessageTooLongError,
   MODEL_REFUSED,
   ModelDeclinedError,
   runFailure,
-  WindowTooSmallError,
 } from "./errors.ts";
-import { forGemini, modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
+import { modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
 import {
   chatModel,
   type Env,
@@ -132,27 +115,20 @@ import {
   runRoute,
 } from "./models.ts";
 import {
-  type ReminderForm,
   refusesSystemReminder,
   reminderForm,
-  remindersFor,
   stopSystemReminders,
-  withReminders,
 } from "./progress-reminder.ts";
 import {
   ProgressWords,
-  progressWords,
   refusesProgressUpdates,
   showsProgressUpdates,
   stopProgressUpdates,
 } from "./progress-updates.ts";
 import {
-  cachedTools,
   cachesPrompt,
-  EPHEMERAL,
   refusesPromptCache,
   stopPromptCache,
-  withCachedInstructions,
 } from "./prompt-cache.ts";
 import {
   keysPromptCache,
@@ -160,143 +136,36 @@ import {
   refusesPromptCacheKey,
 } from "./prompt-cache-key.ts";
 import {
-  CONTINUE,
   type FailureKind,
   passingFailure,
   pause,
   RECONNECTED,
   RECONNECTING,
   Retries,
-  type RunMode,
 } from "./retry.ts";
+import { type Carry, counted, type RunContext, runOf } from "./run-context.ts";
 import {
-  signatureOf,
-  signatureOfDelta,
-  signedSteps,
-} from "./thought-signatures.ts";
+  asAgui,
+  clearHarder,
+  fitKnownWindow,
+  keepStage,
+  keptStep,
+  reminderPlaces,
+  startingRoom,
+  stepMessages,
+  tookRequest,
+} from "./step-history.ts";
+import {
+  afterRecall,
+  answerRecalls,
+  boundModel,
+  nextStep,
+  runTools,
+  stepTools,
+} from "./step-tools.ts";
+import { signatureOf, signatureOfDelta } from "./thought-signatures.ts";
 
-export type Emit = (event: BaseEvent) => void;
-
-/**
- * What one step has put on the person's screen so far, kept across its tries (`retry.ts`), so a try
- * after a broken answer carries on the same message instead of starting another.
- */
-type Carry = {
-  /** The step's message: its words, and the parent of its calls. */
-  messageId: string;
-  /** Whether its TEXT_MESSAGE_START was sent. */
-  textOpen: boolean;
-  /** The words it has said, across every try. */
-  said: string;
-  /** Calls a broken try started and never finished, to be closed before the next try. */
-  unfinished: string[];
-  /** A try is under way after a failure, and says `openbot.reconnected` once it answers. */
-  reconnecting: boolean;
-};
-
-export type RunContext = {
-  tools: readonly Tool[];
-  model: BaseChatModel;
-  emit: Emit;
-  signal?: AbortSignal;
-  /**
-   * Whether this engine answers `recall_earlier_results` itself: it does when it added the tool,
-   * and hands the call back when the caller offered its own.
-   */
-  answersRecall: boolean;
-  /**
-   * How hard this run clears what it sends (`STAGES` in context-room.ts). A stage that got a
-   * too-long request through is where every later step starts, so it is not refused again first.
-   */
-  room: {
-    stage: number;
-    /**
-     * Where every stage clears: late on the run's model's window, where the server said it, and
-     * lowered by a refusal (`harderTrigger`).
-     */
-    trigger: number;
-    /** The largest request of the turn the provider took, in tokens of conversation. */
-    accepted: number;
-  };
-  /**
-   * The run's model, where it is served and on whose account, for what a provider's refusal teaches
-   * about it (shared/learned-window.ts): its window, and the answer budget it takes.
-   */
-  at: ModelAt;
-  /**
-   * The run asked Claude for its progress updates, so a thinking block with text is a line for the
-   * person (progress-updates.ts). Otherwise thinking is never shown.
-   */
-  progressUpdates: boolean;
-  /**
-   * How the model is reminded to say a line after a stretch of silent steps (progress-reminder.ts),
-   * or undefined where it is not.
-   */
-  reminder: ReminderForm | undefined;
-  /**
-   * The thread's key for OpenAI's prompt cache, sent on every call of the run (prompt-cache-key.ts),
-   * or undefined where the model's address does not take it or refused it.
-   */
-  cacheKey?: string | undefined;
-  /**
-   * Whether a step whose model call failed for a passing reason is asked again here (`retry.ts`):
-   * always, but for a run the server retries itself (`openbotSendOnce`).
-   */
-  retries: boolean;
-  /**
-   * Whether anybody watches the run: one nobody watches (a routine, a task) waits out a provider's
-   * longer wait (`forwardedProps.openbotUnattended`, `shared/model-retry.ts`).
-   */
-  mode: RunMode;
-  /**
-   * A try that broke while it was writing a call was asked again: the half-written call is in the
-   * caller's thread, and the run ends with a MESSAGES_SNAPSHOT that holds only what the step made.
-   */
-  brokeMidCall: boolean;
-  /**
-   * What each of this run's model calls used, as the provider counted it (`usage_metadata`), for the
-   * run's own RUN_FINISHED or RUN_ERROR (`runUsage`).
-   */
-  usage: TokenUsage[];
-  log: Pick<Console, "warn" | "error">;
-};
-
-/**
- * The stage each thread's turn last had to be cleared to, so a turn carried on in run after run
- * (each step of a long task is a run of its own) starts there instead of being refused as too long
- * first, every step. FOUND ON A 300-STEP TURN: every run began at stage 0, and the provider refused
- * the first request of 293 of them. A new message from the person starts the thread at 0 again.
- * Held for the most recent threads only; a thread forgotten starts at 0, as every run once did.
- */
-const stages = new Map<string, RunContext["room"]>();
-const MOST_THREADS = 1_000;
-
-/**
- * Where a run starts: the stage its thread's turn last needed, and the trigger that stage lowered
- * (`harderTrigger`), never above the run's own.
- */
-function startingRoom(
-  input: RunAgentInput,
-  trigger: number,
-): RunContext["room"] {
-  const latest = input.messages?.at(-1);
-  if (!input.threadId || !latest || latest.role === "user")
-    return { stage: 0, trigger, accepted: 0 };
-  const kept = stages.get(input.threadId);
-  return kept
-    ? { ...kept, trigger: Math.min(kept.trigger, trigger) }
-    : { stage: 0, trigger, accepted: 0 };
-}
-
-function keepStage(threadId: string, room: RunContext["room"]): void {
-  if (!threadId) return;
-  stages.delete(threadId);
-  if (room.stage > 0 || room.accepted > 0) stages.set(threadId, { ...room });
-  if (stages.size > MOST_THREADS) {
-    const oldest = stages.keys().next().value;
-    if (oldest !== undefined) stages.delete(oldest);
-  }
-}
+export type { Emit, RunContext } from "./run-context.ts";
 
 export type RunOptions = {
   emit: Emit;
@@ -314,22 +183,6 @@ const State = Annotation.Root({
   }),
 });
 type StateType = typeof State.State;
-
-function runOf(config: RunnableConfig): RunContext {
-  return (config.configurable as { openbot: RunContext }).openbot;
-}
-
-/** The step's tools as OpenAI-format function tools, which every LangChain chat model binds. */
-function boundTools(tools: readonly Tool[]) {
-  return tools.map((tool) => ({
-    type: "function" as const,
-    function: {
-      name: tool.name,
-      description: tool.description,
-      parameters: tool.parameters ?? { type: "object", properties: {} },
-    },
-  }));
-}
 
 type Slot = {
   index: number;
@@ -614,21 +467,8 @@ async function streamStep(
         }),
       );
 
-    // The provider's own content is kept for the rest of this run (Anthropic's thinking and tool_use
-    // blocks, progress updates among them, signed and unchanged; the Responses API's reasoning
-    // items), so a tool step continues the way it began. All but a nameless call's own block, which
-    // the provider would refuse on the next step of this run.
-    return new AIMessage({
-      id: messageId,
-      content: carriedOn(
-        before,
-        withoutNamelessBlocks(whole.content, nameless),
-      ) as never,
-      tool_calls: calls,
-      additional_kwargs: whole.additional_kwargs,
-      response_metadata: whole.response_metadata,
-      ...(whole.usage_metadata ? { usage_metadata: whole.usage_metadata } : {}),
-    });
+    // What the run's thread keeps of the step, the provider's own content with it (step-history.ts).
+    return keptStep(whole, { messageId, before, calls, nameless });
   }
 }
 
@@ -641,87 +481,12 @@ function modelName(model: BaseChatModel): string | undefined {
 }
 
 /**
- * One model call's usage, kept for the run's end: the provider's own counts as LangChain gives them
- * (`usage_metadata`, which counts cache reads and writes inside the input, as AG-UI does), with the
- * provider and the model the answer named. A call whose provider said nothing adds nothing.
- */
-function counted(run: RunContext, whole: AIMessageChunk): void {
-  const metadata = (whole.response_metadata ?? {}) as {
-    model?: unknown;
-    model_name?: unknown;
-  };
-  // The model the answer named, else the one this run's model was asked for (Claude's stream names
-  // it only on `message_start`, which LangChain does not keep on the answer).
-  const named =
-    metadata.model ??
-    metadata.model_name ??
-    (run.model as { model?: unknown }).model;
-  let provider: string | undefined;
-  try {
-    provider = run.model._llmType();
-  } catch {
-    // No name: the entry goes without one.
-  }
-  const entry = tokenUsageFromLangChainMetadata(whole.usage_metadata, {
-    ...(provider ? { provider } : {}),
-    ...(typeof named === "string" && named ? { model: named } : {}),
-  });
-  if (entry) run.usage.push(entry);
-}
-
-/**
  * A run's `usage` for its RUN_FINISHED or RUN_ERROR, as AG-UI 1.0 defines it: one entry per provider
  * and model, summed over the run's calls (https://docs.ag-ui.com/spec/draft/events/lifecycle). None
  * where no call reported any, never zeros.
  */
 function runUsage(usage: readonly TokenUsage[]): { usage?: TokenUsage[] } {
   return usage.length > 0 ? { usage: aggregateTokenUsage([...usage]) } : {};
-}
-
-/** Blocks a provider puts first in an answer, which a carried-on step's earlier words go after. */
-const LEADING = new Set(["thinking", "redacted_thinking", "reasoning"]);
-
-/**
- * A step's content, carried on from a try that broke after saying `before` (`retry.ts`): the words
- * said first, then what the try that answered said. Thinking stays first, where Anthropic asks for
- * it, and nothing else of the answer moves.
- */
-function carriedOn(
-  before: string,
-  content: AIMessageChunk["content"],
-): AIMessageChunk["content"] {
-  if (!before) return content;
-  if (typeof content === "string") return `${before}${content}`;
-  const at = content.findIndex(
-    (block) => !LEADING.has(String((block as { type?: unknown }).type)),
-  );
-  const split = at < 0 ? content.length : at;
-  return [
-    ...content.slice(0, split),
-    { type: "text", text: before },
-    ...content.slice(split),
-  ] as AIMessageChunk["content"];
-}
-
-/** A step's content without the `tool_use` blocks of calls left out for having no name. */
-function withoutNamelessBlocks(
-  content: AIMessageChunk["content"],
-  nameless: ReadonlySet<string>,
-): AIMessageChunk["content"] {
-  if (!Array.isArray(content)) return content;
-  const kept = content.filter((block) => {
-    const part = block as { type?: unknown; id?: unknown; name?: unknown };
-    if (part.type !== "tool_use") return true;
-    if (typeof part.id === "string" && nameless.has(part.id)) return false;
-    return typeof part.name === "string" && part.name.trim().length > 0;
-  });
-  return kept.length === content.length ? content : kept;
-}
-
-/** Whether a step said a line to the person: its words, Claude's progress updates included. */
-function saidLine(message: AIMessage, progressUpdates: boolean): boolean {
-  const words = progressUpdates ? progressWords(message.content) : message.text;
-  return words.trim() !== "";
 }
 
 /**
@@ -769,16 +534,10 @@ async function reconnect(
 
 async function answer(state: StateType, config: RunnableConfig) {
   const run = runOf(config);
-  const offered = boundTools(run.tools);
-  const toolChars = JSON.stringify(offered).length;
-  // Read from the run's own thread, before anything is cleared for room: where a silent stretch
-  // ends, the model is reminded to say a line, and where its plan has gone stale, to tick it
-  // (progress-reminder.ts).
-  const places = run.reminder
-    ? remindersFor(state.messages, (message) =>
-        saidLine(message, run.progressUpdates),
-      )
-    : new Map<number, string>();
+  // The tools this step is bound with (step-tools.ts).
+  const { offered, chars: toolChars } = stepTools(run);
+  // Where the model is reminded to say a line, read before anything is cleared (step-history.ts).
+  const places = reminderPlaces(state.messages, run);
   // This step's tries, and what it has put on the person's screen across them (`retry.ts`).
   const tries = new Retries(run.mode);
   const carry: Carry = {
@@ -788,91 +547,21 @@ async function answer(state: StateType, config: RunnableConfig) {
     unfinished: [],
     reconnecting: false,
   };
-  /*
-   * On a model whose window a refusal named, a request that its stage's clearing leaves past that
-   * window goes straight to a harder stage, summarized if need be, as Claude Code compacts at a
-   * window it knows, rather than refused first. FOUND IN THE END-TO-END RUN: each run of a long
-   * turn on a 62,000-token model was refused once before it was made to fit.
-   */
-  const knownWindow = startingFor(run.at, undefined).window;
-  if (
-    knownWindow !== undefined &&
-    run.room.stage < LAST_STAGE &&
-    !(run.room.stage === 0 && clearsOnServer(run.model)) &&
-    conversationTokens(
-      roomFor(state.messages, {
-        stage: run.room.stage,
-        clearsOnServer: false,
-        extraChars: toolChars,
-        trigger: run.room.trigger,
-      }),
-      toolChars,
-    ) > knownWindow
-  )
-    run.room.stage = nextStage(
-      state.messages,
-      run.room.stage,
-      run.room.trigger,
-      toolChars,
-      knownWindow,
-    );
+  // A request past a window a refusal named goes straight to a harder stage (step-history.ts).
+  fitKnownWindow(state.messages, run, toolChars);
   for (;;) {
-    // A hard stage gives up what was said before the person's latest message for its summary, made
-    // by the run's own model once and then the same words on every later step (context-summary.ts).
-    const summary = needsEarlierMade(state.messages, {
-      stage: run.room.stage,
-      trigger: run.room.trigger,
-      extraChars: toolChars,
-    })
-      ? await summaryFor(state.messages, run)
-      : undefined;
-    // Only what this call sends is cleared: the run's own thread stays whole, for recall and for
-    // the snapshot it hands back.
-    const room = roomFor(state.messages, {
-      stage: run.room.stage,
-      clearsOnServer: clearsOnServer(run.model),
-      extraChars: toolChars,
-      trigger: run.room.trigger,
-      ...(summary ? { summary } : {}),
+    // What this try sends: the conversation, cleared for room and in the provider's form
+    // (step-history.ts), to the model bound with the step's tools (step-tools.ts).
+    const { room, messages: asked } = await stepMessages(state.messages, run, {
+      places,
+      toolChars,
+      carry,
     });
-    const sent = run.reminder
-      ? withReminders(room, places, run.reminder)
-      : room;
-    // On Claude, the tools, the instructions and the conversation so far are marked for Anthropic's
-    // prompt cache, so each step reads back what the step before it wrote (prompt-cache.ts).
     const cached = cachesPrompt(run.model);
-    const messages =
-      run.model instanceof ChatGoogle
-        ? signedSteps(forGemini(sent), run.model.model)
-        : cached
-          ? withCachedInstructions(sent)
-          : sent;
-    const model = cachesPrompt(run.model)
-      ? offered.length
-        ? run.model.bindTools(cachedTools(run.tools), {
-            cache_control: EPHEMERAL,
-          })
-        : run.model.withConfig({ cache_control: EPHEMERAL })
-      : offered.length && run.model.bindTools
-        ? run.model.bindTools(offered)
-        : run.model;
-    // A try after an answer that broke part way carries on from its words (`CONTINUE`).
-    const asked = carry.said.trim()
-      ? [
-          ...messages,
-          new AIMessage({ content: carry.said }),
-          new HumanMessage({ content: CONTINUE }),
-        ]
-      : messages;
+    const model = boundModel(run, offered);
     try {
       const message = await streamStep(model, asked, run, carry);
-      // The provider took this request: its window is at least this big. Not on Anthropic's own
-      // clearing, whose request goes whole and is cleared on Anthropic's side.
-      if (!(run.room.stage === 0 && clearsOnServer(run.model)))
-        run.room.accepted = Math.max(
-          run.room.accepted,
-          conversationTokens(room, toolChars),
-        );
+      tookRequest(run, room, toolChars);
       if (tries.count > 0)
         run.log.warn(
           JSON.stringify({
@@ -944,7 +633,7 @@ async function answer(state: StateType, config: RunnableConfig) {
       }
       const found = tooBig(error);
       if (found === undefined) throw error;
-      const { words, overflow } = found;
+      const { overflow } = found;
       // The limit it named is this model's, for every later run on it too (learned-window.ts).
       learnFrom(run.at, overflow);
       // The answer's budget is what is over: asked again at once with a smaller one, as Claude
@@ -955,67 +644,8 @@ async function answer(state: StateType, config: RunnableConfig) {
         run.log.warn(JSON.stringify({ type: "output-budget-lowered", budget }));
         continue;
       }
-      // What every request carries, as the provider counted it against our count: past the limit,
-      // no room made can fit it, and the run says so now instead of clearing harder three times.
-      const sentCount = conversationTokens(room, toolChars);
-      // Our count of the whole request, to read the provider's against; not where Anthropic
-      // cleared the request on its side before it counted.
-      const clearedThere = run.room.stage === 0 && clearsOnServer(run.model);
-      const after = roomAfter(
-        overflow,
-        sentCount,
-        toolChars / CHARS_PER_TOKEN,
-        clearedThere ? undefined : estimateTokens(room, toolChars),
-      );
-      if (after && !after.fits) {
-        run.log.warn(
-          JSON.stringify({
-            type: "context-cannot-fit",
-            limit: after.window,
-            fixed: after.fixed,
-            perMinute: overflow.perMinute === true,
-          }),
-        );
-        throw new WindowTooSmallError(words);
-      }
-      // Everything earlier is already cleared and summarized: what is too long is the latest message.
-      if (run.room.stage >= LAST_STAGE) throw new MessageTooLongError(words);
-      // Past the largest request taken (or a quarter of this one), held from here on
-      // (context-room.ts); with the provider's numbers, under the room they leave, but never below
-      // a request this turn has already had taken.
-      const harder = harderTrigger(
-        run.room.trigger,
-        sentCount,
-        run.room.accepted,
-      );
-      run.room.trigger =
-        after?.conversation !== undefined
-          ? Math.min(
-              run.room.trigger,
-              Math.max(
-                Math.floor(after.conversation),
-                run.room.accepted > 0 ? harder : 0,
-              ),
-            )
-          : harder;
-      // Straight to summarizing where clearing old tool results can't make it fit.
-      run.room.stage = nextStage(
-        state.messages,
-        run.room.stage,
-        run.room.trigger,
-        toolChars,
-        after?.conversation !== undefined
-          ? after.conversation / UNDER_LIMIT_SHARE
-          : undefined,
-      );
-      run.log.warn(
-        JSON.stringify({
-          type: "context-cleared-harder",
-          stage: run.room.stage,
-          trigger: run.room.trigger,
-          ...(after ? { limit: after.window } : {}),
-        }),
-      );
+      // Cleared harder for the next try, or the run says no room can fit it (step-history.ts).
+      clearHarder(state.messages, run, room, toolChars, found);
     }
   }
 }
@@ -1043,192 +673,13 @@ function setOutputBudget(model: BaseChatModel, budget: number): void {
   (model as { maxTokens?: number }).maxTokens = budget;
 }
 
-/**
- * The summary of what was said before the person's latest message, made by the run's own model, or
- * undefined where it couldn't be made: the stage then cuts each earlier message to its start, as
- * before. Its usage is the run's, like any of its calls.
- */
-async function summaryFor(
-  messages: readonly BaseMessage[],
-  run: RunContext,
-): Promise<string | undefined> {
-  const transcript = transcriptOf(earlierSaid(messages));
-  if (!transcript.trim()) return undefined;
-  try {
-    return await cachedSummary(
-      transcript,
-      async (instructions, text) => {
-        // Streamed, as every step is: the way every provider and OpenBot's gateway answer this engine.
-        let reply: AIMessageChunk | undefined;
-        for await (const chunk of await run.model.stream(
-          [
-            new SystemMessage({ content: instructions }),
-            new HumanMessage({ content: text }),
-          ],
-          { signal: run.signal },
-        ))
-          reply = reply ? reply.concat(chunk) : chunk;
-        if (!reply) return "";
-        counted(run, reply);
-        const content = reply.content as unknown;
-        return typeof content === "string"
-          ? content
-          : Array.isArray(content)
-            ? content
-                .map((part) =>
-                  part && typeof part === "object" && "text" in part
-                    ? String((part as { text?: unknown }).text ?? "")
-                    : "",
-                )
-                .join("")
-            : "";
-      },
-      // The summarizer is sent its instructions and the earlier part alone: the model's window is
-      // its room, where a refusal or the server said it.
-      startingFor(run.at, undefined).window ??
-        Math.max(run.room.trigger, 25_000),
-    );
-  } catch (error) {
-    if (run.signal?.aborted) throw error;
-    const link = error as { name?: unknown };
-    run.log.warn(
-      JSON.stringify({
-        type: "context-summary-failed",
-        error: typeof link?.name === "string" ? link.name : typeof error,
-      }),
-    );
-    return undefined;
-  }
-}
-
-/** The calls of the step the run just took, or none. */
-function lastCalls(state: StateType) {
-  const last = [...state.messages]
-    .reverse()
-    .find((message) => message.getType() === "ai") as AIMessage | undefined;
-  return last?.tool_calls ?? [];
-}
-
-/**
- * Where a step goes next: its recalls answered here, or the end of the run.
- *
- * Every other call, whatever its name, is the caller's: a tool OpenBot runs, a component the
- * browser draws, the computer, or a name nobody holds, which OpenBot refuses in words. The run ends
- * with those calls unanswered, and the next run brings their results. A recall is the caller's too
- * when the caller offered the tool itself.
- */
-function nextStep(
-  state: StateType,
-  config: RunnableConfig,
-): "tools" | typeof END {
-  if (!runOf(config).answersRecall) return END;
-  const calls = lastCalls(state);
-  return calls.some((call) => call.name === RECALL) ? "tools" : END;
-}
-
-/** After the recalls: the next step, or the end of the run if the caller still owns a call. */
-function afterRecall(state: StateType): "answer" | typeof END {
-  return lastCalls(state).some((call) => call.name !== RECALL) ? END : "answer";
-}
-
-/** A recall, read from the whole thread this run holds rather than from what the model was sent. */
-async function recalled(
-  call: { id?: string; name: string; args: unknown },
-  thread: readonly BaseMessage[],
-): Promise<ToolMessage> {
-  const args =
-    call.args && typeof call.args === "object"
-      ? (call.args as Record<string, unknown>)
-      : {};
-  return new ToolMessage({
-    id: randomUUID(),
-    content: recall(thread, args),
-    tool_call_id: call.id ?? "",
-    name: call.name,
-    status: "success",
-  });
-}
-
-/** Answer the step's recalls, and only those: every other call is the caller's to answer. */
-async function tools(state: StateType, config: RunnableConfig) {
-  const run = runOf(config);
-  const results = await Promise.all(
-    lastCalls(state)
-      .filter((call) => call.name === RECALL)
-      .map((call) => recalled(call, state.messages)),
-  );
-  for (const result of results) {
-    run.emit({
-      type: "TOOL_CALL_RESULT",
-      messageId: result.id,
-      toolCallId: result.tool_call_id,
-      content:
-        typeof result.content === "string"
-          ? result.content
-          : JSON.stringify(result.content),
-      role: "tool",
-    } as BaseEvent);
-  }
-  return { messages: results };
-}
-
 export const graph = new StateGraph(State)
   .addNode("answer", answer)
-  .addNode("tools", tools)
+  .addNode("tools", answerRecalls)
   .addEdge(START, "answer")
   .addConditionalEdges("answer", nextStep, ["tools", END])
   .addConditionalEdges("tools", afterRecall, ["answer", END])
   .compile();
-
-/**
- * A message the graph added, as AG-UI carries it, for the snapshot a run ends with after a try that
- * broke mid-call (`brokeMidCall`): its words as they streamed, Claude's progress updates included
- * where the run asked for them, so the snapshot keeps the lines the person saw.
- */
-function asAgui(
-  message: BaseMessage,
-  progressUpdates: boolean,
-): Message | undefined {
-  const type = message.getType();
-  if (type === "ai") {
-    const ai = message as AIMessage;
-    const calls = ai.tool_calls ?? [];
-    return {
-      id: ai.id ?? randomUUID(),
-      role: "assistant",
-      content: progressUpdates ? progressWords(ai.content) : ai.text,
-      ...(calls.length
-        ? {
-            toolCalls: calls.map((call) => {
-              const sealed = signatureOf(call);
-              return {
-                id: call.id ?? "",
-                type: "function" as const,
-                function: {
-                  name: call.name,
-                  arguments: JSON.stringify(call.args ?? {}),
-                },
-                ...(sealed ? { encryptedValue: sealed } : {}),
-              };
-            }),
-          }
-        : {}),
-    } as Message;
-  }
-  if (type === "tool") {
-    const tool = message as ToolMessage;
-    return {
-      id: tool.id ?? randomUUID(),
-      role: "tool",
-      toolCallId: tool.tool_call_id,
-      content:
-        typeof tool.content === "string"
-          ? tool.content
-          : JSON.stringify(tool.content),
-    } as Message;
-  }
-  return undefined;
-}
 
 /**
  * The calls this run made and left for the caller, in the order the model made them: every call
@@ -1354,8 +805,8 @@ export async function runAgent(
       setOutputBudget(model, starting.outputBudget);
     const run: RunContext = {
       at,
-      // A Bot with tools can read back a result cleared to make room (context-room.ts).
-      tools: withRecall(offered),
+      // The caller's tools, and the recall answered here unless it offered its own (step-tools.ts).
+      ...runTools(offered),
       model,
       emit,
       signal: options.signal,
@@ -1364,7 +815,6 @@ export async function runAgent(
       brokeMidCall: false,
       usage,
       log,
-      answersRecall: !offered.some((tool) => tool.name === RECALL),
       room: startingRoom(input, clearTriggerFor(starting.window)),
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
