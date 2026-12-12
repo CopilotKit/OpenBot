@@ -9,6 +9,7 @@ import {
 import type { ChannelActivityEvent } from "@/lib/channels/use-channel-events";
 import { notificationsAllowed } from "./permission";
 import { conversationTag, inSight, type Notice, showNotice } from "./show";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * A notification when a Bot replies while OpenBot is out of sight: what the offer to turn them on
@@ -119,6 +120,7 @@ export function forgetReplies() {
   busy.clear();
   announced.clear();
 }
+keptByThePage(forgetReplies);
 
 /**
  * Every event of the roster's socket passes here: a Bot's reply is held for its turn's end, and a
