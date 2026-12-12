@@ -316,7 +316,11 @@ describe("guards.yml and guards-sweep.yml", () => {
       "pull-requests": "read",
     });
     expect(guardsWf.permissions).toEqual({ contents: "read" });
-    expect(guardsWf.jobs.guards?.permissions).toBeUndefined();
+    // And the tests set aside, read once for the guards (.github/actions/flaky-tests-list).
+    expect(guardsWf.jobs.guards?.permissions).toEqual({
+      contents: "read",
+      issues: "read",
+    });
   });
   test("both run on Depot, by label, never a variable or a self-hosted pool", () => {
     for (const job of [guardsWf.jobs.guards, sweepWf.jobs.sweep]) {

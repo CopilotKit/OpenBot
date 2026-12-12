@@ -140,6 +140,29 @@
  * (a hold proving nothing changes for a while, an idle limit under test, a start at a file's top
  * level where no test limit applies) says so in a `// Clock-bound on purpose:` comment and is listed.
  *
+ * A CLOCK IN ANOTHER PROCESS. Everything above reads this test's code. A test that starts a process
+ * can race the real clock in that process instead, where none of it shows: on 12 Dec 2026 a test of
+ * a CI script racing an image's build against its pull handed the script a 1-second grace and a poll
+ * every 1, 2, 4 and 8 s, and a stand-in build that slept, then asserted what happened after the
+ * race; on a loaded runner a poll landed on
+ * the other side of the build's end and the test counted a request too many, and another timed out
+ * at its limit. Nothing here saw it, because the clock was in the shell. Two shapes:
+ *   - CHILD-TIMER: a length of time handed to a child in its environment (a setting named for one:
+ *     `…_SECONDS`, `…_MS`, `…_TIMEOUT`, `…_GRACE`, `…_DELAY`, `…_INTERVAL`, `…_SCHEDULE`, `…_POLL`,
+ *     `…_WAIT`), written in the file, that can end inside the test: more than nothing, and less than
+ *     the file's own limit (`setDefaultTimeout`, or bun's 5 s).
+ *   - SHELL-TIMER: shell the test writes (a stand-in's script, a step it runs) that waits a length of
+ *     real time the test can live to see: a bare `sleep`, one in a counted `for` loop, a `timeout`,
+ *     or one whose length the test cannot read (`sleep "$DELAY"`). A `sleep` inside a `while` or
+ *     `until` is a poll on a condition and is not flagged.
+ * What a test does instead, as the leaders' guidance on sleeps in tests says (Salesforce's flaky-test
+ * study, Playwright's auto-waiting, Cypress's no-unnecessary-waiting rule, Awaitility): set the order
+ * with events. A stand-in that is held until the test lets it go (a file it waits for), a timer of
+ * nothing (it fires at once) or of longer than the test (it never fires), and a wait on what the
+ * child says. A test whose subject is the timer itself (a give-up after N seconds of a stand-in held
+ * forever, the only real time in the test) says so on the line, or the line before it or its
+ * object or script: `// Timed on purpose: <why>` (in shell, `# Timed on purpose: <why>`).
+ *
  * THE ALLOW-LIST is checked both ways: a new offence fails, and so does a listed one that has since
  * been fixed, so the list only shrinks.
  */
@@ -157,7 +180,9 @@ export type Role =
   | "around-now"
   | "same-day"
   | "fixture-date"
-  | "deadline";
+  | "deadline"
+  | "child-timer"
+  | "shell-timer";
 export type Offence = {
   file: string;
   line: number;
@@ -1518,6 +1543,263 @@ export function deadlineLoopsIn(file: string, source: string): Offence[] {
   return found.sort((a, b) => a.line - b.line);
 }
 
+/** A test's own limit, in ms: its file's `setDefaultTimeout(…)`, or bun's 5 s. */
+function testLimitMs(code: string): number {
+  const set = /\bsetDefaultTimeout\s*\(\s*([\d_]+)\s*\)/.exec(code);
+  return set ? Number((set[1] as string).replaceAll("_", "")) : 5_000;
+}
+
+/** A clock read meant to say "this is on purpose", on a line: `// Timed on purpose: <why>` or `# …`. */
+const TIMED_ON_PURPOSE = /(?:\/\/|#)\s*Timed on purpose:\s*\S/;
+
+/**
+ * Whether one of these lines of the original source (1-based) says the timing is on purpose, or the
+ * comment it ends does (a note over more than one line).
+ */
+function saysOnPurpose(lines: string[], ...at: number[]): boolean {
+  return at.some((n) => {
+    if (n < 1) return false;
+    if (TIMED_ON_PURPOSE.test(lines[n - 1] ?? "")) return true;
+    for (
+      let up = n;
+      up >= 1 && /^\s*(?:\/\/|#|\*)/.test(lines[up - 1] ?? "");
+      up--
+    )
+      if (TIMED_ON_PURPOSE.test(lines[up - 1] ?? "")) return true;
+    return false;
+  });
+}
+
+/** A test file that starts a process: Bun's spawn, node:child_process, Bun's shell, our groups. */
+const STARTS_CHILD =
+  /\bBun\s*\.\s*spawn(?:Sync)?\s*\(|(?<![\w$.])(?:spawn|spawnSync|execFile|execFileSync|execSync|exec|spawnGroup)\s*\(|\$`/;
+
+/** An environment setting's name that says it is a length of time. */
+const DURATION_NAME =
+  /^[A-Z][A-Z0-9_]*(?:SECONDS|SECS|_SEC|_S|_MS|MILLIS|MINUTES|TIMEOUT|GRACE|DELAY|INTERVAL|SCHEDULE|DEADLINE|POLL|WAIT)(?:_[A-Z0-9]+)*$/;
+
+/**
+ * The lengths of time, in ms, a value written for a setting gives: each number of a literal string or
+ * number (`"1"`, `"1 2 4 8"`, `250`), or of a name bound in the file to one or to an array of them
+ * (`SCHEDULE.join(" ")`, `String(GRACE)`). Null when it is not written out in the file.
+ */
+function durationsOf(
+  name: string,
+  value: string,
+  code: string,
+  stripped: string,
+): number[] | null {
+  const scale = /_MS(?:_|$)|MILLIS/.test(name)
+    ? 1
+    : /MINUTES/.test(name)
+      ? 60_000
+      : 1_000;
+  const numbers = (text: string): number[] | null => {
+    const t = text.trim();
+    const quoted = /^["'`]\s*([\d._]+(?:\s+[\d._]+)*)\s*["'`]$/.exec(t);
+    if (quoted)
+      return (quoted[1] as string)
+        .split(/\s+/)
+        .map((n) => Number(n.replaceAll("_", "")));
+    if (/^[\d._]+$/.test(t)) return [Number(t.replaceAll("_", ""))];
+    const list = /^\[\s*([\d._]+(?:\s*,\s*[\d._]+)*)\s*,?\s*\]$/.exec(t);
+    if (list)
+      return (list[1] as string)
+        .split(/\s*,\s*/)
+        .map((n) => Number(n.replaceAll("_", "")));
+    return null;
+  };
+  let found = numbers(value);
+  if (!found) {
+    const named =
+      /^(?:String\s*\(\s*)?([A-Za-z_$][\w$]*)(?:\s*\)|\s*\.\s*join\s*\([^)]*\))?$/.exec(
+        value.trim(),
+      );
+    if (named) {
+      const bound = new RegExp(
+        `\\b(?:const|let|var)\\s+${named[1]}\\s*(?::[^=]*)?=`,
+      ).exec(code);
+      if (bound) {
+        const from = bound.index + bound[0].length;
+        found = numbers(stripped.slice(from, expressionEnd(code, from)));
+      }
+    }
+  }
+  return found?.map((n) => n * scale) ?? null;
+}
+
+/**
+ * CHILD-TIMER: a test that starts a process and hands it a length of time that can end inside the
+ * test (`E2E_STOP_GRACE_SECONDS: "1"`, `POLL_SCHEDULE: "1 2 4 8"`, more than nothing and less than
+ * the file's own limit), in the environment it gives the child or its own (`process.env.X = …`).
+ * The child's timer runs on the real clock, so what the test sees depends on whether that timer or
+ * something else (the test's own events, a stand-in's work, the test's limit) comes first, and a
+ * loaded runner changes the answer.
+ */
+export function childTimersIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  if (!STARTS_CHILD.test(stripped)) return [];
+  const code = blankLiterals(stripped);
+  const lines = source.split("\n");
+  const limit = testLimitMs(code);
+  const contexts = contextsOf(code, stripped);
+  /** Objects handed over as an environment: `env: {…}`, `env = {…}`, or one spreading process.env. */
+  const objects: [number, number][] = [];
+  for (const m of code.matchAll(/\benv\s*[:=]\s*\{/g)) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close > 0) objects.push([open, close]);
+  }
+  for (const m of code.matchAll(/\.\.\.\s*process\s*\.\s*env\b/g)) {
+    let depth = 0;
+    for (let at = m.index as number; at >= 0; at--) {
+      const c = code[at];
+      if (c === "}" || c === ")" || c === "]") depth++;
+      else if (c === "(" || c === "[") depth--;
+      else if (c === "{") {
+        if (depth === 0) {
+          const close = closerOf(code, at);
+          if (close > 0) objects.push([at, close]);
+          break;
+        }
+        depth--;
+      }
+    }
+  }
+  const found: Offence[] = [];
+  const consider = (
+    name: string,
+    at: number,
+    from: number,
+    end: number,
+    objectStart?: number,
+  ) => {
+    if (!DURATION_NAME.test(name)) return;
+    const value = stripped.slice(from, end).trim();
+    const lengths = durationsOf(name, value, code, stripped);
+    if (!lengths?.some((ms) => ms > 0 && ms < limit)) return;
+    const line = lineOf(code, at);
+    if (
+      saysOnPurpose(
+        lines,
+        line,
+        line - 1,
+        objectStart === undefined ? 0 : lineOf(code, objectStart) - 1,
+      )
+    )
+      return;
+    found.push({
+      file,
+      line,
+      role: "child-timer",
+      matcher: name,
+      expression: squash(`${name}:${value}`),
+      context: contextAt(contexts, at),
+    });
+  };
+  for (const m of code.matchAll(/(?<![\w$.])([A-Z][A-Z0-9_]{2,})\s*:(?!:)/g)) {
+    const at = m.index as number;
+    const object = objects.find(([open, close]) => at > open && at < close);
+    if (!object) continue;
+    const from = at + m[0].length;
+    consider(m[1] as string, at, from, expressionEnd(code, from), object[0]);
+  }
+  for (const m of code.matchAll(
+    /\bprocess\s*\.\s*env\s*\.\s*([A-Z][A-Z0-9_]{2,})\s*=(?!=)/g,
+  )) {
+    const from = (m.index as number) + m[0].length;
+    consider(
+      m[1] as string,
+      m.index as number,
+      from,
+      expressionEnd(code, from),
+    );
+  }
+  return found;
+}
+
+/**
+ * SHELL-TIMER: shell a test writes for a stand-in or a step to run (a string or template in the
+ * test) that waits a length of real time the test can live to see: a bare `sleep 1` (a stand-in
+ * "that takes a while"), a `sleep` inside a counted `for` loop (a deadline by another name), or a
+ * `timeout 3 …`, or one whose length is a variable the test cannot see (`sleep "$DELAY"`). Each makes
+ * the order of what happens depend on the real clock. A `sleep` inside a `while`/`until` loop is a
+ * poll on a condition, and a length of nothing, or no shorter than the file's own limit (a stand-in
+ * meant to run until it is stopped), is not a race the test can lose.
+ */
+export function shellTimersIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  const code = blankLiterals(stripped);
+  const lines = source.split("\n");
+  const limit = testLimitMs(code);
+  const contexts = contextsOf(code, stripped);
+  const found: Offence[] = [];
+  for (const literal of stripped.matchAll(
+    /`(?:\\[\s\S]|[^`\\])*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
+  )) {
+    // An escaped newline or tab is a separator in the shell it becomes (same length, so each match's
+    // place in the file is its place here).
+    const text = (literal[0] as string)
+      .replace(/\\n/g, "\n ")
+      .replace(/\\t/g, "  ");
+    if (!/(?<![\w$.-])(?:sleep|timeout)\s/.test(text)) continue;
+    const start = literal.index as number;
+    const loops: string[] = [];
+    let opening: string | null = null;
+    for (const t of text.matchAll(
+      /(?<![\w$.-])(while|until|for|do|done|sleep|timeout)(?![\w-])(?:\s+(?:--?[\w=.-]+\s+)*("?\$\{?\w+\}?"?|\d+(?:\.\d+)?[smh]?)(?![\w$]))?/g,
+    )) {
+      const word = t[1] as string;
+      if (word === "while" || word === "until" || word === "for")
+        opening = word;
+      else if (word === "do") {
+        loops.push(opening ?? "do");
+        opening = null;
+      } else if (word === "done") loops.pop();
+      else if (t[2]) {
+        // Only where shell runs a command: at the start of the script or a line, after `;`, `&&`,
+        // `||`, `|`, `(`, `{`, `!`, a loop's or branch's keyword, or a command that runs the next
+        // (`exec`, `nohup`). In the middle of a sentence or a remote command's arguments (an error
+        // message quoting `ssh host timeout 3 …`) it is words, not a wait this test makes.
+        const before = text.slice(1, t.index as number);
+        if (
+          !/(?:^|[\n;&|({!]|\b(?:do|then|else|elif|if|while|until|exec|nohup|time)\s)\s*$/.test(
+            before,
+          )
+        )
+          continue;
+        const length = /^(\d+(?:\.\d+)?)([smh]?)$/.exec(t[2]);
+        if (length) {
+          const ms =
+            Number(length[1]) *
+            (length[2] === "m"
+              ? 60_000
+              : length[2] === "h"
+                ? 3_600_000
+                : 1_000);
+          if (ms === 0 || ms >= limit) continue;
+        }
+        const inner = loops[loops.length - 1];
+        if (word === "sleep" && (inner === "while" || inner === "until"))
+          continue;
+        const at = start + (t.index as number);
+        const line = lineOf(code, at);
+        if (saysOnPurpose(lines, line, line - 1, lineOf(code, start) - 1))
+          continue;
+        found.push({
+          file,
+          line,
+          role: "shell-timer",
+          matcher: inner === "for" ? `${word} in a for loop` : word,
+          expression: `${word} ${t[2]}`,
+          context: contextAt(contexts, at),
+        });
+      }
+    }
+  }
+  return found;
+}
+
 /** The sources of the modules `file` imports from beside it, as far as they can be read. */
 function importedBeside(file: string, source: string): string[] {
   const out: string[] = [];
@@ -1592,6 +1874,8 @@ export function scanTree(root: string, from = root): Offence[] {
       ...sameDayIn(rel, source),
       ...fixtureDatesIn(rel, source, () => recordedData(from)),
       ...deadlineLoopsIn(rel, source),
+      ...childTimersIn(rel, source),
+      ...shellTimersIn(rel, source),
     ];
   });
 }

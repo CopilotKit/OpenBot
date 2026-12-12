@@ -29,6 +29,8 @@
  * Usage:
  *   bun scripts/guards-on-tip.ts list                     the guard test files, one per line
  *   bun scripts/guards-on-tip.ts run                      runs them, PARALLEL (default 4) at a time
+ *   bun scripts/guards-on-tip.ts run <guard> -t <pattern> one test of one guard, as the flaky-test
+ *                                                         wrapper's retry asks (scripts/flaky-tests.ts)
  *   bun scripts/guards-on-tip.ts sweep [--all] [--dry-run] (GITHUB_REPOSITORY, GH_TOKEN, BEFORE, AFTER)
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -206,11 +208,54 @@ function packageOf(root: string, file: string): string {
   return at.startsWith(root) ? at : root;
 }
 
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+const FILE_HEADER = /^(?:\.\/)?([^\s()][^\s]*\.[cm]?[jt]sx?):$/;
+const COUNT = /^\s*(\d+) (pass|fail|skip|todo|errors?)\s*$/;
+
+/**
+ * One slice's `bun test` output, as the run passes it on to scripts/flaky-tests.ts (guards.yml runs
+ * this under it, as every test step runs): each file bun names, named from the repository's root
+ * (a slice of desktop/ names `src/x.test.ts`, which is `desktop/src/x.test.ts`), so a test set aside
+ * or tried again is the same test as anywhere else; and its closing counts taken out and returned,
+ * to be added up for the run, since the wrapper reads one set of counts.
+ */
+export function relayed(
+  where: string,
+  output: string,
+): { text: string; counts: Record<string, number> } {
+  const counts: Record<string, number> = {};
+  const lines: string[] = [];
+  for (const line of output.split("\n")) {
+    const plain = line.replace(ANSI, "").trim();
+    const count = COUNT.exec(plain);
+    if (count) {
+      const kind = (count[2] as string).startsWith("error")
+        ? "error"
+        : (count[2] as string);
+      counts[kind] = (counts[kind] ?? 0) + Number(count[1]);
+      continue;
+    }
+    const header = FILE_HEADER.exec(plain);
+    lines.push(
+      header && where !== "." ? `${where}/${header[1] as string}:` : line,
+    );
+  }
+  return { text: lines.join("\n"), counts };
+}
+
 /**
  * Runs the guards, each from its own package, PARALLEL processes at a time (each a slice of one
- * package's files), and says which failed. Exit 1 when any did.
+ * package's files), and says which failed. Exit 1 when any did. Bun's output goes to stderr, where
+ * scripts/flaky-tests.ts reads it, with the run's counts at the end. `pattern`, with one test file
+ * given, runs only the tests it matches (`-t`): the wrapper's retry of one test, in a fresh process.
+ * `--retry=1`, when the run is given it, goes on to bun: a wrapper that leaves the retry to bun.
  */
-async function runGuards(root: string, tests: string[]) {
+async function runGuards(
+  root: string,
+  tests: string[],
+  pattern?: string,
+  retry = false,
+) {
   const parallel = Math.max(1, Number(process.env.PARALLEL ?? 4));
   const groups = new Map<string, string[]>();
   for (const file of tests) {
@@ -227,12 +272,19 @@ async function runGuards(root: string, tests: string[]) {
       slices.push({ pkg, files: files.slice(i, i + size) });
   }
   let failed = false;
+  const counts: Record<string, number> = {};
   const queue = [...slices];
   await Promise.all(
     Array.from({ length: parallel }, async () => {
       for (let slice = queue.shift(); slice; slice = queue.shift()) {
         const proc = Bun.spawn(
-          ["bun", "test", ...slice.files.map((f) => `./${f}`)],
+          [
+            "bun",
+            "test",
+            ...slice.files.map((f) => `./${f}`),
+            ...(retry ? ["--retry=1"] : []),
+            ...(pattern === undefined ? [] : ["-t", pattern]),
+          ],
           { cwd: slice.pkg, stdout: "pipe", stderr: "pipe" },
         );
         const [out, err, code] = await Promise.all([
@@ -241,8 +293,11 @@ async function runGuards(root: string, tests: string[]) {
           proc.exited,
         ]);
         const where = relative(root, slice.pkg) || ".";
-        process.stdout.write(
-          `::group::${where}: ${slice.files.join(" ")} (${code === 0 ? "passed" : "FAILED"})\n${out}${err}\n::endgroup::\n`,
+        const relay = relayed(where, `${out}${err}`);
+        for (const [kind, n] of Object.entries(relay.counts))
+          counts[kind] = (counts[kind] ?? 0) + n;
+        process.stderr.write(
+          `::group::${where}: ${slice.files.join(" ")} (${code === 0 ? "passed" : "FAILED"})\n${relay.text}\n::endgroup::\n`,
         );
         if (code !== 0) {
           failed = true;
@@ -254,6 +309,11 @@ async function runGuards(root: string, tests: string[]) {
         }
       }
     }),
+  );
+  process.stderr.write(
+    `${Object.entries(counts)
+      .map(([kind, n]) => ` ${n} ${kind}`)
+      .join("\n")}\n`,
   );
   return failed;
 }
@@ -754,8 +814,25 @@ async function main() {
     // Every guard, every time. A run of some of them reported the same required check as a run of
     // all of them, and cancelled it (11 December 2026: #3540 merged on a run of 1 guard of 93).
     const { tests } = guards(root);
+    // The one narrowing: scripts/flaky-tests.ts trying one failed test of a guard again, on its
+    // own in a fresh process (`run <guard file> -t <its exact pattern>`), after the run of all.
+    const args = process.argv.slice(3);
+    const retry = args.includes("--retry=1");
+    const at = args.indexOf("-t");
+    if (at >= 0) {
+      const files = args
+        .filter((arg, i) => i !== at && i !== at + 1 && !arg.startsWith("-"))
+        .map((file) => normalize(file));
+      const pattern = args[at + 1];
+      if (files.length !== 1 || !tests.includes(files[0] as string) || !pattern)
+        throw new Error(
+          "A retry names one guard file and its test: run <guard file> -t <pattern>.",
+        );
+      if (await runGuards(root, files, pattern, retry)) process.exit(1);
+      return;
+    }
     console.log(`${tests.length} guards on ${process.env.TIP ?? "this tree"}.`);
-    if (await runGuards(root, tests)) process.exit(1);
+    if (await runGuards(root, tests, undefined, retry)) process.exit(1);
     return;
   }
   if (command !== "sweep")

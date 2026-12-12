@@ -404,6 +404,7 @@ function github() {
           PATH: `${dir}:${process.env.PATH}`,
           GITHUB_REPOSITORY: repository,
           RELEASE_FREEZE_MARKER_REPOSITORY: repository === REPO ? "" : REPO,
+          // Timed on purpose: a budget the script counts from the waits it plans, not one it reads off a clock.
           RELEASE_FREEZE_RATE_LIMIT_WAIT: "3",
           // A blip is tried again at once here; the 5 s of a real run are scripts/gh.sh's.
           GH_FIRST_DELAY: "0",

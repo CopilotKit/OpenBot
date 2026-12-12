@@ -474,8 +474,11 @@ describe("the token stays out of the test steps", () => {
     const runsTests = /flaky-tests\.ts run|bun run test:ci|ci-run-tests\.ts/;
     const QUARANTINE = /\/\.github\/actions\/flaky-tests-quarantine(@|$)/;
     const LIST_READ = /\/\.github\/actions\/flaky-tests-list(@|$)/;
+    // Or reads it with the list action in the job itself, which writes the same file (a workflow of
+    // one job, such as guards.yml).
     const writesItself = (step: Step) =>
-      /flaky-tests\.ts quarantine "?\$list"?/.test(step.run ?? "");
+      /flaky-tests\.ts quarantine "?\$list"?/.test(step.run ?? "") ||
+      LIST_READ.test(step.uses ?? "");
     /** Whether `list` is the output of a job `job` needs, which that job read with flaky-tests-list. */
     const readByANeededJob = (
       jobs: Record<string, Job>,
