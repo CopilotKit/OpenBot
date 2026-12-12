@@ -60,6 +60,28 @@ if (shardValue) {
   }
 }
 
+// The order. Unset, as on every pull request and push, the files and tests run in their written
+// order. Given, from `--seed=<n>` or TEST_SEED, both lanes pass it to `bun test --seed`, which runs
+// them in the random order that seed picks, the same order every time: the nightly shuffled run
+// (.github/workflows/shuffled-tests.yml) finds a test that passes only after, or only without,
+// another. Every shard of a run takes the same seed, so the shards still split the suite between them.
+const seedValue = (
+  process.argv
+    .slice(2)
+    .find((argument) => argument.startsWith("--seed="))
+    ?.slice("--seed=".length) ?? process.env.TEST_SEED
+)?.trim();
+if (
+  seedValue &&
+  (!/^[1-9]\d{0,9}$/.test(seedValue) || Number(seedValue) > 2_147_483_647)
+) {
+  await writeStderr(
+    `The seed must be a whole number from 1 to 2147483647, not "${seedValue}".\n`,
+  );
+  process.exit(1);
+}
+const seed = seedValue || undefined;
+
 const countDirectory = process.env.TEST_COUNT_DIR?.trim();
 
 // Shards are cut by time rather than by file count when there is a record of how long each file
@@ -115,6 +137,7 @@ async function runLane(lane: Lane): Promise<LaneRun | undefined> {
       ...(lane === "parallel" ? ["--parallel"] : []),
       "--retry=1",
       ...(shard ? [`--shard=${shard.index}/${shard.count}`] : []),
+      ...(seed ? [`--seed=${seed}`] : []),
       ...(await timingsFor(lane)),
       ...(lane === "parallel" ? lanes.parallel : lanes.serial),
     ],

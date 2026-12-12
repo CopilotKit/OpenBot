@@ -21,15 +21,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import {
-  changesAnything,
-  type ListChange,
-  listChange,
-} from "@/lib/list-change";
 import { failureSaid } from "@/lib/load-failure";
 import {
-  changeAppTeamGrantsMutationOptions,
-  changeSkillTeamGrantsMutationOptions,
+  replaceAppTeamGrantsMutationOptions,
+  replaceSkillTeamGrantsMutationOptions,
 } from "@/lib/team-grants/mutations";
 import {
   appTeamGrantsQueryOptions,
@@ -64,14 +59,14 @@ export function AppTeamGrantsRow({
   ...placement
 }: { appId: string; title: string } & Placement) {
   const granted = useQuery(appTeamGrantsQueryOptions(appId));
-  const replace = useMutation(changeAppTeamGrantsMutationOptions(queryClient));
+  const replace = useMutation(replaceAppTeamGrantsMutationOptions(queryClient));
   return (
     <TeamGrantsRow
       {...placement}
       granted={granted}
       onOpen={replace.reset}
-      onSave={(change, done) =>
-        replace.mutate({ appId, change }, { onSuccess: done })
+      onSave={(teams, done) =>
+        replace.mutate({ appId, teams }, { onSuccess: done })
       }
       saveError={replace.error}
       saving={replace.isPending}
@@ -88,15 +83,15 @@ export function SkillTeamGrantsRow({
 }: { skillId: string; title: string } & Placement) {
   const granted = useQuery(skillTeamGrantsQueryOptions(skillId));
   const replace = useMutation(
-    changeSkillTeamGrantsMutationOptions(queryClient),
+    replaceSkillTeamGrantsMutationOptions(queryClient),
   );
   return (
     <TeamGrantsRow
       {...placement}
       granted={granted}
       onOpen={replace.reset}
-      onSave={(change, done) =>
-        replace.mutate({ skillId, change }, { onSuccess: done })
+      onSave={(teams, done) =>
+        replace.mutate({ skillId, teams }, { onSuccess: done })
       }
       saveError={replace.error}
       saving={replace.isPending}
@@ -117,8 +112,8 @@ type RowProps = Placement & {
   saveError: Error | null;
   /** Called as the dialog opens, so it never opens on the last attempt's error. */
   onOpen: () => void;
-  /** Grant it to the teams ticked and take it from the ones unticked, and call `done` once saved. */
-  onSave: (change: ListChange<string>, done: () => void) => void;
+  /** Replace the grants with these teams, and call `done` once the server holds them. */
+  onSave: (teams: TeamGrants, done: () => void) => void;
 };
 
 function TeamGrantsRow({
@@ -224,15 +219,9 @@ function TeamGrantsDialog({
   granted: TeamGrants;
   saving: boolean;
   error: Error | null;
-  onSave: (change: ListChange<string>, done: () => void) => void;
+  onSave: (teams: TeamGrants, done: () => void) => void;
   onClose: () => void;
 }) {
-  /*
-   * The teams as the dialog opened on them, kept as they were: a save sends only what was ticked and
-   * unticked against these, never the list as read again since, which another admin may have
-   * changed (list-change.ts).
-   */
-  const [opened] = useState<readonly string[]>(() => granted);
   const [chosen, setChosen] = useState<readonly string[]>(() => granted);
   /*
    * The organization's teams from its search, a page at a time, with each granted team the search
@@ -278,11 +267,7 @@ function TeamGrantsDialog({
           </Button>
           <Button
             disabled={saving || search.isPending || nothingToTick}
-            onClick={() => {
-              const change = listChange(opened, chosen);
-              if (!changesAnything(change)) return onClose();
-              onSave(change, onClose);
-            }}
+            onClick={() => onSave([...chosen], onClose)}
             size="sm"
             type="button"
           >

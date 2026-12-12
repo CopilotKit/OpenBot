@@ -10,7 +10,6 @@ import type {
   ComponentCallRequest,
   ComponentCheck,
   ComponentCheckRequest,
-  ComponentDraftChange,
   ComponentDraftInput,
   ComponentPage,
   DataFunction,
@@ -202,58 +201,6 @@ export const replaceComponentDraft = async (
         ...getHeaders(options?.headers),
       },
       body: JSON.stringify(componentDraftInput),
-    },
-  );
-};
-
-export const getUpdateComponentDraftUrl = (
-  organizationId: string,
-  componentId: string,
-) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/components/${encodeURIComponent(String(componentId))}/draft`;
-};
-
-/**
- * Change only the parts of a component's draft that are sent, and keep every part left out as it is, so an app sends only what the person changed: a new description never writes back a title or source another admin saved since. The source, when sent, replaces the draft's source whole. Nothing a Bot sees changes until the component is published. For a component that comes with OpenBot only the description can change; a title or source that differs from what it has is refused. A component that doesn't exist is not found: make a Playground component with replaceComponentDraft. Recorded on the audit trail. Only an admin may change a draft. getDeployment says partialComponentDraftChanges where this is served.
- * @summary Change part of a component's draft
- */
-export const updateComponentDraft = async (
-  organizationId: string,
-  componentId: string,
-  componentDraftChange: ComponentDraftChange,
-  options?: Parameters<typeof apiRequest>[1],
-): Promise<Component> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiRequest<Component>(
-    getUpdateComponentDraftUrl(organizationId, componentId),
-    {
-      ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(componentDraftChange),
     },
   );
 };

@@ -11,11 +11,9 @@ import {
   getSkill,
   listSkills,
   replaceSkill,
-  updateSkill,
 } from "../src/api/generated/skills/skills";
 import { authClient } from "../src/auth";
 import { Notice, Screen, ScrollScreen, SheetTitle } from "../src/components";
-import { queries } from "../src/queries";
 import { readAgain } from "../src/query-client";
 import {
   EMPTY_SKILL_FORM,
@@ -58,13 +56,7 @@ export default function SkillFormScreen() {
     { queryKey: ["skills", "slugs"], queryFn: loadTaken },
     Boolean(session) && creating,
   );
-  // Whether this OpenBot takes a change naming only what changes (`updateSkill`).
-  const partial =
-    useLoad(queries.deployment(), Boolean(session) && !creating).data
-      ?.partialSkillChanges === true;
   const [form, setForm] = useState<SkillForm>(EMPTY_SKILL_FORM);
-  // The form as it opened: what Save compares with, so a field nobody typed in is never sent back.
-  const [opened, setOpened] = useState<SkillForm>();
   // A new skill's command follows its name until the person types one of their own.
   const [slugTyped, setSlugTyped] = useState(false);
   const [filled, setFilled] = useState(false);
@@ -73,9 +65,7 @@ export default function SkillFormScreen() {
   useEffect(() => {
     if (!skill.data || filled) return;
     setFilled(true);
-    const fill = formOf(skill.data);
-    setForm(fill);
-    setOpened(fill);
+    setForm(formOf(skill.data));
   }, [skill.data, filled]);
   const change = (patch: Partial<SkillForm>) =>
     setForm((now) => ({ ...now, ...patch }));
@@ -89,24 +79,15 @@ export default function SkillFormScreen() {
       creating,
       taken: taken.data ?? [],
       tools: skill.data?.tools ?? [],
-      ...(opened ? { opened } : {}),
-      partial,
     });
     if ("error" in request) {
       setError(request.error);
       return;
     }
-    // Nothing changed is not a save.
-    if ("change" in request && Object.keys(request.change).length === 0) {
-      router.back();
-      return;
-    }
     setBusy(true);
     setError("");
     try {
-      if ("change" in request)
-        await updateSkill(ORGANIZATION_ID, request.slug, request.change);
-      else await replaceSkill(ORGANIZATION_ID, request.slug, request.body);
+      await replaceSkill(ORGANIZATION_ID, request.slug, request.body);
       // Skills and the skill's page show what was saved.
       readAgain(["skills"]);
       router.back();

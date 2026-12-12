@@ -1,25 +1,9 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import {
-  replaceAppTeamGrants,
-  updateAppTeamGrants,
-} from "@/lib/api/generated/bot-grants/bot-grants";
-import {
-  replaceSkillTeamGrants,
-  updateSkillTeamGrants,
-} from "@/lib/api/generated/skills/skills";
+import { replaceAppTeamGrants } from "@/lib/api/generated/bot-grants/bot-grants";
+import { replaceSkillTeamGrants } from "@/lib/api/generated/skills/skills";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { inBackground } from "@/lib/in-background";
-import {
-  applyListChange,
-  type ListChange,
-  takesListEntryChanges,
-} from "@/lib/list-change";
-import {
-  appTeamGrantsQueryOptions,
-  skillTeamGrantsQueryOptions,
-  type TeamGrants,
-  teamGrantKeys,
-} from "./queries";
+import { type TeamGrants, teamGrantKeys } from "./queries";
 
 const FALLBACK = "Couldn't save the teams it's given to. Try again.";
 
@@ -37,91 +21,51 @@ function savedGrants(
   inBackground(queryClient.invalidateQueries({ queryKey: teamGrantKeys.all }));
 }
 
-/** A change as the API names it, each side only when it names a team. */
-function body(change: ListChange<string>) {
-  return {
-    ...(change.add.length > 0 ? { addTeams: change.add } : {}),
-    ...(change.remove.length > 0 ? { removeTeams: change.remove } : {}),
-  };
-}
-
 /**
- * Grant an app to the teams ticked since the dialog opened and take it from the ones unticked; every
- * other team stays as the server holds it (list-change.ts), so a team another admin granted it to or
- * took it from in the meantime is kept as they left it.
- *
- * A server that doesn't say `listEntryChanges` takes the whole list: it is worked out from the
- * teams as last read, which the screen keeps reading behind the dialog, not the ones it opened with.
+ * Grant an app to exactly these teams, taking it from any team left out. An empty list takes it
+ * from every team.
  */
-export function changeAppTeamGrantsMutationOptions(queryClient: QueryClient) {
+export function replaceAppTeamGrantsMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (variables: {
       appId: string;
-      change: ListChange<string>;
-    }): Promise<TeamGrants> => {
-      const { appId, change } = variables;
-      if (await takesListEntryChanges(queryClient))
-        return (
-          await updateAppTeamGrants(
-            organizationId(),
-            appId,
-            body(change),
-            { "Idempotency-Key": idempotencyKey() },
-            { fallback: FALLBACK },
-          )
-        ).teams;
-      const now = queryClient.getQueryData(
-        appTeamGrantsQueryOptions(appId).queryKey,
-      );
-      return (
+      teams: TeamGrants;
+    }): Promise<TeamGrants> =>
+      (
         await replaceAppTeamGrants(
           organizationId(),
-          appId,
-          { teams: applyListChange(now ?? [], change) },
+          variables.appId,
+          { teams: variables.teams },
           { "Idempotency-Key": idempotencyKey() },
           { fallback: FALLBACK },
         )
-      ).teams;
-    },
+      ).teams,
     onSuccess: (teams, { appId }) =>
       savedGrants(queryClient, teamGrantKeys.app(appId), teams),
   });
 }
 
 /**
- * Grant a skill to the teams ticked since the dialog opened and take it from the ones unticked, as
- * {@link changeAppTeamGrantsMutationOptions} does for an app.
+ * Grant a skill to exactly these teams, taking it from any team left out. An empty list takes it
+ * from every team.
  */
-export function changeSkillTeamGrantsMutationOptions(queryClient: QueryClient) {
+export function replaceSkillTeamGrantsMutationOptions(
+  queryClient: QueryClient,
+) {
   return mutationOptions({
     mutationFn: async (variables: {
       skillId: string;
-      change: ListChange<string>;
-    }): Promise<TeamGrants> => {
-      const { skillId, change } = variables;
-      if (await takesListEntryChanges(queryClient))
-        return (
-          await updateSkillTeamGrants(
-            organizationId(),
-            skillId,
-            body(change),
-            { "Idempotency-Key": idempotencyKey() },
-            { fallback: FALLBACK },
-          )
-        ).teams;
-      const now = queryClient.getQueryData(
-        skillTeamGrantsQueryOptions(skillId).queryKey,
-      );
-      return (
+      teams: TeamGrants;
+    }): Promise<TeamGrants> =>
+      (
         await replaceSkillTeamGrants(
           organizationId(),
-          skillId,
-          { teams: applyListChange(now ?? [], change) },
+          variables.skillId,
+          { teams: variables.teams },
           { "Idempotency-Key": idempotencyKey() },
           { fallback: FALLBACK },
         )
-      ).teams;
-    },
+      ).teams,
     onSuccess: (teams, { skillId }) =>
       savedGrants(queryClient, teamGrantKeys.skill(skillId), teams),
   });
