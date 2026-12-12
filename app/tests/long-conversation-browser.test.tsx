@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * A long conversation in a real browser: it opens at its newest messages, the older ones are read a
@@ -411,7 +412,7 @@ function offsetOf(page: Page, id: string) {
  * own input, as it does in the app.
  */
 async function toTheTop(page: Page) {
-  const box = await page.locator(VIEWPORT).boundingBox();
+  const box = await steadyBox(page.locator(VIEWPORT));
   if (!box) throw new Error("no transcript");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   for (let tries = 0; tries < 120; tries += 1) {
@@ -521,7 +522,7 @@ describe.skipIf(!asked)("a long conversation", () => {
 
             // Back to the top with the wheel: the page before is read, and goes in above.
             const view = page.locator("[data-transcript-column]").locator("..");
-            const box = await view.boundingBox();
+            const box = await steadyBox(view);
             if (!box) throw new Error("no view");
             await page.mouse.move(
               box.x + box.width / 2,
@@ -662,7 +663,7 @@ describe.skipIf(!asked)("a long conversation", () => {
         });
         try {
           // Back to the top with the wheel, as a person does, until the older page is asked for.
-          const box = await page.locator(COLUMN_VIEW).boundingBox();
+          const box = await steadyBox(page.locator(COLUMN_VIEW));
           if (!box) throw new Error("no view");
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
           const reading = page.locator('[data-older-messages="reading"]');
