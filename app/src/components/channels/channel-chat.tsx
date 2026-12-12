@@ -284,29 +284,6 @@ const CUT_OFF = new Set([
 /** No calls, kept as one array so an empty answer never draws the conversation again. */
 const NO_CALLS: LeftCall[] = [];
 
-/**
- * DIAGNOSTIC, TEMPORARY. Each change in what decided the turn's notice, kept on the page for the
- * real-stack journey to read, only where `openbot:trace-turn-ending` is set in local storage.
- */
-function traceTurnEnding(inputs: Record<string, unknown>) {
-  if (
-    typeof window === "undefined" ||
-    window.localStorage?.getItem("openbot:trace-turn-ending") !== "1"
-  )
-    return;
-  const page = window as unknown as {
-    __turnEnding?: unknown[];
-    __turnEndingLast?: string;
-  };
-  page.__turnEnding ??= [];
-  const trail = page.__turnEnding;
-  const said = JSON.stringify(inputs);
-  if (page.__turnEndingLast === said) return;
-  page.__turnEndingLast = said;
-  trail.push({ at: Math.round(performance.now()), ...inputs });
-  if (trail.length > 300) trail.shift();
-}
-
 /** What Carry on sends, as the person. */
 const CARRY_ON = "Please carry on where you stopped.";
 
@@ -4076,7 +4053,17 @@ export function ChannelChat({
      * Said under the turn once it is over: the person stopped it (`stoppedTurn`). Not Send now's
      * stop, which makes way for the queued message: the turn goes on in it.
      */
-    if (!stop?.forNext) setStoppedByPerson(lastAsk(agentRef.current.messages));
+    /*
+     * The turn the person sees, read from the transcript on screen as `stoppedTurn` reads it. FOUND
+     * ON THE REAL STACK IN CHROMIUM (NX-23): after a reload, Stop was up while the join had not yet
+     * answered and the stored history stood in for the agent's messages, which were empty. Read from
+     * the agent, the stop named no turn and was never said (the page's trace showed the ask on screen
+     * and none in the agent when Stop was pressed).
+     */
+    if (!stop?.forNext)
+      setStoppedByPerson(
+        lastAsk(shown.messages) ?? lastAsk(agentRef.current.messages),
+      );
     // The stopped run may hold the conversation on the server for a moment yet (`askFreeFirst`).
     askFreeFirst.current = true;
     copilotkit.stopAgent({ agent });
@@ -4375,28 +4362,6 @@ export function ChannelChat({
     left !== null && stoppedTurn === leftEnding && !stoppedDismissal.dismissed
       ? left.toolCallId
       : null;
-  // DIAGNOSTIC, TEMPORARY: what decided the notice, for the real-stack Chromium leg (NX-23).
-  traceTurnEnding({
-    working: workingRef.current,
-    running: agent.isRunning,
-    replaying,
-    copyShown,
-    historyLoading,
-    ask,
-    agentAsk: lastAsk(agentRef.current.messages),
-    sameAgent: agentRef.current === agent,
-    stoppedByPerson,
-    lastShown: shown.messages.at(-1)?.id ?? null,
-    storyAfter: story?.endedAfter() ?? null,
-    storyOn: story?.endedOn() ?? null,
-    storyRunning: story?.running() ?? null,
-    storyRun: story?.runId() ?? null,
-    lastHeard: lastHeard?.ending ?? null,
-    runError: runError ? runError.message : null,
-    left: left?.kind ?? (left ? "no kind" : null),
-    shown: stoppedTurn ? (stoppedTurn.ending ?? "failed") : null,
-    dismissed: stoppedDismissal.dismissed,
-  });
   // The screen's canvas, when it has one: the Bot's analysis drawn beside the conversation.
   const canvas = useContext(CanvasContext);
 
