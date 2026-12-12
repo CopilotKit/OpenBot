@@ -4255,17 +4255,18 @@ export function ChannelChat({
   const left = workingRef.current
     ? null
     : leftStoppedOn(shown.messages, leftCalls);
+  /*
+   * A failure said by a path that knows only its sentence takes its kind from the record of the run
+   * that ended in it: a refusal is said as the model declining, whichever path said it. So does the
+   * server's sentence for a turn it gave up, from the run that carried the turn on.
+   */
+  const lastHeard = story?.ending() ?? null;
   const leftEnding: TurnEnding | null = left
     ? {
         message: left.message,
-        ending: heard?.ending === "declined" ? "declined" : "failed",
+        ending: lastHeard?.ending === "declined" ? "declined" : "failed",
       }
     : null;
-  /*
-   * A failure said by a path that knows only its sentence takes its kind from the record of the run
-   * that ended in it: a refusal is said as the model declining, whichever path said it.
-   */
-  const lastHeard = story?.ending() ?? null;
   const said: TurnEnding | null =
     runError !== null &&
     // Not OpenBot holding off, which is drawn from the error itself (`isHeld`).
@@ -4276,6 +4277,12 @@ export function ChannelChat({
       ? { ...runError, ending: lastHeard.ending }
       : runError;
   const stoppedTurn: TurnEnding | null =
+    /*
+     * The server's sentence first: it says what came of the step and why the turn went no further,
+     * where the run that carried it on says only the second half. Found after a reload, which says
+     * that run's RUN_ERROR again: both were drawn. Not over OpenBot holding off, which is about now.
+     */
+    (runError instanceof Error ? null : leftEnding) ??
     (cutOffWhileCarried ? null : said) ??
     leftEnding ??
     (heard !== null &&
