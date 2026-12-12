@@ -4,7 +4,11 @@
  * that has no join tokens.
  */
 import { beforeEach, expect, test } from "bun:test";
-import { socketAddress, watchConversation } from "../src/live-thread";
+import {
+  type LiveDeps,
+  socketAddress,
+  watchConversation,
+} from "../src/live-thread";
 
 class FakeApiError extends Error {
   constructor(
@@ -62,7 +66,7 @@ beforeEach(() => {
 
 function watch(
   joinToken: () => Promise<ReturnType<typeof token>>,
-  more: { joinSoonMs?: readonly number[] } = {},
+  more: Partial<LiveDeps> = {},
 ) {
   const events: [string, boolean][] = [];
   const caught: (string | null)[] = [];
@@ -241,4 +245,62 @@ test("a conversation whose run never starts is not asked about for ever", async 
   expect(asked).toBe(4);
   expect(FakeSocket.opened).toHaveLength(0);
   watcher.stop();
+});
+
+test("sending while the initial join is pending uses the same request", async () => {
+  let release: ((value: ReturnType<typeof token>) => void) | undefined;
+  let asked = 0;
+  const { watcher } = watch(() => {
+    asked += 1;
+    return new Promise((resolve) => {
+      release = resolve;
+    });
+  });
+  try {
+    watcher.reconnect();
+    watcher.reconnect();
+    expect(asked).toBe(1);
+    release?.(token());
+    await tick();
+    expect(FakeSocket.opened).toHaveLength(1);
+  } finally {
+    watcher.stop();
+  }
+});
+
+test("a failed join from before backgrounding cannot close the resumed socket", async () => {
+  let inFront = true;
+  let onInFront: ((value: boolean) => void) | undefined;
+  let rejectOld: ((error: Error) => void) | undefined;
+  let asked = 0;
+  const { watcher } = watch(
+    () => {
+      asked += 1;
+      if (asked > 1) return Promise.resolve(token());
+      return new Promise((_resolve, reject) => {
+        rejectOld = reject;
+      });
+    },
+    {
+      inFront: () => inFront,
+      onInFront(listener) {
+        onInFront = listener;
+        return () => {};
+      },
+    },
+  );
+  try {
+    inFront = false;
+    onInFront?.(false);
+    inFront = true;
+    onInFront?.(true);
+    await tick();
+    expect(asked).toBe(2);
+    expect(FakeSocket.opened).toHaveLength(1);
+    rejectOld?.(new Error("The earlier request failed"));
+    await tick();
+    expect(FakeSocket.opened[0]?.closed).toBe(false);
+  } finally {
+    watcher.stop();
+  }
 });
