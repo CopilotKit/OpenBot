@@ -302,6 +302,23 @@ export type ContextRoom = {
   readonly chars_per_token_fallback: number;
 };
 
+/**
+ * How many input tokens one family of models takes (`windows.models` in the file), matched on the
+ * lowercased id, first match wins. Read only where a provider's listing names no window.
+ */
+export type ModelWindow = {
+  readonly model: string;
+  readonly tokens: number;
+  /** The family in `families`, or the Bedrock family in `model_families`, it answers for. */
+  readonly family: string;
+  readonly source: string;
+  /** False where the number was not read on the provider's own page: read as unknown. */
+  readonly verified?: boolean;
+};
+
+/** The fewest and the most tokens a window in the table may name. */
+const WINDOW_TOKENS_RANGE = [1_000, 100_000_000] as const;
+
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
 
@@ -421,6 +438,7 @@ function readPolicy(): {
   routes: Record<RouteId, RoutePolicy>;
   families: ReadonlyArray<readonly [string, RegExp]>;
   room: ContextRoom;
+  windows: readonly ModelWindow[];
 } {
   const file = policyJson as unknown as JsonObject;
   const rawRoutes = file.routes;
@@ -535,14 +553,48 @@ function readPolicy(): {
   if (typeof room.hold_boundary !== "boolean")
     fail("context_room.hold_boundary must be true or false.");
 
+  const rawWindows = file.windows;
+  if (!isObject(rawWindows) || !Array.isArray(rawWindows.models))
+    fail("windows.models must be a list.");
+  const windows: ModelWindow[] = rawWindows.models.map((entry, index) => {
+    const where = `windows.models[${index}]`;
+    if (!isObject(entry)) fail(`${where} must be an object.`);
+    requirePattern(entry.model, `${where}.model`);
+    const tokens = entry.tokens;
+    if (
+      typeof tokens !== "number" ||
+      !Number.isInteger(tokens) ||
+      tokens < WINDOW_TOKENS_RANGE[0] ||
+      tokens > WINDOW_TOKENS_RANGE[1]
+    )
+      fail(
+        `${where}.tokens must be a whole number of tokens from ${WINDOW_TOKENS_RANGE[0]} to ${WINDOW_TOKENS_RANGE[1]}.`,
+      );
+    for (const key of ["family", "source"] as const)
+      if (typeof entry[key] !== "string" || !entry[key])
+        fail(`${where}.${key} must be said.`);
+    if (entry.verified !== undefined && typeof entry.verified !== "boolean")
+      fail(`${where}.verified must be true or false.`);
+    return entry as unknown as ModelWindow;
+  });
+
   return {
     routes,
     families,
     room: room as unknown as ContextRoom,
+    windows,
   };
 }
 
-const { routes: ROUTES, families: FAMILIES, room: ROOM } = readPolicy();
+const {
+  routes: ROUTES,
+  families: FAMILIES,
+  room: ROOM,
+  windows: WINDOWS,
+} = readPolicy();
+
+/** Every model window in the table, in the order it is matched. */
+export const MODEL_WINDOWS: readonly ModelWindow[] = WINDOWS;
 
 /** Every route, its `extends` merged in. */
 export const MODEL_CALL_ROUTES: Readonly<Record<RouteId, RoutePolicy>> = ROUTES;
@@ -739,6 +791,27 @@ export function priceCliff(
   model: string | undefined,
 ): PriceCliff | undefined {
   return firstFor(route.price_cliffs, model);
+}
+
+/**
+ * The table's entry for this model: the first whose pattern matches its lowercased id, whether or
+ * not its number was verified. Undefined where none does.
+ */
+export function windowEntry(
+  model: string | undefined,
+): ModelWindow | undefined {
+  return model?.trim() ? firstFor(WINDOWS, model) : undefined;
+}
+
+/**
+ * How many input tokens this model takes, as the table says (`windows`): a Bedrock profile, a
+ * router's namespace and a Vertex path all find their model. Undefined where no entry matches, or
+ * where the one that matches was not verified on the provider's own page. Read through
+ * `contextWindowFor` (context-window.ts), which asks the provider's listing first.
+ */
+export function tableWindow(model: string | undefined): number | undefined {
+  const entry = windowEntry(model);
+  return entry && entry.verified !== false ? entry.tokens : undefined;
 }
 
 /** How this model's family is called on a route that serves many vendors, if the route says. */

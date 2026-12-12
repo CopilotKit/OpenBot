@@ -60,6 +60,7 @@ from context_window import (  # noqa: E402, F401  Read from here by the adapter 
     UNKNOWN_WINDOW_TRIGGER_TOKENS,
     WINDOW_RESERVE_TOKENS,
     clear_trigger_for,
+    context_window_for,
     context_window_of,
     price_cliff_tokens,
 )
@@ -145,8 +146,9 @@ def replay_budget(window, model=None):
     Anthropic's API, on a key, through OpenBot's gateway or on a Claude plan, which share the row.
     """
     cliff = price_cliff_tokens(provider="anthropic", model=model) if model else None
+    # The window the server sent, else the shared table's for the model (`context_window_for`).
     room = (
-        clear_trigger_for(window, cliff) - REPLAY_HEADROOM_TOKENS
+        clear_trigger_for(context_window_for(model, window), cliff) - REPLAY_HEADROOM_TOKENS
     ) / WORST_TOKENS_PER_ESTIMATE
     return int(room) if cliff else max(REPLAY_BUDGET_TOKENS, int(room))
 

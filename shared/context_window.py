@@ -9,12 +9,15 @@ the model on its route (`price_cliffs` in model-call-policy.json). Both are held
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 from collections.abc import Mapping
 from typing import Any
 
-from model_call_policy import price_cliff, provider_behind, route_for
+from model_call_policy import price_cliff, provider_behind, route_for, table_window
+
+logger = logging.getLogger(__name__)
 
 UNKNOWN_WINDOW_TRIGGER_TOKENS = 100_000
 MOST_TRIGGER_TOKENS = 150_000
@@ -42,6 +45,34 @@ def context_window_of(value: Any) -> int | None:
         and 1_000 <= value <= _LARGEST_WINDOW_TOKENS
     ):
         return math.floor(value)
+    return None
+
+
+# The models already said to have no known window, so each is said once per process.
+_SAID_UNKNOWN: set[str] = set()
+
+
+def context_window_for(model: str | None, listed: Any = None) -> int | None:
+    """How many input tokens this model takes: the window its provider's listing gave (`listed`,
+    litellm's `max_input_tokens` for the Python Bots), else the shared table's for its family
+    (`windows` in model-call-policy.json), else None. `contextWindowFor` in context-window.ts says
+    why. A model neither names is said once per model per process."""
+    from_listing = context_window_of(listed)
+    if from_listing is not None:
+        return from_listing
+    from_table = table_window(model)
+    if from_table is not None:
+        return from_table
+    named = (model or "").strip()
+    if named and named.lower() not in _SAID_UNKNOWN:
+        _SAID_UNKNOWN.add(named.lower())
+        logger.warning(
+            "No context window is known for the model %s: its listing names none and "
+            "shared/model-call-policy.json has no verified window for it, so its long runs clear from %s "
+            "input tokens.",
+            named,
+            UNKNOWN_WINDOW_TRIGGER_TOKENS,
+        )
     return None
 
 

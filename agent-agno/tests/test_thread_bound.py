@@ -194,6 +194,16 @@ def test_the_budget_is_half_the_models_window_and_never_more_than_the_cap():
     assert replay_budget("openai/qwen/qwen3-8b") == REPLAY_BUDGET_TOKENS
 
 
+def test_a_model_litellm_has_no_window_for_replays_half_its_real_window(monkeypatch):
+    """gpt-oss on Bedrock's OpenAI-compatible address ('openai/openai.gpt-oss-120b-1:0') is a model
+    litellm has no entry for, so a run replayed 100,000 tokens into a 128,000 window. The shared
+    table (`windows` in shared/model-call-policy.json) knows it, so half of it is replayed."""
+    from src.conversation import replay_budget
+
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1")
+    assert replay_budget("openai/openai.gpt-oss-120b-1:0") == 64_000
+
+
 GATEWAY = "http://openbot.internal:3000/api/model-provider"
 
 

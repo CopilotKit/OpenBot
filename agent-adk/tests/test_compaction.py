@@ -61,6 +61,25 @@ def test_every_runs_invocation_compacts_past_the_token_threshold(monkeypatch):
 GATEWAY = "http://openbot.internal:3000/api/model-provider"
 
 
+def test_a_model_litellm_has_no_window_for_compacts_where_its_real_window_says(monkeypatch):
+    """Claude, Gemini or Grok through OpenBot's gateway or a router, on the OpenAI wire, is a model
+    litellm has no entry for ('openai/claude-sonnet-5-5'), and compacted at the unknown window's
+    100,000. The shared table (`windows` in shared/model-call-policy.json) knows each family's
+    window by the id inside any prefix, so each compacts at 150,000. A model nobody names stays."""
+    main = _main(monkeypatch)
+    for model_id, base_url in [
+        ("openai/claude-sonnet-5-5", f"{GATEWAY}/v1"),
+        ("openai/gemini-4-neon", f"{GATEWAY}/v1"),
+        ("openai/grok-4.3", f"{GATEWAY}/v1"),
+        ("openai/google/gemini-4-neon", "https://openrouter.ai/api/v1"),
+        ("openai/us.anthropic.claude-opus-5-5", "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"),
+    ]:
+        monkeypatch.setenv("OPENAI_BASE_URL", base_url)
+        assert main.compaction_threshold(model_id) == 150_000, model_id
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
+    assert main.compaction_threshold("openai/qwen/qwen3-8b") == 100_000
+
+
 def test_a_grok_or_haiku_5_5_run_compacts_a_step_below_its_price_cliff(monkeypatch):
     """Past a prompt size xAI bills every token of a Grok 4 request higher (200,000), and Anthropic
     every token of a Claude Haiku 5.5 one (100,000): compaction starts a step below, on a key at the

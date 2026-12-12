@@ -61,6 +61,7 @@ from .replay import (
     RESULT_CHARS,
     as_sent_to_model,
     clear_trigger_for,
+    context_window_for,
     cut_note,
     finish_regardless,
     price_cliff_tokens,
@@ -510,7 +511,9 @@ def past_price_cliff(turn, input_data):
     cliff = price_cliff_tokens(provider="anthropic", model=model) if model else None
     if not cliff or not turn.prompt_tokens:
         return False
-    return turn.prompt_tokens >= clear_trigger_for(forwarded.get(CONTEXT_WINDOW_PROP), cliff)
+    return turn.prompt_tokens >= clear_trigger_for(
+        context_window_for(model, forwarded.get(CONTEXT_WINDOW_PROP)), cliff
+    )
 
 
 @dataclass

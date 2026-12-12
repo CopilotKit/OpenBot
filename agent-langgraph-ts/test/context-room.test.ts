@@ -279,6 +279,12 @@ const anthropicEnv = (base: string) => ({
 /** On Chat Completions, whose request these tests read. */
 const OPENAI_MODEL = { model: "gpt-5.2" };
 const CLAUDE_MODEL = { model: "claude-sonnet-5-5" };
+/**
+ * A 133,000 window the server names for the run, so it clears from 100,000 (`clearTriggerFor`), the
+ * point these tests are written to. Without it each model takes its real window from the shared table
+ * (272,000 and 1,000,000) and clears from 150,000.
+ */
+const WINDOW = { openbotContextWindow: 133_000 };
 
 const lookupOnce = (_: Recorded, answered: number): Turn =>
   answered === 0
@@ -340,7 +346,7 @@ test("OpenAI: a conversation past the model's window keeps going, old results cl
   try {
     const env = openAIEnv(provider.base);
     const input = longThread();
-    input.forwardedProps = { openbotModel: OPENAI_MODEL };
+    input.forwardedProps = { openbotModel: OPENAI_MODEL, ...WINDOW };
     // A short new result, so the step after does not pass the trigger again.
     const { first: result } = await stepAndContinue(
       env,
@@ -422,7 +428,7 @@ test("Claude: every request carries context editing and its beta, with the whole
   try {
     const env = anthropicEnv(provider.base);
     const input = longThread();
-    input.forwardedProps = { openbotModel: CLAUDE_MODEL };
+    input.forwardedProps = { openbotModel: CLAUDE_MODEL, ...WINDOW };
     await stepAndContinue(env, input, "a short result");
     assert.equal(provider.requests.length, 2, "no request was refused");
     for (const request of provider.requests) {
@@ -504,7 +510,7 @@ test("Claude: where Anthropic has too little to clear, the room clears before th
         { ...LOOKUP, name: "run_subagent", description: "Hand off a part." },
       ],
     });
-    input.forwardedProps = { openbotModel: CLAUDE_MODEL };
+    input.forwardedProps = { openbotModel: CLAUDE_MODEL, ...WINDOW };
     await stepAndContinue(anthropicEnv(provider.base), input, "a short result");
     assert.equal(provider.requests.length, 2, "no request was refused");
     for (const request of provider.requests) {
@@ -586,7 +592,7 @@ test("Claude behind a proxy that refuses context editing: cleared here instead, 
   try {
     const env = anthropicEnv(provider.base);
     const input = longThread();
-    input.forwardedProps = { openbotModel: CLAUDE_MODEL };
+    input.forwardedProps = { openbotModel: CLAUDE_MODEL, ...WINDOW };
     await withEngine({ env }, async (base) => {
       const first = await run(base, input);
       assert.equal(runEnd(first.events).type, "RUN_FINISHED");
@@ -621,7 +627,7 @@ test("A smaller window: the refused call is retried cleared harder, and the run 
   try {
     const env = openAIEnv(provider.base);
     const input = longThread();
-    input.forwardedProps = { openbotModel: OPENAI_MODEL };
+    input.forwardedProps = { openbotModel: OPENAI_MODEL, ...WINDOW };
     const { second } = await stepAndContinue(env, input, resultBody(61));
     // The first run: refused once, then the stage that fits. The thread keeps that stage, so the
     // run after the hand-back starts there and is not refused first: a long task carried on step
@@ -677,7 +683,7 @@ test("A latest message too long even alone ends the run with OPENBOT_MODEL_MESSA
     const latest = `HUGE_LATEST ${"paste ".repeat(70_000)}`;
     const earlier = `EARLY_LONG ${"context ".repeat(1_000)}`;
     const input = longThread(latest, earlier);
-    input.forwardedProps = { openbotModel: CLAUDE_MODEL };
+    input.forwardedProps = { openbotModel: CLAUDE_MODEL, ...WINDOW };
     const result = await withEngine({ env }, (base) => run(base, input));
     const end = runEnd(result.events);
     assert.equal(end.type, "RUN_ERROR");
@@ -759,7 +765,7 @@ test("recall_earlier_results reads a cleared result back whole by call_id, and f
   try {
     const env = openAIEnv(provider.base);
     const input = longThread();
-    input.forwardedProps = { openbotModel: OPENAI_MODEL };
+    input.forwardedProps = { openbotModel: OPENAI_MODEL, ...WINDOW };
     const result = await withEngine({ env }, (base) => run(base, input));
     assert.equal(runEnd(result.events).type, "RUN_FINISHED");
     assert.equal(provider.requests.length, 2, "a recall is answered here");
@@ -806,7 +812,9 @@ test("A Bot with no tools is not offered recall_earlier_results", async () => {
     await withEngine({ env: openAIEnv(provider.base) }, (base) =>
       run(
         base,
-        conversation({ forwardedProps: { openbotModel: OPENAI_MODEL } }),
+        conversation({
+          forwardedProps: { openbotModel: OPENAI_MODEL, ...WINDOW },
+        }),
       ),
     );
     assert.equal(provider.requests[0]!.body.tools, undefined);
@@ -875,7 +883,7 @@ test("A 200-step task: the cleared prefix changes only when the trigger is passe
             runId: `run-${i}`,
             messages: [...thread],
             tools: [LOOKUP],
-            forwardedProps: { openbotModel: OPENAI_MODEL },
+            forwardedProps: { openbotModel: OPENAI_MODEL, ...WINDOW },
           }),
         );
         assert.equal(runEnd(result.events).type, "RUN_FINISHED");
@@ -983,7 +991,7 @@ test("A 200-step task refused once: the prefix still changes only when the lower
             runId: `run-${i}`,
             messages: [...thread],
             tools: [LOOKUP],
-            forwardedProps: { openbotModel: OPENAI_MODEL },
+            forwardedProps: { openbotModel: OPENAI_MODEL, ...WINDOW },
           }),
         );
         assert.equal(runEnd(result.events).type, "RUN_FINISHED");
