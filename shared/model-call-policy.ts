@@ -669,6 +669,215 @@ export function marksApply(
 }
 
 /* ------------------------------------------------------------------------------------------------
+ * THE SAMPLING SETTINGS A MODEL TAKES
+ *
+ * Claude 4.7 and later refuse `temperature`, `top_p` and `top_k` with a 400, and a request sent
+ * as API version 2026-10-21 or later refuses them on every Claude model. A framework that sends a
+ * temperature on every call (Agno sends 0.7) and relies on its own list of models to leave it out
+ * fails on the first model that list has not heard of. This is the one rule every caller reads,
+ * written as a version rule so a model released tomorrow is covered today.
+ * --------------------------------------------------------------------------------------------- */
+
+export const SAMPLING_PARAMS = ["temperature", "top_p", "top_k"] as const;
+export type SamplingParam = (typeof SAMPLING_PARAMS)[number];
+
+/** What a model takes: all three, not `temperature` with `top_p`, or none at all. */
+export type SamplingTaken = {
+  readonly takes: "all" | "not_together" | "none";
+  /** Why, in a few words a log line can carry. */
+  readonly why: string;
+};
+
+type Version = readonly [number, number];
+
+type FamilySampling = {
+  readonly versionPatterns: readonly RegExp[];
+  readonly noneFrom: Version;
+  readonly noneModels: RegExp | undefined;
+  readonly noneFromApiVersion: string | undefined;
+  readonly noneWhenUnread: boolean;
+  readonly notTogether:
+    | {
+        readonly from: Version;
+        readonly params: readonly SamplingParam[];
+        readonly drop: SamplingParam;
+      }
+    | undefined;
+};
+
+function requireVersion(value: unknown, where: string): Version {
+  if (
+    !Array.isArray(value) ||
+    value.length !== 2 ||
+    !value.every((part) => Number.isInteger(part) && part >= 0)
+  )
+    fail(`${where} must be [major, minor].`);
+  return [value[0] as number, value[1] as number];
+}
+
+function requireSamplingParam(value: unknown, where: string): SamplingParam {
+  if (!(SAMPLING_PARAMS as readonly unknown[]).includes(value))
+    fail(`${where} must be one of ${SAMPLING_PARAMS.join(", ")}.`);
+  return value as SamplingParam;
+}
+
+const API_VERSION = /^\d{4}-\d{2}-\d{2}$/;
+
+function readSampling(): ReadonlyMap<string, FamilySampling> {
+  const sampling = (policyJson as unknown as JsonObject).sampling;
+  if (!isObject(sampling)) fail("sampling must be an object.");
+  const params = sampling.params;
+  if (
+    !Array.isArray(params) ||
+    params.length !== SAMPLING_PARAMS.length ||
+    !SAMPLING_PARAMS.every((param) => params.includes(param))
+  )
+    fail(`sampling.params must list ${SAMPLING_PARAMS.join(", ")}.`);
+  const rawFamilies = sampling.families;
+  if (!isObject(rawFamilies)) fail("sampling.families must be an object.");
+  const known = new Set(FAMILIES.map(([name]) => name));
+  const out = new Map<string, FamilySampling>();
+  for (const [family, row] of Object.entries(rawFamilies)) {
+    if (family.startsWith("_")) continue;
+    const where = `sampling.families.${family}`;
+    if (!known.has(family)) fail(`${where} names no family.`);
+    if (!isObject(row)) fail(`${where} must be an object.`);
+    const patterns = row.version_patterns;
+    if (!Array.isArray(patterns) || patterns.length === 0)
+      fail(`${where}.version_patterns must list at least one pattern.`);
+    for (const [index, pattern] of patterns.entries())
+      requirePattern(pattern, `${where}.version_patterns[${index}]`);
+    const none = row.takes_none;
+    if (!isObject(none)) fail(`${where}.takes_none must be an object.`);
+    if (none.models !== undefined)
+      requirePattern(none.models, `${where}.takes_none.models`);
+    const fromApi = none.from_api_version;
+    if (
+      fromApi !== undefined &&
+      (typeof fromApi !== "string" || !API_VERSION.test(fromApi))
+    )
+      fail(`${where}.takes_none.from_api_version must be a date, YYYY-MM-DD.`);
+    if (typeof none.when_version_unread !== "boolean")
+      fail(`${where}.takes_none.when_version_unread must be true or false.`);
+    const together = row.not_together;
+    let notTogether: FamilySampling["notTogether"];
+    if (together !== undefined) {
+      if (!isObject(together)) fail(`${where}.not_together must be an object.`);
+      const pair = together.params;
+      if (!Array.isArray(pair) || pair.length !== 2)
+        fail(`${where}.not_together.params must name two settings.`);
+      notTogether = {
+        from: requireVersion(
+          together.from_version,
+          `${where}.not_together.from_version`,
+        ),
+        params: pair.map((param, index) =>
+          requireSamplingParam(param, `${where}.not_together.params[${index}]`),
+        ),
+        drop: requireSamplingParam(together.drop, `${where}.not_together.drop`),
+      };
+      if (!notTogether.params.includes(notTogether.drop))
+        fail(`${where}.not_together.drop must be one of its params.`);
+    }
+    if (!Array.isArray(row.sources) || row.sources.length === 0)
+      fail(`${where}.sources must say where each fact was read.`);
+    out.set(family, {
+      versionPatterns: patterns.map((pattern) => new RegExp(pattern as string)),
+      noneFrom: requireVersion(
+        none.from_version,
+        `${where}.takes_none.from_version`,
+      ),
+      noneModels:
+        typeof none.models === "string" ? new RegExp(none.models) : undefined,
+      noneFromApiVersion: typeof fromApi === "string" ? fromApi : undefined,
+      noneWhenUnread: none.when_version_unread,
+      notTogether,
+    });
+  }
+  return out;
+}
+
+const SAMPLING = readSampling();
+
+function atLeast(version: Version, floor: Version): boolean {
+  return (
+    version[0] > floor[0] || (version[0] === floor[0] && version[1] >= floor[1])
+  );
+}
+
+/** The date in an API version (`2026-10-21`, or Bedrock's `bedrock-2023-05-31`), if it has one. */
+function apiVersionDate(apiVersion: string | undefined): string | undefined {
+  return apiVersion?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+}
+
+/**
+ * The sampling settings `model` takes, when called with `apiVersion` (the request's
+ * `anthropic-version` header, or the `anthropic_version` in a Bedrock or Vertex body). A model of
+ * a family the table says nothing about takes all three.
+ */
+export function samplingTaken(
+  model: string | undefined,
+  apiVersion?: string | undefined,
+): SamplingTaken {
+  const family = familyOf(model);
+  const rule = family === undefined ? undefined : SAMPLING.get(family);
+  if (!rule) return { takes: "all", why: "no rule for this family" };
+  const id = model?.trim().toLowerCase() ?? "";
+  const date = apiVersionDate(apiVersion);
+  if (rule.noneFromApiVersion && date && date >= rule.noneFromApiVersion)
+    return { takes: "none", why: `API version ${date}` };
+  if (rule.noneModels?.test(id)) return { takes: "none", why: "named model" };
+  let version: Version | undefined;
+  for (const pattern of rule.versionPatterns) {
+    const found = pattern.exec(id);
+    if (found) {
+      version = [
+        Number(found[1]),
+        found[2] === undefined ? 0 : Number(found[2]),
+      ];
+      break;
+    }
+  }
+  if (!version)
+    return rule.noneWhenUnread
+      ? { takes: "none", why: "version not read from the model id" }
+      : { takes: "all", why: "version not read from the model id" };
+  if (atLeast(version, rule.noneFrom))
+    return { takes: "none", why: `${family} ${version[0]}.${version[1]}` };
+  if (rule.notTogether && atLeast(version, rule.notTogether.from))
+    return {
+      takes: "not_together",
+      why: `${family} ${version[0]}.${version[1]}`,
+    };
+  return { takes: "all", why: `${family} ${version[0]}.${version[1]}` };
+}
+
+/**
+ * Which of the settings a request carries `model` refuses, so the caller leaves them out. `sent`
+ * is the request body, or any object keyed by the settings' names; a setting set to null or left
+ * out is not sent. Empty when the model takes everything sent.
+ */
+export function samplingToDrop(
+  model: string | undefined,
+  sent: Readonly<Record<string, unknown>>,
+  apiVersion?: string | undefined,
+): SamplingParam[] {
+  const present = SAMPLING_PARAMS.filter(
+    (param) => sent[param] !== undefined && sent[param] !== null,
+  );
+  if (present.length === 0) return [];
+  const { takes } = samplingTaken(model, apiVersion);
+  if (takes === "none") return present;
+  if (takes === "not_together") {
+    const family = familyOf(model);
+    const together = family ? SAMPLING.get(family)?.notTogether : undefined;
+    if (together?.params.every((param) => present.includes(param)))
+      return [together.drop];
+  }
+  return [];
+}
+
+/* ------------------------------------------------------------------------------------------------
  * A MODEL THAT DECLINED, IN ANY PROVIDER'S WORDS
  * --------------------------------------------------------------------------------------------- */
 
