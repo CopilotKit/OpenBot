@@ -4,7 +4,6 @@
  * person approves; Claude shows a code once approved, which the person pastes here. Approved, it is connected as the
  * person's AI, and `onConnected` is told. An API key is the other way in, a tap away.
  */
-import * as WebBrowser from "expo-web-browser";
 import { Input } from "heroui-native/input";
 import { TextField } from "heroui-native/text-field";
 import { useEffect, useRef, useState } from "react";
@@ -29,6 +28,7 @@ import {
   startAiSignIn,
 } from "./setup-api";
 import { OUTSIDE_STEPS } from "./shared-copy/outside-steps";
+import { closeSignIn, openSignIn } from "./sign-in-browser";
 
 const wait = (seconds: number) =>
   new Promise((resolve) => setTimeout(resolve, seconds * 1000));
@@ -59,10 +59,9 @@ export function AiSignInPanel({
     [],
   );
 
-  const open = (url: string) =>
-    void WebBrowser.openBrowserAsync(url, { createTask: false }).catch(
-      () => {},
-    );
+  // The browser's sign-in session (./sign-in-browser.ts): somebody signed in to the provider in their browser is
+  // signed in here too.
+  const open = (url: string) => void openSignIn(url).catch(() => {});
 
   async function connected() {
     await connectAi("personal", signedInConnection(provider, model));
@@ -90,7 +89,11 @@ export function AiSignInPanel({
         if (mine !== run.current) return;
         const status = await readAiSignIn(signIn.id);
         if (mine !== run.current) return;
-        if (status.status === "approved") break;
+        if (status.status === "approved") {
+          // Approved on the provider's page, which never comes back by itself: it closes, and the app goes on.
+          closeSignIn();
+          break;
+        }
         if (status.status === "failed" || status.status === "expired")
           throw new Error(status.detail ?? SIGN_IN_DIDNT_FINISH);
         interval = status.interval;
