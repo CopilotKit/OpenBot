@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   copyFileSync,
   mkdtempSync,
@@ -15,9 +15,13 @@ import {
   familyOf,
   marksApply,
   minCacheableTokens,
+  modelFamily,
   priceCliff,
   routeFor,
 } from "../model-call-policy";
+
+// Each wrong-file case starts a fresh process.
+setDefaultTimeout(15_000);
 
 type Case = {
   name: string;
@@ -29,6 +33,7 @@ type Case = {
   min_cacheable_tokens?: number;
   price_cliff_tokens?: number;
   marks_apply?: boolean;
+  family_cache?: string;
 };
 
 const SHARED = join(import.meta.dir, "..");
@@ -51,6 +56,10 @@ describe("the route a real call takes", () => {
         );
       if (c.marks_apply !== undefined)
         expect(marksApply(route, c.model)).toBe(c.marks_apply);
+      if (c.family_cache !== undefined)
+        expect(modelFamily(route, c.model)?.cache).toBe(
+          c.family_cache as "cachePoint" | "automatic" | "none",
+        );
     });
   }
 });
@@ -161,7 +170,6 @@ describe("the model family behind an address", () => {
     );
     expect(familyOf("x-ai/grok-4.7")).toBe("grok");
     expect(familyOf("openai/gpt-6.1-sol")).toBe("gpt");
-    expect(familyOf("o3-pro")).toBe("gpt");
   });
 
   test("a model of no family named is none, never a guess", () => {

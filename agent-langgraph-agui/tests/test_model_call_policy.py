@@ -25,6 +25,7 @@ from model_call_policy import (
     family_of,
     marks_apply,
     min_cacheable_tokens,
+    model_family,
     price_cliff,
     route_for,
 )
@@ -56,6 +57,9 @@ def test_the_route_a_real_call_takes(case):
         )
     if "marks_apply" in case:
         assert marks_apply(route, case.get("model")) is case["marks_apply"]
+    if "family_cache" in case:
+        family = model_family(route, case.get("model"))
+        assert family is not None and family["cache"] == case["family_cache"]
 
 
 def test_a_route_that_extends_another_keeps_what_it_does_not_say():

@@ -329,8 +329,74 @@
       "price_cliffs": [],
       "always_send_max_tokens": true,
       "step_budget": { "default_max_output_tokens": 32000 },
+      "model_families": [
+        {
+          "model": "(^|[./])(amazon\\.)?nova-",
+          "family": "Amazon Nova",
+          "cache": "cachePoint",
+          "reasoning": "none",
+          "reasoning_needed_back": false,
+          "tool_choice": ["auto", "any", "tool"],
+          "checked": "live"
+        },
+        {
+          "model": "(^|[./])(openai\\.)?gpt-oss",
+          "family": "OpenAI gpt-oss",
+          "cache": "none",
+          "reasoning": "unsigned",
+          "reasoning_needed_back": false,
+          "tool_choice": ["auto", "any", "tool"],
+          "checked": "live"
+        },
+        {
+          "model": "(^|[./])(openai\\.)?gpt-",
+          "family": "OpenAI GPT 5.6+ and 6.x",
+          "cache": "automatic",
+          "reasoning": "none",
+          "reasoning_needed_back": false,
+          "tool_choice": ["auto", "any", "tool"],
+          "checked": "live"
+        },
+        {
+          "model": "(^|[./])xai\\.grok-",
+          "family": "xAI Grok",
+          "cache": "none",
+          "reasoning": "signed",
+          "reasoning_needed_back": false,
+          "tool_choice": ["auto", "any", "tool"],
+          "checked": "live"
+        },
+        {
+          "model": "(^|[./])minimax\\.",
+          "family": "MiniMax",
+          "cache": "none",
+          "reasoning": "unsigned",
+          "reasoning_needed_back": false,
+          "tool_choice": ["auto", "any", "tool"],
+          "checked": "live"
+        },
+        {
+          "model": "(^|[./])(mistral|deepseek|qwen|moonshotai|zai|nvidia)\\.",
+          "family": "Mistral, DeepSeek, Qwen, Kimi, GLM, Nemotron",
+          "cache": "none",
+          "reasoning": "none",
+          "reasoning_needed_back": false,
+          "tool_choice": ["auto", "any", "tool"],
+          "checked": "live"
+        },
+        {
+          "model": "(^|[./])(meta|writer)\\.",
+          "family": "Meta Llama, Writer Palmyra",
+          "cache": "none",
+          "reasoning": "none",
+          "reasoning_needed_back": false,
+          "tool_choice": ["auto", "any", "tool"],
+          "checked": "docs"
+        }
+      ],
       "sources": [
         "docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: cachePoint on Converse for the models AWS lists (read 2026-12-11)",
+        "model_families: every tool-capable family on Bedrock, probed live on Converse in us-east-1 on 11 Dec 2026 (checked 'live') or read from AWS's model cards where the model was not offered to the test account (checked 'docs'): which cache each takes (Nova a cachePoint; GPT 5.6+ caches automatically and AWS says Converse takes no explicit marks for it; the rest refuse a cachePoint with a 403), whether its reasoning comes back signed (Grok) or unsigned (gpt-oss, MiniMax) and that none needs it back, and that every family took tool_choice auto, any and tool (docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html, docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html, read 2026-12-11). Claude is the bedrock-claude row; Gemma made no tool call, and Cohere Command and AI21 Jamba were not offered in us-east-1",
         "only_models: Nova alone. Probed live in us-east-1 on Converse, 11 Dec 2026: Nova 2 Lite wrote then read 6,046 tokens; a cachePoint on openai.gpt-oss-120b-1:0 and on Qwen3 32B is refused 403 AccessDeniedException 'your request did not allow prompt caching'; Nova Lite 1 through a us. profile took the mark but wrote twice and never read (cross-region routing, as AWS warns)",
         "docs.aws.amazon.com/general/latest/gr/bedrock.html: input plus max_tokens is reserved when a call starts; Converse defaults maxTokens to the model's maximum (read 2026-12-11)",
         "docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html: reasoning sent back with its signature, unmodified (read 2026-12-11)",
@@ -430,7 +496,13 @@
         "narrow_without_change": null
       },
       "context": { "native_clearing": null, "native_compaction": null },
-      "continuation": null,
+      "continuation": {
+        "mode": "websocket",
+        "max_connection_seconds": 3540,
+        "max_in_flight": 1,
+        "on_miss": "full_request",
+        "verified": false
+      },
       "speed_tier": null,
       "price_cliffs": [
         {
@@ -444,7 +516,8 @@
         "docs.grok.com/developers/advanced-api-usage/prompt-caching/maximizing-cache-hits: x-grok-conv-id works identically to prompt_cache_key on Responses and Chat Completions; prompt_cache_key wins when both are set (read 2026-12-11)",
         "docs.grok.com/developers/advanced-api-usage/troubleshooting-reasoning: carry reasoning.encrypted_content; lost reasoning returns 200 and worse results (read 2026-12-11)",
         "docs.x.ai/developers/pricing: long-context rates for every token of a request once its prompt reaches 200k on grok-4.x (read 2026-12-11)",
-        "docs.grok.com: xAI lists Chat Completions as deprecated in favour of the Responses API; called stateless (store false) with the history kept here (read 2026-12-11)"
+        "docs.grok.com: xAI lists Chat Completions as deprecated in favour of the Responses API; called stateless (store false) with the history kept here (read 2026-12-11)",
+        "docs.grok.com/developers/advanced-api-usage/websocket-mode: wss://api.x.ai/v1/responses takes previous_response_id with only the new items, answers previous_response_not_found on a miss, closes after 59 minutes, and runs one response at a time per connection (no named lanes) (read 2026-12-11); not yet probed live"
       ]
     },
     "openai-compatible": {
