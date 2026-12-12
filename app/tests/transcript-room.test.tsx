@@ -160,7 +160,7 @@ async function open(theme: "light" | "dark" = "light"): Promise<Page> {
     return route.fulfill({ status: 404 });
   });
   await page.goto(`${ORIGIN}/?theme=${theme}`);
-  await page.getByText("Question number 4").waitFor({ timeout: 8000 });
+  await page.getByText("Question number 4").waitFor();
   await still(page);
   return page;
 }

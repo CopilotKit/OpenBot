@@ -33,7 +33,6 @@ const BOT_PR_JOBS: Record<string, string[]> = {
   // The live check that this works (scripts/bot-pr-canary.ts): its pull request closes itself.
   "bot-pr-canary.yml": ["canary"],
   "main-red-revert.yml": ["revert"],
-  "model-compat.yml": ["lock"],
   "publish-release.yml": ["main-images", "merge-back"],
   "release.yml": ["create"],
   "timings-refresh.yml": ["refresh"],

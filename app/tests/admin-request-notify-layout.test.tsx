@@ -223,6 +223,7 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
             const push = page.getByRole("switch", {
               name: "Someone asks for an app by Push",
             });
+            // clock: a look for something that may not come, so it stops looking after this long.
             await push.waitFor({ timeout: 5_000 }).catch(() => undefined);
             await style(page);
             await shoot(page, `notifications-${where}`);

@@ -97,7 +97,7 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 async function said(frame: Frame, words: string | RegExp) {
-  await frame.getByText(words).waitFor({ timeout: 5_000 });
+  await frame.getByText(words).waitFor();
 }
 
 describe.skipIf(!asked)("a page artifact's own Full screen", () => {

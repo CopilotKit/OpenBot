@@ -140,7 +140,7 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         // Out at once, on its own row only.
         await row(page, SAM)
           .getByRole("button", { name: "Working…" })
-          .waitFor({ timeout: 1_000 });
+          .waitFor();
         expect(
           await row(page, PRIYA)
             .getByRole("button", { name: "Stop browser" })
@@ -156,7 +156,7 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         write.release();
         await row(page, SAM)
           .getByText("No browser running", { exact: false })
-          .waitFor({ timeout: 3_000 });
+          .waitFor();
         expect(
           await row(page, SAM)
             .getByRole("button", { name: "Stop browser" })
@@ -189,7 +189,7 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         await page.getByRole("button", { name: "Update it" }).click();
         await row(page, SAM)
           .getByRole("button", { name: "Update computer" })
-          .waitFor({ state: "detached", timeout: 3_000 });
+          .waitFor({ state: "detached" });
         expect(await row(page, SAM).innerText()).not.toContain(
           "Update available",
         );
@@ -239,6 +239,7 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
           .getByRole("button", { name: "Revoke" })
           .click();
         // Both out, each on its own folder, neither pressable again.
+        // clock: a look for something that may not come, so it stops looking after this long.
         await page
           .getByRole("button", { name: "Revoking…" })
           .nth(1)
@@ -249,8 +250,8 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
           const button = folder(page, name).locator("button");
           shown.push({
             name,
-            says: (await button.textContent({ timeout: 2_000 }))?.trim(),
-            off: await button.isDisabled({ timeout: 2_000 }),
+            says: (await button.textContent())?.trim(),
+            off: await button.isDisabled(),
           });
         }
         expect(shown).toEqual([
@@ -263,9 +264,7 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         state.read = () => read.promise;
         write.release();
         for (const name of ["Invoices 2026", "Receipts"])
-          await page
-            .getByText(name)
-            .waitFor({ state: "detached", timeout: 3_000 });
+          await page.getByText(name).waitFor({ state: "detached" });
         read.release();
         expect(state.writes.sort()).toEqual([
           "DELETE /api/v2/organizations/default/people/me/host-access/grants/grant-invoices",

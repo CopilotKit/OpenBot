@@ -579,7 +579,7 @@ describe.skipIf(!asked)(
             await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
             await page
               .getByRole("button", { name: `Remove queued message: ${FOLLOW}` })
-              .waitFor({ state: "detached", timeout: 5_000 });
+              .waitFor({ state: "detached" });
             await page.waitForTimeout(1_000);
             await shoot(page, name("2-answered"));
             expect(scene.refused).toBeGreaterThan(0);

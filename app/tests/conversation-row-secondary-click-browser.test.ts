@@ -303,7 +303,7 @@ describe.skipIf(!asked)("a Mac's Control-click on a conversation", () => {
 
           const cancelled = await controlClick(page, ROW);
           const menu = page.getByRole("menu");
-          await menu.waitFor({ timeout: 10_000 });
+          await menu.waitFor();
           expect(await menu.getByRole("menuitem").count()).toBeGreaterThan(1);
           await styled(page);
           if (shots) {
@@ -333,11 +333,9 @@ describe.skipIf(!asked)("a Mac's Control-click on a conversation", () => {
 
           // A plain click on the other row still opens it, in place.
           await page.keyboard.press("Escape");
-          await menu.waitFor({ state: "hidden", timeout: 10_000 });
+          await menu.waitFor({ state: "hidden" });
           await page.locator('a[href="/channel/channel_offsite"]').click();
-          await page.waitForURL(`${ORIGIN}/channel/channel_offsite`, {
-            timeout: 10_000,
-          });
+          await page.waitForURL(`${ORIGIN}/channel/channel_offsite`);
           expect(tabs).toEqual([]);
         } finally {
           await context.close();

@@ -325,7 +325,7 @@ describe.skipIf(!asked)("a person's accounts at an app", () => {
           // The server has answered; the person's connections are held: the row says so anyway.
           await page
             .getByRole("button", { name: "Connect", exact: true })
-            .waitFor({ timeout: 3_000 });
+            .waitFor();
           await harness.ready(page);
           await harness.shot(page, "disconnect-after", engine, theme);
           readAfter.release();

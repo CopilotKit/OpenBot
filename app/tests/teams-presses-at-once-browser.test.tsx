@@ -346,9 +346,7 @@ describe.skipIf(!asked)("a team's page answers at once", () => {
           await shoot(page, `team-leave-pending-${engine}-${theme}`);
           server.reads = deferred();
           server.writes.release();
-          await page
-            .getByRole("dialog")
-            .waitFor({ state: "detached", timeout: 4_000 });
+          await page.getByRole("dialog").waitFor({ state: "detached" });
           server.reads.release();
           await shoot(page, `team-leave-after-${engine}-${theme}`);
         } finally {

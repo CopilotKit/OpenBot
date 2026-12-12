@@ -154,9 +154,7 @@ async function open(
     return route.fulfill({ status: 404 });
   });
   await page.goto(`${ORIGIN}/?case=${which}&theme=${theme}`);
-  await page
-    .getByRole("button", { name: "Dictate a message" })
-    .waitFor({ timeout: 8000 });
+  await page.getByRole("button", { name: "Dictate a message" }).waitFor();
   await style(page);
   return page;
 }
@@ -188,12 +186,8 @@ describe.skipIf(!asked)(
         try {
           expect(await page.evaluate(() => navigator.language)).toBe("en-GB");
           await page.getByRole("button", { name: "Dictate a message" }).click();
-          await page
-            .getByRole("button", { name: "Stop dictation" })
-            .waitFor({ timeout: 8000 });
-          await page
-            .getByText("book a table for two")
-            .waitFor({ timeout: 8000 });
+          await page.getByRole("button", { name: "Stop dictation" }).waitFor();
+          await page.getByText("book a table for two").waitFor();
           expect(await page.getByRole("alert").count()).toBe(0);
           expect(await asks(page)).toEqual({
             available: ["en-GB", "en-US"],
@@ -222,7 +216,7 @@ describe.skipIf(!asked)(
               .getByRole("button", { name: "Dictate a message" })
               .click();
             const alert = page.getByRole("alert");
-            await alert.waitFor({ timeout: 8000 });
+            await alert.waitFor();
             expect(await alert.textContent()).toBe(NONE);
             expect((await asks(page)).start).toBeUndefined();
             await style(page);

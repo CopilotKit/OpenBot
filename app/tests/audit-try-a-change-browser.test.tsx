@@ -217,6 +217,7 @@ async function startsFrom(
   person: string,
 ) {
   // Given the time to read what it needs; then what the chips say is the answer, whatever it is.
+  // clock: a look for something that may not come, so it stops looking after this long.
   await chip(page, "bot")
     .filter({ hasText: bot })
     .waitFor({ timeout: 10_000 })

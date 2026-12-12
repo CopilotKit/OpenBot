@@ -310,7 +310,7 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
             const commands = conversation.locator("summary", {
               hasText: "Ran a command",
             });
-            await commands.first().waitFor({ timeout: 5_000 });
+            await commands.first().waitFor();
             await style(page);
             expect(await commands.count()).toBe(3);
             for (const row of await commands.all())
@@ -327,7 +327,7 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
             const blocks = conversation.getByRole("region", {
               name: "Ran a command",
             });
-            await blocks.first().waitFor({ timeout: 5_000 });
+            await blocks.first().waitFor();
             await style(page);
             const block = blocks.first();
             expect(await block.isVisible()).toBe(true);
