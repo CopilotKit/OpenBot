@@ -1560,6 +1560,7 @@ describe("start.sh and the OpenBot images", () => {
     const result = await runStart({ omitFromEnv: ["MODEL_GATEWAY_TOKEN"] });
     expect(result.exitCode).toBe(0);
     const token = /^MODEL_GATEWAY_TOKEN=(.+)$/m.exec(result.envFile)?.[1];
+    if (!token) throw new Error(".env holds no MODEL_GATEWAY_TOKEN.");
     expect(token).toMatch(/^[0-9a-f]{64}$/);
     expect(modelGatewayOf(result.modelGateway)).toEqual({
       token,
