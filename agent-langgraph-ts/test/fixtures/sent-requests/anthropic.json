@@ -33,6 +33,23 @@
           }
         },
         {
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "required": ["name"]
+          }
+        },
+        {
           "name": "recall_earlier_results",
           "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
           "input_schema": {
@@ -145,19 +162,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -250,7 +268,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -301,19 +319,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -406,7 +425,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -499,19 +518,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -604,7 +624,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -725,19 +745,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -830,7 +851,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -979,19 +1000,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -1084,7 +1106,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -1261,19 +1283,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -1366,7 +1389,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -1571,19 +1594,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -1676,7 +1700,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -1899,19 +1923,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -2004,7 +2029,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]

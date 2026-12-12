@@ -213,6 +213,8 @@ function description(chief: Configured | null, clock: ScheduleClock) {
       {chief ? (
         <span
           className="mt-1 block text-muted-foreground text-xs tabular-nums"
+          data-last-look={chief.lastRun?.outcome ?? "never"}
+          data-last-look-at={chief.lastRun?.startedAt}
           data-slot="chief-of-staff-status"
         >
           {statusLine(chief, clock)}

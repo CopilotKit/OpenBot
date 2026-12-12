@@ -3,8 +3,9 @@
  *
  * A turn of nine model calls, run as OpenBot's server runs it (each step its own AG-UI run, the
  * caller's thread rebuilt by @ag-ui/client from the run's events, each handed-back call answered in
- * the next run): a `search_tools` call whose found tool joins the next run's tools, two parallel
- * calls, a `recall_earlier_results` answered inside the engine, a stretch of silent steps long enough
+ * the next run): a `search_tools` call whose found tool comes back in the search's answer and is
+ * called through `call_found_tool` (the server turns that call into one of the tool itself, so the
+ * next run's history names the tool), two parallel calls, a `recall_earlier_results` answered inside the engine, a stretch of silent steps long enough
  * for the progress reminder, the turn's answer, and a second turn from the person. Each provider is
  * spoken to on its own wire (test/fake-provider.ts), with Claude's signed thinking and Gemini's
  * thought signatures in its answers.
@@ -14,6 +15,12 @@
  * tools send shows here as a diff of the exact requests. A change that means to alter them re-records
  * them with `UPDATE_SENT_REQUESTS=1 npm test -- test/sent-requests.test.ts` and shows the diff in its
  * pull request.
+ *
+ * THE TOOLS NEVER CHANGE (speed build, 11 Dec 2026). The server used to add a found tool to the tools
+ * of every later run, and the tools come first in what a provider caches, so the request after a
+ * search was a new prompt from its first byte (39% read from the cache, against 87.5% for every
+ * other call, on staging's parity runs). The server now sends the same tools on every run of a
+ * conversation, and every request here is pinned to carry the same tools as the first.
  */
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -38,7 +45,25 @@ const SEARCH_TOOL = {
   },
 };
 
-/** The tool `search_tools` finds, which the caller offers from the next run on. */
+/**
+ * The tool every run beside `search_tools` is sent, to call what a search found (the server's
+ * `callFoundTool`).
+ */
+const CALL_FOUND_TOOL = {
+  name: "call_found_tool",
+  description:
+    "Call a tool that search_tools found when it is not among the tools you can call directly.",
+  parameters: {
+    type: "object",
+    properties: {
+      name: { type: "string" },
+      arguments: { type: "object", additionalProperties: true },
+    },
+    required: ["name"],
+  },
+};
+
+/** The tool `search_tools` finds: never offered, its definition given in the search's answer. */
 const FOUND_TOOL = {
   name: "send_email",
   description: "Send an email.",
@@ -134,8 +159,11 @@ const SCRIPT: Step[] = [
       { id: "call-paris", name: "get_weather", args: { city: "Paris" } },
       {
         id: "call-email",
-        name: "send_email",
-        args: { to: "a@example.com", body: "Hi" },
+        name: "call_found_tool",
+        args: {
+          name: "send_email",
+          arguments: { to: "a@example.com", body: "Hi" },
+        },
       },
     ],
   },
@@ -205,7 +233,7 @@ function results(events: Event[]): Record<string, unknown>[] {
     toolCallId: id,
     content:
       id === "call-search"
-        ? "Tools found: send_email"
+        ? `Tools found: send_email\nYou can call them from your next step, for "email".\nWhat each one does:\n- send_email: ${FOUND_TOOL.description}\n  Arguments: ${JSON.stringify(FOUND_TOOL.parameters)}`
         : id === "call-email"
           ? "Sent."
           : `Weather for ${id}: sunny, 21C.`,
@@ -220,7 +248,7 @@ async function converse(provider: Provider): Promise<Recorded[]> {
   try {
     await withEngine({ env: provider.env(fake.base) }, async (base) => {
       let input = conversation({
-        tools: [WEATHER_TOOL, SEARCH_TOOL],
+        tools: [WEATHER_TOOL, SEARCH_TOOL, CALL_FOUND_TOOL],
         forwardedProps: {
           openbotModel: provider.model,
           ...(provider.route ? { openbotModelRoute: provider.route } : {}),
@@ -234,11 +262,9 @@ async function converse(provider: Provider): Promise<Recorded[]> {
           "RUN_FINISHED",
           `${provider.name} run ${runIndex}`,
         );
-        const thread = await threadAfter(input, events);
+        // The server keeps a `call_found_tool` call as the call of the tool it names.
+        const thread = (await threadAfter(input, events)).map(asFoundTool);
         const answered = results(events);
-        const found = answered.some(
-          (message) => message.toolCallId === "call-search",
-        );
         const messages: unknown[] = [...thread, ...answered];
         // Turn 2 starts after run 6's answer.
         if (runIndex === 6)
@@ -251,9 +277,6 @@ async function converse(provider: Provider): Promise<Recorded[]> {
           ...input,
           runId: `run-${runIndex + 1}`,
           messages,
-          tools: found
-            ? [...(input.tools as unknown[]), FOUND_TOOL]
-            : input.tools,
         };
       }
     });
@@ -261,6 +284,36 @@ async function converse(provider: Provider): Promise<Recorded[]> {
   } finally {
     await fake.close();
   }
+}
+
+/** A message with each `call_found_tool` call as the call of the tool it names, as the server keeps it. */
+function asFoundTool(message: unknown): unknown {
+  const calls = (message as { toolCalls?: unknown }).toolCalls;
+  if (!Array.isArray(calls)) return message;
+  return {
+    ...(message as Record<string, unknown>),
+    toolCalls: calls.map((call) => {
+      const fn = (call as { function: { name: string; arguments: string } })
+        .function;
+      if (fn.name !== CALL_FOUND_TOOL.name) return call;
+      const wrapped = JSON.parse(fn.arguments || "{}") as {
+        name: string;
+        arguments?: unknown;
+      };
+      return {
+        ...(call as Record<string, unknown>),
+        function: {
+          name: wrapped.name,
+          arguments: JSON.stringify(wrapped.arguments ?? {}),
+        },
+      };
+    }),
+  };
+}
+
+/** The tools a request carried, in whichever field its wire names them. */
+function toolsOf(body: Record<string, unknown>): string {
+  return JSON.stringify(body.tools ?? null);
 }
 
 const FIXTURES = new URL("./fixtures/sent-requests/", import.meta.url);
@@ -278,6 +331,14 @@ for (const provider of PROVIDERS) {
         request.refused,
         undefined,
         `${provider.name}: the provider refused a request`,
+      );
+    // Every request of the conversation carries the tools the first did, a search's included.
+    const first = toolsOf(requests[0]!.body);
+    for (const [index, request] of requests.entries())
+      assert.equal(
+        toolsOf(request.body),
+        first,
+        `${provider.name}, request ${index + 1}: the tools changed`,
       );
     const sent = requests.map((request) => ({
       path: request.path,
