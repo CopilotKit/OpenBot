@@ -1,18 +1,24 @@
 /**
- * Gemma 4 on Google's real OpenAI-compatible endpoint, through `reasoningTagsFetch`: a call with
- * thinking on (`reasoning_effort: "high"`) answers with its thinking as reasoning and its answer
- * alone as text; a call with no effort is sent `minimal` and answers clean, a full tool round trip
- * included. If Google changes how Gemma's thinking arrives, this goes red.
+ * Gemma 4 on Google's OpenAI-compatible endpoint, through `reasoningTagsFetch`: a call with thinking
+ * on (`reasoning_effort: "high"`) answers with its thinking as reasoning and its answer alone as
+ * text; a call with no effort is sent `minimal` and answers clean, a full tool round trip included.
  *
- * Runs only with OPENBOT_LIVE_GOOGLE_KEY set (a Gemini API key; it spends a fraction of a cent);
- * skipped otherwise. reasoning-tags.test.ts holds the same rules in CI on recorded answers.
+ * Google's answers to these very calls were recorded from its API once
+ * (fixtures/aimock/reasoning-tags-google.json) and are replayed by aimock: no test calls Google. To
+ * record them again, outside CI (a fraction of a cent), and see whether Google changed how Gemma's
+ * thinking arrives:
+ *
+ *   bun --env-file=.env scripts/record-model-fixtures.ts --provider google \
+ *     --fixture shared/fixtures/aimock/reasoning-tags-google.json -- \
+ *     bun test shared/reasoning-tags-google.test.ts
+ *
+ * reasoning-tags.test.ts holds the same rules on Google's streams kept byte for byte.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { type Recorded, recorded } from "./aimock-recorded";
 import { reasoningTagsFetch } from "./reasoning-tags";
 
-const KEY = process.env.OPENBOT_LIVE_GOOGLE_KEY?.trim();
-const URL =
-  "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const WEATHER = {
   type: "function",
   function: {
@@ -32,15 +38,35 @@ type Read = {
   calls: Record<string, unknown>[];
 };
 
+let google: Recorded;
+
+beforeAll(async () => {
+  google = await recorded(
+    join(import.meta.dir, "fixtures", "aimock", "reasoning-tags-google.json"),
+  );
+});
+
+afterAll(() => google.close());
+
+/** What the last call carried to Google, as aimock received it; undefined while recording. */
+function lastSent(): Record<string, unknown> | undefined {
+  return google.mock?.getRequests().at(-1)?.body as
+    | Record<string, unknown>
+    | undefined;
+}
+
 async function ask(body: Record<string, unknown>): Promise<Read> {
-  const response = await reasoningTagsFetch()(URL, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${KEY}`,
-      "content-type": "application/json",
+  const response = await reasoningTagsFetch()(
+    `${google.url}/v1/chat/completions`,
+    {
+      method: "POST",
+      headers: {
+        authorization: "Bearer sk-aimock-replay",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ stream: true, ...body }),
     },
-    body: JSON.stringify({ stream: true, ...body }),
-  });
+  );
   expect(response.status).toBe(200);
   const out: Read = { content: "", reasoning: "", calls: [] };
   for (const line of (await response.text()).split("\n")) {
@@ -54,7 +80,7 @@ async function ask(body: Record<string, unknown>): Promise<Read> {
   return out;
 }
 
-describe.skipIf(!KEY)("Gemma 4 on Google's endpoint, live", () => {
+describe("Gemma 4 on Google's endpoint, as Google answered", () => {
   for (const model of ["gemma-4-31b-it", "gemma-4-26b-a4b-it"]) {
     test(`${model}: thinking on, its thinking is reasoning and its answer is text`, async () => {
       const got = await ask({
@@ -62,6 +88,8 @@ describe.skipIf(!KEY)("Gemma 4 on Google's endpoint, live", () => {
         reasoning_effort: "high",
         messages: [{ role: "user", content: "Reply with the single word OK." }],
       });
+      const sent = lastSent();
+      if (sent) expect(sent.reasoning_effort).toBe("high");
       expect(got.content).not.toContain("<thought");
       expect(got.content).toMatch(/\bOK\b/);
       expect(got.reasoning.length).toBeGreaterThan(0);
@@ -76,6 +104,8 @@ describe.skipIf(!KEY)("Gemma 4 on Google's endpoint, live", () => {
         },
       ];
       const first = await ask({ model, messages: question, tools: [WEATHER] });
+      const sent = lastSent();
+      if (sent) expect(sent.reasoning_effort).toBe("minimal");
       expect(first.content).not.toContain("<thought");
       const call = first.calls[0] as {
         id?: string;

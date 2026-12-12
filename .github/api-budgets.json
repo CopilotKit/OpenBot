@@ -33,7 +33,6 @@
     "images.yml": { "rest": 1, "graphql": 0 },
     "internal-build.yml": { "rest": 1, "graphql": 0 },
     "main-red-revert.yml": { "rest": 2, "graphql": 1 },
-    "model-compat.yml": { "rest": 1, "graphql": 0 },
     "publish-release.yml": { "rest": 40, "graphql": 5 },
     "release-freeze-check.yml": { "rest": 1, "graphql": 0 },
     "release-freeze.yml": { "rest": 3, "graphql": 0 },
