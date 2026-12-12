@@ -179,6 +179,19 @@
             }
           }
         },
+        "intelligenceDatabase": {
+          "description": "The database of the Intelligence the openbot-bundle chart installs, as this release leaves it: `to` names its schema and changes whenever the bundle's Intelligence migrates it. Absent, a bundle upgrade treats Intelligence's database as changing and backs up. An agent from before this field refuses a manifest that carries it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["to"],
+          "properties": {
+            "to": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(?:.*\\S)?$"
+            }
+          }
+        },
         "intelligenceCapabilities": {
           "type": "array",
           "items": {

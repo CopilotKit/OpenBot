@@ -16,6 +16,7 @@
 import {
   identityMatches,
   imageParts,
+  intelligenceDatabaseChanges,
   needsFreshBackup,
   needsQuiescing,
   type PromotionJournal,
@@ -1138,11 +1139,15 @@ export class ManagementAgent {
     // The server stops only for a release that declares downtime. Every upgrade that changes the
     // database, or whose recovery is restoring a backup, takes a fresh one first; without downtime
     // it runs while the server serves, and the chart's rolling update carries the release, its
-    // migration first (shared/kubernetes-promotion.ts says why).
+    // migration first (shared/kubernetes-promotion.ts says why). The bundle's Intelligence shares the
+    // database server and moves with the release, so a change to its database counts too.
     const quiesce = needsQuiescing(candidate);
     const freshBackup =
       needsFreshBackup(candidate) ||
-      current.compatibility.database.to !== candidate.compatibility.database.to;
+      current.compatibility.database.to !==
+        candidate.compatibility.database.to ||
+      (this.config.product.chart === "bundle" &&
+        intelligenceDatabaseChanges(current, candidate));
     const journal = this.newJournal(
       current.version,
       candidate.version,

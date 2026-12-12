@@ -747,6 +747,10 @@ run("management agent on a real cluster", () => {
             'set -eu; f=/tmp/$BACKUP_ID.dump; pg_dump --format=custom --file="$f" "$DATABASE_URL"; n=$(pg_restore --list "$f" | grep -c "TABLE DATA"); [ "$n" -gt 0 ]; echo "backup $BACKUP_ID verified: $n tables"',
           ],
           envFrom: [{ secretRef: { name: "openbot-backup-db" } }],
+          // The chart refuses a bundle command backup that does not say it covers Intelligence's
+          // database. This stand-in proves the agent's backup flow, not what a backup holds, so it
+          // says so rather than dump Intelligence too. Charts from before the check ignore it.
+          backsUpIntelligence: true,
         },
       },
       agent: { image: { repository, tag } },

@@ -19,6 +19,14 @@ export interface ReleaseManifest {
     configSchema: number;
     extensionApi: number;
     database: { from: string[]; to: string; rollbackCompatible: boolean };
+    /**
+     * The database of the Intelligence the `openbot-bundle` chart installs beside OpenBot, as this
+     * release leaves it: `to` names its schema (its last migration), and changes whenever the
+     * bundle's Intelligence migrates it. Absent, nothing is said, and a bundle upgrade treats
+     * Intelligence's database as changing (`intelligenceDatabaseChanges`). An agent from before this
+     * field refuses a manifest that carries it, so a release sets it only once those are gone.
+     */
+    intelligenceDatabase?: { to: string };
     intelligenceCapabilities: string[];
   };
   upgrade: {
@@ -182,18 +190,31 @@ export function parseReleaseManifest(input: unknown): ReleaseManifest {
       sha256: string(value.sha256, "artifacts.chart.sha256", shaPattern),
     };
   }
-  const compatibility = object(root.compatibility, "compatibility", [
-    "launcherApi",
-    "configSchema",
-    "extensionApi",
-    "database",
-    "intelligenceCapabilities",
-  ]);
+  const compatibility = object(
+    root.compatibility,
+    "compatibility",
+    [
+      "launcherApi",
+      "configSchema",
+      "extensionApi",
+      "database",
+      "intelligenceCapabilities",
+    ],
+    ["intelligenceDatabase"],
+  );
   const database = object(compatibility.database, "compatibility.database", [
     "from",
     "to",
     "rollbackCompatible",
   ]);
+  const intelligenceDatabase =
+    compatibility.intelligenceDatabase === undefined
+      ? undefined
+      : object(
+          compatibility.intelligenceDatabase,
+          "compatibility.intelligenceDatabase",
+          ["to"],
+        );
   const upgrade = object(root.upgrade, "upgrade", [
     "fromVersions",
     "requiresDowntime",
@@ -261,6 +282,16 @@ export function parseReleaseManifest(input: unknown): ReleaseManifest {
         to: string(database.to, "compatibility.database.to"),
         rollbackCompatible,
       },
+      ...(intelligenceDatabase
+        ? {
+            intelligenceDatabase: {
+              to: string(
+                intelligenceDatabase.to,
+                "compatibility.intelligenceDatabase.to",
+              ),
+            },
+          }
+        : {}),
       intelligenceCapabilities: strings(
         compatibility.intelligenceCapabilities,
         "compatibility.intelligenceCapabilities",

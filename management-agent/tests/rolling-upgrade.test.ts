@@ -116,7 +116,7 @@ afterAll(() => {
   rmSync(pki.directory, { recursive: true, force: true });
 });
 
-function agent(): ReadyAgent {
+function agent(chart: "openbot" | "bundle" = "openbot"): ReadyAgent {
   const config = AgentConfig.parse({
     managementUrl: url || "https://127.0.0.1:1",
     installId,
@@ -126,7 +126,7 @@ function agent(): ReadyAgent {
     window: null,
     agentNamespace: SYSTEM,
     product: {
-      chart: "openbot",
+      chart,
       releaseName: "openbot",
       namespace: PRODUCT,
       helmRelease: "openbot",
@@ -188,7 +188,7 @@ const serverPods = (api: FakeKubeApi) =>
  * Deployment was set to, how many server pods ran while the backup ran, and the order of the backup
  * and the release.
  */
-async function cluster(candidate: ReturnType<typeof next>) {
+async function cluster(candidate: ReturnType<typeof next>, from = FROM) {
   const api = new FakeKubeApi(pki);
   apis.push(api);
   await api.start();
@@ -245,7 +245,7 @@ async function cluster(candidate: ReturnType<typeof next>) {
     seen.serving.push(serverPods(api).length);
   };
 
-  const fromManifest = JSON.parse(FROM);
+  const fromManifest = JSON.parse(from);
   const server = api.put({
     apiVersion: "apps/v1",
     kind: "Deployment",
@@ -284,7 +284,7 @@ async function cluster(candidate: ReturnType<typeof next>) {
     metadata: { name: "openbot-agent-state", namespace: SYSTEM },
     data: {
       "state.json": JSON.stringify({
-        accepted: { version: "v1.2.0", manifest: FROM, digest: FROM_CHART },
+        accepted: { version: "v1.2.0", manifest: from, digest: FROM_CHART },
         previous: null,
         paused: false,
         suspendedByAgent: false,
@@ -360,7 +360,16 @@ async function cluster(candidate: ReturnType<typeof next>) {
 }
 
 async function upgradeTo(candidate: ReturnType<typeof next>) {
-  const c = await cluster(candidate);
+  return upgradeFrom(FROM, candidate, "openbot");
+}
+
+/** The upgrade from the accepted release `from` (its manifest, as JSON), with the product chart. */
+async function upgradeFrom(
+  from: string,
+  candidate: ReturnType<typeof next>,
+  chart: "openbot" | "bundle",
+) {
+  const c = await cluster(candidate, from);
   const manifest = JSON.stringify(candidate);
   fleet.desired = {
     version: candidate.version,
@@ -377,7 +386,7 @@ async function upgradeTo(candidate: ReturnType<typeof next>) {
       },
     },
   };
-  const ready = agent();
+  const ready = agent(chart);
   const logs: { message: string; fields?: Record<string, unknown> }[] = [];
   const management = new ManagementAgent(
     ready,
@@ -447,6 +456,84 @@ describe("an upgrade whose release migrates the database", () => {
       );
       expect(server?.spec.replicas).toBe(REPLICAS);
       expect(serverPods(upgrade.api)).toHaveLength(REPLICAS);
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
+/**
+ * THE BUNDLE INSTALLS INTELLIGENCE TOO, ON THE SAME SERVER, AND AN UPGRADE MOVES BOTH. A bundle
+ * release whose OpenBot database is unchanged can still migrate Intelligence's, so the agent backs up
+ * when either database changes. A manifest that does not say what Intelligence's database becomes
+ * (`compatibility.intelligenceDatabase`, every release before it) is read as changing it.
+ */
+describe("a bundle upgrade whose OpenBot database does not change", () => {
+  /** OpenBot's database exactly as v1.2.0 left it, and nothing that would ask for a backup. */
+  function unchanged(intelligence?: { from: string; to: string }) {
+    const from = structuredClone(published) as typeof published & {
+      compatibility: { intelligenceDatabase?: { to: string } };
+    };
+    const candidate = next(false) as typeof from;
+    candidate.compatibility.database.to = published.compatibility.database.to;
+    candidate.compatibility.database.rollbackCompatible = true;
+    candidate.upgrade.recovery = "restart-previous";
+    if (intelligence) {
+      from.compatibility.intelligenceDatabase = { to: intelligence.from };
+      candidate.compatibility.intelligenceDatabase = { to: intelligence.to };
+    }
+    return { from: JSON.stringify(from), candidate };
+  }
+
+  test(
+    "Intelligence's database changes: the bundle takes a backup first",
+    async () => {
+      const { from, candidate } = unchanged({
+        from: "intelligence-0017",
+        to: "intelligence-0018",
+      });
+      const upgrade = await upgradeFrom(from, candidate, "bundle");
+      expect(upgrade.journal.phase).toBe("accepted");
+      expect(upgrade.journal.backupReference).toMatch(/^openbot-/);
+      expect(upgrade.seen.order).toEqual(["backup", "release"]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "the manifest does not say what Intelligence's database becomes: the bundle takes a backup",
+    async () => {
+      const { from, candidate } = unchanged();
+      const upgrade = await upgradeFrom(from, candidate, "bundle");
+      expect(upgrade.journal.phase).toBe("accepted");
+      expect(upgrade.journal.backupReference).toMatch(/^openbot-/);
+      expect(upgrade.seen.order).toEqual(["backup", "release"]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "neither database changes: no backup",
+    async () => {
+      const { from, candidate } = unchanged({
+        from: "intelligence-0018",
+        to: "intelligence-0018",
+      });
+      const upgrade = await upgradeFrom(from, candidate, "bundle");
+      expect(upgrade.journal.phase).toBe("accepted");
+      expect(upgrade.journal.backupReference).toBe("none");
+      expect(upgrade.seen.order).toEqual(["release"]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "the openbot chart installs no Intelligence: no backup",
+    async () => {
+      const { from, candidate } = unchanged();
+      const upgrade = await upgradeFrom(from, candidate, "openbot");
+      expect(upgrade.journal.phase).toBe("accepted");
+      expect(upgrade.journal.backupReference).toBe("none");
+      expect(upgrade.seen.order).toEqual(["release"]);
     },
     TEST_TIMEOUT_MS,
   );

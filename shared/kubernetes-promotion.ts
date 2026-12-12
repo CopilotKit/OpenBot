@@ -217,6 +217,21 @@ export function needsFreshBackup(candidate: ReleaseManifest) {
   );
 }
 
+/**
+ * Whether an upgrade from `current` to `candidate` changes the database of the Intelligence the
+ * `openbot-bundle` chart installs on the same server. Only what both manifests say can show it does
+ * not: when either says nothing (`compatibility.intelligenceDatabase`, absent from every release
+ * before it), it is taken to change, so a bundle upgrade never skips the backup on a guess.
+ */
+export function intelligenceDatabaseChanges(
+  current: ReleaseManifest,
+  candidate: ReleaseManifest,
+) {
+  const from = current.compatibility.intelligenceDatabase?.to;
+  const to = candidate.compatibility.intelligenceDatabase?.to;
+  return from === undefined || to === undefined || from !== to;
+}
+
 /** Kubernetes' termination grace period for a pod template that sets none. */
 const DEFAULT_GRACE_SECONDS = 30;
 /** Past the grace period, for the kubelet to stop the pod and its deletion to reach the API. */
