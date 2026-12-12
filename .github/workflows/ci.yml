@@ -162,7 +162,7 @@ jobs:
       - id: flaky
         uses: $/.github/actions/flaky-tests-list
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -213,7 +213,7 @@ jobs:
       # everything the app of the published launcherApi gives it. See scripts/check-launcher-inputs.ts.
       - name: Every recorded Desktop launch still starts this release's server
         run: bun scripts/check-launcher-inputs.ts
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -474,7 +474,7 @@ jobs:
         run: VERSION="$(jq -r .version release-policy.json)" bun scripts/release-manifest.ts --validate-policy --before-publish
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -522,7 +522,7 @@ jobs:
       # resolve fails here and not on a phone.
       - run: npm run --prefix mobile bundle
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -560,7 +560,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
       # In a file that marks its groups `describe.concurrent` (its tests each open their own page
@@ -653,7 +653,7 @@ jobs:
             "$PLAYWRIGHT_IMAGE" \
             bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -826,7 +826,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
       TEST_CONCURRENCY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '1' || '4' }}
       # A browser test's default time, on every runner (scripts/browser-test-timeout.ts).
@@ -854,17 +854,14 @@ jobs:
       - run: |
           mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)
           [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser-webkit"; exit 1; }
-          # TEMPORARY (removed before merge): every shard runs its own files and the full-screen
-          # files, three times each, with no retry, so the full-screen tests run under a shard's load.
-          mapfile -t files < <(printf '%s\n' "${files[@]}" | grep -v -E 'artifact-page-(fullscreen|present)-browser' | awk -v s="${{ matrix.shard }}" '(NR - 1) % 8 == s - 1')
-          files+=(app/tests/artifact-page-fullscreen-browser.test.ts app/tests/artifact-page-present-browser.test.ts)
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
+          bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --rerun-each=3 "${files[@]}"
+            bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 --shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings "${files[@]}"
       # This shard's own durations, which the run wrote over the engine's record: download every
       # shard's and merge them to refresh it (scripts/browser-timings.ts).
       - if: ${{ !cancelled() }}
@@ -890,7 +887,7 @@ jobs:
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 app/tests/connect-your-ai.test.tsx -t "copies with one press"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -911,7 +908,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
       # Three files, each with a hundred tests or so, their groups marked `describe.concurrent`:
@@ -961,7 +958,7 @@ jobs:
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 src/setupLayout.browser.test.ts -t "the key field and the tab row"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -983,7 +980,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
     steps:
@@ -1013,7 +1010,7 @@ jobs:
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1086,7 +1083,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1189,7 +1186,7 @@ jobs:
       # before a test ran (scripts/playwright-apt.test.ts).
       - name: Run the changed tests
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
           TESTS: ${{ needs.changes.outputs.tests }}
           BROWSER_TESTS: ${{ needs.changes.outputs.browser_tests }}
           WEBKIT_TESTS: ${{ needs.changes.outputs.webkit_tests }}
@@ -1197,7 +1194,7 @@ jobs:
           CHANGED_BASE: ${{ needs.changes.outputs.changed_base }}
         run: bun scripts/ci-run-tests.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1247,7 +1244,7 @@ jobs:
           list: ${{ needs.changes.outputs.flaky_tests }}
       - run: bun scripts/flaky-tests.ts run -- bun --config=tests/support/no-preload.toml test --retry=1 app/tests/build-cache.test.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1279,7 +1276,7 @@ jobs:
       - run: npm test
         working-directory: agent-langgraph-ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1355,7 +1352,7 @@ jobs:
           bun scripts/flaky-tests.ts run --junit "$RUNNER_TEMP/pytest.xml" -- \
             python -m pytest "$HARNESS/tests" -q --reruns 1 -o junit_family=xunit1 --junitxml "$RUNNER_TEMP/pytest.xml"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1408,7 +1405,7 @@ jobs:
           "$compose" -f docker-compose.yml -f desktop/src-tauri/telemetry.compose.yml --env-file /dev/null config --format json >/dev/null
           PICKED_HARNESS_IMAGE=openbot-agent-langgraph-agui:test "$compose" --env-file /dev/null --profile harness config --format json >/dev/null
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1433,7 +1430,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1494,7 +1491,7 @@ jobs:
       - id: list
         run: echo "components=$(jq -c . .github/published-images.json)" >> "$GITHUB_OUTPUT"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1541,7 +1538,7 @@ jobs:
           cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,ignore-error=true,scope={0}-amd64', matrix.image) || '' }}
           provenance: false
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1665,7 +1662,7 @@ jobs:
           RUN: ${{ steps.check.outputs.run }}
         run: bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/runs/$RUN/cancel" > /dev/null || true
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1705,7 +1702,7 @@ jobs:
           RULESET_ID: "28439267"
         run: bun scripts/required-checks.ts check
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: false # TEMPORARY: let every leg finish
+      - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
