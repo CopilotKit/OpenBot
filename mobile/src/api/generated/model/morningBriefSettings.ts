@@ -10,7 +10,7 @@ export interface MorningBriefSettings {
   /** Whether the Chief of Staff briefs the person each workday. On by default. */
   enabled: boolean;
   /**
-   * The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.
+   * The local time the person set, 24-hour HH:MM. 08:00 unless the person chose otherwise. The brief starts within half an hour after it, at the same minute every day (nextAt), not at this exact time.
    * @pattern ^([01][0-9]|2[0-3]):[0-5][0-9]$
    */
   time: string;
@@ -23,7 +23,7 @@ export interface MorningBriefSettings {
    */
   weekdays: number[];
   /**
-   * When it next briefs. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.
+   * When the next brief starts: the person's own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.
    * @nullable
    */
   nextAt: string | null;

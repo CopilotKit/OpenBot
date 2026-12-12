@@ -172,9 +172,12 @@ paths:
       description: >-
         Whether the person's Chief of Staff briefs them each workday, at what
         local time, when it next will and when it last did. On by default, at
-        8:00 in the person's time zone, Monday to Friday. The brief is the
-        workday's first look: the Chief of Staff rebuilds the Tasks list and
-        posts one summary in its conversation, with a push. It never emails.
+        8:00 in the person's time zone, Monday to Friday. The brief starts
+        within half an hour after that time, at the same minute every day: a
+        minute of the person's own, so briefs set for the same time don't all
+        start at once. nextAt is that minute. The brief is the workday's first
+        look: the Chief of Staff rebuilds the Tasks list and posts one summary
+        in its conversation, with a push. It never emails.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -577,7 +580,10 @@ components:
         time:
           type: string
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
-          description: The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.
+          description: >-
+            The local time the person set, 24-hour HH:MM. 08:00 unless the
+            person chose otherwise. The brief starts within half an hour after
+            it, at the same minute every day (nextAt), not at this exact time.
         timeZone:
           $ref: './common.yaml#/components/schemas/TimeZoneName'
           description: >-
@@ -601,7 +607,9 @@ components:
             - 'null'
           format: date-time
           description: >-
-            When it next briefs. Null while it is off, while Proactivity is off
+            When the next brief starts: the person's own minute within half an
+            hour after time, the same minute every day.
+            Null while it is off, while Proactivity is off
             for the person, before they have a Chief of Staff, or while OpenBot
             doesn't know their time zone yet.
         lastAt:
@@ -626,7 +634,9 @@ components:
         time:
           type: string
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
-          description: The local time to brief at, 24-hour HH:MM.
+          description: >-
+            The local time to brief at, 24-hour HH:MM. The brief starts within
+            half an hour after it, at the same minute every day.
         timeZone:
           $ref: './common.yaml#/components/schemas/TimeZoneName'
           description: >-
