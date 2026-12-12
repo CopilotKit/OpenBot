@@ -17,6 +17,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { anthropicClearing, previewNote } from "../../shared/context-room.ts";
 import {
   SUMMARY_INSTRUCTIONS,
@@ -1085,6 +1086,61 @@ test("Where the server made room, a step's first try is sent as it came; a harde
         String(message.content).startsWith("[Earlier result of "),
     ).length > notes.length,
   );
+});
+
+/*
+ * NX-11: a lookup that failed, cleared to make room, still says it failed and what it named, from
+ * LangChain's own `status: "error"` and the call's arguments. FAILED BEFORE: the note kept only the
+ * first characters, which here say nothing of a failure.
+ */
+test("A failed lookup cleared to make room still says it failed, and what it named", () => {
+  const messages = [
+    new HumanMessage({ id: "ask", content: "Write the handoff page." }),
+    new AIMessage({
+      content: "",
+      tool_calls: [
+        {
+          id: "gmail-404",
+          name: "GMAIL_FETCH_MESSAGE_BY_THREAD_ID",
+          args: { thread_id: "1a1bf4bef193454c" },
+        },
+      ],
+    }),
+    new ToolMessage({
+      tool_call_id: "gmail-404",
+      status: "error",
+      content: `Lookup did not complete. ${"x".repeat(2_000)}`,
+    }),
+    ...Array.from({ length: 8 }, (_, at) => [
+      new AIMessage({
+        content: "",
+        tool_calls: [{ id: `read-${at}`, name: "read_transcript", args: {} }],
+      }),
+      new ToolMessage({
+        tool_call_id: `read-${at}`,
+        content: "[00:01] Speaker: the renewal notes. ".repeat(1_000),
+      }),
+    ]).flat(),
+  ];
+  const sent = roomFor(messages, {
+    stage: 0,
+    clearsOnServer: false,
+    trigger: 60_000,
+  });
+  const note = sent.find(
+    (message) =>
+      message.getType() === "tool" &&
+      (message as ToolMessage).tool_call_id === "gmail-404",
+  );
+  assert.ok(note);
+  assert.ok(
+    String(note.content).includes(
+      'Failed: GMAIL_FETCH_MESSAGE_BY_THREAD_ID(thread_id "1a1bf4bef193454c") → failed',
+    ),
+    String(note.content),
+  );
+  // And still marked failed to the provider.
+  assert.equal((note as ToolMessage).status, "error");
 });
 
 test("A note says how to read a result back only where the run offers recall_earlier_results", () => {

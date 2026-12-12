@@ -283,12 +283,16 @@ export function entriesOf(conversation: readonly BaseMessage[]): RoomEntry[] {
     if (type === "tool") {
       const result = message as ToolMessage;
       const { text, images } = resultWords(result.content);
+      const call = calls.get(result.tool_call_id);
       return {
         kind: "result",
         callId: result.tool_call_id,
-        tool: calls.get(result.tool_call_id)?.name ?? result.name ?? "",
+        tool: call?.name ?? result.name ?? "",
         text,
         ...(images ? { images } : {}),
+        // LangChain's own word that the call failed; a failed call's note names its arguments.
+        ...(result.status === "error" ? { failed: true } : {}),
+        ...(call ? { args: call.args } : {}),
       };
     }
     const size = sizeOf(message);
