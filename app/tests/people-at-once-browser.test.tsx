@@ -18,6 +18,7 @@ import { ME_PATH, meBody, PEOPLE_PATH, personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A person's role and membership answer the press, not the network: Admin's People and Organization
@@ -550,9 +551,9 @@ describe.skipIf(!asked)(
               async () => (await checked(page, "sam@acme.test")) === "true",
               "the Admin switch on while the server decides",
             );
-            expect(await adminSwitch(page, "sam@acme.test").isDisabled()).toBe(
-              true,
-            );
+            await expectSettled(() =>
+              adminSwitch(page, "sam@acme.test").isDisabled(),
+            ).toBe(true);
             await shoot(page, `people-pending-${engine}-${theme}`);
 
             // Answered, and the list read again after it held: on, and no longer waiting.
@@ -591,9 +592,9 @@ describe.skipIf(!asked)(
               .getByText("Only an owner can make Lee an admin here.")
               .waitFor();
             expect(await checked(page, "lee@acme.test")).toBe("false");
-            expect(await adminSwitch(page, "lee@acme.test").isDisabled()).toBe(
-              false,
-            );
+            await expectSettled(() =>
+              adminSwitch(page, "lee@acme.test").isDisabled(),
+            ).toBe(false);
             await shoot(page, `people-refused-${engine}-${theme}`);
             expect(unanswered).toEqual([]);
           } finally {
@@ -621,8 +622,8 @@ describe.skipIf(!asked)(
             await write.arrived;
             // Not removed until the server says so.
             await dialog.getByRole("button", { name: "Removing…" }).waitFor();
-            expect(
-              await page.getByText(/^Removed from Acme Freight/).count(),
+            await expectSettled(() =>
+              page.getByText(/^Removed from Acme Freight/).count(),
             ).toBe(0);
 
             const read = holdNext("GET", PEOPLE_PATH);
@@ -666,8 +667,8 @@ describe.skipIf(!asked)(
                 "sam@acme.test · Admin",
               "Sam's row saying Admin while the server decides",
             );
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("button", { name: "Change role for Sam Ortiz" })
                 .isDisabled(),
             ).toBe(true);
@@ -682,14 +683,14 @@ describe.skipIf(!asked)(
                   .isDisabled()),
               "the Role menu let go once the server answered, before the list is read again",
             );
-            expect(await memberLine(page, "sam@acme.test").textContent()).toBe(
-              "sam@acme.test · Admin",
-            );
+            await expectSettled(() =>
+              memberLine(page, "sam@acme.test").textContent(),
+            ).toBe("sam@acme.test · Admin");
             read.release();
             await page.waitForLoadState("networkidle");
-            expect(await memberLine(page, "sam@acme.test").textContent()).toBe(
-              "sam@acme.test · Admin",
-            );
+            await expectSettled(() =>
+              memberLine(page, "sam@acme.test").textContent(),
+            ).toBe("sam@acme.test · Admin");
             expect(unanswered).toEqual([]);
           } finally {
             await page.close();
@@ -715,9 +716,9 @@ describe.skipIf(!asked)(
               .getByRole("alert")
               .getByText("Lee's role is set by this OpenBot's settings.")
               .waitFor();
-            expect(await memberLine(page, "lee@acme.test").textContent()).toBe(
-              "lee@acme.test · Member",
-            );
+            await expectSettled(() =>
+              memberLine(page, "lee@acme.test").textContent(),
+            ).toBe("lee@acme.test · Member");
             await shoot(page, `members-refused-${engine}-${theme}`);
             expect(unanswered).toEqual([]);
           } finally {

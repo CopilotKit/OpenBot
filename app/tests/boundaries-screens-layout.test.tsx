@@ -23,6 +23,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 // A WebKit renderer crash under CI's load runs the test again, as every WebKit test does (#2907).
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Boundaries after the move to Cedar, in a real browser.
@@ -762,12 +763,14 @@ describe.skipIf(!asked)("Boundaries on Cedar", () => {
           try {
             await look(page, `boundaries-list-${tag}`);
             // The one rule still in the old language is marked on its row, and only that one.
-            expect(
-              await row(page, "Keep Bots off the payroll site")
+            await expectSettled(() =>
+              row(page, "Keep Bots off the payroll site")
                 .getByText("Rewrite this")
                 .isVisible(),
             ).toBe(true);
-            expect(await page.getByText("Rewrite this").count()).toBe(1);
+            await expectSettled(() =>
+              page.getByText("Rewrite this").count(),
+            ).toBe(1);
             await page
               .getByText(
                 "1 rule uses the old rule language. Open it to rewrite it.",
@@ -841,8 +844,8 @@ describe.skipIf(!asked)("Boundaries on Cedar", () => {
             expect(world.translated).toEqual([
               { text: PAYROLL_ENGLISH, language: "cedar" },
             ]);
-            expect(
-              await page.locator("textarea#rule-expression").inputValue(),
+            await expectSettled(() =>
+              page.locator("textarea#rule-expression").inputValue(),
             ).toBe(PAYROLL_CEDAR);
             // Replayed on its own, in Cedar, with everything else allowed.
             expect(world.replayed.at(-1)).toEqual({
@@ -922,10 +925,12 @@ describe.skipIf(!asked)("Boundaries on Cedar", () => {
                 "Moved from the old rule language and checked. It decided all 1,204 test actions as before.",
               )
               .waitFor();
-            expect(
-              await page.locator("textarea#rule-expression").inputValue(),
+            await expectSettled(() =>
+              page.locator("textarea#rule-expression").inputValue(),
             ).toBe(SUBMIT_CEDAR);
-            expect(await page.getByText("Rewrite this").count()).toBe(0);
+            await expectSettled(() =>
+              page.getByText("Rewrite this").count(),
+            ).toBe(0);
           } finally {
             await page.close();
           }
@@ -960,8 +965,8 @@ describe.skipIf(!asked)("Boundaries on Cedar", () => {
             const startFrom = page.locator("section", {
               has: page.getByRole("heading", { name: "Start from" }),
             });
-            expect(
-              await startFrom.getByRole("button", { disabled: true }).count(),
+            await expectSettled(() =>
+              startFrom.getByRole("button", { disabled: true }).count(),
             ).toBe(1);
 
             await page.getByText("Describe it in words").click();
@@ -974,8 +979,8 @@ describe.skipIf(!asked)("Boundaries on Cedar", () => {
             expect(world.translated).toEqual([
               { text: GMAIL_ENGLISH, language: "cedar" },
             ]);
-            expect(
-              await page.locator("textarea#rule-expression").inputValue(),
+            await expectSettled(() =>
+              page.locator("textarea#rule-expression").inputValue(),
             ).toBe(GMAIL_CEDAR);
             await restyle(page);
             await page

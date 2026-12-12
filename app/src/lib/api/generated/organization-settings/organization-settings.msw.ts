@@ -34,6 +34,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   bugReports: true,
   durableHistory: true,
   authProviders: ["google", "microsoft"],
+  learning: true,
   ssoConfigured: true,
   ssoRequired: false,
   builtInBots: true,

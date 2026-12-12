@@ -410,7 +410,6 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
               document.querySelector('a[href="/channel/p0"]') !== null &&
               document.querySelector('a[href="/channel/c0"]') !== null,
             undefined,
-            { timeout: 10_000 },
           );
           expect(server.reads.slice(readsBefore)).toEqual([""]);
           expect((await inSight(page)).slice(0, 4)).toEqual([

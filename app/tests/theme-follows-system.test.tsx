@@ -11,6 +11,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { expectSettled } from "../../tests/support/settled-read";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -118,7 +119,7 @@ async function open(
   await (menu
     ? page.getByRole("combobox", { name: "Theme" })
     : page.locator("[data-setting-shows]")
-  ).waitFor({ timeout: 8000 });
+  ).waitFor();
   return page;
 }
 
@@ -155,12 +156,11 @@ test.skipIf(!asked).each([
           () =>
             (document.querySelector('[role="listbox"]')?.scrollTop ?? 0) > 0,
           null,
-          { timeout: 3000 },
         );
       }
       await list.getByRole("option", { name: "Dark" }).click();
-      expect(
-        await trigger.locator('[data-slot="select-value"]').textContent(),
+      await expectSettled(() =>
+        trigger.locator('[data-slot="select-value"]').textContent(),
       ).toBe("Dark");
     } finally {
       await page.context().close();
@@ -189,7 +189,7 @@ test.skipIf(!asked)(
         .boundingBox();
       if (!box || !popup) throw new Error("the Theme menu didn't open");
       expect(popup.y + popup.height).toBeLessThanOrEqual(box.y + 0.5);
-      expect(await list.getByRole("option").count()).toBe(3);
+      await expectSettled(() => list.getByRole("option").count()).toBe(3);
     } finally {
       await page.context().close();
     }
@@ -329,7 +329,7 @@ describe.skipIf(!asked)("the app follows the system's light or dark", () => {
       () => !document.documentElement.classList.contains("dark"),
     );
     await page.reload();
-    await page.locator("[data-setting-shows]").waitFor({ timeout: 8000 });
+    await page.locator("[data-setting-shows]").waitFor();
     expect(await shown(page)).toMatchObject({
       firstPaint: "light",
       now: "light",
@@ -354,7 +354,7 @@ describe.skipIf(!asked)("the app follows the system's light or dark", () => {
     });
 
     await page.reload();
-    await page.locator("[data-setting-shows]").waitFor({ timeout: 8000 });
+    await page.locator("[data-setting-shows]").waitFor();
     expect(await shown(page)).toMatchObject({
       firstPaint: "light",
       now: "light",
@@ -372,7 +372,7 @@ describe.skipIf(!asked)("the app follows the system's light or dark", () => {
     });
 
     await page.reload();
-    await page.locator("[data-setting-shows]").waitFor({ timeout: 8000 });
+    await page.locator("[data-setting-shows]").waitFor();
     expect(await shown(page)).toMatchObject({
       firstPaint: "dark",
       now: "dark",

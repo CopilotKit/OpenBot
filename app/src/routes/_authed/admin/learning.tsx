@@ -4,7 +4,7 @@ import type {
 } from "@openbot/shared/learning";
 import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
 import {
   PeopleProposalsSection,
@@ -83,12 +83,23 @@ import {
   learningProposalsQueryOptions,
   learningRunsQueryOptions,
   learningSettingsQueryOptions,
+  organizationOffersLearning,
 } from "@/lib/learning/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
 import { queryClient as appQueryClient } from "@/query-client";
 
+/**
+ * Only where the organization has Learning (`learning` on the deployment); anywhere else Admin has no
+ * such page, and its address goes to Admin's overview, as Usage's does.
+ */
 export const Route = createFileRoute("/_authed/admin/learning")({
+  beforeLoad: async ({ context }) => {
+    // A router built without the app's context, as some tests build, decides nothing here.
+    if (!context.queryClient) return;
+    if (!(await organizationOffersLearning(context.queryClient)))
+      throw redirect({ to: "/admin" });
+  },
   component: LearningPageInEveryEdition,
 });
 /**

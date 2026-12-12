@@ -17,6 +17,7 @@ import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Comments, presence and a page artifact's capabilities, in a real browser, with two people.
@@ -406,10 +407,8 @@ describe.skipIf(!asked)(
       await answer(ana, "Let this page save data?", "Allow");
       expect(server.decisions.storage).toBe("allow");
       // Alone, nobody else's face is drawn.
-      expect(
-        await ana
-          .getByRole("list", { name: /has this open|have this open/ })
-          .count(),
+      await expectSettled(() =>
+        ana.getByRole("list", { name: /has this open|have this open/ }).count(),
       ).toBe(0);
 
       const ben = await open(await personBrowser(server, BEN, sockets));
@@ -453,7 +452,7 @@ describe.skipIf(!asked)(
       await anaFrame
         .getByText("The model isn't available to this page.")
         .waitFor();
-      expect(await ana.getByRole("dialog").count()).toBe(0);
+      await expectSettled(() => ana.getByRole("dialog").count()).toBe(0);
 
       // Ben lets the model answer, and it streams into his page.
       await benFrame.getByRole("button", { name: "Summarise" }).click();
@@ -505,10 +504,12 @@ describe.skipIf(!asked)(
       await frame.getByRole("heading", { name: "Team lunch" }).waitFor();
       await frame.getByRole("button", { name: "Say hello" }).click();
       await frame.getByText("Hello, whoever you are.").waitFor();
-      expect(await page.getByRole("dialog").count()).toBe(0);
-      expect(await page.getByRole("tab", { name: "Comments" }).count()).toBe(0);
-      expect(
-        await page
+      await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("tab", { name: "Comments" }).count(),
+      ).toBe(0);
+      await expectSettled(() =>
+        page
           .getByRole("list", { name: /have this open|has this open/ })
           .count(),
       ).toBe(0);

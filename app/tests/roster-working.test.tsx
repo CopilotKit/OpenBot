@@ -308,17 +308,13 @@ async function say(server: Server, event: Record<string, unknown>) {
  */
 async function settlesOn(page: Page, has: RegExp, name: string) {
   try {
-    await page.waitForFunction(
-      (source) => {
-        const row = document.querySelector<HTMLElement>(
-          'a[href="/channel/followups"]',
-        );
-        // As drawn: `textContent` runs the title into the time ("Follow-ups1m").
-        return new RegExp(source).test(row?.innerText ?? "");
-      },
-      has.source,
-      { timeout: 10_000 },
-    );
+    await page.waitForFunction((source) => {
+      const row = document.querySelector<HTMLElement>(
+        'a[href="/channel/followups"]',
+      );
+      // As drawn: `textContent` runs the title into the time ("Follow-ups1m").
+      return new RegExp(source).test(row?.innerText ?? "");
+    }, has.source);
   } catch (error) {
     await shot(page, `${name}-not-settled`);
     throw error;
