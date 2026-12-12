@@ -39,12 +39,13 @@ import {
 import { queryClient } from "@/query-client";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
-import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
-import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
-import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
+import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
+import { CONVERSATION_CALLS } from "./settings-tool-cards-conversations.calls";
 import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
+import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
 import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.calls";
+import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { ACTIVITY_CALLS } from "./settings-tool-cards-proactivity-activity.calls";
@@ -531,6 +532,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...AUTHORING_CALLS,
     ...GITHUB_CALLS,
     ...HISTORY_CALLS,
+    ...CONVERSATION_CALLS,
     ...CHIEF_OF_STAFF_CALLS.map((call) => ({
       ...call,
       tool: "manage_chief_of_staff",

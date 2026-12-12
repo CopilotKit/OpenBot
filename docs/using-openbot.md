@@ -32,6 +32,25 @@ A Bot can do the same search for you. Ask it, for example, "find the conversatio
 about the Acme invoice", and it shows the Bots and the conversations that match in the chat, each
 opening when you press it.
 
+## Rename, pin, delete or share a conversation
+
+A conversation's menu (its **⋯** in the sidebar, or the menu at the top of the conversation) renames,
+pins and deletes it. Only the person who started a conversation can rename it. A pinned conversation
+stays at the top of your list, for you alone. Deleting can't be undone, and a group conversation is
+deleted for everyone in it.
+
+In a group conversation, **People in this group** lists who is in it. Anyone in the group can add
+someone from the organization, who then sees everything said in it so far. The person who started
+the group can take others out, and anyone else can leave. The person who started it stays while
+others are in it.
+
+You can also ask a Bot: "list my conversations with Ledger", "call this one Q3 budget", "pin the
+Northwind invoices conversation", "delete the launch plan group", "who's in this group?", "add Ana
+to it", "take Raj out" or "leave this group". The Bot shows each change on a card before it happens,
+and nothing changes until you allow it. Deleting a conversation and adding someone to a group ask
+you every time, and a routine or another Bot's hand-off can't do either. Moving a conversation to
+another Bot is its own card ("move this conversation to Scout").
+
 ## Write to a Bot while it works
 
 You don't have to wait for a Bot to finish. Type your message and send it while it works. It shows

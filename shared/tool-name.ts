@@ -577,6 +577,19 @@ function settingsAsk(
           disconnect: "disconnect enterprise history",
         }[String(asked)] ?? "change your organization's enterprise history"
       );
+    // A conversation's menu and a group's People list, as they say it. The card's body names which.
+    case "manage_conversation":
+      return (
+        {
+          rename: "rename a conversation",
+          pin: "pin a conversation to the top of your list",
+          unpin: "unpin a conversation",
+          delete: "delete a conversation",
+          add_person: "add someone to a group conversation",
+          remove_person: "take someone out of a group conversation",
+          leave: "leave a group conversation",
+        }[String(asked)] ?? "change your conversations"
+      );
     case "manage_app_for_org":
       return (
         {
