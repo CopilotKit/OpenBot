@@ -32,7 +32,6 @@ import type {
   ReplaceSkillTeamGrantsHeaders,
   ServerErrorResponse,
   Skill,
-  SkillChange,
   SkillForbiddenResponse,
   SkillInput,
   SkillNotFoundResponse,
@@ -41,12 +40,9 @@ import type {
   SkillTeamGrants,
   SkillTeamGrantsInput,
   SkillUpload,
-  TeamGrantsChange,
   TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
-  UpdateSkillHeaders,
-  UpdateSkillTeamGrantsHeaders,
   UploadSkillsHeaders,
 } from "../model";
 
@@ -511,7 +507,7 @@ export const getReplaceSkillUrl = (organizationId: string, skillId: string) => {
 };
 
 /**
- * Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller's own, or the organization's when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization's, or anybody else's. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs, each one OpenBot has seen. Recorded on the audit trail. Every field is written as sent, so an app changing a skill a person already has sends updateSkill instead, with only what they changed.
+ * Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller's own, or the organization's when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization's, or anybody else's. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs, each one OpenBot has seen. Recorded on the audit trail.
  * @summary Save a skill
  */
 export const replaceSkill = async (
@@ -654,155 +650,6 @@ export const useReplaceSkill = <
   TContext
 > => {
   return useMutation(getReplaceSkillMutationOptions(options), queryClient);
-};
-export const getUpdateSkillUrl = (organizationId: string, skillId: string) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skills/${encodeURIComponent(String(skillId))}`;
-};
-
-/**
- * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a new title sends the title alone, and never writes back instructions or tools that changed since the app read them. The tools it needs change one at a time, by addTools and removeTools, so two people ticking different tools both keep theirs. Who may change a skill is as for replaceSkill, and whose it is never changes. A slug no skill has is not found: this never makes a skill. A server older than this answers 405, and says partialSkillChanges in getDeployment once it doesn't. Recorded on the audit trail.
- * @summary Change a skill
- */
-export const updateSkill = async (
-  organizationId: string,
-  skillId: string,
-  skillChange: SkillChange,
-  headers: UpdateSkillHeaders,
-  options?: Parameters<typeof apiRequest>[1],
-): Promise<Skill> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiRequest<Skill>(getUpdateSkillUrl(organizationId, skillId), {
-    ...options,
-    method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
-    body: JSON.stringify(skillChange),
-  });
-};
-
-export const getUpdateSkillMutationKey = () => ["updateSkill"] as const;
-
-export const getUpdateSkillMutationOptions = <
-  TError =
-    | InvalidSkillResponse
-    | UnauthenticatedResponse
-    | SkillForbiddenResponse
-    | SkillNotFoundResponse
-    | IdempotencyConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof updateSkill>>,
-    TError,
-    UpdateSkillMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiRequest>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof updateSkill>>,
-  TError,
-  UpdateSkillMutationVariables,
-  TContext
-> => {
-  const mutationKey = getUpdateSkillMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      "mutationKey" in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof updateSkill>>,
-    UpdateSkillMutationVariables
-  > = (props) => {
-    const { organizationId, skillId, data, headers } = props ?? {};
-
-    return updateSkill(organizationId, skillId, data, headers, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type UpdateSkillMutationResult = NonNullable<
-  Awaited<ReturnType<typeof updateSkill>>
->;
-export type UpdateSkillMutationBody = SkillChange;
-export type UpdateSkillMutationError =
-  | InvalidSkillResponse
-  | UnauthenticatedResponse
-  | SkillForbiddenResponse
-  | SkillNotFoundResponse
-  | IdempotencyConflictResponse
-  | TooManyRequestsResponse
-  | ServerErrorResponse
-  | UnexpectedErrorResponse;
-export type UpdateSkillMutationVariables = {
-  organizationId: string;
-  skillId: string;
-  data: SkillChange;
-  headers: UpdateSkillHeaders;
-};
-
-/**
- * @summary Change a skill
- */
-export const useUpdateSkill = <
-  TError =
-    | InvalidSkillResponse
-    | UnauthenticatedResponse
-    | SkillForbiddenResponse
-    | SkillNotFoundResponse
-    | IdempotencyConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof updateSkill>>,
-      TError,
-      UpdateSkillMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof updateSkill>>,
-  TError,
-  UpdateSkillMutationVariables,
-  TContext
-> => {
-  return useMutation(getUpdateSkillMutationOptions(options), queryClient);
 };
 export const getDeleteSkillUrl = (organizationId: string, skillId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skills/${encodeURIComponent(String(skillId))}`;
@@ -1347,171 +1194,6 @@ export const useReplaceSkillTeamGrants = <
 > => {
   return useMutation(
     getReplaceSkillTeamGrantsMutationOptions(options),
-    queryClient,
-  );
-};
-export const getUpdateSkillTeamGrantsUrl = (
-  organizationId: string,
-  skillId: string,
-) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skills/${encodeURIComponent(String(skillId))}/team-grants`;
-};
-
-/**
- * Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
- * @summary Grant a skill to some teams, or take it from some
- */
-export const updateSkillTeamGrants = async (
-  organizationId: string,
-  skillId: string,
-  teamGrantsChange: TeamGrantsChange,
-  headers: UpdateSkillTeamGrantsHeaders,
-  options?: Parameters<typeof apiRequest>[1],
-): Promise<SkillTeamGrants> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiRequest<SkillTeamGrants>(
-    getUpdateSkillTeamGrantsUrl(organizationId, skillId),
-    {
-      ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(teamGrantsChange),
-    },
-  );
-};
-
-export const getUpdateSkillTeamGrantsMutationKey = () =>
-  ["updateSkillTeamGrants"] as const;
-
-export const getUpdateSkillTeamGrantsMutationOptions = <
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | SkillOrTeamNotFoundResponse
-    | IdempotencyConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof updateSkillTeamGrants>>,
-    TError,
-    UpdateSkillTeamGrantsMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiRequest>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof updateSkillTeamGrants>>,
-  TError,
-  UpdateSkillTeamGrantsMutationVariables,
-  TContext
-> => {
-  const mutationKey = getUpdateSkillTeamGrantsMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      "mutationKey" in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof updateSkillTeamGrants>>,
-    UpdateSkillTeamGrantsMutationVariables
-  > = (props) => {
-    const { organizationId, skillId, data, headers } = props ?? {};
-
-    return updateSkillTeamGrants(
-      organizationId,
-      skillId,
-      data,
-      headers,
-      requestOptions,
-    );
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type UpdateSkillTeamGrantsMutationResult = NonNullable<
-  Awaited<ReturnType<typeof updateSkillTeamGrants>>
->;
-export type UpdateSkillTeamGrantsMutationBody = TeamGrantsChange;
-export type UpdateSkillTeamGrantsMutationError =
-  | InvalidRequestResponse
-  | UnauthenticatedResponse
-  | AdminOnlyResponse
-  | SkillOrTeamNotFoundResponse
-  | IdempotencyConflictResponse
-  | TooManyRequestsResponse
-  | ServerErrorResponse
-  | UnexpectedErrorResponse;
-export type UpdateSkillTeamGrantsMutationVariables = {
-  organizationId: string;
-  skillId: string;
-  data: TeamGrantsChange;
-  headers: UpdateSkillTeamGrantsHeaders;
-};
-
-/**
- * @summary Grant a skill to some teams, or take it from some
- */
-export const useUpdateSkillTeamGrants = <
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | SkillOrTeamNotFoundResponse
-    | IdempotencyConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof updateSkillTeamGrants>>,
-      TError,
-      UpdateSkillTeamGrantsMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof updateSkillTeamGrants>>,
-  TError,
-  UpdateSkillTeamGrantsMutationVariables,
-  TContext
-> => {
-  return useMutation(
-    getUpdateSkillTeamGrantsMutationOptions(options),
     queryClient,
   );
 };

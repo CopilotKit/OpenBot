@@ -41,33 +41,6 @@ test("a changed skill keeps the actions it named, since the phone doesn't change
   ]);
 });
 
-test("a change sends only the fields changed since the form opened, never the actions, where the server takes it", () => {
-  // Opened before the web app changed the instructions; on the phone only the name changes.
-  const opened = {
-    slug: "standup",
-    title: "Standup",
-    summary: "Writes today's standup.",
-    instructions: "Read my calendar, then write three lines.",
-  };
-  const request = skillRequest(
-    { ...opened, title: " Morning standup " },
-    {
-      creating: false,
-      tools: ["google-calendar/list_events"],
-      opened,
-      partial: true,
-    },
-  );
-  expect(request).toEqual({
-    slug: "standup",
-    change: { title: "Morning standup" },
-  });
-  // Nothing typed is nothing to send.
-  expect(
-    skillRequest(opened, { creating: false, opened, partial: true }),
-  ).toEqual({ slug: "standup", change: {} });
-});
-
 test("a new skill never takes a command already in use, which would quietly replace that skill", () => {
   expect(skillRequest(form, { creating: true, taken: ["standup"] })).toEqual({
     error: "A skill already uses /standup. Pick another command.",
