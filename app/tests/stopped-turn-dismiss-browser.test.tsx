@@ -531,6 +531,8 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
         await answered;
         // Measured again and again while what the delegation changes is drawn.
         const until = Date.now() + 2_000;
+        // Clock-bound on purpose: a hold proving Dismiss and the notice never move for the whole
+        // window in which the delegation's answer is drawn; it never waits for anything to happen.
         while (Date.now() < until) {
           expect(await dismissDrawn(page)).toEqual(DRAWN);
           expect(await before?.evaluate((row) => row.isConnected)).toBe(true);

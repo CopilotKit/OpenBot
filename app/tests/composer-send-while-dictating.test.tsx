@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -168,6 +169,8 @@ async function open(engine: Engine, source: Source) {
     userAgent: MAC,
     ...(source === "recording" ? { permissions: ["microphone"] } : {}),
   });
+  // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+  atTestEnd(() => context.close());
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   const transcriptions: number[] = [];
@@ -191,24 +194,19 @@ async function open(engine: Engine, source: Source) {
   );
   await page.getByRole("button", { name: "Dictate a message" }).waitFor();
   await style(page);
-  return { page, context, transcriptions };
+  return { page, transcriptions };
 }
 
-/** Reads until it gives `want`, and fails with the last reading once `timeout` has passed. */
-async function until<T>(
-  read: () => Promise<Awaited<T>>,
-  want: Awaited<T>,
-  timeout = 8000,
-) {
-  const end = Date.now() + timeout;
-  for (;;) {
-    const got: Awaited<T> = await read();
-    if (Bun.deepEquals(got, want) || Date.now() > end) {
-      expect(got).toEqual(want);
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+/** Reads until it gives `want`; if the test's limit ends the wait, says what it read last. */
+async function until<T>(read: () => Promise<Awaited<T>>, want: Awaited<T>) {
+  let got: Awaited<T> | undefined;
+  await waitUntil(
+    async () => {
+      got = await read();
+      return Bun.deepEquals(got, want);
+    },
+    () => `${JSON.stringify(want)} (read ${JSON.stringify(got)} last)`,
+  );
 }
 
 const sentList = (page: Page) =>
@@ -230,103 +228,84 @@ describe.skipIf(!asked)("Send while dictating", () => {
   for (const engine of engines) {
     for (const { source, heard, sent } of LIVE) {
       test(`${engine} ${source}: Send stops listening, waits for the last words, and sends them in one press`, async () => {
-        const { page, context } = await open(engine, source);
-        try {
-          await page.getByRole("button", { name: "Dictate a message" }).click();
-          await page.getByRole("button", { name: "Stop dictation" }).waitFor();
-          const box = page.getByRole("textbox", { name: "Message" });
-          await until(() => box.textContent(), heard);
-          await shot(page, engine, source, "listening");
-          const send = page.getByRole("button", { name: "Send message" });
-          expect(await send.isEnabled()).toBe(true);
+        const { page } = await open(engine, source);
+        await page.getByRole("button", { name: "Dictate a message" }).click();
+        await page.getByRole("button", { name: "Stop dictation" }).waitFor();
+        const box = page.getByRole("textbox", { name: "Message" });
+        await until(() => box.textContent(), heard);
+        await shot(page, engine, source, "listening");
+        const send = page.getByRole("button", { name: "Send message" });
+        expect(await send.isEnabled()).toBe(true);
 
-          await send.click();
-          await until(() => sentList(page), [sent]);
-          await page
-            .getByRole("button", { name: "Dictate a message" })
-            .waitFor();
-          expect(
-            await page.getByRole("button", { name: "Stop dictation" }).count(),
-          ).toBe(0);
-          expect(await box.textContent()).toBe("");
-          expect(await page.getByRole("alert").count()).toBe(0);
-          if (source === "desktop") {
-            const commands = await page.evaluate(() =>
-              (
-                window as unknown as { shellCalls: { command: string }[] }
-              ).shellCalls.map((call) => call.command),
-            );
-            expect(commands).toContain("plugin:openbot-desktop|speech_stop");
-          }
-          await shot(page, engine, source, "sent");
-        } finally {
-          await context.close();
+        await send.click();
+        await until(() => sentList(page), [sent]);
+        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
+        expect(
+          await page.getByRole("button", { name: "Stop dictation" }).count(),
+        ).toBe(0);
+        expect(await box.textContent()).toBe("");
+        expect(await page.getByRole("alert").count()).toBe(0);
+        if (source === "desktop") {
+          const commands = await page.evaluate(() =>
+            (
+              window as unknown as { shellCalls: { command: string }[] }
+            ).shellCalls.map((call) => call.command),
+          );
+          expect(commands).toContain("plugin:openbot-desktop|speech_stop");
         }
+        await shot(page, engine, source, "sent");
       }, 60_000);
     }
 
     test(`${engine} web: Enter while listening only stops, and the next Enter sends`, async () => {
-      const { page, context } = await open(engine, "web");
-      try {
-        await page.getByRole("button", { name: "Dictate a message" }).click();
-        const box = page.getByRole("textbox", { name: "Message" });
-        await until(() => box.textContent(), "I am opening the expenses page");
-        await box.press("Enter");
-        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-        expect(await box.textContent()).toBe("I am opening the expenses page");
-        expect(await sentList(page)).toEqual([]);
-        await shot(page, engine, "web", "enter-stopped");
-        await box.press("Enter");
-        await until(() => sentList(page), ["I am opening the expenses page"]);
-      } finally {
-        await context.close();
-      }
+      const { page } = await open(engine, "web");
+      await page.getByRole("button", { name: "Dictate a message" }).click();
+      const box = page.getByRole("textbox", { name: "Message" });
+      await until(() => box.textContent(), "I am opening the expenses page");
+      await box.press("Enter");
+      await page.getByRole("button", { name: "Dictate a message" }).waitFor();
+      expect(await box.textContent()).toBe("I am opening the expenses page");
+      expect(await sentList(page)).toEqual([]);
+      await shot(page, engine, "web", "enter-stopped");
+      await box.press("Enter");
+      await until(() => sentList(page), ["I am opening the expenses page"]);
     }, 60_000);
 
     // Chromium only: see the top of this file.
     test.skipIf(engine === "webkit")(
       `${engine} recording: Send stops recording, waits for the transcript, and sends it in one press`,
       async () => {
-        const { page, context, transcriptions } = await open(
-          engine,
-          "recording",
+        const { page, transcriptions } = await open(engine, "recording");
+        await page.getByRole("button", { name: "Dictate a message" }).click();
+        const send = page.getByRole("button", {
+          name: "Transcribe and send",
+        });
+        await send.waitFor();
+        await until(() => send.isEnabled(), true);
+        // A second of the fake microphone, by the recording's own timer, so it has audio in it.
+        await until(
+          () =>
+            page
+              .getByRole("timer", { name: "Recording duration" })
+              .textContent(),
+          "0:01",
         );
-        try {
-          await page.getByRole("button", { name: "Dictate a message" }).click();
-          const send = page.getByRole("button", {
-            name: "Transcribe and send",
-          });
-          await send.waitFor();
-          await until(() => send.isEnabled(), true);
-          // A second of the fake microphone, by the recording's own timer, so it has audio in it.
-          await until(
-            () =>
-              page
-                .getByRole("timer", { name: "Recording duration" })
-                .textContent(),
-            "0:01",
-          );
-          await shot(page, engine, "recording", "recording");
+        await shot(page, engine, "recording", "recording");
 
-          await send.click();
-          await until(() => sentList(page), [TRANSCRIPT], 15_000);
-          expect(transcriptions).toHaveLength(1);
-          expect(transcriptions[0] ?? 0).toBeGreaterThan(0);
+        await send.click();
+        await until(() => sentList(page), [TRANSCRIPT]);
+        expect(transcriptions).toHaveLength(1);
+        expect(transcriptions[0] ?? 0).toBeGreaterThan(0);
+        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
+        expect(
           await page
-            .getByRole("button", { name: "Dictate a message" })
-            .waitFor();
-          expect(
-            await page
-              .getByRole("button", { name: "Transcribe and send" })
-              .count(),
-          ).toBe(0);
-          expect(
-            await page.getByRole("textbox", { name: "Message" }).textContent(),
-          ).toBe("");
-          await shot(page, engine, "recording", "sent");
-        } finally {
-          await context.close();
-        }
+            .getByRole("button", { name: "Transcribe and send" })
+            .count(),
+        ).toBe(0);
+        expect(
+          await page.getByRole("textbox", { name: "Message" }).textContent(),
+        ).toBe("");
+        await shot(page, engine, "recording", "sent");
       },
       60_000,
     );

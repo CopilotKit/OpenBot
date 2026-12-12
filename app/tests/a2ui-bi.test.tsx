@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
@@ -219,15 +220,6 @@ async function open(
   return { page, sent };
 }
 
-/** Waits for `done` to hold, checking every 50ms, and fails after `timeout`. */
-async function until(done: () => boolean, timeout = 5_000): Promise<void> {
-  const end = Date.now() + timeout;
-  while (!done()) {
-    if (Date.now() > end) throw new Error("timed out waiting");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
 /** The answer a Bot drew under this surface id. */
 function answer(page: Page, surface: string) {
   return page.locator(`[data-generative-ui-chat-surface="${surface}"]`);
@@ -365,73 +357,69 @@ for (const engine of engines) {
 
     test("the KPI, the filters and the source read as the answer says", async () => {
       const { page, sent } = await open(engine);
-      try {
-        const bookings = answer(page, "bookings");
-        const kpis = await bookings
-          .locator("[data-slot='kpi-card']")
-          .evaluateAll((cards) =>
-            cards.map((card) => ({
-              label: card.querySelector("[data-slot='kpi-label']")?.textContent,
-              period: card.querySelector("[data-slot='kpi-period']")
-                ?.textContent,
-              value: card.querySelector(
-                "[data-slot='kpi-value'] > span:first-child",
-              )?.textContent,
-              exact: card.querySelector("[data-slot='kpi-value'] .sr-only")
-                ?.textContent,
-              change: card
-                .querySelector("[data-slot='kpi-change']")
-                ?.textContent?.replace(/\s+/g, " ")
-                .trim(),
-            })),
-          );
-        // The change and the rate are worked out by the card from raw numbers.
-        expect(kpis).toEqual([
-          {
-            label: "Bookings",
-            period: "Q3 2026",
-            value: "$10.2M",
-            exact: "$10,200,000",
-            change: "+9.8% (good)vs Q2 2026 · +$910.4K",
-          },
-          {
-            label: "Win rate",
-            period: "Q3 2026",
-            // 312 / 1,150 is 27.13%: one decimal, so it agrees with "+2.6 pts" from 24.5%.
-            value: "27.1%",
-            exact: undefined,
-            change: "+2.6 pts (good)vs Q2 2026",
-          },
-        ]);
-
-        expect(
-          (await bookings.locator("[data-slot='source-note']").textContent())
-            ?.replace(/\s+/g, " ")
-            .trim(),
-        ).toBe(
-          "Source: revops.bookings· 1 Jul – 30 Sep 2026· USD· Segment: AllSample data",
+      // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+      atTestEnd(() => page.context().close());
+      const bookings = answer(page, "bookings");
+      const kpis = await bookings
+        .locator("[data-slot='kpi-card']")
+        .evaluateAll((cards) =>
+          cards.map((card) => ({
+            label: card.querySelector("[data-slot='kpi-label']")?.textContent,
+            period: card.querySelector("[data-slot='kpi-period']")?.textContent,
+            value: card.querySelector(
+              "[data-slot='kpi-value'] > span:first-child",
+            )?.textContent,
+            exact: card.querySelector("[data-slot='kpi-value'] .sr-only")
+              ?.textContent,
+            change: card
+              .querySelector("[data-slot='kpi-change']")
+              ?.textContent?.replace(/\s+/g, " ")
+              .trim(),
+          })),
         );
+      // The change and the rate are worked out by the card from raw numbers.
+      expect(kpis).toEqual([
+        {
+          label: "Bookings",
+          period: "Q3 2026",
+          value: "$10.2M",
+          exact: "$10,200,000",
+          change: "+9.8% (good)vs Q2 2026 · +$910.4K",
+        },
+        {
+          label: "Win rate",
+          period: "Q3 2026",
+          // 312 / 1,150 is 27.13%: one decimal, so it agrees with "+2.6 pts" from 24.5%.
+          value: "27.1%",
+          exact: undefined,
+          change: "+2.6 pts (good)vs Q2 2026",
+        },
+      ]);
 
-        // Each filter says what it is set to, and picking another sends the Bot the new filters.
-        const segment = bookings.getByRole("combobox", { name: "Segment" });
-        expect((await segment.textContent())?.trim()).toBe("SegmentAll");
-        await segment.click();
-        await page.getByRole("option", { name: "Enterprise" }).click();
-        expect((await segment.textContent())?.trim()).toBe("SegmentEnterprise");
-        await until(() =>
-          sent.some((request) =>
-            request.body.includes("Apply the new filters"),
-          ),
-        );
-        const event = sent
-          .map((request) => request.body)
-          .find((body) => body.includes("Apply the new filters"));
-        expect(event).toContain('"filter":"segment"');
-        expect(event).toContain('"value":"enterprise"');
-        expect(event).toContain('"period":"2026-q3"');
-      } finally {
-        await page.context().close();
-      }
+      expect(
+        (await bookings.locator("[data-slot='source-note']").textContent())
+          ?.replace(/\s+/g, " ")
+          .trim(),
+      ).toBe(
+        "Source: revops.bookings· 1 Jul – 30 Sep 2026· USD· Segment: AllSample data",
+      );
+
+      // Each filter says what it is set to, and picking another sends the Bot the new filters.
+      const segment = bookings.getByRole("combobox", { name: "Segment" });
+      expect((await segment.textContent())?.trim()).toBe("SegmentAll");
+      await segment.click();
+      await page.getByRole("option", { name: "Enterprise" }).click();
+      expect((await segment.textContent())?.trim()).toBe("SegmentEnterprise");
+      const event = await waitUntil(
+        () =>
+          sent
+            .map((request) => request.body)
+            .find((body) => body.includes("Apply the new filters")),
+        "the Bot to be sent the new filters",
+      );
+      expect(event).toContain('"filter":"segment"');
+      expect(event).toContain('"value":"enterprise"');
+      expect(event).toContain('"period":"2026-q3"');
     }, 60_000);
 
     /*

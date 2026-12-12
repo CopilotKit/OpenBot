@@ -17,6 +17,7 @@ import {
   GetServiceTermsResponse,
 } from "@/lib/api/generated/people/people.zod";
 import { afterTerms } from "@/lib/service-terms/queries";
+import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -812,9 +813,10 @@ describe.concurrent.skipIf(!asked)("A page the browser translated", () => {
             // And on through onboarding's step, still translated: its own spinner, and what it says
             // once it has an answer.
             await primary(page).click();
-            const deadline = Date.now() + 15_000;
-            while (server.onboarding.step === 0 && Date.now() < deadline)
-              await Bun.sleep(50);
+            await waitUntil(
+              () => server.onboarding.step !== 0,
+              "the server to be told onboarding's step was done",
+            );
             await still(page);
             await shoot(page, "translated-get-started", engine, theme, window);
             expect(server.onboarding.step).toBe(1);

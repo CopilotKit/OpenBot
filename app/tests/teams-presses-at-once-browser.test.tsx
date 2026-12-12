@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import type { Team, TeamMember } from "@/lib/api/generated/model";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { bundle } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
-  AT_ONCE_MS,
   alerts,
   deferred,
   engines,
@@ -207,19 +207,6 @@ async function salesPage(
   });
 }
 
-/** Whether `check` comes true within `within` ms, asked every 25 ms. */
-async function until(
-  check: () => Promise<boolean | undefined>,
-  within = 4_000,
-): Promise<boolean> {
-  const end = Date.now() + within;
-  for (;;) {
-    if (await check()) return true;
-    if (Date.now() > end) return false;
-    await Bun.sleep(25);
-  }
-}
-
 /** Whether a control named `name` is disabled now. */
 const disabled = (page: Page, name: string) =>
   page.evaluate(
@@ -293,38 +280,37 @@ describe.skipIf(!asked)("a team's page answers at once", () => {
       test(`a role picked shows at once on its own row, in ${engine}, ${theme}`, async () => {
         const server = new Server();
         const page = await salesPage(engine, server, theme);
-        try {
-          await page
-            .getByRole("combobox", { name: "Role of Sam Ortiz" })
-            .click();
-          const maintainer = page.getByRole("option", { name: "Maintainer" });
-          await maintainer.waitFor();
-          await style(page);
-          server.writes = deferred();
-          await maintainer.click();
-          const role = page.getByRole("combobox", {
-            name: "Role of Sam Ortiz",
-          });
-          expect(
-            await until(
-              async () => (await role.textContent())?.includes("Maintainer"),
-              AT_ONCE_MS * 10,
-            ),
-          ).toBe(true);
-          expect(await disabled(page, "Remove Priya Nair")).toBe(false);
-          await shoot(page, `team-role-pending-${engine}-${theme}`);
-          server.writes.release();
-          expect(
-            await until(
-              async () => (await role.getAttribute("data-disabled")) === null,
-            ),
-          ).toBe(true);
-          expect(await role.textContent()).toContain("Maintainer");
-          await shoot(page, `team-role-after-${engine}-${theme}`);
-        } finally {
+        // In a hook, not a `finally`: a wait below that never ends never reaches a `finally`.
+        atTestEnd(async () => {
           server.releaseAll();
           await page.close();
-        }
+        });
+        await page.getByRole("combobox", { name: "Role of Sam Ortiz" }).click();
+        const maintainer = page.getByRole("option", { name: "Maintainer" });
+        await maintainer.waitFor();
+        await style(page);
+        server.writes = deferred();
+        await maintainer.click();
+        const role = page.getByRole("combobox", {
+          name: "Role of Sam Ortiz",
+        });
+        // Shown while the write is still held: that the server has not answered is what makes it at
+        // once, so the test's own limit, not a clock here, ends a role that never shows.
+        await waitUntil(
+          async () => (await role.textContent())?.includes("Maintainer"),
+          "Maintainer on Sam Ortiz's row while the write is held",
+        );
+        expect(await role.textContent()).toContain("Maintainer");
+        expect(await disabled(page, "Remove Priya Nair")).toBe(false);
+        await shoot(page, `team-role-pending-${engine}-${theme}`);
+        server.writes.release();
+        await waitUntil(
+          async () => (await role.getAttribute("data-disabled")) === null,
+          "Sam Ortiz's role picker to be enabled once the write is answered",
+        );
+        expect(await role.getAttribute("data-disabled")).toBeNull();
+        expect(await role.textContent()).toContain("Maintainer");
+        await shoot(page, `team-role-after-${engine}-${theme}`);
       }, 30_000);
 
       test(`Leave team closes when the server has taken you out, in ${engine}, ${theme}`, async () => {
