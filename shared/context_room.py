@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict
 
 from model_call_policy import CONTEXT_ROOM
@@ -94,10 +94,21 @@ class RoomRule:
     preview_chars: int
     chars_per_token: float
     hold_boundary: bool
+    # Whether the room clears results itself: not where the provider clears them on its side.
+    clear_results: bool = True
 
 
-def room_rule(trigger: float, table: dict[str, Any] | None = None) -> RoomRule:
-    """The rule past `trigger`, with the table's numbers."""
+# About how long the provider's own placeholder for a result it cleared is, in characters.
+PROVIDER_PLACEHOLDER_CHARS = 100
+
+
+def room_rule(
+    trigger: float,
+    table: dict[str, Any] | None = None,
+    native: Literal["clearing", "compaction"] | None = None,
+) -> RoomRule:
+    """The rule past `trigger`, with the table's numbers; `native` where the provider makes room
+    itself."""
     table = CONTEXT_ROOM if table is None else table
     return RoomRule(
         trigger=trigger,
@@ -107,7 +118,18 @@ def room_rule(trigger: float, table: dict[str, Any] | None = None) -> RoomRule:
         preview_chars=table["preview_chars"],
         chars_per_token=table["chars_per_token_fallback"],
         hold_boundary=table["hold_boundary"],
+        clear_results=native != "clearing",
     )
+
+
+def harder_rule(trigger: float, stage: int, table: dict[str, Any] | None = None) -> RoomRule:
+    """Each try after the provider still refused a request as too long, cleared harder: fewer
+    results kept, down to none, any size of clearing, the boundary let go of. `stage` 1 to 3."""
+    base = room_rule(trigger, table)
+    if stage <= 0:
+        return base
+    keep = (3, 1, 0)[min(stage, 3) - 1]
+    return replace(base, keep=keep, clear_at_least=0, hold_boundary=False)
 
 
 def _units(text: str) -> int:
@@ -306,13 +328,16 @@ def plan_room(
     # 1. The oldest results after the boundary, as their notes.
     added: list[Cleared] = []
     new_notes: dict[str, str] = {}
+    # What the provider no longer reads, and what the room no longer counts: the same, but where
+    # the provider clears results itself (it reads a placeholder where the room counts the result).
     freed = 0.0
+    freed_own = 0.0
 
     def over() -> bool:
         return tokens - freed / cpt > rule.low
 
     for at in results:
-        if not over():
+        if not rule.clear_results or not over():
             break
         if not open_(at) or at in kept:
             continue
@@ -328,6 +353,7 @@ def plan_room(
         added.append({"callId": entry["callId"], "note": note})
         new_notes[entry["callId"]] = note
         freed += gain
+        freed_own += gain
 
     # 2. Still over: the oldest steps after the boundary, left out whole.
     left_out_added: list[str] = []
@@ -349,6 +375,9 @@ def plan_room(
                     return False
                 if entry["tool"] in NEVER_CLEARED:
                     return False
+                # The provider cleared every result older than the newest it keeps.
+                if not rule.clear_results:
+                    return True
                 return (
                     entry["callId"] in notes
                     or entry["callId"] in new_notes
@@ -357,7 +386,9 @@ def plan_room(
 
             if not all(eligible(at) for at in answers):
                 continue
-            gain = _entry_chars(entries[step.at], None)
+            own = _entry_chars(entries[step.at], None)
+            gain = own
+            own_gain = own
             for at in answers:
                 if at is None:
                     continue
@@ -365,13 +396,21 @@ def plan_room(
                 note = notes.get(entry["callId"])
                 if note is None:
                     note = new_notes.get(entry["callId"])
-                gain += _entry_chars(entry, note)
+                counted_chars = _entry_chars(entry, note)
+                own_gain += counted_chars
+                gain += (
+                    counted_chars
+                    if rule.clear_results
+                    else min(counted_chars, PROVIDER_PLACEHOLDER_CHARS)
+                )
             # The note that says steps were left out comes with the first.
             if left_out_steps + len(left_out_added) == 0:
                 gain -= _units(left_out_note(1))
+                own_gain -= _units(left_out_note(1))
             left_out_added.append(step.id)
             newly_left_out.update(step.calls)
             freed += gain
+            freed_own += own_gain
     if (not added and not left_out_added) or freed / cpt < rule.clear_at_least:
         return unchanged
     notes.update(new_notes)
@@ -386,7 +425,7 @@ def plan_room(
         left_out_steps=left_out_steps + len(left_out_added),
         tokens=tokens - freed / cpt,
         counted=counted,
-        chars=chars - freed,
+        chars=chars - freed_own,
     )
 
 

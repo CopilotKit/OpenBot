@@ -1,0 +1,246 @@
+/**
+ * THE CASES THE TYPESCRIPT ROOM AND ITS PYTHON TWIN ARE BOTH HELD TO.
+ *
+ * `shared/context-room.ts` is the rule; `shared/context_room.py` is the same rule for the Python
+ * Bots. This builds `shared/fixtures/context-room-cases.json` from the TypeScript module: each case's
+ * entries, held room, rule and extra characters, and the plan the TypeScript makes of them.
+ * `shared/tests/context-room-cases.test.ts` checks the file still says what the TypeScript does, and
+ * `agent-langgraph-agui/tests/test_context_room_cases.py` checks the Python says the same, so the two
+ * can never drift. After a change to the rule: `bun shared/tests/context-room-cases.ts`.
+ *
+ * A long text is written as `{"parts": [[words, times], ...]}`, the words repeated and joined, so a
+ * case the size of a real run stays small on disk.
+ */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  type HeldRoom,
+  harderRule,
+  heldAfter,
+  type NativeRoom,
+  planRoom,
+  previewNote,
+  type RoomEntry,
+  type RoomPlan,
+  type RoomRule,
+  roomRule,
+  withCount,
+} from "../context-room";
+import { clearTriggerFor } from "../context-window";
+
+export const FIXTURE = join(import.meta.dir, "..", "fixtures", "context-room-cases.json");
+
+export type Text = string | { parts: [string, number][] };
+export type CaseEntry =
+  | { kind: "result"; callId: string; tool: string; text: Text; images?: number }
+  | Extract<RoomEntry, { kind: "other" }>;
+export type RuleSpec = { trigger: number; native?: NativeRoom; stage?: number };
+
+export function expand(text: Text): string {
+  return typeof text === "string"
+    ? text
+    : text.parts.map(([words, times]) => words.repeat(times)).join("");
+}
+
+export function entriesOf(entries: readonly CaseEntry[]): RoomEntry[] {
+  return entries.map((entry) =>
+    entry.kind === "result" ? { ...entry, text: expand(entry.text) } : entry,
+  );
+}
+
+export function ruleOf(spec: RuleSpec): RoomRule {
+  return spec.stage ? harderRule(spec.trigger, spec.stage) : roomRule(spec.trigger, undefined, spec.native);
+}
+
+/** A plan as plain JSON: notes as an object, what is left out sorted, tokens to 3 decimals. */
+export function planView(plan: RoomPlan) {
+  return {
+    notes: Object.fromEntries(plan.notes),
+    added: plan.added,
+    leftOut: [...plan.leftOut].sort(),
+    leftOutAdded: plan.leftOutAdded,
+    leftOutSteps: plan.leftOutSteps,
+    tokens: Math.round(plan.tokens * 1000) / 1000,
+    counted: plan.counted,
+    chars: plan.chars,
+  };
+}
+
+const CJK = "季度销售管道审查：客户、阶段与金额。";
+const EMOJI = "Deal 🚀 won ✅ by 🧑‍💼 team 🎉 ";
+
+/** `count` steps of one call each, a result of `size` characters of `words` per step. */
+function steps(
+  count: number,
+  size: number,
+  options: { from?: number; tool?: (step: number) => string; words?: (step: number) => string } = {},
+): CaseEntry[] {
+  const out: CaseEntry[] = [];
+  const from = options.from ?? 0;
+  for (let step = from; step < from + count; step += 1) {
+    const id = `call-${step}`;
+    const words = options.words?.(step) ?? `{"id":"${id}","rows":[{"name":"Acme","stage":"won"}]} `;
+    out.push({ kind: "other", chars: 60, callIds: [id] });
+    out.push({
+      kind: "result",
+      callId: id,
+      tool: options.tool?.(step) ?? "slack__SLACK_SEARCH_MESSAGES",
+      text: { parts: [[`R${step}: `, 1], [words, Math.ceil(size / words.length)]] },
+    });
+  }
+  return out;
+}
+
+const ASK: CaseEntry = { kind: "other", chars: 45, fromPerson: true, id: "ask-1" };
+
+type Case = {
+  name: string;
+  entries: CaseEntry[];
+  held?: HeldRoom;
+  rule: RuleSpec;
+  extraChars?: number;
+};
+
+function plan(each: Case) {
+  return planRoom(entriesOf(each.entries), each.held, ruleOf(each.rule), each.extraChars ?? 0);
+}
+
+/** The room a thread keeps after `each`, with the provider's count as if it read `chars` at 3.4. */
+function keptAfter(each: Case, providerTokens?: number): HeldRoom {
+  const made = plan(each);
+  return withCount(heldAfter(each.held, made), made.chars, providerTokens ?? made.chars / 3.4);
+}
+
+export function buildCases() {
+  const cases: Case[] = [];
+  cases.push({ name: "under the trigger, nothing changes", entries: [ASK, ...steps(3, 2_000)], rule: { trigger: 150_000 } });
+
+  const twelve = [ASK, ...steps(12, 50_000)];
+  const first: Case = { name: "first clearing: the oldest results become previews, the newest four whole", entries: twelve, rule: { trigger: 150_000 } };
+  cases.push(first);
+
+  // The same thread, grown past the trigger again: what was cleared stays word for word, and
+  // nothing before the boundary is cleared again.
+  const grown = [...twelve, ...steps(6, 50_000, { from: 12 })];
+  cases.push({ name: "held boundary, then a later clearing", entries: grown, held: keptAfter(first), rule: { trigger: 150_000 } });
+
+  const counted = [ASK, ...steps(8, 40_000)];
+  cases.push({ name: "estimate: no provider count", entries: counted, rule: { trigger: 100_000 } });
+  cases.push({
+    name: "usage: the provider's count plus what changed since",
+    entries: counted,
+    held: { v: 1, cleared: [], last: { chars: 240_000, tokens: 96_000 } },
+    rule: { trigger: 100_000 },
+  });
+
+  // Results no longer than their note: nothing to clear, so old steps are left out whole.
+  const tier2: Case = { name: "tier 2: old steps left out whole", entries: [ASK, ...steps(800, 180)], rule: { trigger: 50_000 } };
+  cases.push(tier2);
+  cases.push({
+    name: "tier 2 held: steps left out before stay out, with their note",
+    entries: [ASK, ...steps(900, 180)],
+    held: keptAfter(tier2),
+    rule: { trigger: 50_000 },
+  });
+
+  const searching = steps(12, 50_000, {
+    tool: (step) => (step % 3 === 0 ? "search_tools" : "notion__notion-fetch"),
+    words: (step) => (step % 3 === 0 ? "slack__SEND: sends a message. " : `page ${step} of the notes. `),
+  }).map((entry) =>
+    entry.kind === "result" && entry.tool === "search_tools"
+      ? { ...entry, text: { parts: [["Tools found: slack__SEND, hubspot__READ\n", 1], ...(entry.text as { parts: [string, number][] }).parts] as [string, number][] } }
+      : entry,
+  );
+  cases.push({ name: "search_tools: its first line stays whole, its step is never left out", entries: [ASK, ...searching], rule: { trigger: 150_000 } });
+
+  const kept = '[OpenBot: this answer is 120,000 characters long (2,400 lines), more than one result shows, so it is kept whole under handle "res_0123456789abcdef01234567". Read a part with recall_earlier_results.]';
+  const handled = steps(12, 50_000).map((entry) =>
+    entry.kind === "result" && entry.callId === "call-1"
+      ? { ...entry, text: { parts: [...(entry.text as { parts: [string, number][] }).parts, [`\n${kept}`, 1]] as [string, number][] } }
+      : entry.kind === "result" && entry.callId === "call-2"
+        ? { ...entry, text: JSON.stringify({ rows: "y".repeat(50_000), openbot_note: kept.replace("120,000", "90,000") }) }
+        : entry,
+  );
+  cases.push({ name: "res_ handle: the result budget's note is kept word for word", entries: [ASK, ...handled], rule: { trigger: 150_000 } });
+
+  cases.push({
+    name: "non-ASCII: CJK and emoji results, previews cut on UTF-16 boundaries",
+    entries: [
+      ASK,
+      ...steps(10, 40_000, { words: (step) => (step % 2 ? CJK : EMOJI) }),
+    ],
+    rule: { trigger: 60_000 },
+  });
+
+  cases.push({
+    name: "pictures and extra characters count",
+    entries: [
+      { kind: "other", chars: 45, fromPerson: true, id: "ask-1", images: 2 },
+      ...steps(6, 30_000).map((entry) => (entry.kind === "result" ? { ...entry, images: 1 } : entry)),
+    ],
+    rule: { trigger: 60_000 },
+    extraChars: 30_000,
+  });
+
+  const native = [ASK, ...steps(600, 10_000)];
+  const ownChars = 45 + 600 * 60 + 600 * 10_005;
+  cases.push({
+    name: "native clearing: no result cleared here, only old steps left out",
+    entries: native,
+    held: withCount(undefined, ownChars, 30_000 + (599 * 160 + 4 * 10_000) / 3.4),
+    rule: { trigger: 60_000, native: "clearing" },
+  });
+
+  cases.push({ name: "a harder try: keep one, any amount, boundary let go", entries: grown, held: keptAfter(first), rule: { trigger: 150_000, stage: 2 } });
+
+  const previews = [
+    { callId: "p1", tool: "gmail__GMAIL_FETCH_EMAILS", text: `Subject:   Renewal\n\n${"x".repeat(5_000)}` },
+    { callId: "p2", tool: "", text: "short" },
+    // An emoji straddles the 200th UTF-16 unit: the cut falls before it.
+    { callId: "p3", tool: "slack", text: `${"a".repeat(199)}🚀${"b".repeat(400)}` },
+    { callId: "p4", tool: "slack", text: `${"a".repeat(198)}🚀${"b".repeat(400)}` },
+    { callId: "p5", tool: "notion", text: CJK.repeat(40) },
+    { callId: "p6", tool: "search_tools", text: `Tools found: a, b\n${"c ".repeat(500)}` },
+    { callId: "p7", tool: "other", text: `Tools found: a, b\n${"c ".repeat(500)}` },
+    { callId: "p8", tool: "slack", text: `${"row,".repeat(800)}\n${kept}` },
+    { callId: "p9", tool: "hubspot", text: JSON.stringify({ rows: "y".repeat(900), openbot_note: kept }) },
+    { callId: "p10", tool: "x", text: ` ﻿ lead\t\n\x1c\x85 words${"z".repeat(300)}` },
+  ].map((entry) => ({ entry, previewChars: 200, note: previewNote(entry, 200) }));
+
+  const triggers = [undefined, null, "abc", 999, 1_000, 8_000, 64_000, 128_000, 200_000, "200000", 1_000_000, 2e8].map(
+    (window) => ({ window: window ?? null, trigger: clearTriggerFor(window) }),
+  );
+  const rules = [
+    { trigger: 150_000 },
+    { trigger: 100_000, native: "clearing" as const },
+    { trigger: 100_000, native: "compaction" as const },
+    { trigger: 100_000, stage: 1 },
+    { trigger: 100_000, stage: 2 },
+    { trigger: 100_000, stage: 3 },
+    { trigger: 100_000, stage: 9 },
+  ].map((spec) => ({ spec, rule: ruleOf(spec) }));
+
+  return {
+    _readme:
+      "Built by `bun shared/tests/context-room-cases.ts` from shared/context-room.ts. Checked by shared/tests/context-room-cases.test.ts and agent-langgraph-agui/tests/test_context_room_cases.py. Do not edit by hand.",
+    cases: cases.map((each) => {
+      const made = plan(each);
+      return {
+        name: each.name,
+        entries: each.entries,
+        ...(each.held ? { held: each.held } : {}),
+        rule: each.rule,
+        ...(each.extraChars ? { extraChars: each.extraChars } : {}),
+        expected: { ...planView(made), heldAfter: heldAfter(each.held, made) },
+      };
+    }),
+    previews,
+    triggers,
+    rules,
+  };
+}
+
+if (import.meta.main) {
+  writeFileSync(FIXTURE, `${JSON.stringify(buildCases(), null, 1)}\n`);
+  console.log(`wrote ${FIXTURE}`);
+}
