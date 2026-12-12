@@ -32,6 +32,7 @@ import {
 } from "../../shared/context-room.ts";
 import {
   clearTriggerFor,
+  contextWindowFor,
   priceCliffTokens,
 } from "../../shared/context-window.ts";
 import {
@@ -552,14 +553,20 @@ export function runRouteQuestion(run: RunModel, env: Env): RouteQuestion {
  * Past how many input tokens this run clears its old tool results: the shared trigger for its
  * window, a step below its model's price cliff on the route it takes (Grok 4 from 200,000 prompt
  * tokens, Claude Haiku 5.5 from 100,000). The one place this engine reads it, for Anthropic's own
- * clearing and for the room it keeps itself.
+ * clearing and for the room it keeps itself. The window is the one the server sent, else the shared
+ * table's for the run's model (`contextWindowFor`), so a model whose listing names no window
+ * (OpenAI's names none) clears where its real window says, not at the unknown window's 100,000.
  */
 export function runClearTrigger(
   run: RunModel,
   env: Env,
   window: unknown,
 ): number {
-  return clearTriggerFor(window, priceCliffTokens(runRouteQuestion(run, env)));
+  const question = runRouteQuestion(run, env);
+  return clearTriggerFor(
+    contextWindowFor(question.model, window),
+    priceCliffTokens(question),
+  );
 }
 
 /**

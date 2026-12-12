@@ -260,10 +260,35 @@ def _load() -> tuple[
     if not isinstance(room.get("hold_boundary"), bool):
         raise _fail("context_room.hold_boundary must be true or false.")
 
-    return routes, families, room
+    raw_windows = policy.get("windows")
+    if not isinstance(raw_windows, dict) or not isinstance(raw_windows.get("models"), list):
+        raise _fail("windows.models must be a list.")
+    windows: list[dict[str, Any]] = []
+    for index, entry in enumerate(raw_windows["models"]):
+        where = f"windows.models[{index}]"
+        if not isinstance(entry, dict):
+            raise _fail(f"{where} must be an object.")
+        _require_pattern(entry.get("model"), f"{where}.model")
+        tokens = entry.get("tokens")
+        low, high = _WINDOW_TOKENS_RANGE
+        if isinstance(tokens, bool) or not isinstance(tokens, int) or not low <= tokens <= high:
+            raise _fail(
+                f"{where}.tokens must be a whole number of tokens from {low} to {high}."
+            )
+        for key in ("family", "source"):
+            if not isinstance(entry.get(key), str) or not entry[key]:
+                raise _fail(f"{where}.{key} must be said.")
+        if "verified" in entry and not isinstance(entry["verified"], bool):
+            raise _fail(f"{where}.verified must be true or false.")
+        windows.append(entry)
+
+    return routes, families, room, windows
 
 
-MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM = _load()
+# The fewest and the most tokens a window in the table may name (`WINDOW_TOKENS_RANGE`).
+_WINDOW_TOKENS_RANGE = (1_000, 100_000_000)
+
+MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS = _load()
 
 
 def route_policy(route_id: str) -> dict[str, Any]:
