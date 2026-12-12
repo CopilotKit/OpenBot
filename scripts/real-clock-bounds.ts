@@ -41,12 +41,19 @@
  * WHAT IS FLAGGED. A bound matcher (`toBeLessThan`, `toBeLessThanOrEqual`, `toBeGreaterThan`,
  * `toBeGreaterThanOrEqual`, `toBeCloseTo`) on a value derived from a real clock read (`Date.now()`,
  * `performance.now()`, `new Date().getTime()`, `Bun.nanoseconds()`, `process.hrtime`), inline or
- * through a variable assigned in the same file:
+ * through a variable assigned in the same file, in brackets scaled or rounded (`(Date.now() -
+ * started) / 1000`, `Math.round(performance.now() - t0)`), or as an object's property read back
+ * under its key (`return { seconds: (Date.now() - started) / 1000 }`, then `run.seconds`):
  *   - REMAINING (a clock read on the spot is subtracted: `at - Date.now()`): every bound. Against a
  *     clock the test read into a name before acting (`at - before`) it is the exact bracket, and
  *     is not flagged.
  *   - ELAPSED (the clock comes first: `Date.now() - started`): upper bounds and `toBeCloseTo`.
  *   - Inside `Math.abs(…)`: every bound, as it bounds both sides.
+ *   - Carried where no binding shows it (`carriedTimes`): handed back by a helper (`return
+ *     performance.now() - started`, `return { ms: … }`), kept under an object's key, pushed into
+ *     a collection, and read back through `seen.ms`, `Math.max(...samples)` or a `map`. On 11 Dec
+ *     2026 a test bounded the slowest of a run of requests that way, and a loaded runner read
+ *     172 ms against 158 on pull requests that never touched it.
  * A file that runs on Bun's fake clock (`useFakeTimers(` or `setSystemTime(`) is not scanned for
  * these: there `Date.now()` is the test's own.
  *
@@ -328,6 +335,370 @@ function clockNamesIn(code: string): Set<string> {
   return names;
 }
 
+/** The top-level items of a list: `a, f(b, c), ...d` is `a`, `f(b, c)` and `...d`. */
+function topLevelItems(list: string): string[] {
+  const items: string[] = [];
+  for (let from = 0; from < list.length; ) {
+    const end = expressionEnd(list, from);
+    items.push(list.slice(from, end));
+    if (end >= list.length || list[end] !== ",") break;
+    from = end + 1;
+  }
+  return items.filter((item) => item.trim() !== "");
+}
+
+/** An expression cut at each top-level operator given: `a * 3 + 30` by `+` is `a * 3` and `30`. */
+function topLevelOperands(expr: string, ops: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const c = expr[i];
+    if (OPEN[c]) depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (
+      depth === 0 &&
+      ops.includes(c) &&
+      !"=*/+-".includes(expr[i + 1] ?? "") &&
+      !"=*/+-".includes(expr[i - 1] ?? "") &&
+      expr.slice(from, i).trim() !== ""
+    ) {
+      out.push(expr.slice(from, i));
+      from = i + 1;
+    }
+  }
+  out.push(expr.slice(from));
+  return out;
+}
+
+/**
+ * A function declaration's body, given its parameters' `(`: the `{ … }` after them and after any
+ * return type, which may hold braces of its own (`: Promise<{ ms: number }>`).
+ */
+function functionBody(code: string, paramsOpen: number): string | null {
+  const paramsClose = closerOf(code, paramsOpen);
+  if (paramsClose < 0) return null;
+  // Its body, or a return type and then its body: anything else was a call, not a declaration.
+  if (!/^\s*[{:]/.test(code.slice(paramsClose + 1))) return null;
+  let angles = 0;
+  for (let i = paramsClose + 1; i < code.length; i++) {
+    const c = code[i];
+    if (c === "<") angles++;
+    else if (c === ">" && code[i - 1] !== "=") angles--;
+    else if (c === "(" || c === "[") {
+      const close = closerOf(code, i);
+      if (close < 0) return null;
+      i = close;
+    } else if (c === "{") {
+      const close = closerOf(code, i);
+      if (close < 0) return null;
+      // A type's braces are followed by more of the type, or by the body itself.
+      const next = code.slice(close + 1).trimStart()[0];
+      if (angles > 0 || (next !== undefined && "{|&[>".includes(next))) {
+        i = close;
+        continue;
+      }
+      return code.slice(i, close + 1);
+    } else if (angles === 0 && ";,)}".includes(c)) return null;
+  }
+  return null;
+}
+
+/** A function as a value, up to its body: `async (path) => `, `({ took }) => `, `function () `. */
+const FUNCTION_VALUE =
+  /^\s*(?:async\s*)?(?:function\b[^(]*\([^)]*\)[^{]*|(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]*)?=>)/;
+/** Calls that hand back what they were given, or one of its items, or the biggest or smallest. */
+const KEEPS =
+  /^(?:Math\s*\.\s*(?:max|min|round|floor|ceil|trunc)|Number|Promise\s*\.\s*all)$/;
+/** A collection's methods that hand back its own items. */
+const ITEMS = new Set([
+  "sort",
+  "toSorted",
+  "slice",
+  "filter",
+  "at",
+  "reverse",
+  "toReversed",
+  "concat",
+  "find",
+  "findLast",
+  "flat",
+  "pop",
+  "shift",
+]);
+
+/**
+ * HOW LONG SOMETHING TOOK, CARRIED WHERE A NAME'S BINDING DOESN'T SHOW IT. On 11 Dec 2026 a test
+ * bounded the slowest of a run of requests at three times their usual time plus 30 ms, and a
+ * loaded runner read 172 ms against 158, twice in a day, on pull requests that never touched it.
+ * Its elapsed time came back from a helper (`async function request() { … return
+ * performance.now() - started }`), into an object (`during.push({ at, took: await request() })`),
+ * and out through `Math.max(...during.map(({ took }) => took))`: no name in the test was bound to
+ * a clock difference, so nothing here saw it.
+ *
+ * So a value is followed, to a fixed point, through:
+ *   - a helper, by what it hands back: `function timed() { … return performance.now() - t }`, the
+ *     same bound to a name, or a method of that name (`server.timed()`);
+ *   - an object's key, by its value: `return { response, ms: performance.now() - started }`, then
+ *     `seen.ms`, `const { ms: took } = …`, or `({ took }) => took`;
+ *   - a collection, by what is pushed into it (`samples.push(await timed())`), its items
+ *     (`samples[3]`, `samples.sort()`, `for (const s of samples)`), and what a `map` makes of them;
+ *   - `Math.max`, `Math.min`, rounding, `Number(…)`, `Promise.all(…)`, arithmetic, `await`, `as`,
+ *     and the left of a `??` or `||`.
+ * Only a value that IS the time is followed: a helper whose body merely uses one, or an object that
+ * holds one among other things, is not a time itself, and neither is a count of a collection
+ * (`samples.length`). A clock less a constant (`Date.now() - 60_000`) is a time an hour back, not
+ * how long something took, and is not carried.
+ *
+ * Returns the role of a value, as an expression in this file. Names are learned afresh here, not
+ * taken from the bindings above, which take a clock less a constant for elapsed time.
+ */
+function carriedTimes(
+  code: string,
+  clockNames: Set<string>,
+): (value: string) => Role | null {
+  const names = new Map<string, Role>();
+  const keys = new Map<string, Role>();
+  const helpers = new Map<string, Role>();
+  /** Every function this file defines by a name of its own. */
+  const ours = new Set<string>();
+  for (const m of code.matchAll(ASSIGNMENT)) {
+    const from = (m.index as number) + m[0].length;
+    if (FUNCTION_VALUE.test(code.slice(from, expressionEnd(code, from))))
+      ours.add(m[1]);
+  }
+  for (const f of code.matchAll(
+    /(?<![\w$.])function\s*\*?\s*([A-Za-z_$][\w$]*)/g,
+  ))
+    ours.add(f[1]);
+
+  const strip = (value: string): string => {
+    let e = value.trim();
+    for (let again = true; again; ) {
+      again = false;
+      const before = e;
+      e = e
+        .replace(/^(?:await\b|\.\.\.|\+(?!\+))\s*/, "")
+        .replace(/!$/, "")
+        .replace(/\s+(?:as|satisfies)\s+[\w$.<>[\]\s|]+$/, "")
+        .trim();
+      if (e.startsWith("(") && closerOf(e, 0) === e.length - 1)
+        e = e.slice(1, -1).trim();
+      // The left of a fallback: `ping?.atMs ?? Infinity`.
+      if (/\?\?|\|\|/.test(e)) {
+        // Each two-character operator as one mark and a space, so positions stay those of `e`.
+        const at = topLevelOperands(
+          e.replace(/\?\?|\|\|/g, "\u0001 "),
+          "\u0001",
+        );
+        if (at.length > 1) e = e.slice(0, at[0].length).trim();
+      }
+      again = e !== before;
+    }
+    return e;
+  };
+
+  /** What a function hands back, given what follows its head: a `{ … }` body or an expression. */
+  const handsBack = (body: string, depth: number): Role | null => {
+    const b = body.trim();
+    if (!b.startsWith("{")) return valueRole(b, depth);
+    for (const r of b.matchAll(/(?<![\w$.])return\b/g)) {
+      const from = (r.index as number) + r[0].length;
+      const role = valueRole(b.slice(from, expressionEnd(b, from)), depth);
+      if (role) return role;
+    }
+    return null;
+  };
+
+  const valueRole = (value: string, depth = 0): Role | null => {
+    if (depth > 12) return null;
+    const e = strip(value);
+    if (e === "" || e.startsWith("{")) return null;
+    const minus = topLevelMinus(e);
+    if (minus) {
+      const [left, right] = minus;
+      if (CLOCK.test(left) || clockNames.has(left.trim()))
+        return /[a-z]/.test(right) ? "elapsed" : null;
+      if (CLOCK.test(right)) return "remaining";
+      return valueRole(left, depth + 1);
+    }
+    for (const ops of ["+", "*/"]) {
+      const operands = topLevelOperands(e, ops);
+      if (operands.length > 1) {
+        for (const operand of operands) {
+          const role = valueRole(operand, depth + 1);
+          if (role) return role;
+        }
+        return null;
+      }
+    }
+    const fn = FUNCTION_VALUE.exec(e);
+    if (fn) return null;
+    // A list of them: `[...pausedAfter, ...resumedAfter]`.
+    if (e.startsWith("[") && closerOf(e, 0) === e.length - 1) {
+      for (const item of topLevelItems(e.slice(1, -1))) {
+        const role = valueRole(item, depth + 1);
+        if (role) return role;
+      }
+      return null;
+    }
+
+    // A name, or a bracketed value, then reads of it: `took`, `seen.ms`, `samples[3]`,
+    // `timed(path)`, `xs.map(cb)`, `(await timed(path)).ms`.
+    let at: number;
+    /** The role of what has been read so far. */
+    let role: Role | null;
+    /** The name a call at this point calls, and the dotted path to it while it is only names. */
+    let callee: string | null;
+    let path: string | null;
+    const head = /^(?:new\s+)?([A-Za-z_$][\w$]*)/.exec(e);
+    if (head) {
+      at = head[0].length;
+      role = names.get(head[1]) ?? keys.get(head[1]) ?? null;
+      callee = head[1];
+      path = head[1];
+    } else if (e.startsWith("(")) {
+      const close = closerOf(e, 0);
+      if (close < 0) return null;
+      at = close + 1;
+      role = valueRole(e.slice(1, close), depth + 1);
+      callee = null;
+      path = null;
+    } else return null;
+    /** Whether what has been read so far is something with items: a call's `this`. */
+    let held: Role | null = null;
+    for (;;) {
+      const rest = e.slice(at);
+      const prop = /^\s*\??\.\s*([A-Za-z_$][\w$]*)/.exec(rest);
+      if (prop) {
+        at += prop[0].length;
+        held = role;
+        callee = prop[1];
+        path = path === null ? null : `${path}.${prop[1]}`;
+        role = prop[1] === "length" ? null : (keys.get(prop[1]) ?? null);
+        continue;
+      }
+      const open = /^\s*(?:\?\.)?([[(])/.exec(rest);
+      if (!open) break;
+      const openAt = at + open[0].length - 1;
+      const close = closerOf(e, openAt);
+      if (close < 0) return null;
+      const inside = e.slice(openAt + 1, close);
+      at = close + 1;
+      const name = callee;
+      const dotted = path;
+      callee = null;
+      path = null;
+      // An item of it keeps its role: `samples[3]`.
+      if (open[1] === "[") continue;
+      // A call.
+      const args = topLevelItems(inside);
+      if (dotted !== null && KEEPS.test(dotted)) {
+        role = null;
+        for (const arg of args) role ??= valueRole(arg, depth + 1);
+      } else if (name === "map" || name === "flatMap") {
+        const cb = args[0] ? FUNCTION_VALUE.exec(args[0]) : null;
+        role = cb ? handsBack(args[0].slice(cb[0].length), depth + 1) : null;
+      } else if (dotted === "Array.from") {
+        const cb = args[1] ? FUNCTION_VALUE.exec(args[1]) : null;
+        role = cb
+          ? handsBack(args[1].slice(cb[0].length), depth + 1)
+          : valueRole(args[0] ?? "", depth + 1);
+      } else if (name !== null && ITEMS.has(name) && held !== null) {
+        // `samples.sort(…)`, `samples.at(-1)`: its own items.
+        role = held;
+      } else if (name !== null && helpers.has(name))
+        role = helpers.get(name) ?? null;
+      else if (name !== null && dotted === name && ours.has(name)) {
+        // A helper of this file's own handed one, and handing back what it makes of it:
+        // `p95(during.map((each) => each.ms))`.
+        role = null;
+        for (const arg of args) role ??= valueRole(arg, depth + 1);
+      } else role = null;
+      held = null;
+    }
+    return e.slice(at).trim() === "" ? role : null;
+  };
+
+  const learn = (into: Map<string, Role>, name: string, role: Role | null) => {
+    if (!role || into.has(name)) return false;
+    into.set(name, role);
+    return true;
+  };
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const m of code.matchAll(ASSIGNMENT)) {
+      const from = (m.index as number) + m[0].length;
+      const value = code.slice(from, expressionEnd(code, from));
+      const fn = FUNCTION_VALUE.exec(value);
+      if (fn)
+        grew =
+          learn(helpers, m[1], handsBack(value.slice(fn[0].length), 0)) || grew;
+      else grew = learn(names, m[1], valueRole(value)) || grew;
+    }
+    for (const f of code.matchAll(
+      /(?<![\w$.])function\s*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<[^()]*?>)?\s*\(/g,
+    )) {
+      const body = functionBody(code, (f.index as number) + f[0].length - 1);
+      if (body) grew = learn(helpers, f[1], handsBack(body, 0)) || grew;
+    }
+    // A method of an object, by its name: `{ async timed(path) { … return performance.now() - t } }`.
+    for (const f of code.matchAll(
+      /(?<=[{,;]\s*)(?:async\s+)?([A-Za-z_$][\w$]*)\s*\(/g,
+    )) {
+      if (/^(?:if|for|while|switch|catch|function|return)$/.test(f[1]))
+        continue;
+      const body = functionBody(code, (f.index as number) + f[0].length - 1);
+      if (body) grew = learn(helpers, f[1], handsBack(body, 0)) || grew;
+    }
+    // An object's key, by its value, and a key set on an object.
+    for (const k of code.matchAll(
+      /(?<=[{,]\s*)([A-Za-z_$][\w$]*)\s*:(?![:=])|(?<![\w$])[A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*\s*\.\s*([A-Za-z_$][\w$]*)\s*=(?![=>])/g,
+    )) {
+      const from = (k.index as number) + k[0].length;
+      const value = code.slice(from, expressionEnd(code, from));
+      const fn = FUNCTION_VALUE.exec(value);
+      if (fn)
+        grew =
+          learn(
+            helpers,
+            k[1] ?? k[2],
+            handsBack(value.slice(fn[0].length), 0),
+          ) || grew;
+      else grew = learn(keys, k[1] ?? k[2], valueRole(value)) || grew;
+    }
+    // A collection, by what is pushed into it.
+    for (const p of code.matchAll(
+      /(?<![\w$.])([A-Za-z_$][\w$]*)\s*\.\s*(?:push|unshift)\s*\(/g,
+    )) {
+      const open = (p.index as number) + p[0].length - 1;
+      const close = closerOf(code, open);
+      if (close < 0) continue;
+      for (const item of topLevelItems(code.slice(open + 1, close)))
+        grew = learn(names, p[1], valueRole(item)) || grew;
+    }
+    // Its items, one at a time.
+    for (const f of code.matchAll(
+      /\bfor\s*(?:await\s*)?\(\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s+of\b/g,
+    )) {
+      const close = closerOf(code, code.indexOf("(", f.index as number));
+      const from = (f.index as number) + f[0].length;
+      if (close > from)
+        grew = learn(names, f[1], valueRole(code.slice(from, close))) || grew;
+    }
+    // A key taken out under a name of its own: `const { ms: took } = …`.
+    for (const d of code.matchAll(/\b(?:const|let|var)\s*\{([^{}]*)\}\s*=/g))
+      for (const item of topLevelItems(d[1])) {
+        const pair = /^\s*([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)/.exec(
+          item,
+        );
+        if (pair)
+          grew = learn(names, pair[2], keys.get(pair[1]) ?? null) || grew;
+      }
+  }
+  return (value) => valueRole(value);
+}
+
 export function offencesIn(file: string, source: string): Offence[] {
   const stripped = stripComments(source);
   if (FAKE_CLOCK.test(stripped)) return [];
@@ -338,10 +709,15 @@ export function offencesIn(file: string, source: string): Offence[] {
   // difference involving one, with its role.
   const clockNames = new Set<string>();
   const derived = new Map<string, Role>();
-  const roleOf = (expr: string): Role | null => {
+  const mentions = (s: string) =>
+    CLOCK.test(s) || [...clockNames].some((n) => word(n).test(s));
+  /**
+   * `nested`: the expression sits inside brackets of a larger one, where only a difference between
+   * two clock readings counts (`(Date.now() - started) / 1000`), not a time made off one
+   * (`iso(NOW - 60_000)`, a fixture's date).
+   */
+  const roleOf = (expr: string, nested = false): Role | null => {
     const e = expr.trim();
-    const mentions = (s: string) =>
-      CLOCK.test(s) || [...clockNames].some((n) => word(n).test(s));
     if (/\bMath\.abs\s*\(/.test(e) && CLOCK.test(e)) return "two-sided";
     let inner = e;
     while (inner.startsWith("(") && closerOf(inner, 0) === inner.length - 1)
@@ -349,11 +725,24 @@ export function offencesIn(file: string, source: string): Offence[] {
     const parts = topLevelMinus(inner);
     if (parts) {
       const [left, right] = parts;
-      if (mentions(left)) return "elapsed";
+      if (mentions(left) && (!nested || mentions(right))) return "elapsed";
       // `at - Date.now()` read after the fact is remaining time. `at - before`, against a clock
       // read the test took BEFORE the action, is the exact bracket and is left alone.
       if (CLOCK.test(right)) return "remaining";
     }
+    // The same difference inside brackets, scaled or handed to a call: `(Date.now() - started) /
+    // 1000`, `Math.round(performance.now() - from)`, `(at.getTime() - Date.now()) / 60_000`. Load
+    // moves it just the same. FOUND (12 Dec 2026): `(Date.now() - started) / 1000`, carried out as
+    // `readySeconds` and bounded below 4, went red on a busy runner, and no rule here saw it.
+    for (let i = 0; i < inner.length; i++) {
+      if (inner[i] !== "(" && inner[i] !== "[") continue;
+      const close = closerOf(inner, i);
+      if (close < 0) break;
+      const role = roleOf(inner.slice(i + 1, close), true);
+      if (role) return role;
+      i = close;
+    }
+    if (nested) return null;
     // A name derived from one, used again: `took / 1000`, `wait`, or carried out in an object
     // under its own name and read back as a property (`return { answerMs }`, `opening.answerMs`).
     for (const [name, role] of derived)
@@ -373,6 +762,17 @@ export function offencesIn(file: string, source: string): Offence[] {
     const role = roleOf(expr);
     if (role) derived.set(m[1], role);
   }
+  // And a property an object literal gives one, read back under its key: `return { seconds:
+  // (Date.now() - started) / 1000 }`, then `expect(run.seconds)`. Only a difference between two
+  // clock readings, as inside brackets: a fixture's `{ startedAt: now - 2_000 }` is a date.
+  for (const m of code.matchAll(/[{,]\s*([A-Za-z_$][\w$]*)\s*:(?!:)/g)) {
+    const from = (m.index as number) + m[0].length;
+    const role = roleOf(code.slice(from, expressionEnd(code, from)), true);
+    if (role) derived.set(m[1], role);
+  }
+  // And a time carried through a helper's return, a collection, Math.max or a destructuring, which
+  // no binding shows (`carriedTimes`).
+  const carried = carriedTimes(code, clockNames);
 
   const contexts = contextsOf(code, stripped);
 
@@ -392,7 +792,9 @@ export function offencesIn(file: string, source: string): Offence[] {
     const matcher = parts[parts.length - 1];
     if (!UPPER.has(matcher) && !LOWER.has(matcher)) continue;
     const subject = code.slice(open + 1, close).split(",")[0];
-    const role = roleOf(subject);
+    const role =
+      roleOf(subject) ??
+      carried(topLevelItems(code.slice(open + 1, close))[0] ?? "");
     if (!role) continue;
     if (role === "elapsed" && LOWER.has(matcher)) continue;
     const argClose = closerOf(code, close + chain[0].length);

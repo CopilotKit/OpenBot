@@ -8,7 +8,7 @@ WORKDIR /app
 COPY agent-langgraph-ts/package.json agent-langgraph-ts/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
-COPY shared/context-overflow.ts shared/context-summary.ts shared/context-window.ts shared/learned-window.ts shared/listen-port.ts shared/model-call-policy.ts shared/model-call-policy.json shared/model-pass.ts shared/model-providers.ts shared/model-providers.json shared/model-retry.ts shared/model-retry.json shared/openai-api.ts shared/plan-reminder.ts shared/reasoning-tags.ts shared/reasoning-tags.json shared/recall-earlier-results.ts shared/tool-search.ts /shared/
+COPY shared/context-overflow.ts shared/context-summary.ts shared/context-window.ts shared/learned-window.ts shared/listen-port.ts shared/model-pass.ts shared/model-call-log.ts shared/model-call-policy.ts shared/model-call-policy.json shared/model-providers.ts shared/model-providers.json shared/model-retry.ts shared/model-retry.json shared/openai-api.ts shared/plan-reminder.ts shared/reasoning-tags.ts shared/reasoning-tags.json shared/recall-earlier-results.ts shared/tool-search.ts /shared/
 COPY agent-langgraph-ts/src ./src
 
 ENV NODE_ENV=production PORT=4215

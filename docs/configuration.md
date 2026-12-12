@@ -151,7 +151,7 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `BOT_APP_CALLS_AT_ONCE` | `6`                              | How many of one run's calls to one app may be out at once, its subagents' calls included. Calls to different apps never wait on each other. A value that is not a whole number of 1 or more refuses to start. |
 | `BOT_MODEL_SILENCE_SECONDS` | `300`                       | How long a model provider may send nothing in the middle of an answer before the model gateway gives up on the call, in seconds. Silence, not duration. A value that is not a whole number from 60 to 86400 refuses to start. |
 | `AGENT_TOOL_TOKEN`   | unset; `start.sh` generates one    | The secret a framework Bot presents when it calls a granted tool back through this server. |
-| `MODEL_GATEWAY_TOKEN` | unset; OpenBot Desktop mints one  | The token the engines present to the server's model gateway, which adds the AI connection's live key to each call, so no engine holds a provider key. Give the server and the engines the same value. Unset, each engine uses its own provider keys. The gateway refuses it where the deployment may hold more than one organization, since it names none. |
+| `MODEL_GATEWAY_TOKEN` | unset; `scripts/start.sh` and OpenBot Desktop mint one | The token the engines present to the server's model gateway, which adds the AI connection's live key and the provider's prompt-cache marks to each call, so no engine holds a provider key and a long job reads its history back from the cache. Give the server and the engines the same value; `scripts/start.sh` writes it to `.env` and points the engines at the gateway. Unset, each engine uses its own provider keys and caches only what its framework asks for. The gateway refuses it where the deployment may hold more than one organization, since it names none. |
 | `OPENBOT_TOOL_URL`   | `http://127.0.0.1:3001/api/agent-tools/call`; Compose passes `http://host.docker.internal:3001/api/agent-tools/call`, and `scripts/start.sh` passes `http://server:3001/api/agent-tools/call` | Read by the framework Bots (the LangGraph harness and the other Python Bots): where they call a granted tool back through this server. Set it when the server is not on that address, as when it runs in a container or on another port. |
 | `APP_DIST_DIR`       | unset                              | Where the built app is, when this process serves it. Set inside the container image; unset in development, where Vite serves the app. |
 | `AUDIT_RETENTION_DAYS` | unset                            | Whole number of days to keep audit rows, at least `1`; older ones are removed. Unset keeps the trail forever. Any other value refuses to start. |
@@ -420,8 +420,11 @@ Each row also says how its provider says a model declined (`refusals`): in an an
 as an error (OpenAI's 400 "your prompt was flagged as potentially violating our usage policy",
 Anthropic's "Output blocked by content filtering policy", Azure's `content_filter`). Every engine and
 the gateway read them through `refusalInAnswer` and `refusalInError` (`refusal_in_answer`,
-`refusal_in_error` in Python), so a refusal is always told as one: tried once more, then said in
-plain words, never as a broken request.
+`refusal_in_error` in Python), so a refusal is always told as one, in plain words, never as a broken
+request. An error shape may name the tries the model gateway makes before the refusal stands
+(`retry`): `as_sent` sends the same request again, and `without_reasoning` sends it once more with the
+reasoning carried from earlier steps taken out. OpenAI's flagged 400 takes both. A refusal with no
+tries named stands at once, and the run is tried once more from the start.
 
 TypeScript reads it through `shared/model-call-policy.ts` (`routeFor`), Python through
 `shared/model_call_policy.py` (`route_for`), and any other language straight as JSON; both readers

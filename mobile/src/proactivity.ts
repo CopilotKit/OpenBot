@@ -24,6 +24,7 @@ import type {
   ProactivityWake,
 } from "./api/generated/model";
 import {
+  activityLookRun,
   botLookingBadge,
   botLookingState,
   CHIEF_OF_STAFF_DEFAULT,
@@ -32,6 +33,7 @@ import {
   formatDate,
   formatTime,
   lookSentences,
+  lookWaitsOnYou,
   lookWakeSentence,
   withoutOpenBotNotes,
   zoneName,
@@ -403,7 +405,7 @@ export function lastRunLine(
   if (checkStopped(run))
     return run.why ? `Stopped ${when}. ${run.why}` : `Stopped ${when}.`;
   // Paused at its limit: its outcome reads running, and it waits on the person's answer.
-  if (run.outcome === "running" && run.pausedRunId)
+  if (lookWaitsOnYou(run))
     return `Started ${when}. Paused at its limit, waiting for you in Tasks.`;
   switch (run.outcome) {
     case "running":
@@ -577,10 +579,14 @@ export function wakeWords(wake: ProactivityWake): string {
 }
 
 /** How a look came out, in a sentence. A state this app doesn't know says nothing more. */
-function outcomeWords({ outcome }: ProactivityLook): string | null {
+function outcomeWords(look: ProactivityLook): string | null {
+  const { outcome } = look;
   const why = outcome.why?.trim();
   const things = (count: number) =>
     count === 1 ? "1 thing" : `${count} things`;
+  // Paused at its limit: its state reads running, and it waits on the person's answer (shared/paused-look.ts).
+  if (lookWaitsOnYou(activityLookRun(look)))
+    return "Paused at its limit, waiting for you in Tasks.";
   switch (outcome.state) {
     case "running":
       return "Looking now.";

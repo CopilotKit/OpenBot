@@ -96,6 +96,8 @@ function storedMessages(threadId: string): unknown[] {
 let workJoins: { cursor: string | null; replayed: number }[] = [];
 /** How many times each thread has been joined in the current test. */
 const joins = new Map<string, number>();
+/** How many joins of the work thread have come back from their slow start with a replay. */
+let workReplays = 0;
 
 const WORK_RESULT = "All 42 tests passed.";
 /** What the command tool answers, as the computer's runs it. */
@@ -319,6 +321,7 @@ async function gateway(
     return;
   }
   await sleep(REPLAY_MS);
+  workReplays += 1;
   const at =
     cursor === null
       ? -1
@@ -529,13 +532,18 @@ async function switchTo(page: Page, summary: string) {
     .click();
 }
 
-/** The conversation's words, every frame for `ms`, each with when it was read. */
+/**
+ * The conversation's words, every frame for `ms`, each with when it was read (for the log) and how
+ * many of the work thread's joins had come back with a replay by then (for the test).
+ */
 async function framesFor(page: Page, ms: number) {
-  const seen: { at: number; text: string }[] = [];
+  const seen: { at: number; text: string; replays: number }[] = [];
   const start = Date.now();
   // Clock-bound on purpose: a hold, every frame for a set window must read as running, never interrupted.
   while (Date.now() - start < ms) {
-    seen.push({ at: Date.now() - start, text: await words(page) });
+    const text = await words(page);
+    // Counted after the read, so a replay that landed during it counts against the frame.
+    seen.push({ at: Date.now() - start, text, replays: workReplays });
     await sleep(16);
   }
   return seen;
@@ -576,6 +584,7 @@ describe.skipIf(!asked)(
           await page.getByText(PLAN_ANSWER).waitFor({ timeout: 15_000 });
 
           // Back while the command still runs: every frame says so, from the first.
+          const replaysBefore = workReplays;
           await switchTo(page, "Test run");
           const frames = await framesFor(page, REPLAY_MS + 1_500);
           await shoot(page, "back", name);
@@ -589,13 +598,14 @@ describe.skipIf(!asked)(
           );
           expect(misread).toEqual([]);
           expect(await words(page)).toContain("Running a command");
-          // From early on: within a frame or two of coming back, not only once a join caught up.
+          // From early on, not only once a join caught up: it read as running before any join made
+          // after coming back had its replay (each waits REPLAY_MS first). Told by order, not by the
+          // milliseconds, which a loaded runner stretches.
           const running = frames.find((frame) =>
             frame.text.includes("Running a command"),
           );
-          expect(running?.at ?? Number.POSITIVE_INFINITY).toBeLessThan(
-            REPLAY_MS,
-          );
+          expect(running).toBeDefined();
+          expect(running?.replays).toBe(replaysBefore);
 
           // The command finishes on the computer: its result and the reply come in, each once.
           finishWork();
