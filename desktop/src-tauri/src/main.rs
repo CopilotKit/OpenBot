@@ -8726,7 +8726,16 @@ fn open_in_browser<R: tauri::Runtime>(app: &tauri::AppHandle<R>, destination: &t
     let shown = outside_links::described(destination, connected.as_deref());
     match app.opener().open_url(destination.as_str(), None::<&str>) {
         Ok(()) => log::info!("[window] opened {shown} in the browser"),
-        Err(error) => log::warn!("[window] the browser did not open {shown}: {error}"),
+        Err(error) => {
+            log::warn!("[window] the browser did not open {shown}: {error}");
+            // And the page says so, with the address to copy: the click was the person's, and
+            // a link that does nothing looks broken (`outside_links::not_opened_script`).
+            let said = error.to_string();
+            let told = outside_links::not_opened_script(destination.as_str(), &said);
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.eval(told);
+            }
+        }
     }
 }
 

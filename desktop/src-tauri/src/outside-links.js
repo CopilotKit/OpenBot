@@ -104,10 +104,35 @@
     };
   };
 
+  // A link the system didn't open, said to the page: `openbot:link-not-opened` on its window, with
+  // the address and what the system said. OpenBot's page shows it and cancels the event
+  // (app/src/lib/desktop/link-not-opened.ts); the window's guard sends the same event when the
+  // browser refuses a site outside OpenBot (`open_in_browser` in main.rs). A page from before that
+  // leaves it uncancelled, and the console says it instead.
+  const notOpened = (href, refusal) => {
+    const said =
+      typeof refusal === "string" ? refusal : String(refusal?.message ?? "");
+    const unheard = window.dispatchEvent(
+      new CustomEvent("openbot:link-not-opened", {
+        detail: { url: href, said },
+        cancelable: true,
+      }),
+    );
+    if (unheard) console.warn(`OpenBot couldn't open a link: ${said}`);
+  };
+
   // The person's browser or mail app, for an address that isn't the window's to load: a `mailto:` or
   // `tel:` link, or another address on this computer (the window's guard keeps those in the window).
-  const openOutside = (href) =>
-    window.__TAURI_INTERNALS__?.invoke("plugin:opener|open_url", { url: href });
+  // Its answer is waited for: a refusal, or a computer with no app for the link, is said, never left
+  // as a promise nobody handled. Tauri's own link scripts dropped it, so the link did nothing and the
+  // page reported "Command plugin:shell|open not allowed by ACL" (PostHog, Nov 25 to Dec 12 2026).
+  const openOutside = (href) => {
+    const ipc = window.__TAURI_INTERNALS__;
+    if (!ipc) return;
+    Promise.resolve()
+      .then(() => ipc.invoke("plugin:opener|open_url", { url: href }))
+      .catch((refusal) => notOpened(href, refusal));
+  };
 
   // The platform's keys (Apple, "Right-click on Mac"; Safari's Command-click opens a new tab). On a
   // Mac, Control-click is the secondary click: the shortcut menu and nothing else, and WKWebView
