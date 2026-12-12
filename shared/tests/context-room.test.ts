@@ -19,7 +19,7 @@ import {
   withLevel,
 } from "../context-room";
 import { CONTEXT_ROOM, routePolicy } from "../model-call-policy";
-import { MOST_TRIGGER_TOKENS } from "../context-window";
+import { MOST_TRIGGER_TOKENS, WINDOW_RESERVE_TOKENS } from "../context-window";
 
 /**
  * Tool results shaped like the parity runs' (20 office tasks on staging, 11 Dec 2026, tool_sizes.tsv:
@@ -193,12 +193,15 @@ describe("the one context room, on a long run shaped like the parity runs", () =
   const thread = longTask(300);
   const trigger = MOST_TRIGGER_TOKENS;
 
-  test("every request stays under the trigger, counted as the provider counts", () => {
+  test("every request stays under the ceiling, counted as the provider counts", () => {
     const requests = drive(thread, trigger);
     expect(requests.length).toBeGreaterThan(250);
-    // Counted before it is sent: the provider's last count is exact, the newest step an estimate.
+    // Counted before it is sent: the provider's last count is exact, the newest step an estimate. Past
+    // the trigger a request may wait for a whole band to clear, never past the ceiling.
+    const { ceiling } = roomRule(trigger);
+    expect(ceiling).toBeLessThanOrEqual(trigger + WINDOW_RESERVE_TOKENS / 2);
     for (const request of requests)
-      expect(request.tokens).toBeLessThanOrEqual(trigger * 1.01);
+      expect(request.tokens).toBeLessThanOrEqual(ceiling * 1.01);
     // It does clear, and lets the conversation grow close to the trigger first (not at 2.3 a token).
     const clearings = requests.filter((request) => request.added.length > 0);
     expect(clearings.length).toBeGreaterThan(0);
@@ -208,6 +211,47 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     expect(requests[firstClearing - 1]?.tokens ?? 0).toBeGreaterThan(
       trigger * 0.85,
     );
+  });
+
+  /*
+   * FOUND ON CANDIDATE 2 (12 Dec 2026): a Bot whose instructions and tools came to about 55,000
+   * tokens, on a window the room didn't know (a 100,000 trigger, a 60,000 low mark), could never
+   * clear down to the low mark. Each clearing stopped just under the trigger and the next step or two
+   * cleared again: 215 of 446 calls rewrote earlier history, each a miss of the cache and of the
+   * reasoning carried. Now a clearing frees a whole band or waits, up to the ceiling.
+   */
+  test("with 55,000 tokens of instructions and tools, a clearing frees a whole band, so they come rarely", () => {
+    const fixed = 55_000;
+    const trigger = 100_000;
+    const rule = roomRule(trigger);
+    const entries: RoomEntry[] = [
+      { kind: "other", chars: 2_000, fromPerson: true, id: "ask" },
+    ];
+    let held: HeldRoom | undefined;
+    let read = 0;
+    let most = 0;
+    const clearings: number[] = [];
+    for (let step = 0; step < 80; step += 1) {
+      const id = `call_${step}`;
+      // Pages of 2,000 to 15,000 tokens, the same every run.
+      const size = (2_000 + ((step * 7_919) % 13_000)) * 3;
+      read += size / 3;
+      entries.push(
+        { kind: "other", chars: 400, callIds: [id] },
+        { kind: "result", callId: id, tool: "read_page", text: "x ".repeat(size / 2) },
+      );
+      const plan = planRoom(entries, held, rule, fixed * 3);
+      if (plan.added.length > 0 || plan.leftOutAdded.length > 0)
+        clearings.push(step);
+      most = Math.max(most, plan.tokens);
+      held = withCount(heldAfter(held, plan), plan.chars, plan.chars / 3);
+    }
+    // One clearing for each band the run read (the trigger down to its low mark), and one more.
+    const band = trigger * (1 - CONTEXT_ROOM.low_share);
+    expect(clearings.length).toBeGreaterThan(0);
+    expect(clearings.length).toBeLessThanOrEqual(1 + Math.ceil(read / band));
+    // And none past the ceiling while it waits for one.
+    expect(most).toBeLessThanOrEqual(rule.ceiling * 1.01);
   });
 
   test("clearings pay for their miss: what they make the provider write again is under 5% of input", () => {
@@ -749,9 +793,12 @@ describe("the provider's own room", () => {
     expect(under.tokens).toBeGreaterThan(rule.trigger);
     expect(under.tokens).toBeLessThanOrEqual(rule.ceiling);
     expect(under.added).toEqual([]);
-    // Elsewhere the ceiling is the trigger, and a harder try clears as before.
-    expect(roomRule(100_000).ceiling).toBe(100_000);
-    expect(harderRule(100_000, 1).ceiling).toBe(100_000);
+    // Elsewhere the same ceiling bounds the wait for a whole band; a harder try clears any amount.
+    expect(roomRule(100_000).ceiling).toBe(100_000 + 16_500);
+    expect(harderRule(100_000, 1)).toMatchObject({
+      ceiling: 100_000 + 16_500,
+      clearAtLeast: 0,
+    });
   });
 
   test("a harder try keeps fewer results, clears any amount and lets go of the boundary", () => {

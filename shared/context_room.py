@@ -181,7 +181,8 @@ def room_rule(
             table["keep_recent_tokens"],
             math.floor(trigger * (1 - table["low_share"]) / 2),
         ),
-        clear_at_least=table["clear_at_least_tokens"],
+        # A whole band, as Anthropic's own clearing is told (see the TypeScript: candidate 2).
+        clear_at_least=native_clear_at_least(trigger, table),
         preview_chars=table["preview_chars"],
         chars_per_token=table["chars_per_token_fallback"],
         hold_boundary=table["hold_boundary"],
@@ -189,11 +190,8 @@ def room_rule(
         recall=True,
         old_steps=OLD_STEPS_TOKENS,
         low_share=table["low_share"],
-        ceiling=(
-            native_ceiling(trigger, table)
-            if native == "clearing"
-            else math.floor(trigger)
-        ),
+        # Where a clearing can't free a whole band yet, the request may grow to this first.
+        ceiling=native_ceiling(trigger, table),
         native_least=(
             native_clear_at_least(trigger, table) if native == "clearing" else 0
         ),
@@ -569,6 +567,32 @@ def plan_room(
         freed += gain
         freed_own += gain
 
+    # Past the ceiling with less than a band freed: the newest results kept whole go too, oldest
+    # first, never the newest or the latest step's (see the TypeScript).
+    must_fit = clear_results and tokens > rule.ceiling
+    newest_result = results[-1] if results else None
+    for at in results:
+        if not must_fit or not over() or freed / cpt >= rule.clear_at_least:
+            break
+        if at not in kept or at == newest_result:
+            continue
+        entry = entries[at]
+        if entry["kind"] != "result" or entry["callId"] in latest_calls:
+            continue
+        if entry["callId"] in notes or entry["callId"] in new_notes:
+            continue
+        if is_room_note(entry["text"]):
+            continue
+        note = preview_note(entry, rule.preview_chars, rule.recall)
+        gain = _entry_chars(entry, None) - sent_chars(note)
+        if gain <= 0:
+            continue
+        added.append({"callId": entry["callId"], "note": note})
+        new_notes[entry["callId"]] = note
+        kept.discard(at)
+        freed += gain
+        freed_own += gain
+
     # 2. Still over, and old steps' calls and notes alone fill the room: the oldest left out whole.
     left_out_added: list[str] = []
     newly_left_out: set[str] = set()
@@ -635,7 +659,9 @@ def plan_room(
                 freed += gain - note
                 freed_own += own_gain - note
                 total -= gain / cpt
-    if (not added and not left_out_added) or freed / cpt < rule.clear_at_least:
+    if (not added and not left_out_added) or (
+        freed / cpt < rule.clear_at_least and not must_fit
+    ):
         return unchanged
     notes.update(new_notes)
     for call in newly_left_out:

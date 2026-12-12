@@ -233,7 +233,7 @@ export type RoomRule = {
    * newest result and the latest step's always do, whatever their size.
    */
   readonly keepTokens: number;
-  /** Clear nothing unless at least this many tokens would go. */
+  /** Clear nothing unless at least this many tokens would go, short of the `ceiling`. */
   readonly clearAtLeast: number;
   /** How much of a cleared result stays, beside its handle. */
   readonly previewChars: number;
@@ -261,8 +261,9 @@ export type RoomRule = {
   /** The share of a room it is brought down to once passed: the table's `low_share`. */
   readonly lowShare: number;
   /**
-   * Where the provider clears results itself (`clearResults` false), the count past which the room
-   * clears them here after all, on this request ({@link nativeCeiling}). The trigger elsewhere.
+   * The count past which the room clears whatever it must, a whole band or not, letting the newest
+   * results kept whole go too ({@link nativeCeiling}). Where the provider clears results itself
+   * (`clearResults` false), also where the room clears them here after all.
    */
   readonly ceiling: number;
   /** Where the provider clears results itself, the least it clears at once (`nativeClearAtLeast`). */
@@ -299,7 +300,15 @@ export function roomRule(
       table.keep_recent_tokens,
       Math.floor((trigger * (1 - table.low_share)) / 2),
     ),
-    clearAtLeast: table.clear_at_least_tokens,
+    /*
+     * A whole band, from the trigger down to the low mark, as Anthropic's own clearing is told
+     * (`nativeClearAtLeast`), so between two clearings the history only grows. FOUND ON CANDIDATE 2
+     * (12 Dec 2026): 215 of 446 ChatGPT-plan calls rewrote earlier history, 212 of them mid-run. A Bot
+     * whose instructions and tools came to 50,000-60,000 tokens sat at the 60,000 low mark of a
+     * 100,000 trigger, so each clearing stopped just under the trigger and the next step or two
+     * cleared again, each a miss of the cache and, on GPT-6.2 and later, of the reasoning carried.
+     */
+    clearAtLeast: nativeClearAtLeast(trigger, table),
     previewChars: table.preview_chars,
     charsPerToken: table.chars_per_token_fallback,
     holdBoundary: table.hold_boundary,
@@ -307,10 +316,12 @@ export function roomRule(
     recall: true,
     oldSteps: OLD_STEPS_TOKENS,
     lowShare: table.low_share,
-    ceiling:
-      native === "clearing"
-        ? nativeCeiling(trigger, table)
-        : Math.floor(trigger),
+    /*
+     * Where a clearing can't free a whole band yet (what can't be cleared, instructions, tools and the
+     * newest results, sits close under the trigger), the request may grow to this before the room
+     * clears anyway: the same ceiling as where the room takes over from the provider's own clearing.
+     */
+    ceiling: nativeCeiling(trigger, table),
     nativeLeast: native === "clearing" ? nativeClearAtLeast(trigger, table) : 0,
   };
 }
@@ -726,6 +737,30 @@ export function planRoom(
     freedChars += gain;
     freedOwnChars += gain;
   }
+  /*
+   * Past the ceiling with less than a band freed, because what can't be cleared sits close under the
+   * trigger: the newest results kept whole go too, oldest first, never the newest or the latest
+   * step's, so this one clearing frees a band and the steps after it only grow again. Short of it a
+   * clearing would free a few thousand tokens a step and rewrite the history on every one.
+   */
+  const mustFit = clearResults && tokens > rule.ceiling;
+  const newestResult = results.at(-1);
+  for (const at of results) {
+    if (!mustFit || !over() || freedChars / cpt >= rule.clearAtLeast) break;
+    if (!kept.has(at) || at === newestResult) continue;
+    const entry = entries[at];
+    if (entry?.kind !== "result" || latestCalls.has(entry.callId)) continue;
+    if (notes.has(entry.callId) || newNotes.has(entry.callId)) continue;
+    if (isRoomNote(entry.text)) continue;
+    const note = previewNote(entry, rule.previewChars, rule.recall);
+    const gain = entryChars(entry, undefined) - sentChars(note);
+    if (gain <= 0) continue;
+    added.push({ callId: entry.callId, note });
+    newNotes.set(entry.callId, note);
+    kept.delete(at);
+    freedChars += gain;
+    freedOwnChars += gain;
+  }
 
   // 2. Still over, and old steps' calls and notes alone fill the room: the oldest left out whole.
   const leftOutAdded: string[] = [];
@@ -790,7 +825,7 @@ export function planRoom(
   }
   if (
     (added.length === 0 && leftOutAdded.length === 0) ||
-    freedChars / cpt < rule.clearAtLeast
+    (freedChars / cpt < rule.clearAtLeast && !mustFit)
   )
     return unchanged;
   for (const [callId, note] of newNotes) notes.set(callId, note);
