@@ -7390,7 +7390,8 @@ mod tests {
     #[test]
     fn renew_asks_for_the_stack_and_passes_only_an_accepted_agreement() {
         let stack = StackId::parse("local-abc123").unwrap();
-        let blocked = setup_blocked("eula_acceptance_required").replace("local setup", "local renew");
+        let blocked =
+            setup_blocked("eula_acceptance_required").replace("local setup", "local renew");
         let fixture = Fixture::new("local-eval-renew-blocked", &format!("2\n{blocked}"));
         let report = renew(
             &fixture.cli(),
@@ -7407,7 +7408,10 @@ mod tests {
             "local\nrenew\n--stack\nlocal-abc123\n--json"
         );
 
-        let fixture = Fixture::new("local-eval-renew-accepted", &format!("0\n{}", renewed(false)));
+        let fixture = Fixture::new(
+            "local-eval-renew-accepted",
+            &format!("0\n{}", renewed(false)),
+        );
         let version = EulaVersion::parse("developer-edition-2026-10-01-web").unwrap();
         let report = renew(
             &fixture.cli(),
@@ -7430,11 +7434,17 @@ mod tests {
 
         // Another command's report is not a renewal.
         assert_eq!(
-            normalize_renew(0, renewed(true).replace("local renew", "local start").as_bytes()),
+            normalize_renew(
+                0,
+                renewed(true)
+                    .replace("local renew", "local start")
+                    .as_bytes()
+            ),
             Err(Failure::UnexpectedCommand)
         );
         // Signed out: the CLI's own reason, so the window offers the sign-in.
-        let signed_out = setup_blocked("authentication_required").replace("local setup", "local renew");
+        let signed_out =
+            setup_blocked("authentication_required").replace("local setup", "local renew");
         assert_eq!(
             normalize_renew(2, signed_out.as_bytes()).unwrap().reason,
             Some(Reason::AuthenticationRequired)

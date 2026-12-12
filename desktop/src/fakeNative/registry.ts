@@ -63,6 +63,7 @@ export const COMMANDS = [
   "quit_status",
   "record_ai_connection_chosen",
   "record_setup_event",
+  "renew_local_eval",
   "reset_leftover_database",
   "resize_podman_machine",
   "restart_openbot",

@@ -22,6 +22,7 @@ const {
   cancelLocalEval,
   chatGate,
   connectLocalEval,
+  licenceDue,
   licenceExpiresSoon,
   localLicences,
   localReadinesses,
@@ -179,14 +180,29 @@ test("a connection OpenBot would not take up arrives as a Problem; CLI failures 
   expect(error.category).toBe("timeout");
 });
 
-test("a licence warns within five days of its expiry, and not before", () => {
+test("a licence is due for renewal within 14 days of its end, and not before", () => {
   const now = Date.parse("2026-10-21T18:00:00Z");
   const expiring = (at: string | null) => report({ licenceExpiresAt: at });
   expect(licenceExpiresSoon(expiring("2026-10-25T18:00:00Z"), now)).toBe(true);
-  expect(licenceExpiresSoon(expiring("2026-10-26T18:00:00Z"), now)).toBe(true);
-  expect(licenceExpiresSoon(expiring("2026-10-26T18:00:01Z"), now)).toBe(false);
+  expect(licenceExpiresSoon(expiring("2026-11-04T18:00:00Z"), now)).toBe(true);
+  expect(licenceExpiresSoon(expiring("2026-11-04T18:00:01Z"), now)).toBe(false);
   expect(licenceExpiresSoon(expiring(null), now)).toBe(false);
   expect(licenceExpiresSoon(expiring("not a date"), now)).toBe(false);
+
+  const status = (
+    licence: LocalReport["licence"],
+    at: string | null,
+    outcome: LocalReport["outcome"] = "completed",
+  ) => report({ outcome, licence, licenceExpiresAt: at });
+  expect(licenceDue(status("expired", "2026-10-20T18:00:00Z"), now)).toBe(
+    "expired",
+  );
+  expect(licenceDue(status("valid", "2026-10-25T18:00:00Z"), now)).toBe("soon");
+  expect(licenceDue(status("valid", "2026-11-20T18:00:00Z"), now)).toBeNull();
+  // Only what a completed status says: a refusal's leftovers are not a licence.
+  expect(licenceDue(status("expired", null, "blocked"), now)).toBeNull();
+  // Not one OpenBot can renew its way out of: missing, invalid, another organization's.
+  expect(licenceDue(status("invalid", null), now)).toBeNull();
 });
 
 test("the readiness and licence lists match the native enums", async () => {

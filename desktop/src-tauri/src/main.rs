@@ -12471,7 +12471,8 @@ pub(crate) mod licence_seen {
     static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 
     fn seen() -> std::sync::MutexGuard<'static, Option<Seen>> {
-        SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        SEEN.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// A completed `local status`: its licence, unless the CLI did not say.
