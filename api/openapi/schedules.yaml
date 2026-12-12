@@ -4760,7 +4760,7 @@ components:
                 type: https://open.bot/errors/github-event-source-not-found
                 title: GitHub event source not found.
                 status: 404
-                detail: This goal could not be found.
+                detail: This GitHub repository could not be found.
                 code: GITHUB_EVENT_SOURCE_NOT_FOUND
                 category: not_found
                 retryable: false

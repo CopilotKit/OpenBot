@@ -649,9 +649,11 @@ test("a licence that is not valid blocks a ready Intelligence", () => {
       ...base,
       intelligence: report({ readiness: "ready", licence }),
     }).intelligence;
+  // Retry renews it (LocalIntelligence.test.tsx: an ended licence is renewed).
   expect(row("expired")).toEqual({
     state: "blocked",
-    said: "The evaluation licence has expired.",
+    said: "Your OpenBot license has ended. Retry to renew it.",
+    action: "retry",
   });
   expect(row("missing")).toEqual({
     state: "blocked",
@@ -668,7 +670,7 @@ test("a licence that is not valid blocks a ready Intelligence", () => {
   expect(row("unknown").state).toBe("unknown");
 });
 
-test("a licence expiring in four days is ready with a warning", () => {
+test("a licence ending within 14 days is ready with a warning", () => {
   const now = Date.parse("2026-10-21T18:00:00Z");
   const expiring = (licenceExpiresAt: string) =>
     localReadiness({
@@ -682,9 +684,13 @@ test("a licence expiring in four days is ready with a warning", () => {
     }).intelligence;
   expect(expiring("2026-10-25T18:00:00.000Z")).toEqual({
     state: "ready",
-    said: "OpenBot is ready. Its evaluation licence expires within 5 days.",
+    said: "OpenBot is ready. Its license ends within 14 days. Renew it from the banner in OpenBot.",
   });
-  expect(expiring("2026-10-27T18:00:00.000Z")).toEqual({
+  expect(expiring("2026-11-03T18:00:00.000Z")).toMatchObject({
+    state: "ready",
+    said: expect.stringContaining("14 days"),
+  });
+  expect(expiring("2026-11-05T18:00:00.000Z")).toEqual({
     state: "ready",
     said: "OpenBot is ready.",
   });

@@ -38,6 +38,12 @@ card show as they happen, with no reload, for any Bot.
 Every action run under one of these answers is still on the audit trail. A conversation answer's
 row says **Allowed for this conversation**.
 
+A Bot can tell you what you allowed in a conversation, and turn one off for you, with
+`manage_approval_rules` (`list_conversation_allows`, `remove_conversation_allow`): the same lines and
+the same **Turn off** as above the message box. Turning one off only makes the Bot ask again, so it
+follows your own approval settings rather than asking every time. No Bot can allow an action in a
+conversation: only your answer on a card does that.
+
 An allow reaches a kind of action only when it was given on that kind's card. "Always allow for this Bot" on
 an ordinary click on a site does not let the Bot press that site's Send or Place your order button,
 and a rule you type in Settings, or a team rule, doesn't open a kind either. A rule that asks or hands
