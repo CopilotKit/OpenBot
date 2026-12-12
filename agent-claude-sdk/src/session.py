@@ -18,7 +18,8 @@ WHAT CHANGES. Two things.
 
 2. The way Claude Code itself goes on with a conversation: a new turn resumes the Claude Code
    session the last turn ended in (the Agent SDK's `resume`,
-   https://code.claude.com/docs/en/agent-sdk/sessions), and is asked only what the person said since.
+   https://code.claude.com/docs/en/agent-sdk/sessions), and is asked only what came since: the
+   person's words, and any turn another engine took in between, quoted.
    Claude Code's own transcript is the history, exactly as it was sent: every step's thinking, valid,
    and every earlier request's prefix, cached. Anthropic: "You have nothing to change if ... Claude
    Code ... manages your conversation history"
@@ -67,7 +68,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from reasoning_carry import REASONING_FORMAT, artefact, family_for, read_artefact, route_at  # noqa: E402
 
-from .replay import HISTORY_ENDS, _entry_blocks, _read_as_a_command, conversation_rows  # noqa: E402
+from .replay import (  # noqa: E402
+    HISTORY_ENDS,
+    HISTORY_OPENS,
+    RESULT_CHARS,
+    _cut_result,
+    _entry_blocks,
+    _read_as_a_command,
+    conversation_rows,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -421,8 +430,10 @@ class Sessions:
         model capability on each ("Vision, PDF input, and extended thinking are model capabilities
         rather than Claude Code features and work on every provider that offers the model",
         https://code.claude.com/docs/en/feature-availability). Only where the session holds exactly
-        the thread up to now, and only for what the person (or the conversation's own system rows)
-        said since: a call's result goes on in the query that asked for it, or is replayed.
+        the thread up to the end of its last turn, and only for a new turn: something the person
+        said since. Whatever else came since (another engine's turn on another provider's model) is
+        quoted before it. A model switch between Claude models goes on in the session too: Claude
+        Code keeps every block and leaves out of each request the blocks of another Claude model.
         """
         before = [message.id for message in messages]
         fresh = TranscriptStore(before=before)
@@ -435,9 +446,18 @@ class Sessions:
         if len(rows) < carried.rows or held_digest(rows[: carried.rows]) != carried.held:
             return None, None, fresh
         since = rows[carried.rows :]
-        if not any(row.role == "user" for row in since) or any(row.role not in ("user", "system") for row in since):
+        if not any(row.role == "user" for row in since):
             return None, None, fresh
-        prompt = [block for row in since for block in _entry_blocks(row, strict=model_only)]
+        # Turns another engine added since (another provider's model, say) go after the session as
+        # the conversation they are, quoted as the replay quotes every turn, without any reasoning
+        # value. Anthropic: "A turn from another provider's model goes at the end ... Claude's
+        # earlier thinking stays valid"
+        # (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking).
+        quoted = any(row.role not in ("user", "system") for row in since)
+        prompt = [
+            *([{"type": "text", "text": HISTORY_OPENS}] if quoted else []),
+            *(block for row in since for block in _entry_blocks(_cut_result(row, RESULT_CHARS), strict=model_only)),
+        ]
         if _read_as_a_command(prompt[-1]):
             prompt.append({"type": "text", "text": HISTORY_ENDS})
         store = TranscriptStore({carried.session_id: carried.entries}, carried.turn + 1, before)
