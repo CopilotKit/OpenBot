@@ -15,8 +15,7 @@ import { storedPage } from "./stored-thread";
  * conversations, one of them 37,515 messages. The row that shows a subagent's steps read the
  * subagent's whole thread, every five seconds while it worked. Through the real reader
  * (`subagentStepsQueryOptions`), against a store that answers as the server does (`storedPage`:
- * Intelligence's window, the same rules as the backend's `platformMessagesWindow`, held there to a
- * live Intelligence), a thread of 37,515 messages is read a page at a time.
+ * Intelligence's window, rule for rule), a thread of 37,515 messages is read a page at a time.
  */
 
 const LONG = 37_515;

@@ -28,7 +28,7 @@ setDefaultTimeout(30_000);
  * file holding one, or a parameter whose type names its fields. Not read: the generated clients
  * (which declare the calls, not make them), tests, and comments.
  *
- * The backend holds its own reads to the same rule (its `server/tests/thread-reads-bounded.test.ts`).
+ * The server holds its own reads of a thread to the same rule.
  */
 const REPO = join(import.meta.dir, "..", "..");
 const ROOTS = ["app/src", "mobile/app", "mobile/src", "desktop/src", "shared"];
