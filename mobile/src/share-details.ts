@@ -10,15 +10,25 @@ import * as Updates from "expo-updates";
 import { useCallback } from "react";
 import { Platform, Share } from "react-native";
 import { serverUrl } from "./auth";
-import { type DetailsContext, detailsText } from "./error-details";
+import { type DetailsContext, detailsText, versionLine } from "./error-details";
 import { RELEASE } from "./release";
+
+/** The release and the store's version and build, as the phone knows them: what a report says and Account shows. */
+function installed() {
+  return {
+    release: RELEASE,
+    appVersion: Constants.nativeAppVersion,
+    build: Constants.nativeBuildVersion,
+  };
+}
+
+/** Which OpenBot Mobile this is, as Account shows it at its foot (`versionLine`). */
+export const VERSION_LINE = versionLine(installed());
 
 /** The report about `error` (or none, for a problem that showed no error), with what the phone knows now. */
 export function details(error: string | undefined, context: DetailsContext) {
   return detailsText(error, context, {
-    release: RELEASE,
-    appVersion: Constants.nativeAppVersion,
-    build: Constants.nativeBuildVersion,
+    ...installed(),
     updateId: Updates.isEmbeddedLaunch ? null : Updates.updateId,
     os: Platform.OS,
     osVersion: Platform.Version,
