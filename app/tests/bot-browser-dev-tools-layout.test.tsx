@@ -430,13 +430,16 @@ describe.skipIf(!asked)("Developer tools in a Bot's browser", () => {
         const page = await open(engine, window, theme, true, true);
         try {
           const view = page.getByRole("dialog", { name: "The Bot's screen" });
+          const read = page.waitForResponse((response) =>
+            new URL(response.url()).pathname.endsWith("/browser/console"),
+          );
           await view
             .getByRole("button", { name: "Developer tools", exact: true })
             .click();
           const panel = view.getByRole("region", { name: "Developer tools" });
-          // Neither list is drawn: an empty state stands where it would be.
-          await panel.getByRole("button", { name: "Clear" }).waitFor();
-          await page.waitForTimeout(300);
+          // Neither list is drawn once the log has answered: an empty state stands where it would be.
+          await read;
+          await still(page);
           expect(
             await panel.getByRole("list", { name: "Console messages" }).count(),
           ).toBe(0);
