@@ -592,6 +592,8 @@ function GroupLine({
                 <BotMarkdown
                   components={markdownComponents}
                   files={message.files}
+                  // Half-written markers closed only while the reply still arrives (`BotMarkdown`).
+                  parseIncompleteMarkdown={message.status === "running"}
                   plugins={markdownPlugins}
                   remarkPlugins={replyRemarkPlugins}
                 >

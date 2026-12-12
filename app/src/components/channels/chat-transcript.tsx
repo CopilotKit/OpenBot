@@ -1848,6 +1848,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
     live: live && !isUser,
     streaming,
   });
+  // Half-written markdown is closed only while the reply is still arriving or being revealed (`BotMarkdown`).
+  const repairing = streaming || revealed !== text;
   /*
    * Checked before anything else a person's message gets. A firing is not a person's message: the
    * chip split, the end alignment and the bubble are all wrong for it, and each one of them would
@@ -1999,6 +2001,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                         className={REPLY_TYPESET_CLASS}
                         components={replyMarkdownComponents}
                         mode={mode}
+                        parseIncompleteMarkdown={repairing}
                         plugins={markdownPlugins}
                         remarkPlugins={replyRemarkPluginsFor(slackNames)}
                       >
@@ -2010,6 +2013,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       className={REPLY_TYPESET_CLASS}
                       components={replyMarkdownComponents}
                       mode={mode}
+                      parseIncompleteMarkdown={repairing}
                       plugins={markdownPlugins}
                       remarkPlugins={replyRemarkPluginsFor(slackNames)}
                     >
@@ -3644,7 +3648,7 @@ export function ChatTranscript({
   const mended = mendedSends(visible);
   // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
   const recovered = recoveredSteps(visible, busy);
-  // Task threads fold narration too. Regular conversation only folds completed tool work.
+  // Task threads and conversations alike fold only steps: what the Bot writes stays in view.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
   // What waits on the person's approval stays out of the fold, its card with it.
