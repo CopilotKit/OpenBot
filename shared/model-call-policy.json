@@ -53,7 +53,8 @@
         "on_demand": "native_tool_search",
         "defer_field": "defer_loading",
         "add_mid_thread": "additional_tools_item",
-        "narrow_without_change": "allowed_tools"
+        "narrow_without_change": "allowed_tools",
+        "off_step": "tool_choice_none"
       },
       "context": {
         "native_clearing": null,
@@ -122,7 +123,8 @@
         "developers.openai.com/api/docs/guides/tools-tool-search: found tools injected at the end, designed to preserve the cache (read 2026-12-11)",
         "developers.openai.com/api/docs/guides/compaction: context_management.compact_threshold, compaction_trigger, keeps later reasoning (read 2026-12-11)",
         "developers.openai.com/api/docs/guides/websocket-mode: incremental input, up to ~40% faster for 20+ tool calls, 60-minute connections, 16 in flight, previous_response_not_found on a miss with store=false (read 2026-12-11)",
-        "developers.openai.com/api/docs/guides/priority-processing: service_tier \"fast\" (renamed from \"priority\", which still works) is up to 2.5x faster at twice the price; off by default here, a setting per connection (decision 1) (read 2026-12-11)"
+        "developers.openai.com/api/docs/guides/priority-processing: service_tier \"fast\" (renamed from \"priority\", which still works) is up to 2.5x faster at twice the price; off by default here, a setting per connection (decision 1) (read 2026-12-11)",
+        "developers.openai.com/api/docs/guides/prompt-caching: \"Preserve tool definitions, ordering, and schemas\"; to turn tools off, set tool_choice \"none\" instead of removing the tool definitions (tools.off_step) (read 2026-12-12)"
       ]
     },
     "chatgpt-plan": {
@@ -201,7 +203,8 @@
         "defer_field": "defer_loading",
         "search_tool": "tool_search_tool_bm25_20251119",
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": {
         "native_clearing": {
@@ -259,6 +262,7 @@
       },
       "sources": [
         "platform.claude.com/docs/en/build-with-claude/prompt-caching: up to 4 breakpoints, 20-block lookback, 5-minute or 1-hour life, minimums 512/1,024/2,048/4,096 by model, automatic top-level cache_control (read 2026-12-11)",
+        "platform.claude.com/docs/en/build-with-claude/prompt-caching, what invalidates the cache: changing tool definitions invalidates the whole cache, and changing tool_choice invalidates the messages cache; so a step with tools off keeps both as the step before and refuses any call (tools.off_step) (read 2026-12-12)",
         "platform.claude.com/docs/en/build-with-claude/thinking: pass every thinking block back unmodified with its signature; on Opus/Sonnet/Haiku 5.5 any change before a block fails the prefix check (read 2026-12-11)",
         "platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool: defer_loading, deferred tools excluded from the cached prefix (read 2026-12-11)",
         "platform.claude.com/docs/en/build-with-claude/context-editing and /compaction-threshold: clear_tool_uses_20250919 from 100,000 keeping 3; compact_20260112 from 150,000, at least 50,000 (read 2026-12-11)",
@@ -423,7 +427,8 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": null,
@@ -575,7 +580,8 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": null,
@@ -616,7 +622,8 @@
         "aistudio.google.com/docs/thought-signatures: return thought signatures with the parts they came on (read 2026-12-11)",
         "aistudio.google.com/docs/tool-retrieval.md: native tool retrieval exists only on the Interactions API; 'The generateContent method doesn't support it', so found tools come back through call_found_tool on this wire (read 2026-12-11)",
         "explicit_cache off: 'Implicit caching doesn't apply when a request uses an explicit cache'; explicit caching is not supported for Gemini 4 (aistudio.google.com/docs/caching.md, read 2026-12-11)",
-        "uncached_tail_tokens and thinking_levels: measured live on 11 Dec 2026 (gemini-3.8-flash leaves about the last 2.2K tokens of each request uncached; levels each model accepted)"
+        "uncached_tail_tokens and thinking_levels: measured live on 11 Dec 2026 (gemini-3.8-flash leaves about the last 2.2K tokens of each request uncached; levels each model accepted)",
+        "tools.off_step keep_and_refuse: the caching docs put tools at the start of the cached prefix and say nothing of whether tool_config's function-calling mode NONE keeps a cache hit, and mode NONE is reported advisory (UNEXPECTED_TOOL_CALL finishes, discuss.ai.google.dev); so a step with tools off keeps tools and tool_config as the step before and refuses any call (read 2026-12-12)"
       ]
     },
     "xai-api": {
@@ -648,7 +655,8 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": {
@@ -723,7 +731,8 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": null,

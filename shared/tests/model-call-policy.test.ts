@@ -221,6 +221,34 @@ describe("what every route says, once its extends are merged", () => {
     expect(gemini.reasoning.pin_per_conversation).toBe("thinking_level");
   });
 
+  /*
+   * A STEP WITH TOOLS OFF KEEPS THE TOOL LIST. Candidate 2 on staging (12 Dec 2026): every last
+   * step with tools off dropped the tool list, 15% of all uncached input and 131 of the 167
+   * follow-on calls that read nothing from cache. OpenAI turns tools off with tool_choice "none";
+   * Anthropic's cache breaks on a tool or tool_choice change, so both stay and a call is refused;
+   * where a provider publishes nothing, the same.
+   */
+  test("a step with tools off keeps the tool list on every route: tool_choice none on OpenAI's, kept and refused elsewhere", () => {
+    expect(MODEL_CALL_ROUTES["openai-api"].tools.off_step).toBe(
+      "tool_choice_none",
+    );
+    expect(MODEL_CALL_ROUTES["chatgpt-plan"].tools.off_step).toBe(
+      "tool_choice_none",
+    );
+    for (const id of [
+      "anthropic-api",
+      "claude-plan",
+      "bedrock-claude",
+      "bedrock-other",
+      "gemini-api",
+      "xai-api",
+      "openai-compatible",
+      "compat-claude",
+      "compat-gemini",
+    ] as const)
+      expect(MODEL_CALL_ROUTES[id].tools.off_step).toBe("keep_and_refuse");
+  });
+
   test("the ChatGPT plan takes WebSocket continuation, checked live", () => {
     expect(MODEL_CALL_ROUTES["chatgpt-plan"].continuation?.verified).toBe(true);
   });
