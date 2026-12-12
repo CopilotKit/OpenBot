@@ -376,6 +376,8 @@ test("a refused save is said on the form, the form stays, and nothing is thrown 
       refuseSave: true,
     });
     await view.findByRole("heading", { level: 1, name: "Edit skill" });
+    // A save sends only what changed, so there is something to save.
+    await userEvent.type(view.getByLabelText("Title"), " notes");
     await userEvent.click(view.getByRole("button", { name: "Save changes" }));
     const alert = await view.findByRole("alert");
     expect(alert.textContent).toBe(REFUSED);
