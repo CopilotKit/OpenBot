@@ -12,6 +12,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A message sent while the conversation still has a run going waits, then goes by itself, and one
@@ -550,18 +551,18 @@ describe.skipIf(!asked)("A message sent while a run is still going", () => {
               .waitFor();
             await shoot(page, name("2-waiting"));
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
             await fits(page);
 
             // Past the first refusal: still nothing said about it.
             await page.waitForTimeout(1_500);
             await shoot(page, name("3-refused"));
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
 
             // Once the thread is free, it goes by itself, once.
             await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
@@ -579,13 +580,13 @@ describe.skipIf(!asked)("A message sent while a run is still going", () => {
               content: FOLLOW,
             });
             // Drawn once, as the turn it is, and nothing about the refusal said anywhere.
-            expect(await page.getByText(FOLLOW, { exact: true }).count()).toBe(
-              1,
-            );
+            await expectSettled(() =>
+              page.getByText(FOLLOW, { exact: true }).count(),
+            ).toBe(1);
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
             await fits(page);
           } finally {
             await page.close();
@@ -618,11 +619,11 @@ describe.skipIf(!asked)("A message sent while a run is still going", () => {
               scene.runs.map((taken) => taken.messages.at(-1)?.content),
             ).toEqual([ASKED]);
             // Not drawn as sent anywhere, and nothing about a refusal said.
-            expect(await page.getByText(FOLLOW).count()).toBe(0);
+            await expectSettled(() => page.getByText(FOLLOW).count()).toBe(0);
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
             await fits(page);
           } finally {
             await page.close();

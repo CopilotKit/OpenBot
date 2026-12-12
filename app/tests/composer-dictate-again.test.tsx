@@ -6,6 +6,7 @@ import { bundle, stylesheet } from "./artifacts-screens.harness";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * FOUND IN DOGFOODING (2026-12-06, a P1). On an iPhone, in OpenBot added to the Home Screen, the first
@@ -191,7 +192,7 @@ async function dictateAndSend(page: Page) {
   await until(() => box(page).textContent(), HEARD);
   await page.getByRole("button", { name: "Stop dictation" }).click();
   await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-  expect(await box(page).textContent()).toBe(HEARD);
+  await expectSettled(() => box(page).textContent()).toBe(HEARD);
   expect(await alerts(page)).toEqual([]);
   await page.getByRole("button", { name: "Send message" }).click();
   await until(() => box(page).textContent(), "");
@@ -235,7 +236,7 @@ describe.skipIf(!asked)("dictating again", () => {
             .getByRole("button", { name: "Dictate a message" })
             .waitFor();
           if (round === 2) await shot(page, engine, "ios", "nothing-heard");
-          expect(await box(page).textContent()).toBe("");
+          await expectSettled(() => box(page).textContent()).toBe("");
           expect(await sentList(page)).toEqual([HEARD]);
           // Every recognizer has ended: none is left holding the microphone.
           expect(await probe(page)).toMatchObject({

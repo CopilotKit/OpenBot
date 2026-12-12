@@ -22,6 +22,7 @@ import {
   toTheAiStep,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
+import { expectSettled } from "../../tests/support/settled-read";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -582,7 +583,9 @@ describe.concurrent.skipIf(!asked)(
           await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
           await page.waitForTimeout(400);
           // A build without OpenBot Cloud (VITE_OPENBOT_CLOUD_ENABLED unset) offers no Cloud row.
-          expect(await page.getByText("OpenBot Cloud").count()).toBe(0);
+          await expectSettled(() =>
+            page.getByText("OpenBot Cloud").count(),
+          ).toBe(0);
           if (shots)
             await page.screenshot({
               path: `${shots}/welcome-off-${theme}.png`,
@@ -664,8 +667,8 @@ describe.concurrent.skipIf(!asked)(
               return card.scrollHeight - card.clientHeight;
             }),
           ).toBeLessThanOrEqual(0);
-          expect(
-            await page.getByRole("button", { name: "Connect" }).count(),
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Connect" }).count(),
           ).toBe(1);
         } finally {
           await page.close();
@@ -829,8 +832,8 @@ describe.concurrent.skipIf(!asked)(
           expect(business.book).toBe(true);
           expect(business.marks).toBe(4);
           expect(business.calendar).toBe(false);
-          expect(
-            await page.getByText("And tons more…", { exact: true }).count(),
+          await expectSettled(() =>
+            page.getByText("And tons more…", { exact: true }).count(),
           ).toBe(1);
           await page
             .getByRole("button", { name: "Book a demo", exact: true })
@@ -888,8 +891,8 @@ describe.concurrent.skipIf(!asked)(
           // Back: the features again.
           await page.getByRole("button", { name: "Back", exact: true }).click();
           await page.locator(".business-features").waitFor();
-          expect(
-            await page.locator('iframe[title="Booking calendar"]').count(),
+          await expectSettled(() =>
+            page.locator('iframe[title="Booking calendar"]').count(),
           ).toBe(0);
           // Self-Contained opened at the foot: what this computer needs and Install, still without a
           // scrollbar.
@@ -1047,21 +1050,19 @@ describe.concurrent.skipIf(!asked)(
               );
             }),
           ).toBe(true);
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByLabel("Your company's OpenBot address", { exact: true })
               .count(),
           ).toBe(0);
-          expect(
-            await page
-              .getByRole("button", { name: "Connect", exact: true })
-              .count(),
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Connect", exact: true }).count(),
           ).toBe(0);
-          expect(
-            await page.getByText("A full audit trail, with export").count(),
+          await expectSettled(() =>
+            page.getByText("A full audit trail, with export").count(),
           ).toBe(1);
-          expect(
-            await page.locator('iframe[title="Booking calendar"]').count(),
+          await expectSettled(() =>
+            page.locator('iframe[title="Booking calendar"]').count(),
           ).toBe(0);
           // The booking step.
           await page
@@ -1100,8 +1101,8 @@ describe.concurrent.skipIf(!asked)(
           await page
             .getByLabel("Your company's OpenBot address", { exact: true })
             .waitFor();
-          expect(
-            await page.locator('iframe[title="Booking calendar"]').count(),
+          await expectSettled(() =>
+            page.locator('iframe[title="Booking calendar"]').count(),
           ).toBe(0);
         } finally {
           await page.close();
@@ -1167,7 +1168,9 @@ describe.concurrent.skipIf(!asked)(
             .getByText("Checking your saved setup…", { exact: true })
             .waitFor();
           await settled(page);
-          expect(await page.locator(".hosting input").count()).toBe(0);
+          await expectSettled(() =>
+            page.locator(".hosting input").count(),
+          ).toBe(0);
           await page.evaluate(() =>
             globalThis.__workbench!.setAnswer("connection", {
               mode: "value",
@@ -1548,7 +1551,9 @@ describe.concurrent.skipIf(!asked)(
             .waitFor();
           expect(await anchors(page)).toEqual(before);
           expect((await time.boundingBox())?.height).toBe(lines?.height);
-          expect(await page.getByRole("progressbar").count()).toBe(1);
+          await expectSettled(() => page.getByRole("progressbar").count()).toBe(
+            1,
+          );
           // The download ends, and its measure goes.
           await emit({
             step: "images",
@@ -1561,7 +1566,9 @@ describe.concurrent.skipIf(!asked)(
             .waitFor({ state: "hidden" });
           expect(await anchors(page)).toEqual(before);
           // Its download done, the update is on to installing what it downloaded.
-          expect(await said.textContent()).toBe("Installing the update");
+          await expectSettled(() => said.textContent()).toBe(
+            "Installing the update",
+          );
         } finally {
           await page.close();
         }
@@ -1616,7 +1623,7 @@ describe.concurrent.skipIf(!asked)(
             );
             expect(box.x + box.width).toBeLessThanOrEqual(width);
           }
-          expect(await behind.textContent()).toContain(
+          await expectSettled(() => behind.textContent()).toContain(
             "Waiting for you to pause your Podman.",
           );
           expect(
@@ -2031,11 +2038,11 @@ describe.concurrent.skipIf(!asked)(
               .waitFor();
             await settled(page);
             await shot("openrouter");
-            expect(
-              await page.getByLabel("Base URL", { exact: true }).count(),
+            await expectSettled(() =>
+              page.getByLabel("Base URL", { exact: true }).count(),
             ).toBe(0);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("link", { name: "Get an OpenRouter API key" })
                 .count(),
             ).toBe(1);
@@ -2061,8 +2068,8 @@ describe.concurrent.skipIf(!asked)(
                   document.querySelector<HTMLInputElement>("#model")?.value,
               })),
             ).toEqual({ address: "http://localhost:4000/v1", model: "" });
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByLabel("LiteLLM API key, if it needs one", { exact: true })
                 .count(),
             ).toBe(1);
@@ -2091,14 +2098,14 @@ describe.concurrent.skipIf(!asked)(
               .fill("ABSK-synthetic-bedrock-key");
             await settled(page);
             await shot("bedrock");
-            expect(
-              await page.getByLabel("Base URL", { exact: true }).count(),
+            await expectSettled(() =>
+              page.getByLabel("Base URL", { exact: true }).count(),
             ).toBe(0);
-            expect(
-              await page.getByLabel("Model name", { exact: true }).count(),
+            await expectSettled(() =>
+              page.getByLabel("Model name", { exact: true }).count(),
             ).toBe(0);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("link", { name: "Get an Amazon Bedrock API key" })
                 .count(),
             ).toBe(1);
@@ -2146,18 +2153,16 @@ describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
           .waitFor({ state: "visible" });
         // One press: the sign-in itself. Nothing offers the saved one, and nothing says it will be
         // checked at Start.
-        expect(
-          await page
-            .getByRole("button", { name: "Sign in with OpenAI" })
-            .count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Sign in with OpenAI" }).count(),
         ).toBe(1);
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .getByRole("button", { name: "Use a saved ChatGPT sign-in" })
             .count(),
         ).toBe(0);
-        expect(
-          await page.getByText("will be checked when you start").count(),
+        await expectSettled(() =>
+          page.getByText("will be checked when you start").count(),
         ).toBe(0);
       } finally {
         await page.close();
@@ -2177,8 +2182,8 @@ describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
             path: `${shots}/chatgpt-saved-sign-in-${colorScheme}.png`,
           });
         await page.getByText("Your Bot will use OpenAI Agents SDK.").waitFor();
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .getByText("ChatGPT's sign-in has changed", { exact: false })
             .count(),
         ).toBe(0);
@@ -2810,11 +2815,15 @@ describe.concurrent.skipIf(!asked)(
                     .__fake.calls,
               );
             expect(await calls()).not.toContain("show_openbot");
-            expect(await page.locator(".lede").textContent()).toBe(
+            await expectSettled(() => page.locator(".lede").textContent()).toBe(
               "OpenBot is ready on this computer.",
             );
-            expect(await page.locator(".cannot-cancel").count()).toBe(0);
-            expect(await page.locator(".step-spinner").count()).toBe(0);
+            await expectSettled(() =>
+              page.locator(".cannot-cancel").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.locator(".step-spinner").count(),
+            ).toBe(0);
             // The choice, then the button, both in the window as it is, nothing to scroll to.
             const box = await page.getByRole("checkbox").boundingBox();
             const button = await open.boundingBox();
@@ -2891,9 +2900,9 @@ describe.concurrent.skipIf(!asked)("Finishing setup when a step stops", () => {
         .textContent();
       expect(connect).toContain("copy the logs below");
       const copy = page.getByRole("button", { name: "Copy logs", exact: true });
-      expect(await copy.count()).toBe(1);
-      expect(
-        await page
+      await expectSettled(() => copy.count()).toBe(1);
+      await expectSettled(() =>
+        page
           .getByRole("button", { name: "Save to a file", exact: true })
           .count(),
       ).toBe(1);
@@ -3311,12 +3320,12 @@ describe.concurrent.skipIf(!asked)("the Start screen's words and card", () => {
     });
     try {
       await toStart(page);
-      expect(await page.getByRole("button", { name: "Cancel" }).count()).toBe(
-        0,
-      );
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Cancel" }).count(),
+      ).toBe(0);
       const note = page.locator(".cannot-cancel");
       // This Start updates OpenBot (`upgrade_due` answers a move), so it is said as the update.
-      expect(await note.textContent()).toBe(
+      await expectSettled(() => note.textContent()).toBe(
         "You can't cancel this last step. Stopping it partway could leave the update half done.",
       );
       expect((await note.boundingBox())?.height).toBe(40);
@@ -3477,13 +3486,13 @@ describe.concurrent.skipIf(!asked)(
               .waitFor();
             await emit([current("finish-update")]);
             await check("Finishing the update so nothing is left half done", 1);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText("Starting your Podman again", { exact: true })
                 .count(),
             ).toBe(0);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText("Stopping the software OpenBot runs on", {
                   exact: true,
                 })
@@ -3540,11 +3549,11 @@ describe.concurrent.skipIf(!asked)(
                 detail: failureDetail,
               },
             ]);
-            expect(
-              await page.getByRole("region", { name: "How far along" }).count(),
+            await expectSettled(() =>
+              page.getByRole("region", { name: "How far along" }).count(),
             ).toBe(0);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText(
                   "Part of it couldn't be stopped. OpenBot will tell you what happened the next time it opens.",
                   { exact: true },
@@ -4128,7 +4137,7 @@ describe.concurrent.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
           await notice.waitFor();
           await page.waitForTimeout(300);
           await shot("notice");
-          expect(await notice.textContent()).toContain(
+          await expectSettled(() => notice.textContent()).toContain(
             "Add a Gemini API key to keep your Bots running on Gemini.",
           );
           const add = page.getByRole("button", {
@@ -4148,11 +4157,9 @@ describe.concurrent.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
             .waitFor();
           await page.waitForTimeout(300);
           await shot("key");
-          expect(await notice.count()).toBe(0);
-          expect(
-            await page
-              .getByRole("tab", { name: "Sign in", exact: true })
-              .count(),
+          await expectSettled(() => notice.count()).toBe(0);
+          await expectSettled(() =>
+            page.getByRole("tab", { name: "Sign in", exact: true }).count(),
           ).toBe(0);
         } finally {
           await page.close();
