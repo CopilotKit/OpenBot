@@ -37,7 +37,12 @@ import {
  */
 test("PX-51's shape: every clearing is one batch past the trigger, never a sliver", () => {
   const rule = roomRule(PX51_TRIGGER);
-  const clearings: { step: number; from: number; to: number }[] = [];
+  const clearings: {
+    step: number;
+    from: number;
+    to: number;
+    floorForced: boolean;
+  }[] = [];
   for (const [step, each] of px51Run(40).entries()) {
     const made = planRoom(
       caseEntries(each.entries),
@@ -52,18 +57,33 @@ test("PX-51's shape: every clearing is one batch past the trigger, never a slive
       PX51_EXTRA_CHARS,
     ).tokens;
     if (made.added.length > 0 || made.leftOutAdded.length > 0)
-      clearings.push({ step, from: before, to: made.tokens });
+      clearings.push({
+        step,
+        from: before,
+        to: made.tokens,
+        floorForced: made.floorForced === true,
+      });
   }
   expect(clearings.length).toBeGreaterThan(3);
+  /*
+   * Every clearing is one batch, past the trigger, of a band or down to the low mark: but one the
+   * latest two steps' results, kept whole so the Bot needn't read them back, leave short of a band
+   * (`floorForced`), the one exception, which happens only past the ceiling.
+   */
   for (const each of clearings) {
     expect(each.from).toBeGreaterThan(rule.trigger);
-    expect(
-      each.from - each.to >= rule.clearAtLeast || each.to <= rule.low,
-    ).toBe(true);
+    if (each.floorForced) expect(each.from).toBeGreaterThan(rule.ceiling);
+    else
+      expect(
+        each.from - each.to >= rule.clearAtLeast || each.to <= rule.low,
+      ).toBe(true);
   }
-  // So never two steps in a row.
+  // So never two steps in a row, but where the second is that exception.
   expect(
-    clearings.filter((each, i) => clearings[i - 1]?.step === each.step - 1),
+    clearings.filter(
+      (each, i) =>
+        clearings[i - 1]?.step === each.step - 1 && !each.floorForced,
+    ),
   ).toEqual([]);
 });
 
@@ -313,6 +333,7 @@ function drive(thread: readonly Message[], trigger: number, copies = 1) {
     tokens: number;
     added: string[];
     leftOut: string[];
+    floorForced: boolean;
   }[] = [];
   const stepEnds = thread
     .map((message, at) => (message.role === "assistant" ? at : -1))
@@ -333,6 +354,7 @@ function drive(thread: readonly Message[], trigger: number, copies = 1) {
       tokens,
       added: plan.added.map((each) => each.callId),
       leftOut: [...plan.leftOutAdded],
+      floorForced: plan.floorForced === true,
     });
     void copy;
   }
@@ -418,6 +440,12 @@ describe("the one context room, on a long run shaped like the parity runs", () =
      */
     let input = 0;
     let rewritten = 0;
+    /*
+     * Not counted: a clearing short of a band because the latest two steps' results stay whole
+     * (`floorForced`), the one case the room accepts a small clearing, for a read-back saved: a
+     * read-back is a whole model step, a rewrite only input. Every other clearing still pays.
+     */
+    let floorForced = 0;
     for (let at = 1; at < requests.length; at += 1) {
       const before = requests[at - 1]?.parts ?? [];
       const now = requests[at]?.parts ?? [];
@@ -428,11 +456,17 @@ describe("the one context room, on a long run shaped like the parity runs", () =
         part.startsWith("assistant: "),
       );
       input += requests[at]?.tokens ?? 0;
+      if (requests[at]?.floorForced) {
+        floorForced += 1;
+        continue;
+      }
       rewritten +=
         now.slice(same, Math.max(same, newest)).join("").length /
         REAL_CHARS_PER_TOKEN;
     }
     expect(rewritten / input).toBeLessThan(0.05);
+    // And the exception stays an exception.
+    expect(floorForced).toBeLessThan(requests.length / 3);
   });
 
   test("after a clearing, every request begins with the one before it, word for word", () => {

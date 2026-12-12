@@ -745,6 +745,11 @@ export type RoomPlan = {
   readonly counted: "usage" | "estimate";
   /** How many characters the room counted in what is sent: kept with the provider's count after. */
   readonly chars: number;
+  /**
+   * A clearing that freed less than a band because the latest two steps' results stay whole: the one
+   * case a clearing short of a band is made (see `recentCalls` in {@link planRoom}). Absent otherwise.
+   */
+  readonly floorForced?: true;
 };
 
 type Step = { at: number; id: string; calls: readonly string[] };
@@ -851,13 +856,14 @@ export function planRoom(
    * the newest tool uses by count (`keep`, three by default: platform.claude.com/docs/en/
    * build-with-claude/context-editing) and Claude Code keeps recent results whole.
    *
-   * KEPT AS ANTHROPIC KEEPS ITS N: UNLESS IT MUST CLEAR THEM. The step before the latest is kept only
-   * while what nothing here clears (the instructions and tools, the notes, this turn's helper, Bot and
-   * person answers, and the latest two steps' results) leaves a band under the ceiling; else only the
-   * latest step is. FOUND ON EA56'S SHAPE: kept always, two steps of four transcripts beside 51,000
-   * tokens of instructions and 12,000 of answers sat at the ceiling, and the room cleared on nearly
-   * every step. And a harder try after the provider refused the turn (`keepsTurnAnswers` false) keeps
-   * only the latest step.
+   * KEPT AS ANTHROPIC KEEPS ITS N: UNLESS IT MUST CLEAR THEM. The step before the latest is kept while
+   * what one batch can't take (the instructions and tools, this turn's helper, Bot and person answers,
+   * and the latest two steps' results) fits under the ceiling; else only the latest step is, so a
+   * request never stays past the ceiling for it. Chosen over keeping it only while a band also fits:
+   * on the five report tasks' replays (PX-51, PX-52, PX-53, PX-56, PX-57) and NX-11 and EA56, this is
+   * the one that took no task past its model steps before the PX-51 fix (a read-back is a whole model
+   * step). A harder try after the provider refused the turn (`keepsTurnAnswers` false) keeps only the
+   * latest step.
    */
   const turnFrom = entries.findLastIndex(
     (entry) => entry.kind === "other" && entry.fromPerson === true,
@@ -882,8 +888,7 @@ export function planRoom(
     if (!step.calls.some((call) => holding.has(call)))
       clearable += entryChars(entries[step.at] as RoomEntry, undefined);
   const keepsTwo =
-    rule.keepsTurnAnswers !== false &&
-    tokens - clearable / cpt + rule.clearAtLeast <= rule.ceiling;
+    rule.keepsTurnAnswers !== false && tokens - clearable / cpt <= rule.ceiling;
   const recentCalls = keepsTwo ? twoSteps : latestCalls;
   /*
    * Where the provider clears results itself, past the ceiling it evidently did not: the room clears
@@ -1153,6 +1158,9 @@ export function planRoom(
     tokens: tokens - freedChars / cpt,
     counted,
     chars: chars - freedOwnChars,
+    ...(keepsTwo && freedChars / cpt < rule.clearAtLeast
+      ? { floorForced: true as const }
+      : {}),
   };
 }
 

@@ -106,6 +106,7 @@ def test_the_plan_is_the_typescript_plan(case):
     assert math.isclose(plan.tokens, expected["tokens"], abs_tol=0.0011)
     assert plan.counted == expected["counted"]
     assert plan.chars == expected["chars"]
+    assert plan.floor_forced == expected["floorForced"]
     assert held_after(held, plan) == expected["heldAfter"]
 
 

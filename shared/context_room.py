@@ -561,6 +561,9 @@ class RoomPlan:
     tokens: float
     counted: Literal["usage", "estimate"]
     chars: float
+    # A clearing that freed less than a band because the latest two steps' results stay whole
+    # (`floorForced` in the TypeScript): the one case a short clearing is allowed.
+    floor_forced: bool = False
 
 
 @dataclass
@@ -673,10 +676,7 @@ def plan_room(
     for step in steps[:-2]:
         if not any(call in holding for call in step.calls):
             clearable += _entry_chars(entries[step.at], None)
-    keeps_two = (
-        rule.keeps_turn_answers
-        and tokens - clearable / cpt + rule.clear_at_least <= rule.ceiling
-    )
+    keeps_two = rule.keeps_turn_answers and tokens - clearable / cpt <= rule.ceiling
     recent_calls = two_steps if keeps_two else latest_calls
 
     # Where the provider clears results itself, past the ceiling it evidently did not: the room
@@ -919,6 +919,7 @@ def plan_room(
         tokens=tokens - freed / cpt,
         counted=counted,
         chars=chars - freed_own,
+        floor_forced=keeps_two and freed / cpt < rule.clear_at_least,
     )
 
 
