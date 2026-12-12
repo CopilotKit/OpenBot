@@ -20,6 +20,7 @@ import {
   startResponse,
 } from "./connections-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A sign-in through Composio is introduced by OpenBot before it leaves, and the screens on either
@@ -428,8 +429,8 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
 
       const step = page.getByRole("dialog");
       await step.waitFor();
-      expect(
-        await step.getByRole("heading", { name: "Connecting Gmail" }).count(),
+      await expectSettled(() =>
+        step.getByRole("heading", { name: "Connecting Gmail" }).count(),
       ).toBe(1);
       const text = (await step.textContent()) ?? "";
       expect(text).toContain(
@@ -500,9 +501,9 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
       const heading = tab.getByRole("heading", { name: "Connecting Gmail" });
       await heading.waitFor();
       expect(await countdown(tab)).toBe(`Taking you to Google in ${SECONDS}`);
-      expect((await page.getByText("Waiting for Gmail…").count()) > 0).toBe(
-        true,
-      );
+      await expectSettled(
+        async () => (await page.getByText("Waiting for Gmail…").count()) > 0,
+      ).toBe(true);
 
       await tab.waitForTimeout(2_000);
       expect(tab.url()).toContain("/connecting#");
@@ -595,17 +596,17 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
         { waitUntil: "domcontentloaded" },
       );
       await page.getByRole("heading", { name: "Gmail is connected" }).waitFor();
-      expect(
-        await page.getByText("Bots that have Gmail can use it now.").count(),
+      await expectSettled(() =>
+        page.getByText("Bots that have Gmail can use it now.").count(),
       ).toBe(1);
       const line = page.getByTestId("return-countdown");
-      expect(((await line.textContent()) ?? "").trim()).toBe(
-        `Back to OpenBot in ${SECONDS}`,
-      );
+      await expectSettled(async () =>
+        ((await line.textContent()) ?? "").trim(),
+      ).toBe(`Back to OpenBot in ${SECONDS}`);
       await page.waitForTimeout(2_000);
-      expect(((await line.textContent()) ?? "").trim()).toMatch(
-        /^Back to OpenBot in [2-4]$/,
-      );
+      await expectSettled(async () =>
+        ((await line.textContent()) ?? "").trim(),
+      ).toMatch(/^Back to OpenBot in [2-4]$/);
       // At 0 it hands back to the window, and says the tab can be closed.
       await page
         .getByText("OpenBot opens on its own. You can close this tab.")
@@ -631,10 +632,12 @@ describe.skipIf(!asked)(
       const step = page.getByRole("dialog");
       await step.waitFor();
       expect(await countdown(page)).toBe(`Taking you to Google in ${SECONDS}`);
-      expect(
-        await step.getByRole("heading", { name: "Connecting Gmail" }).count(),
+      await expectSettled(() =>
+        step.getByRole("heading", { name: "Connecting Gmail" }).count(),
       ).toBe(1);
-      expect((await step.textContent()) ?? "").toContain(
+      await expectSettled(
+        async () => (await step.textContent()) ?? "",
+      ).toContain(
         "Next, Google will ask you to allow Composio to access your Google Account.",
       );
       // The page and the dialog with the app's stylesheet, so its buttons are where a person sees them.

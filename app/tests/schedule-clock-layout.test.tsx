@@ -16,6 +16,7 @@ import {
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * ONE CLOCK ON EVERY SCREEN. A person keeps their time zone (America/Los_Angeles) and opens OpenBot
@@ -234,10 +235,8 @@ describe.skipIf(!asked)("one clock on every proactive screen", () => {
             () => (window as unknown as { nextLook: string }).nextLook,
           );
           // The Schedule row's Next: the person's hour, and their zone, beside the morning brief's.
-          expect(
-            await schedule
-              .locator("[data-slot=item-description]")
-              .textContent(),
+          await expectSettled(() =>
+            schedule.locator("[data-slot=item-description]").textContent(),
           ).toContain(`${personTime(next)} Pacific Time`);
           // Every other time of day on the page says the same clock.
           const said = await clocks(page);

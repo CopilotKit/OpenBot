@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The microphone's notice never moves the message box and never lands on anything. Home centres the
@@ -207,7 +208,7 @@ const overlaps = (a: Rect, b: Rect) =>
 async function showNotice(page: Page) {
   await page.getByRole("button", { name: "Dictate a message" }).click();
   await page.getByRole("alert").waitFor();
-  expect(await page.getByRole("alert").textContent()).toBe(NOTICE);
+  await expectSettled(() => page.getByRole("alert").textContent()).toBe(NOTICE);
   await style(page);
 }
 

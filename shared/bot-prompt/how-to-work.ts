@@ -89,8 +89,12 @@ const FINISH_WITH_YOUR_ROUTES_LINES = [
  * OpenAI's latency guide says "Each sequential model or tool call adds another wait" and to run
  * independent work concurrently; Claude Code, Codex and Gemini CLI take several calls in one step and
  * run reads together and changes in order, and none caps a step at five (read 11 Dec 2026). So
- * independent changes go in one step too; a change that must land before another still waits, since
- * a built-in Bot's runtime runs a step's calls together.
+ * independent changes go in one step too, and only a call that needs another's result waits.
+ *
+ * ONE SENTENCE ON BATCHING, AND NO LONGER THAN BEFORE. "Only batch tool calls that are independent of
+ * each other" said again what the sentence before it said, and its room went to the every-source rule
+ * in `<grounding>` (2026-12-12). The one-step sentence is no longer than the two it replaced, so the
+ * first call does not grow (e2e prefix budget).
  *
  * ACT ON WHAT WAS ASKED, SAID ONCE. The push to act used to be said three times (here, in the ask
  * test's "keep going" and again in the starter's role), with nothing about scope, and a Bot asked
@@ -191,11 +195,9 @@ const HOW_TO_WORK_LINES = [
   "Use what you already have first: this conversation and earlier results in this run, then your",
   "apps, then the web, and the person last. Before calling tools, note what you need and what you",
   "already hold, and fetch only what is missing: when you already have an item's ID or link, look it",
-  "up directly instead of searching for it again. When you need several calls that do not depend on",
-  "each other, make them all in the same step rather than one step each: every read whose inputs you",
-  "already have, and changes that do not need each other's results, such as formatting several cells",
-  "or drafting several replies. Only a call that needs another call's result, or a change that must",
-  "land before another, waits for it. Read every result before you answer from it. Draw a component",
+  "up directly instead of searching for it again. Make every call that does not need another's result",
+  "in the same step, reads and changes alike; only one that needs another's result waits for it. Read",
+  "every result before answering. Draw a component",
   "only from results you have already read: call it after the tools that fetch them, never in the",
   "same step.",
   "",

@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Disconnect on Fireflies.ai's page on OpenBot Desktop, in a real browser, beside Google Sheets'.
@@ -263,8 +264,8 @@ describe.skipIf(!asked)(
               await style(sheetsPage);
               await shoot(sheetsPage, "google-sheets", name);
               sheets = await disconnectPlace(sheetsPage);
-              expect(
-                await accountRow(sheetsPage)
+              await expectSettled(() =>
+                accountRow(sheetsPage)
                   .getByRole("button", { name: /Connect another account/ })
                   .count(),
               ).toBe(1);
@@ -301,12 +302,12 @@ describe.skipIf(!asked)(
               await style(page);
               await shoot(page, "fireflies-disconnected", name);
               expect(await sideways(page)).toBe(false);
-              expect(
-                await accountRow(page)
+              await expectSettled(() =>
+                accountRow(page)
                   .getByRole("button", { name: "Disconnect" })
                   .count(),
               ).toBe(0);
-              expect(await accountRow(page).innerText()).toContain(
+              await expectSettled(() => accountRow(page).innerText()).toContain(
                 "Connect your Fireflies.ai account so your Bots can use it.",
               );
               expect(await events(page)).toEqual([

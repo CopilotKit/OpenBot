@@ -26,6 +26,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Admin's lists of every Bot in a real browser, each saying whose its Bot is: a skill's Bots, an
@@ -474,7 +475,9 @@ const SCREENS: Screen[] = [
         const current = page.locator(
           '[data-sidebar="sidebar"] a[data-sidebar="menu-button"][aria-current="page"]',
         );
-        expect(await current.allTextContents()).toEqual(["Proactivity"]);
+        await expectSettled(() => current.allTextContents()).toEqual([
+          "Proactivity",
+        ]);
       },
     ],
   },

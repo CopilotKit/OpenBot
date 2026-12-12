@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The screens an admin hears about requests for apps on, in a real browser: Settings,
@@ -230,10 +231,12 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
             const row = page
               .locator("[data-slot=item]")
               .filter({ hasText: "Someone asks for an app" });
-            expect(await row.count()).toBe(1);
-            expect(await push.getAttribute("aria-checked")).toBe("true");
-            expect(
-              await page
+            await expectSettled(() => row.count()).toBe(1);
+            await expectSettled(() => push.getAttribute("aria-checked")).toBe(
+              "true",
+            );
+            await expectSettled(() =>
+              page
                 .getByRole("switch", {
                   name: "Someone asks for an app by Email",
                 })
@@ -257,7 +260,9 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
             await row.waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, `apps-marked-${where}`);
-            expect(await row.getAttribute("data-marked")).toBe("true");
+            await expectSettled(() => row.getAttribute("data-marked")).toBe(
+              "true",
+            );
             expect(
               await row.evaluate(
                 (element) => document.activeElement === element,
@@ -285,9 +290,9 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
             });
             await style(page);
             await shoot(page, `apps-gone-${where}`);
-            expect(await page.getByRole("status").first().textContent()).toBe(
-              GONE,
-            );
+            await expectSettled(() =>
+              page.getByRole("status").first().textContent(),
+            ).toBe(GONE);
           } finally {
             await page.close();
           }

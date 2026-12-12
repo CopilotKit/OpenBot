@@ -9,6 +9,7 @@ import { desktopPageScripts } from "../../desktop/src/windowPageScripts";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { TAURI_OPENER_INIT_SCRIPT } from "../../desktop/src/tauriOpenerScript";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * On a Mac, Control-clicking a conversation in the list opens its menu and nothing else.
@@ -304,7 +305,9 @@ describe.skipIf(!asked)("a Mac's Control-click on a conversation", () => {
           const cancelled = await controlClick(page, ROW);
           const menu = page.getByRole("menu");
           await menu.waitFor();
-          expect(await menu.getByRole("menuitem").count()).toBeGreaterThan(1);
+          await expectSettled(() =>
+            menu.getByRole("menuitem").count(),
+          ).toBeGreaterThan(1);
           await styled(page);
           if (shots) {
             mkdirSync(shots, { recursive: true });
@@ -319,7 +322,9 @@ describe.skipIf(!asked)("a Mac's Control-click on a conversation", () => {
           // The click that came with it was nobody's to follow.
           expect(cancelled).toBe(true);
           expect(new URL(page.url()).pathname).toBe("/");
-          expect(await page.locator('[data-part="opened"]').count()).toBe(0);
+          await expectSettled(() =>
+            page.locator('[data-part="opened"]').count(),
+          ).toBe(0);
           expect(navigations).toEqual([]);
           expect(tabs).toEqual([]);
           expect(
@@ -329,7 +334,7 @@ describe.skipIf(!asked)("a Mac's Control-click on a conversation", () => {
                   .systemBrowser,
             ),
           ).toEqual([]);
-          expect(await menu.isVisible()).toBe(true);
+          await expectSettled(() => menu.isVisible()).toBe(true);
 
           // A plain click on the other row still opens it, in place.
           await page.keyboard.press("Escape");

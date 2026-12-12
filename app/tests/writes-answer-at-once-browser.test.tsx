@@ -22,6 +22,7 @@ import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -436,10 +437,10 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
         );
         await page.getByRole("button", { name: "Create Bot" }).click();
         await page.getByRole("button", { name: "Creating…" }).waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           ready: await page.getByText("Expense Review is ready").count(),
-        }).toEqual({
+        })).toEqual({
           engine,
           ready: 0,
         });
@@ -483,14 +484,14 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
           .getByRole("alert")
           .filter({ hasText: "A Bot called Expense Review already exists." })
           .waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           ready: await page.getByText("is ready").count(),
           create: await page
             .getByRole("button", { name: "Create Bot" })
             .isEnabled(),
           at: where(page),
-        }).toEqual({ engine, ready: 0, create: true, at: "/bots" });
+        })).toEqual({ engine, ready: 0, create: true, at: "/bots" });
       } finally {
         on.release();
         await page.close();
@@ -505,10 +506,10 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
       try {
         const routine = page.getByRole("switch", { name: "Morning brief" });
         await routine.waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           on: await routine.getAttribute("aria-checked"),
-        }).toEqual({
+        })).toEqual({
           engine,
           on: "true",
         });
@@ -527,10 +528,10 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
         // It stays off once the server says so, and once the list is read again.
         on.release();
         await still(page);
-        expect({
+        await expectSettled(async () => ({
           engine,
           on: await routine.getAttribute("aria-checked"),
-        }).toEqual({
+        })).toEqual({
           engine,
           on: "false",
         });
@@ -553,10 +554,10 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
           .getByRole("alert")
           .filter({ hasText: "Couldn't turn it off. Try again." })
           .waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           on: await routine.getAttribute("aria-checked"),
-        }).toEqual({
+        })).toEqual({
           engine,
           on: "true",
         });

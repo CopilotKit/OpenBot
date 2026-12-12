@@ -14,6 +14,7 @@ import {
   stop,
 } from "./organization-notices-browser";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Somebody removed from the organization they are working in is told so, plainly, and is taken to
@@ -83,7 +84,9 @@ describe.skipIf(!asked)("removed from the organization while in it", () => {
             // Routines is their own organization's now.
             await go(page, "/routines");
             await page.getByText("Morning briefing", { exact: true }).waitFor();
-            expect(await page.getByText("Northwind check").count()).toBe(0);
+            await expectSettled(() =>
+              page.getByText("Northwind check").count(),
+            ).toBe(0);
             expect(await alerts(page)).toEqual([]);
             await shoot(
               page,
