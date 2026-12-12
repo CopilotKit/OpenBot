@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { Link } from "@tanstack/react-router";
 import {
   IconBrandGithub,
@@ -124,14 +125,10 @@ function repositoryOf(value: unknown): RepositoryShown | null {
 
 /** When a repository was added, as a date: "Dec 4, 2026". */
 function addedOn(addedAt: string): string | null {
-  const at = new Date(addedAt);
-  return Number.isNaN(at.getTime())
-    ? null
-    : at.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
+  return (
+    formatDate(addedAt, { month: "short", day: "numeric", year: "numeric" }) ||
+    null
+  );
 }
 
 /** The goals a repository's events reach: those that listen for GitHub events, each opening its page. */
