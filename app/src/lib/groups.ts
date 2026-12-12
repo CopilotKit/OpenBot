@@ -242,68 +242,94 @@ export function groupQueryOptions(channelId: string) {
   const key = groupKeys.detail(channelId);
   return queryOptions({
     queryKey: key,
-    queryFn: async ({ client, signal }): Promise<GroupConversation> => {
-      const held = client.getQueryData<GroupConversation>(key);
-      const anchor = held ? settledAnchor(held.messages) : undefined;
-      /*
-       * Read with every read but the ones a streaming reply makes every second and a half, and with
-       * those too once a minute, or as soon as a line comes from somebody the members don't name.
-       */
-      const membersStale =
-        !held ||
-        !streamingReply(held) ||
-        Date.now() - held.membersReadAt > MEMBERS_FRESH_MS;
-      const [members, newer] = await Promise.all([
-        membersStale ? everyMember(channelId) : undefined,
-        anchor
-          ? readLines(
-              channelId,
-              { limit: GROUP_PAGE, after: anchor.id },
-              signal,
-            ).catch(() => undefined)
-          : undefined,
-      ]);
-      // Older pages may have come in while this was read: what is new goes onto what is held now.
-      const now = client.getQueryData<GroupConversation>(key) ?? held;
-      const people = members
-        ? membersOf(members)
-        : {
-            bots: now?.bots ?? [],
-            people: now?.people ?? [],
-            membersReadAt: now?.membersReadAt ?? 0,
-          };
-      if (now && anchor && newer && newer.nextCursor === null) {
-        const messages = withNewLines(now.messages, anchor.id, newer.messages);
-        if (messages) {
-          const named = new Set(people.people.map((person) => person.userId));
-          const stranger = newer.messages.some(
-            (line) =>
-              line.agentId === null &&
-              line.ownerUserId !== "" &&
-              !named.has(line.ownerUserId),
-          );
-          if (!members && stranger) {
-            const everyone = await everyMember(channelId);
-            return {
-              ...membersOf(everyone),
-              messages,
-              olderCursor: now.olderCursor,
-            };
-          }
-          return { ...people, messages, olderCursor: now.olderCursor };
-        }
-      }
-      // The newest page, from the start: the first read, or one whose new lines don't meet what is held.
-      const newest = await readLines(channelId, { limit: GROUP_PAGE }, signal);
-      return {
-        ...people,
-        messages: newest.messages,
-        olderCursor: newest.nextCursor,
-      };
+    /*
+     * THE READ THAT SEES A REPLY END READS THE MEMBERS TOO. Reads stop once nothing is streaming, and
+     * the ones made while a reply streamed skip the members; but a Bot's turn can change who is in
+     * the group (any Bot, connected over AG-UI included, adds or takes out someone by asking OpenBot's
+     * settings tools). Found in the settings MCP v4 end-to-end run: a Bot took someone out and the
+     * header still said "2 people" until the page was opened again.
+     */
+    queryFn: async (context): Promise<GroupConversation> => {
+      const held = context.client.getQueryData<GroupConversation>(key);
+      const read = await readGroup(context);
+      if (
+        held &&
+        streamingReply(held) &&
+        !streamingReply(read) &&
+        read.membersReadAt === held.membersReadAt
+      )
+        return { ...read, ...membersOf(await everyMember(channelId)) };
+      return read;
     },
     refetchInterval: (query) =>
       streamingReply(query.state.data) ? 1_500 : false,
   });
+
+  async function readGroup({
+    client,
+    signal,
+  }: {
+    client: QueryClient;
+    signal: AbortSignal;
+  }): Promise<GroupConversation> {
+    const held = client.getQueryData<GroupConversation>(key);
+    const anchor = held ? settledAnchor(held.messages) : undefined;
+    /*
+     * Read with every read but the ones a streaming reply makes every second and a half, and with
+     * those too once a minute, or as soon as a line comes from somebody the members don't name.
+     */
+    const membersStale =
+      !held ||
+      !streamingReply(held) ||
+      Date.now() - held.membersReadAt > MEMBERS_FRESH_MS;
+    const [members, newer] = await Promise.all([
+      membersStale ? everyMember(channelId) : undefined,
+      anchor
+        ? readLines(
+            channelId,
+            { limit: GROUP_PAGE, after: anchor.id },
+            signal,
+          ).catch(() => undefined)
+        : undefined,
+    ]);
+    // Older pages may have come in while this was read: what is new goes onto what is held now.
+    const now = client.getQueryData<GroupConversation>(key) ?? held;
+    const people = members
+      ? membersOf(members)
+      : {
+          bots: now?.bots ?? [],
+          people: now?.people ?? [],
+          membersReadAt: now?.membersReadAt ?? 0,
+        };
+    if (now && anchor && newer && newer.nextCursor === null) {
+      const messages = withNewLines(now.messages, anchor.id, newer.messages);
+      if (messages) {
+        const named = new Set(people.people.map((person) => person.userId));
+        const stranger = newer.messages.some(
+          (line) =>
+            line.agentId === null &&
+            line.ownerUserId !== "" &&
+            !named.has(line.ownerUserId),
+        );
+        if (!members && stranger) {
+          const everyone = await everyMember(channelId);
+          return {
+            ...membersOf(everyone),
+            messages,
+            olderCursor: now.olderCursor,
+          };
+        }
+        return { ...people, messages, olderCursor: now.olderCursor };
+      }
+    }
+    // The newest page, from the start: the first read, or one whose new lines don't meet what is held.
+    const newest = await readLines(channelId, { limit: GROUP_PAGE }, signal);
+    return {
+      ...people,
+      messages: newest.messages,
+      olderCursor: newest.nextCursor,
+    };
+  }
 }
 
 /**

@@ -8,6 +8,10 @@ import {
   IconSettings,
 } from "@/components/icons";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  keyInWords,
+  UPDATE_KIND_TITLES,
+} from "@/lib/bot-lifecycle/update-words";
 import { importReminderQueryOptions } from "@/lib/imports/queries";
 import { queryClient } from "@/query-client";
 import type { SettingsToolCardProps } from "./registry";
@@ -102,12 +106,7 @@ export function settingsScreenOf(after: unknown): {
   };
 }
 
-const KIND_TITLE: Record<string, string> = {
-  progress: "Progress",
-  decision: "Decisions",
-  question: "Questions",
-  attention: "Something needs you",
-};
+const KIND_TITLE = UPDATE_KIND_TITLES;
 
 const PREFERENCE_TITLE: Record<string, string> = {
   skin: "Skin",
@@ -137,7 +136,7 @@ export function settingsAsked(
   for (const key of keysOf(named.preferences))
     if (PREFERENCE_TITLE[key]) titles.push(PREFERENCE_TITLE[key]);
   for (const key of keysOf(named.notifications?.routing))
-    if (KIND_TITLE[key]) titles.push(`Where updates go: ${KIND_TITLE[key]}`);
+    titles.push(`Where updates go: ${KIND_TITLE[key] ?? keyInWords(key)}`);
   const bots = named.notifications?.bots;
   if (Array.isArray(bots))
     for (const bot of bots)

@@ -3,6 +3,7 @@ import {
   type Icon,
   IconBook,
   IconCheck,
+  IconMessageCircle,
   IconShare,
   IconSparkles,
 } from "@/components/icons";
@@ -17,6 +18,7 @@ import {
 } from "@/components/ui/item";
 import { skillTitle } from "@/lib/learning/display";
 import { CardRows, ChangeRows } from "./admin-card-parts";
+import { useOutcomeWords, useProposed } from "./change-tense";
 import { changeViewOf } from "./admin-tool-results";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import {
@@ -250,14 +252,19 @@ function personLine(subject: Subject): string | null {
 function SubjectRow({
   subject,
   action,
+  scope,
   status,
   value,
 }: {
   subject: Subject;
   action: Action | null;
+  scope: "mine" | "organization";
   status: string | null;
   value: unknown;
 }) {
+  // Waiting on the person: a run hasn't started and a skill's status isn't its yet.
+  const proposed = useProposed();
+  const learning = useOutcomeWords("learning");
   if (subject.kind === "setting") {
     const on =
       status === "on" ? true : status === "off" ? false : onOf(action, value);
@@ -298,25 +305,29 @@ function SubjectRow({
     return (
       <CardRows>
         <Item data-subject="run" size="sm">
+          {/* The person's own conversations, as the Skills page draws that row. */}
           <ItemMedia variant="icon">
-            <IconSparkles />
+            {scope === "mine" ? <IconMessageCircle /> : <IconSparkles />}
           </ItemMedia>
           <ItemContent className="min-w-0">
             <ItemTitle className="line-clamp-2 w-auto">
               {subject.title}
             </ItemTitle>
             <ItemDescription className="line-clamp-none">
-              {subject.description ??
-                (status === "started"
-                  ? "Learning in progress. Proposed skills show up for review when it finishes."
-                  : null)}
+              {subject.description}
+              {status === "started" ? (
+                <span className={subject.description ? "block" : undefined}>
+                  {learning}
+                </span>
+              ) : null}
             </ItemDescription>
           </ItemContent>
         </Item>
       </CardRows>
     );
   const Media = MEDIA[subject.kind];
-  const pill = status ? STATUS[status] : undefined;
+  // A status the change would give ("Asked to share") is the change's, said by the summary above.
+  const pill = status && !proposed ? STATUS[status] : undefined;
   const whose = personLine(subject);
   return (
     <CardRows>
@@ -409,6 +420,7 @@ function ReviewBody({
       {subject ? (
         <SubjectRow
           action={action}
+          scope={scope}
           status={status}
           subject={subject}
           value={value}

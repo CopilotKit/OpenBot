@@ -41,7 +41,7 @@ import {
   organizationResultOf,
   type SetupCheckRow,
 } from "./organization-tool-results";
-import type { SettingsToolCardProps } from "./registry";
+import { type SettingsToolCardProps, spokenName } from "./registry";
 import { openScreen } from "./screen-link";
 import { SettingsReadCard } from "./settings-read-card";
 
@@ -129,8 +129,8 @@ function askedTitle(args: Record<string, unknown>): string {
     case "update_computer":
       return "Update a computer";
     case "stop_person_computers":
-      return asText(args.person)
-        ? `Stop ${asText(args.person)}'s computers`
+      return spokenName(asText(args.person))
+        ? `Stop ${spokenName(asText(args.person))}'s computers`
         : "Stop someone's computers";
     default:
       return "Change the organization";
