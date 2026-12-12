@@ -9,6 +9,7 @@ comes to), the previews of results in other scripts than Latin, and the triggers
 and the server never clear one thread differently.
 """
 
+import hashlib
 import json
 import math
 import sys
@@ -22,6 +23,7 @@ sys.path.insert(0, str(SHARED))
 from context_room import (  # noqa: E402
     RoomRule,
     anthropic_clearing,
+    cut_result,
     forwarded_room,
     harder_rule,
     held_after,
@@ -29,6 +31,7 @@ from context_room import (  # noqa: E402
     plan_room,
     preview_note,
     room_rule,
+    room_rule_for,
 )
 from context_window import clear_trigger_for, price_cliff_tokens  # noqa: E402
 from model_call_policy import provider_behind, route_policy  # noqa: E402
@@ -52,11 +55,14 @@ def entries_of(entries):
 
 
 def rule_of(spec):
-    rule = (
-        harder_rule(spec["trigger"], spec["stage"])
-        if spec.get("stage")
-        else room_rule(spec["trigger"], None, spec.get("native"))
-    )
+    if spec.get("route"):
+        rule = room_rule_for(
+            route_policy(spec["route"]), spec.get("model"), spec.get("window")
+        )
+    elif spec.get("stage"):
+        rule = harder_rule(spec["trigger"], spec["stage"])
+    else:
+        rule = room_rule(spec["trigger"], None, spec.get("native"))
     if spec.get("recall") is False:
         rule = RoomRule(**{**rule.__dict__, "recall": False})
     if "clearAtLeast" in spec:
@@ -83,7 +89,29 @@ def as_typescript(rule):
         "nativeLeast": rule.native_least,
         # Written only where it is False, as the TypeScript's harder rule writes it.
         **({} if rule.keeps_turn_answers else {"keepsTurnAnswers": False}),
+        # Written only on a "cut_once" route, as `roomRuleFor` writes them.
+        **(
+            {
+                "kind": rule.kind,
+                "cut": rule.cut,
+                "compactAt": rule.compact_at,
+                "window": rule.window,
+            }
+            if rule.kind == "cut_once"
+            else {}
+        ),
     }
+
+
+# Notes longer than this are written as their length and hash (`LONG_NOTE_UNITS`, `noteView`).
+LONG_NOTE_UNITS = 8_000
+
+
+def note_view(note):
+    units = len(note.encode("utf-16-le", "surrogatepass")) // 2
+    if units <= LONG_NOTE_UNITS:
+        return note
+    return {"units": units, "sha256": hashlib.sha256(note.encode("utf-8")).hexdigest()}
 
 
 @pytest.mark.parametrize(
@@ -98,7 +126,7 @@ def test_the_plan_is_the_typescript_plan(case):
         case.get("extraChars", 0),
     )
     expected = case["expected"]
-    assert plan.notes == expected["notes"]
+    assert {call: note_view(note) for call, note in plan.notes.items()} == expected["notes"]
     assert plan.added == expected["added"]
     assert sorted(plan.left_out) == expected["leftOut"]
     assert plan.left_out_added == expected["leftOutAdded"]
@@ -147,6 +175,13 @@ def test_notes_forwarded_rooms_triggers_and_rules_are_the_typescript_ones():
         assert clear_trigger_for(case["window"], cliff) == case["trigger"]
     for case in FIXTURE["rules"]:
         assert as_typescript(rule_of(case["spec"])) == case["rule"]
+    # Codex's cut, byte for byte, as the TypeScript cuts (`cutResult`), and cut again to itself.
+    codex = route_policy("openai-api")
+    cut = room_rule_for(codex, "gpt-6.1-sol").cut
+    for case in FIXTURE["cuts"]:
+        once = cut_result(expand(case["text"]), cut)
+        assert note_view(once) == case["cut"]
+        assert (cut_result(once, cut) == once) == case["again"]
     # Anthropic's own clearing, one clearing down to the low mark, as the TypeScript sends it.
     for case in FIXTURE["nativeClearings"]:
         clearing = anthropic_clearing(

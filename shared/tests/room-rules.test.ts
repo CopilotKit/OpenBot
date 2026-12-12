@@ -1,5 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { roomRule, roomRuleFor } from "../context-room";
+import {
+  cutResult,
+  planRoom,
+  type RoomEntry,
+  roomRule,
+  roomRuleFor,
+} from "../context-room";
+
+function fail(): never {
+  throw new Error("the rule has no cut");
+}
+
 import { clearTriggerFor } from "../context-window";
 import {
   MODEL_CALL_ROUTES,
@@ -75,6 +86,42 @@ describe("the rule each route keeps a long run's history by", () => {
     expect(roomRuleFor({ window: 1_000_000 })).toEqual(
       roomRule(clearTriggerFor(1_000_000)),
     );
+  });
+
+  test("a result is cut once as Codex cuts it, and sent the same on every later request", () => {
+    const route = MODEL_CALL_ROUTES["chatgpt-plan"];
+    const rule = roomRuleFor({ route, model: "gpt-6.1-sol" });
+    const head = "H".repeat(30_000);
+    const tail = "T".repeat(30_000);
+    const text = `${head}${"m".repeat(100_000)}${tail}`;
+    // Codex: 12,000 tokens at 4 bytes, start and end half each, the removed tokens named.
+    const cut = cutResult(text, rule.cut ?? fail());
+    expect(cut).toBe(
+      // (160,000 - 48,000) bytes / 4 = 28,000 tokens taken out.
+      `${"H".repeat(24_000)}…28000 tokens truncated…${"T".repeat(24_000)}`,
+    );
+    expect(cutResult(cut, rule.cut ?? fail())).toBe(cut);
+    const step = (n: number): RoomEntry[] => [
+      { kind: "other", chars: 50, callIds: [`c${n}`] },
+      { kind: "result", callId: `c${n}`, tool: "gmail", text },
+    ];
+    const ask: RoomEntry = {
+      kind: "other",
+      chars: 40,
+      fromPerson: true,
+      id: "a",
+    };
+    const first = planRoom([ask, ...step(1)], undefined, rule);
+    const later = planRoom(
+      [ask, ...step(1), ...step(2), ...step(3)],
+      undefined,
+      rule,
+    );
+    expect(first.notes.get("c1")).toBe(cut);
+    expect(later.notes.get("c1")).toBe(cut);
+    // Nothing cleared or left out below the hard cap, so nothing is kept with the thread.
+    expect(later.added).toEqual([]);
+    expect(later.leftOutAdded).toEqual([]);
   });
 
   test("a route can only name a rule the table has, and 'clear' is always one", () => {

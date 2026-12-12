@@ -773,6 +773,53 @@ export function previewNote(
   return found ? `${found}\n${note}` : note;
 }
 
+/**
+ * A RESULT CUT ONCE, AS IT ARRIVES, ON A `cut_once` ROUTE: Codex's own cut, byte for byte.
+ *
+ * Codex records every tool result cut to its model's `truncation_policy` (gpt-6.x: 10,000 tokens,
+ * with a 20% allowance) and never touches it again (openai/codex core/src/context_manager/
+ * history.rs:915-925): its UTF-8 bytes counted at 4 a token, the first and last halves of the budget
+ * kept, each cut on a character's edge, and `…N tokens truncated…` between them, N the tokens taken
+ * out (utils/string/src/truncate.rs:6, :28-40, :149-152; read 12 Dec 2026). The cut is a pure
+ * function of the result, so every engine and every request sends the same bytes with nothing kept,
+ * and it is cut again to itself: a result already cut by a room in front (the server's, before a
+ * Bot) is sent as it came.
+ */
+export function cutResult(text: string, cut: ResultCut): string {
+  const maxBytes = Math.floor(cut.limit * cut.allowance) * cut.bytes_per_token;
+  const bytes = UTF8.encode(text);
+  if (bytes.length <= maxBytes) return text;
+  const markerRoom = UTF8.encode(cut.marker.replace("{n}", "")).length + 20;
+  if (bytes.length <= maxBytes + markerRoom && cutMarkerIn(text, cut))
+    return text;
+  const left = Math.floor(maxBytes / 2);
+  const right = maxBytes - left;
+  let start = left;
+  while (start > 0 && isContinuation(bytes[start])) start -= 1;
+  let end = bytes.length - right;
+  while (end < bytes.length && isContinuation(bytes[end])) end += 1;
+  const removed = Math.ceil((bytes.length - maxBytes) / cut.bytes_per_token);
+  const decoder = new TextDecoder();
+  return `${decoder.decode(bytes.subarray(0, start))}${cut.marker.replace("{n}", String(removed))}${decoder.decode(bytes.subarray(end))}`;
+}
+
+const UTF8 = new TextEncoder();
+
+function isContinuation(byte: number | undefined): boolean {
+  return byte !== undefined && (byte & 0xc0) === 0x80;
+}
+
+function cutMarkerIn(text: string, cut: ResultCut): boolean {
+  const [before, after] = cut.marker.split("{n}");
+  const at = text.indexOf(before ?? "");
+  if (at < 0) return false;
+  const digits = /^[0-9]+/.exec(text.slice(at + (before ?? "").length))?.[0];
+  return (
+    digits !== undefined &&
+    text.startsWith(after ?? "", at + (before ?? "").length + digits.length)
+  );
+}
+
 /** The id of the note that says where earlier steps were left out. Never kept in a conversation. */
 export const LEFT_OUT_ID = "openbot:context-room:left-out";
 
@@ -859,6 +906,36 @@ export function planRoom(
   held: HeldRoom | undefined,
   rule: RoomRule,
   extraChars = 0,
+): RoomPlan {
+  const cut = rule.cut;
+  if (!cut) return planCleared(entries, held, rule, extraChars);
+  /*
+   * On a `cut_once` route every result is sent cut ({@link cutResult}), on every request, so the
+   * room counts and clears what is sent. A cut result is sent in its note's place (`notes`) where
+   * nothing else was put there: never kept with the thread, since it is worked out the same again.
+   */
+  const cuts = new Map<string, string>();
+  const sent = entries.map((entry): RoomEntry => {
+    if (entry.kind !== "result") return entry;
+    const text = cutResult(entry.text, cut);
+    if (text === entry.text) return entry;
+    cuts.set(entry.callId, text);
+    return { ...entry, text };
+  });
+  const plan = planCleared(sent, held, rule, extraChars);
+  if (cuts.size === 0) return plan;
+  const notes = new Map(plan.notes);
+  for (const [callId, text] of cuts)
+    if (!notes.has(callId) && !plan.leftOut.has(callId))
+      notes.set(callId, text);
+  return { ...plan, notes };
+}
+
+function planCleared(
+  entries: readonly RoomEntry[],
+  held: HeldRoom | undefined,
+  rule: RoomRule,
+  extraChars: number,
 ): RoomPlan {
   const before = new Map(
     (held?.cleared ?? []).map((each) => [each.callId, each.note]),

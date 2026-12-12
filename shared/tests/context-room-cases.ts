@@ -11,10 +11,12 @@
  * A long text is written as `{"parts": [[words, times], ...]}`, the words repeated and joined, so a
  * case the size of a real run stays small on disk.
  */
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   anthropicClearing,
+  cutResult,
   forwardedRoom,
   type HeldRoom,
   harderRule,
@@ -27,12 +29,15 @@ import {
   type RoomPlan,
   type RoomRule,
   roomRule,
+  roomRuleFor,
   withCount,
 } from "../context-room";
 import { clearTriggerFor, priceCliffTokens } from "../context-window";
 import {
   providerBehind,
+  type RouteId,
   type RouteQuestion,
+  roomRuleOf,
   routePolicy,
 } from "../model-call-policy";
 
@@ -71,6 +76,10 @@ export type RuleSpec = {
   stage?: number;
   recall?: boolean;
   clearAtLeast?: number;
+  /** A route's own rule (`roomRuleFor`), for its model and window; `trigger` is then not read. */
+  route?: RouteId;
+  model?: string;
+  window?: number;
 };
 
 export function expand(text: Text): string {
@@ -86,9 +95,15 @@ export function entriesOf(entries: readonly CaseEntry[]): RoomEntry[] {
 }
 
 export function ruleOf(spec: RuleSpec): RoomRule {
-  const rule = spec.stage
-    ? harderRule(spec.trigger, spec.stage)
-    : roomRule(spec.trigger, undefined, spec.native);
+  const rule = spec.route
+    ? roomRuleFor({
+        route: routePolicy(spec.route),
+        ...(spec.model ? { model: spec.model } : {}),
+        ...(spec.window ? { window: spec.window } : {}),
+      })
+    : spec.stage
+      ? harderRule(spec.trigger, spec.stage)
+      : roomRule(spec.trigger, undefined, spec.native);
   return {
     ...rule,
     ...(spec.recall === false ? { recall: false } : {}),
@@ -98,10 +113,27 @@ export function ruleOf(spec: RuleSpec): RoomRule {
   };
 }
 
+/** Notes longer than this are written as their length and hash, so a cut result stays small on disk. */
+export const LONG_NOTE_UNITS = 8_000;
+
+/** A note as the file writes it: whole, or past {@link LONG_NOTE_UNITS} its length and SHA-256. */
+export function noteView(
+  note: string,
+): string | { units: number; sha256: string } {
+  return note.length > LONG_NOTE_UNITS
+    ? {
+        units: note.length,
+        sha256: createHash("sha256").update(note, "utf8").digest("hex"),
+      }
+    : note;
+}
+
 /** A plan as plain JSON: notes as an object, what is left out sorted, tokens to 3 decimals. */
 export function planView(plan: RoomPlan) {
   return {
-    notes: Object.fromEntries(plan.notes),
+    notes: Object.fromEntries(
+      [...plan.notes].map(([callId, note]) => [callId, noteView(note)]),
+    ),
     added: plan.added,
     leftOut: [...plan.leftOut].sort(),
     leftOutAdded: plan.leftOutAdded,
@@ -623,6 +655,48 @@ export function buildCases() {
     rule: { trigger: 50_000 },
   });
 
+  /*
+   * THE OPENAI ROUTES (`cut_once`, Codex's rule): every result cut once, nothing cleared below the
+   * hard cap (475,000 on gpt-6.1-sol), and past it the room clears as a last resort, with no
+   * read-back offered.
+   */
+  const codex = {
+    trigger: 0,
+    route: "chatgpt-plan" as const,
+    model: "gpt-6.1-sol",
+  };
+  cases.push({
+    name: "cut once: every large result cut, nothing cleared below the hard cap",
+    entries: [
+      ASK,
+      ...steps(4, 80_000, { tool: () => "gmail__GMAIL_FETCH_EMAILS" }),
+      ...steps(30, 3_000, { from: 4 }),
+    ],
+    rule: codex,
+    extraChars: 1_000_000,
+  });
+  cases.push({
+    name: "cut once: CJK and emoji cut on a character's edge",
+    entries: [
+      ASK,
+      ...steps(2, 70_000, { words: () => CJK }),
+      ...steps(2, 70_000, { from: 2, words: () => EMOJI }),
+    ],
+    rule: codex,
+  });
+  cases.push({
+    name: "cut once: past the hard cap the room clears as a last resort, with no read-back",
+    entries: [ASK, ...steps(6, 60_000), ...steps(4, 3_000, { from: 6 })],
+    rule: codex,
+    extraChars: 1_300_000,
+  });
+  cases.push({
+    name: "cut once: a 272K model clears only past its own hard cap",
+    entries: [ASK, ...steps(3, 60_000), ...steps(4, 3_000, { from: 3 })],
+    rule: { ...codex, model: "gpt-6.3-astra", window: 922_000 },
+    extraChars: 700_000,
+  });
+
   const previews = [
     {
       callId: "p1",
@@ -886,7 +960,47 @@ export function buildCases() {
     { trigger: 100_000, stage: 3 },
     { trigger: 100_000, stage: 9 },
     { trigger: 14_000, clearAtLeast: 2_000, recall: false },
+    { trigger: 0, route: "openai-api" as const, model: "gpt-6.1-sol" },
+    {
+      trigger: 0,
+      route: "chatgpt-plan" as const,
+      model: "gpt-6.2-astra",
+      window: 922_000,
+    },
+    { trigger: 0, route: "openai-api" as const, model: "unknown-model" },
+    {
+      trigger: 0,
+      route: "anthropic-api" as const,
+      model: "claude-opus-5-5",
+      window: 1_000_000,
+    },
   ].map((spec) => ({ spec, rule: ruleOf(spec) }));
+  // Codex's cut, byte for byte: at the budget's edge, past it, on multi-byte text, and again.
+  const codexRule = roomRuleOf(routePolicy("openai-api"));
+  if (codexRule.kind !== "cut_once")
+    throw new Error("openai-api is not cut_once");
+  const cutTexts: Text[] = [
+    { parts: [["a", 48_000]] },
+    { parts: [["a", 48_001]] },
+    { parts: [["0123456789", 9_000]] },
+    { parts: [[CJK, 4_000]] },
+    {
+      parts: [
+        ["x", 23_999],
+        [EMOJI, 3_000],
+      ],
+    },
+    { parts: [["🚀", 30_000]] },
+  ];
+  const cuts = cutTexts.map((text) => {
+    const once = cutResult(expand(text), codexRule.result_cut);
+    return {
+      text,
+      cut: noteView(once),
+      again: cutResult(once, codexRule.result_cut) === once,
+      marker: /…[0-9]+ tokens truncated…/.exec(once)?.[0] ?? null,
+    };
+  });
   // Anthropic's own clearing, as every engine sends it: one clearing down to the low mark.
   const nativeClearings = (
     ["anthropic-api", "claude-plan", "bedrock-claude", "openai-api"] as const
@@ -925,6 +1039,7 @@ export function buildCases() {
     triggers,
     rules,
     nativeClearings,
+    cuts,
   };
 }
 

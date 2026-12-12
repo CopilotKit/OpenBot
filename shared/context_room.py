@@ -616,6 +616,47 @@ class _Step:
     calls: list[str]
 
 
+def _is_continuation(byte: int) -> bool:
+    return (byte & 0xC0) == 0x80
+
+
+def _cut_marker_in(text: str, cut: dict[str, Any]) -> bool:
+    before, after = cut["marker"].split("{n}", 1)
+    at = text.find(before)
+    if at < 0:
+        return False
+    digits = re.match(r"[0-9]+", text[at + len(before) :])
+    return digits is not None and text.startswith(after, at + len(before) + len(digits.group(0)))
+
+
+def cut_result(text: str, cut: dict[str, Any]) -> str:
+    """A result cut once, as it arrives, on a "cut_once" route: Codex's own cut, byte for byte
+    (`cutResult` in the TypeScript, which says why)."""
+    max_bytes = math.floor(cut["limit"] * cut["allowance"]) * cut["bytes_per_token"]
+    # As JavaScript's TextEncoder: a lone surrogate is sent as U+FFFD.
+    data = (
+        text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace").encode("utf-8")
+    )
+    if len(data) <= max_bytes:
+        return text
+    marker_room = len(cut["marker"].replace("{n}", "").encode("utf-8")) + 20
+    if len(data) <= max_bytes + marker_room and _cut_marker_in(text, cut):
+        return text
+    left = max_bytes // 2
+    right = max_bytes - left
+    start = left
+    while start > 0 and _is_continuation(data[start]):
+        start -= 1
+    end = len(data) - right
+    while end < len(data) and _is_continuation(data[end]):
+        end += 1
+    removed = math.ceil((len(data) - max_bytes) / cut["bytes_per_token"])
+    marker = cut["marker"].replace("{n}", str(removed))
+    return (
+        data[:start].decode("utf-8", "replace") + marker + data[end:].decode("utf-8", "replace")
+    )
+
+
 def plan_room(
     entries: list[dict[str, Any]],
     held: dict[str, Any] | None,
@@ -624,7 +665,36 @@ def plan_room(
 ) -> RoomPlan:
     """What one request sends: everything already cleared or left out, as before, and past the
     trigger, one batch, down to `low`, if it frees `clear_at_least` (`planRoom` in the TypeScript,
-    which says which results and steps may go)."""
+    which says which results and steps may go). On a "cut_once" route every result is counted and
+    sent cut (`cut_result`), in its note's place where nothing else was put there."""
+    cut = rule.cut
+    if not cut:
+        return _plan_cleared(entries, held, rule, extra_chars)
+    cuts: dict[str, str] = {}
+    sent: list[dict[str, Any]] = []
+    for entry in entries:
+        if entry.get("kind") == "result":
+            text = cut_result(entry.get("text") or "", cut)
+            if text != (entry.get("text") or ""):
+                cuts[entry["callId"]] = text
+                entry = {**entry, "text": text}
+        sent.append(entry)
+    plan = _plan_cleared(sent, held, rule, extra_chars)
+    if not cuts:
+        return plan
+    notes = dict(plan.notes)
+    for call_id, text in cuts.items():
+        if call_id not in notes and call_id not in plan.left_out:
+            notes[call_id] = text
+    return replace(plan, notes=notes)
+
+
+def _plan_cleared(
+    entries: list[dict[str, Any]],
+    held: dict[str, Any] | None,
+    rule: RoomRule,
+    extra_chars: float = 0,
+) -> RoomPlan:
     before = {
         each["callId"]: each["note"] for each in (held or {}).get("cleared") or []
     }
