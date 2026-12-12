@@ -1,6 +1,6 @@
 # Automatic learning
 
-Open **Admin → Automatic learning** to choose which Bots contribute completed conversations to a CopilotKit Intelligence Learning container and receive its published skills. Learning defaults on for managed and self-hosted deployments; a saved off setting is preserved. Collection and delivery require an existing, assigned container. OpenBot still starts and chats without one.
+Open **Admin → Automatic learning** to choose which Bots contribute completed conversations to a CopilotKit Intelligence Learning container and receive its published skills. Learning is there only where the deployment's licence includes it and, where the deployment names the organizations that have it (`OPENBOT_LEARNING_ORGANIZATION_IDS`), only for those. In the self-hosted bundle automatic learning is off by default; a saved off setting is preserved. Collection and delivery require an existing, assigned container. OpenBot still starts and chats without one.
 
 Out of the box, OpenBot assigns that container itself: when nothing is saved in Admin and no container is named in the environment, the server makes its Intelligence project's `openbot` container the default as soon as that container exists. See [Automatic assignment](#automatic-assignment).
 
