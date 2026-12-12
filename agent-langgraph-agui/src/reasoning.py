@@ -34,7 +34,6 @@ consumer "MUST NOT feed an encryptedValue to anything but the producer that issu
 
 from __future__ import annotations
 
-import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -49,6 +48,7 @@ from reasoning_carry import (  # noqa: E402
     anthropic_content,
     artefact,
     binds_thinking,
+    bot_route,
     carried,
     family_for,
     install_thinking_binding,
@@ -94,7 +94,7 @@ def _model_id(model) -> str:
 def openai_route(model: str) -> dict[str, Any]:
     """The route an OpenAI-compatible client is called on: OpenAI's own row with no base URL and
     behind OpenBot's model gateway, else the row for the address."""
-    return route_at("openai", model, (os.environ.get("OPENAI_BASE_URL") or "").strip() or None)
+    return bot_route("openai", model)
 
 
 def responses_kwargs(route: dict[str, Any]) -> dict[str, Any]:
