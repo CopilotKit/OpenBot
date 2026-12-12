@@ -14,9 +14,11 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  forwardedRoom,
   type HeldRoom,
   harderRule,
   heldAfter,
+  leftOutNote,
   type NativeRoom,
   planRoom,
   previewNote,
@@ -34,7 +36,7 @@ export type Text = string | { parts: [string, number][] };
 export type CaseEntry =
   | { kind: "result"; callId: string; tool: string; text: Text; images?: number }
   | Extract<RoomEntry, { kind: "other" }>;
-export type RuleSpec = { trigger: number; native?: NativeRoom; stage?: number };
+export type RuleSpec = { trigger: number; native?: NativeRoom; stage?: number; recall?: boolean };
 
 export function expand(text: Text): string {
   return typeof text === "string"
@@ -49,7 +51,10 @@ export function entriesOf(entries: readonly CaseEntry[]): RoomEntry[] {
 }
 
 export function ruleOf(spec: RuleSpec): RoomRule {
-  return spec.stage ? harderRule(spec.trigger, spec.stage) : roomRule(spec.trigger, undefined, spec.native);
+  const rule = spec.stage
+    ? harderRule(spec.trigger, spec.stage)
+    : roomRule(spec.trigger, undefined, spec.native);
+  return spec.recall === false ? { ...rule, recall: false } : rule;
 }
 
 /** A plan as plain JSON: notes as an object, what is left out sorted, tokens to 3 decimals. */
@@ -125,12 +130,12 @@ export function buildCases() {
   cases.push({ name: "held boundary, then a later clearing", entries: grown, held: keptAfter(first), rule: { trigger: 150_000 } });
 
   const counted = [ASK, ...steps(8, 40_000)];
-  cases.push({ name: "estimate: no provider count", entries: counted, rule: { trigger: 100_000 } });
+  cases.push({ name: "estimate: no provider count", entries: counted, rule: { trigger: 90_000 } });
   cases.push({
     name: "usage: the provider's count plus what changed since",
     entries: counted,
-    held: { v: 1, cleared: [], last: { chars: 240_000, tokens: 96_000 } },
-    rule: { trigger: 100_000 },
+    held: { v: 1, cleared: [], last: { chars: 240_000, tokens: 80_000 } },
+    rule: { trigger: 90_000 },
   });
 
   // Results no longer than their note: nothing to clear, so old steps are left out whole.
@@ -141,6 +146,11 @@ export function buildCases() {
     entries: [ASK, ...steps(900, 180)],
     held: keptAfter(tier2),
     rule: { trigger: 50_000 },
+  });
+  cases.push({
+    name: "no recall offered: notes say nothing of reading back",
+    entries: [ASK, ...steps(400, 180), ...steps(8, 40_000, { from: 400 })],
+    rule: { trigger: 50_000, recall: false },
   });
 
   const searching = steps(12, 50_000, {
@@ -169,11 +179,11 @@ export function buildCases() {
       ASK,
       ...steps(10, 40_000, { words: (step) => (step % 2 ? CJK : EMOJI) }),
     ],
-    rule: { trigger: 60_000 },
+    rule: { trigger: 100_000 },
   });
 
   cases.push({
-    name: "pictures and extra characters count",
+    name: "pictures and extra characters count; a clearing that frees too little is not made",
     entries: [
       { kind: "other", chars: 45, fromPerson: true, id: "ask-1", images: 2 },
       ...steps(6, 30_000).map((entry) => (entry.kind === "result" ? { ...entry, images: 1 } : entry)),
@@ -205,7 +215,21 @@ export function buildCases() {
     { callId: "p8", tool: "slack", text: `${"row,".repeat(800)}\n${kept}` },
     { callId: "p9", tool: "hubspot", text: JSON.stringify({ rows: "y".repeat(900), openbot_note: kept }) },
     { callId: "p10", tool: "x", text: ` ﻿ lead\t\n\x1c\x85 words${"z".repeat(300)}` },
-  ].map((entry) => ({ entry, previewChars: 200, note: previewNote(entry, 200) }));
+  ].flatMap((entry) =>
+    [true, false].map((recall) => ({
+      entry,
+      previewChars: 200,
+      recall,
+      note: previewNote(entry, 200, recall),
+    })),
+  );
+  const leftOutNotes = [1, 2, 1234].flatMap((count) =>
+    [true, false].map((recall) => ({ steps: count, recall, note: leftOutNote(count, recall) })),
+  );
+  const forwarded = [
+    { held: { v: 1, cleared: [{ callId: "a", note: "n" }], leftOut: ["b"], last: { chars: 10, tokens: 4 }, level: { turn: "t", stage: 1, trigger: 9, accepted: 3 } } as HeldRoom, native: "clearing" as const },
+    { held: { v: 1, cleared: [] } as HeldRoom },
+  ].map(({ held, native }) => ({ held, native: native ?? null, forwarded: forwardedRoom(held, native) }));
 
   const triggers = [undefined, null, "abc", 999, 1_000, 8_000, 64_000, 128_000, 200_000, "200000", 1_000_000, 2e8].map(
     (window) => ({ window: window ?? null, trigger: clearTriggerFor(window) }),
@@ -235,12 +259,20 @@ export function buildCases() {
       };
     }),
     previews,
+    leftOutNotes,
+    forwarded,
     triggers,
     rules,
   };
 }
 
 if (import.meta.main) {
-  writeFileSync(FIXTURE, `${JSON.stringify(buildCases(), null, 1)}\n`);
+  // One case a line: a change shows as the cases it changed.
+  const lines = Object.entries(buildCases()).map(([key, value]) =>
+    Array.isArray(value)
+      ? `${JSON.stringify(key)}: [\n${value.map((item) => JSON.stringify(item)).join(",\n")}\n]`
+      : `${JSON.stringify(key)}: ${JSON.stringify(value)}`,
+  );
+  writeFileSync(FIXTURE, `{\n${lines.join(",\n")}\n}\n`);
   console.log(`wrote ${FIXTURE}`);
 }

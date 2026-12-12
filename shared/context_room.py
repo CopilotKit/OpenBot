@@ -96,6 +96,8 @@ class RoomRule:
     hold_boundary: bool
     # Whether the room clears results itself: not where the provider clears them on its side.
     clear_results: bool = True
+    # Whether the Bot is offered `recall_earlier_results`, so a note says how to read it back.
+    recall: bool = True
 
 
 # About how long the provider's own placeholder for a result it cleared is, in characters.
@@ -170,16 +172,12 @@ def _kept_note_of(text: str) -> str | None:
 def preview_note(
     entry: dict[str, Any],
     preview_chars: int | None = None,
-    *,
     recall: bool = True,
 ) -> str:
     """What a cleared result says in its place: its tool, its first characters, how long it was,
     and how to read it whole in one step. Where the result is already kept whole behind a `res_`
-    handle, that handle's own note is kept word for word.
-
-    `recall=False` (Python only) is for a Bot whose run offers no `recall_earlier_results`: the
-    note then says to call the tool again. The server offers it wherever it clears, so the
-    TypeScript always names it.
+    handle, that handle's own note is kept word for word. Where the Bot is offered no way to read
+    it back (`recall` false), the note says nothing of one.
     """
     preview_chars = CONTEXT_ROOM["preview_chars"] if preview_chars is None else preview_chars
     text = entry["text"]
@@ -193,24 +191,28 @@ def preview_note(
     more = "…" if _units(head) < _units(flat) else ""
     tool = entry["tool"] or "a tool"
     if kept:
-        how = kept
+        how = f" {kept}"
     elif recall:
-        how = f'Call {RECALL_EARLIER_RESULTS} with call_id "{call_id}" to read it whole.'
+        how = f' Call {RECALL_EARLIER_RESULTS} with call_id "{call_id}" to read it whole.'
     else:
-        how = "If you need it whole, call the tool again."
+        how = ""
     note = (
         f"[Earlier result of {tool}, {_units(text):,} characters, cleared to make room: "
-        f'"{head}{more}" {how}]'
+        f'"{head}{more}"{how}]'
     )
     return f"{found}\n{note}" if found else note
 
 
-def left_out_note(steps: int) -> str:
+def left_out_note(steps: int, recall: bool = True) -> str:
     """What stands, right after the person's latest message, where earlier steps were left out."""
+    how = (
+        f" Call {RECALL_EARLIER_RESULTS} with a few words to read any of their results back."
+        if recall
+        else ""
+    )
     return (
         f"[{steps} earlier steps of this task, each a tool call and its result, were left out here "
-        "to make room in the conversation. They were done: do not do them again. Call "
-        f"{RECALL_EARLIER_RESULTS} with a few words to read any of their results back.]"
+        f"to make room in the conversation. They were done: do not do them again.{how}]"
     )
 
 
@@ -284,7 +286,7 @@ def plan_room(
         for call in step.calls:
             left_out.add(call)
             boundary = max(boundary, result_at.get(call, -1))
-    chars: float = extra_chars + (_units(left_out_note(left_out_steps)) if left_out_steps > 0 else 0)
+    chars: float = extra_chars + (_units(left_out_note(left_out_steps, rule.recall)) if left_out_steps > 0 else 0)
     results: list[int] = []
     for at, entry in enumerate(entries):
         if entry["kind"] == "result":
@@ -346,7 +348,7 @@ def plan_room(
             continue
         if is_room_note(entry["text"]):
             continue
-        note = preview_note(entry, rule.preview_chars)
+        note = preview_note(entry, rule.preview_chars, rule.recall)
         gain = _entry_chars(entry, None) - _units(note)
         if gain <= 0:
             continue
@@ -381,7 +383,7 @@ def plan_room(
                 return (
                     entry["callId"] in notes
                     or entry["callId"] in new_notes
-                    or _units(entry["text"]) <= _units(preview_note(entry, rule.preview_chars))
+                    or _units(entry["text"]) <= _units(preview_note(entry, rule.preview_chars, rule.recall))
                 )
 
             if not all(eligible(at) for at in answers):
@@ -405,8 +407,8 @@ def plan_room(
                 )
             # The note that says steps were left out comes with the first.
             if left_out_steps + len(left_out_added) == 0:
-                gain -= _units(left_out_note(1))
-                own_gain -= _units(left_out_note(1))
+                gain -= _units(left_out_note(1, rule.recall))
+                own_gain -= _units(left_out_note(1, rule.recall))
             left_out_added.append(step.id)
             newly_left_out.update(step.calls)
             freed += gain
@@ -544,6 +546,19 @@ def read_held_room(value: Any) -> dict[str, Any] | None:
             "accepted": level["accepted"],
         }
     return room
+
+
+def forwarded_room(
+    held: dict[str, Any], native: Literal["clearing", "compaction"] | None = None
+) -> dict[str, Any]:
+    """What the server forwards a run of `held`: what it was counted at and the turn's level. What
+    was cleared and left out is already in the messages it sends, so it is not sent twice."""
+    slim: dict[str, Any] = {"v": 1, "cleared": []}
+    if held.get("last"):
+        slim["last"] = held["last"]
+    if held.get("level"):
+        slim["level"] = held["level"]
+    return {"held": slim, "native": native} if native else {"held": slim}
 
 
 def read_forwarded_room(forwarded_props: Any) -> dict[str, Any] | None:
