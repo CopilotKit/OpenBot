@@ -211,6 +211,39 @@ def check_reminder_follows(body: dict, step: int) -> None:
     assert call_id(step + 1) not in between and "JOB_RESULT_" not in between[1:] and LINE not in between, between
 
 
+def check_each_request_extends_the_one_before(bodies: list[dict]) -> None:
+    """Each request begins with the one before it: its `system`, `tools` and every message it sent.
+
+    Claude Haiku, Sonnet and Opus 5.5 bind each thinking block to everything before it, and a request
+    whose `system`, `tools` or earlier messages changed after a block was made is refused, "The block
+    is bound to a different conversation" (platform.claude.com/docs/en/build-with-claude/
+    preserved-thinking, read 2026-12-12); on every model it also starts the prompt cache over. So a
+    Bot only adds to what it sends: the reminder, and anything that comes with it, goes at the end.
+    FOUND LIVE, 12 Dec 2026: the Pydantic AI Bot on Claude Haiku 5.5 added a paragraph to its system
+    prompt at the first reminder, and Claude refused that request and every one after it.
+    """
+
+    def clean(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: clean(item) for key, item in value.items() if key != "cache_control"}
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        return value
+
+    def part(body: dict, key: str) -> str:
+        return json.dumps(clean(body.get(key)), sort_keys=True)
+
+    for at in range(1, len(bodies)):
+        before, now = bodies[at - 1], bodies[at]
+        for key in ("system", "instructions", "tools"):
+            assert part(now, key) == part(before, key), f"request {at} changed `{key}`"
+        conversation = "messages" if "messages" in before else "input"
+        sent = clean(before.get(conversation) or [])
+        assert clean((now.get(conversation) or [])[: len(sent)]) == sent, (
+            f"request {at} changed what request {at - 1} sent"
+        )
+
+
 def check_never_shown(streamed: list[str]) -> None:
     """No run's events carry the reminder: not streamed text, not a snapshot."""
     for text in streamed:

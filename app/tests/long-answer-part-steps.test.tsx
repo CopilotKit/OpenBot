@@ -190,3 +190,56 @@ for (const [who, tool] of [
       ),
     ).toHaveLength(3);
   });
+
+/*
+ * A LONG ANSWER KEPT WHOLE UNDER A HANDLE, READ ON THROUGH `recall_earlier_results`. Every other
+ * part is asked for in one step, by the handle its note gives (the one result budget). The person
+ * reads it as the same step as a part read: the app's words, the app's logo, "Read the next part of
+ * an answer". Never "Reread an earlier result": the Bot had not read it before.
+ */
+const HANDLE = "res_0123456789abcdef01234567";
+
+/** The note after a part of a kept answer, as the server writes it (`keptNote`). */
+function keptNoteAfter(part: number, tool: string): string {
+  return `[OpenBot: this answer is 48,310 characters long (612 lines), more than one result shows, so it is kept whole under handle "${HANDLE}" and comes in 3 parts. This is part ${part} of 3: characters 1 to 29,000. To find something in it instead, call recall_earlier_results with {"handle":"${HANDLE}","tool":"${tool}","search":"words to find"}.]`;
+}
+
+test("a kept answer's other parts, read by its handle, show as the app's answer read on, never as a reread", () => {
+  const tool = "mcp__fireflies__fireflies_get_transcript";
+  const view = drawRow([
+    assistantCall("get", tool, { transcriptId: MEETING }),
+    toolResult(
+      "get",
+      `Title: Platform Incident Review\n${SAID[0]}\n${keptNoteAfter(1, tool)}`,
+    ),
+    assistantCall("part-2", "recall_earlier_results", {
+      handle: HANDLE,
+      tool,
+      part: 2,
+    }),
+    toolResult("part-2", `${SAID[1]}\n${keptNoteAfter(2, tool)}`),
+    assistantCall("part-3", "recall_earlier_results", {
+      handle: HANDLE,
+      tool,
+      part: 3,
+    }),
+    toolResult("part-3", `${SAID[2]}\n${keptNoteAfter(3, tool)}`),
+  ]);
+  openSteps(view);
+  const shown = view.container.textContent ?? "";
+  for (const said of SAID) expect(shown).toContain(said);
+  expect(shown).not.toContain("[OpenBot:");
+  expect(shown).not.toContain(HANDLE);
+  expect(shown).not.toContain("Reread an earlier result");
+  expect(lines(view)).toEqual([
+    "Get transcript",
+    "Read the next part of an answerGet transcript, part 2 of 3",
+    "Read the next part of an answerGet transcript, part 3 of 3",
+  ]);
+  expect(
+    within(view.getByRole("list", { name: "Tool steps" })).queryAllByRole(
+      "img",
+      { name: "Fireflies" },
+    ),
+  ).toHaveLength(3);
+});
