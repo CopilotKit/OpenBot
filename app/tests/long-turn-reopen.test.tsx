@@ -86,8 +86,9 @@ const ANSWER_MS = 15_000;
  *
  * Read from the operating system (the renderer's resident memory: Chromium's `--type=renderer`,
  * WebKit's web process), in a browser opened for the page alone (renderer-memory.ts): these tests
- * run side by side, and in a shared browser the opening was measured at the 2 GiB of the turn
- * followed beside it, though it took under 2 GiB itself. So it counts what the page costs the machine, the DOM and layout as well
+ * run side by side, and in a shared browser each was measured at the largest of their pages. On
+ * CI's Linux runners, measured alone (run 48932485706, 48 of each): Chromium 0.8 to 1.0 GiB cold
+ * and 1.0 to 1.4 reloaded; WebKit 1.5 to 1.9 cold and 1.7 to 2.1 reloaded. So it counts what the page costs the machine, the DOM and layout as well
  * as JavaScript, the same way in both engines, from the address being opened until the replay is
  * over and the answer has been found by its words. The thread itself is 40 MB of events and a 31 MB
  * read, and the page keeps all of it (the runtime needs it to run the next turn), which with the

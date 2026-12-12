@@ -12,9 +12,9 @@ import type { Browser, BrowserServer, Page } from "playwright-core";
  * process draws. A browser shared by tests that run side by side (`describe.concurrent`) holds
  * one renderer for each of their pages, and its largest is whichever page is largest at that
  * moment, not the one under test. On 11 December long-turn-reopen.test.tsx's groups were made to
- * run side by side (#3587), and from then on its tab opened again was measured at the peak of the
- * tab following a 660-call turn beside it: 2,080 MiB for all three on CI's WebKit, the opening's
- * 2 GiB bound failed, though the opening itself took under it. Chromium's own memory benchmarks
+ * run side by side (#3587), and from then on each of its three measured pages was measured at the
+ * largest of the three: on CI's WebKit all three reported the same 2,080 MiB, and the cold opening,
+ * which peaks at 1.5 to 1.9 GiB measured alone, failed its 2 GiB bound. Chromium's own memory benchmarks
  * measure the same way this does, a dump per process, a renderer's found by its process id
  * (https://chromium.googlesource.com/chromium/src/+/main/docs/memory-infra/memory_benchmarks.md);
  * a page in a browser of its own is how a test outside Chromium knows which process is its page's.

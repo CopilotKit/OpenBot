@@ -11,8 +11,8 @@ setDefaultTimeout(15_000);
  * The operating system says what each process holds, not which page it draws. A test that read
  * the largest renderer of a browser its other tests shared measured whichever of their pages was
  * largest: from 11 December, when long-turn-reopen.test.tsx's groups were made to run side by side,
- * its tab opened again was measured at the peak of the 660-call turn followed beside it, and its
- * 2 GiB bound failed in both engines (#3485, #3505, #3649, #3650) with the opening under it.
+ * each of its measured pages was read at the largest of them (all three at the same 2,080 MiB on
+ * CI's WebKit), and the cold opening failed its 2 GiB bound though it peaks at 1.9 GiB alone.
  * renderer-memory.ts opens the measured page in a browser of its own, so its renderer is the one
  * read. So no test file reads processes' memory itself: `ps`, `/proc/<pid>/status`, a process's
  * `rss` or a Chromium `--type=renderer` command line.
