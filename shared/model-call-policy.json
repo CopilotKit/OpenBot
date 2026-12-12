@@ -11,17 +11,19 @@
   "context_room": {
     "_readme": "What every engine keeps of a long run, whatever the provider: one mechanism (keep the newest results whole, older ones as a preview and a handle to read them back), counted in the provider's own token usage. clear_trigger_tokens lives in shared/context-window.ts (150,000, or earlier on a small window).",
     "keep_recent_results": 4,
+    "keep_recent_tokens": 40000,
     "preview_chars": 200,
     "hold_boundary": true,
     "low_share": 0.6,
     "clear_at_least_tokens": 20000,
-    "chars_per_token_fallback": 3.4,
+    "chars_per_token_fallback": 3.0,
     "sources": [
+      "keep_recent_tokens: the newest tool results kept whole by size, not by count. OpenCode protects the newest 40,000 tokens of tool output from pruning (PRUNE_PROTECT); Gemini CLI protects the newest 50,000 on windows of a million. 40,000 here, where the trigger is 100,000 on an unknown window and every request carries about 48,000 of instructions and tools. keep_recent_results is only what Anthropic's own clearing is told to keep (it counts tool uses). FOUND ON CANDIDATE 1 (PX-51): ten results kept by count were ten 30,000-character transcript parts, which pushed each other out, and helpers read the same parts again until the repeat stop (codex.danielvaughan.com/2026/04/14/context-compaction-deep-dive-codex-cli-claude-code-opencode, read 2026-12-12)",
       "platform.claude.com/docs/en/build-with-claude/context-editing: clear_tool_uses_20250919 keeps 3 tool uses by default, clears from 100,000; clear_at_least so the boundary holds (read 2026-12-11)",
       "openai.github.io/openai-agents-python/ref/extensions/tool_output_trimmer: older outputs trimmed to a 200-character preview (read 2026-12-11)",
       "Claude Code compaction keeps the five most recently used files (anthropic.com/engineering/effective-context-engineering-for-ai-agents, read 2026-12-11)",
       "low_share: after a clearing the room drops to 60% of the trigger and holds there, the share every engine's room already used; clear_at_least_tokens: a clearing runs only if it frees at least this much, Anthropic's clear_at_least idea, so each cache miss it causes pays for itself",
-      "chars_per_token_fallback: 3.4 measured on the tool results of 20 office-task runs on 11 Dec 2026; used only where a provider gave no usage"
+      "chars_per_token_fallback: 3.0, used only where a provider gave no usage, of the request as sent (its JSON). The tool results of 20 office-task runs on 11 Dec 2026 measured 3.4 at the median and 3.06 at the 25th percentile; at 3.4 a stock agent that reported no usage went past the 150,000 step ceiling (152,800) in the run-shape replay, so the fallback sits below the 25th percentile: undercounting overshoots, overcounting only clears a little early"
     ]
   },
   "routes": {

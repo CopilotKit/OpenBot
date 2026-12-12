@@ -286,8 +286,10 @@ export type RouteId = (typeof ROUTE_IDS)[number];
 export const DEFAULT_ROUTE: RouteId = "openai-compatible";
 
 export type ContextRoom = {
-  /** How many of the newest tool results every engine keeps whole. */
+  /** How many of the newest tool results Anthropic's own clearing is told to keep (it counts uses). */
   readonly keep_recent_results: number;
+  /** How many tokens of the newest tool results every engine's room keeps whole, by size. */
+  readonly keep_recent_tokens: number;
   /** How much of an older result stays in the conversation, beside the handle to read it back. */
   readonly preview_chars: number;
   /** Whether what was cleared stays cleared, so the next step reads the same prefix from cache. */
@@ -518,6 +520,7 @@ function readPolicy(): {
   if (!isObject(room)) fail("context_room must be an object.");
   for (const key of [
     "keep_recent_results",
+    "keep_recent_tokens",
     "preview_chars",
     "clear_at_least_tokens",
     "chars_per_token_fallback",
@@ -618,6 +621,52 @@ export function routeFor(question: RouteQuestion): RoutePolicy {
       ROUTES[id].hosts.length === 0,
   );
   return ROUTES[compat ?? DEFAULT_ROUTE];
+}
+
+/**
+ * OpenBot's own model gateway (`<server>/api/model-provider`: `/v1` for the OpenAI wire, `/anthropic`
+ * for Anthropic's, the xAI and Gemini sign-ins' proxy at `/v1` too). Its address names no provider:
+ * it sends each call on to the organization's connection.
+ */
+const MODEL_GATEWAY_PATH = /\/api\/model-provider(\/|$)/;
+
+/** Whether an address is OpenBot's model gateway, by its path. */
+export function onModelGateway(baseUrl: string | undefined): boolean {
+  if (!baseUrl?.trim()) return false;
+  try {
+    return MODEL_GATEWAY_PATH.test(new URL(baseUrl.trim()).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** The provider whose own API serves a family's models, for a call whose address names none. */
+const FAMILY_PROVIDERS: Readonly<Record<string, string>> = {
+  claude: "anthropic",
+  gemini: "google",
+  grok: "xai",
+  gpt: "openai",
+};
+
+/**
+ * The question as the provider behind the call answers it. A call to OpenBot's model gateway is
+ * sent on to the connection's own provider, so the gateway's address says nothing of the route: the
+ * call is asked of the provider that serves the model's family (xAI for Grok, Anthropic for Claude,
+ * Google for Gemini, OpenAI for GPT), else of the provider it was saved as, with no address. Any
+ * other question is asked as it is. For what a route charges or keeps (its price cliffs), not for
+ * how a call is sent: the gateway takes that decision itself.
+ */
+export function providerBehind(
+  question: RouteQuestion,
+  gateway: boolean = onModelGateway(question.baseUrl),
+): RouteQuestion {
+  if (!gateway) return question;
+  const family = familyOf(question.model);
+  return {
+    ...(question.signIn ? { signIn: question.signIn } : {}),
+    provider: (family && FAMILY_PROVIDERS[family]) || question.provider,
+    ...(question.model ? { model: question.model } : {}),
+  };
 }
 
 function firstFor<T extends { readonly model: string }>(
