@@ -295,7 +295,7 @@ MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS = _load()
 
 # The kinds of rule a route keeps a long run's history by (`ROOM_RULE_KINDS`), and the one a route
 # that names none takes (`DEFAULT_ROOM_RULE`). Why, in `roomRuleFor` (shared/context-room.ts).
-ROOM_RULE_KINDS: tuple[str, ...] = ("clear", "cut_once")
+ROOM_RULE_KINDS: tuple[str, ...] = ("clear", "cut_once", "compact")
 DEFAULT_ROOM_RULE = "clear"
 
 
@@ -348,6 +348,25 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
             _require_per_model(rule, "windows", where)
             for index, entry in enumerate(rule["windows"]):
                 _require_positive(entry.get("tokens"), f"{where}.windows[{index}].tokens")
+        if rule["kind"] == "compact":
+            _require_per_model(rule, "auto_windows", where)
+            for index, entry in enumerate(rule["auto_windows"]):
+                _require_positive(entry.get("tokens"), f"{where}.auto_windows[{index}].tokens")
+            for key in (
+                "buffer_tokens",
+                "hard_cap_buffer_tokens",
+                "keep_recent_tokens",
+                "fallback_window_tokens",
+            ):
+                _require_positive(rule.get(key), f"{where}.{key}")
+            if rule["hard_cap_buffer_tokens"] > rule["buffer_tokens"]:
+                raise _fail(
+                    f"{where}.hard_cap_buffer_tokens must not pass buffer_tokens: "
+                    "the hard cap comes after compaction."
+                )
+            _require_one_of(rule, "summary", where, ("same_prefix",))
+            if not isinstance(rule.get("read_back"), bool):
+                raise _fail(f"{where}.read_back must be true or false.")
         rules[name] = {**rule, "name": name}
     if rules.get(DEFAULT_ROOM_RULE, {}).get("kind") != "clear":
         raise _fail(f"room_rules.{DEFAULT_ROOM_RULE} must be a rule of kind clear.")
@@ -371,6 +390,13 @@ def rule_window(rule: dict[str, Any], model: str | None) -> int:
     """The window a `cut_once` rule counts in for this model (`ruleWindow`)."""
     entry = _first_for(rule["windows"], model)
     return int(entry["tokens"]) if entry else int(rule["fallback_window_tokens"])
+
+
+def compact_window(rule: dict[str, Any], model: str | None, window: int | None) -> int:
+    """The window a `compact` rule (Claude Code's) counts in for this model (`compactWindow`)."""
+    own = window if window is not None else int(rule["fallback_window_tokens"])
+    entry = _first_for(rule["auto_windows"], model)
+    return own if entry is None else min(own, int(entry["tokens"]))
 
 
 def route_policy(route_id: str) -> dict[str, Any]:

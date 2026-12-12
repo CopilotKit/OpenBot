@@ -67,6 +67,8 @@ describe("the rule each route keeps a long run's history by", () => {
     for (const id of ROUTE_IDS) {
       if (id === "openai-api" || id === "chatgpt-plan") continue;
       const route = MODEL_CALL_ROUTES[id];
+      // The Claude routes follow Claude Code (room-rules-claude.test.ts).
+      if (roomRuleOf(route).name === "claude_code") continue;
       expect(roomRuleOf(route).name).toBe("clear");
       for (const window of [undefined, 32_768, 200_000, 1_000_000])
         for (const cliff of [undefined, 100_000, 200_000])

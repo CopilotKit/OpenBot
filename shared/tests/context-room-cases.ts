@@ -698,6 +698,37 @@ export function buildCases() {
     extraChars: 700_000,
   });
 
+  /*
+   * THE CLAUDE ROUTES (`compact`, Claude Code's rule): nothing cleared or left out below the hard
+   * cap (383,500 on a native-1M model, whose auto window is 400,000), the history only growing until
+   * the gateway compacts at 367,000; past the cap, where nothing compacted, the room clears as a last
+   * resort, with read-back offered.
+   */
+  const claudeCode = {
+    trigger: 0,
+    route: "anthropic-api" as const,
+    model: "claude-opus-5-5",
+    window: 1_000_000,
+  };
+  cases.push({
+    name: "compact: nothing cleared below the hard cap, however long",
+    entries: [ASK, ...steps(60, 12_000)],
+    rule: claudeCode,
+    extraChars: 330_000,
+  });
+  cases.push({
+    name: "compact: past the hard cap the room clears as a last resort, with read-back",
+    entries: [ASK, ...steps(60, 12_000), ...steps(4, 3_000, { from: 60 })],
+    rule: claudeCode,
+    extraChars: 520_000,
+  });
+  cases.push({
+    name: "compact: a 200K Claude clears only past its own hard cap",
+    entries: [ASK, ...steps(30, 12_000)],
+    rule: { ...claudeCode, model: "claude-sonnet-4-5", window: 200_000 },
+    extraChars: 200_000,
+  });
+
   const previews = [
     {
       callId: "p1",
@@ -975,6 +1006,26 @@ export function buildCases() {
       model: "claude-opus-5-5",
       window: 1_000_000,
     },
+    // Claude Code's rule on every Claude route: auto 400K on native-1M, the window else.
+    {
+      trigger: 0,
+      route: "claude-plan" as const,
+      model: "claude-haiku-5-5",
+      window: 1_000_000,
+    },
+    {
+      trigger: 0,
+      route: "bedrock-claude" as const,
+      model: "us.anthropic.claude-opus-4-6-v1",
+      window: 1_000_000,
+    },
+    {
+      trigger: 0,
+      route: "compat-claude" as const,
+      model: "anthropic/claude-sonnet-4-5",
+      window: 200_000,
+    },
+    { trigger: 0, route: "anthropic-api" as const, model: "claude-unknown-9" },
   ].map((spec) => ({ spec, rule: ruleOf(spec) }));
   // Codex's cut, byte for byte: at the budget's edge, past it, on multi-byte text, and again.
   const codexRule = roomRuleOf(routePolicy("openai-api"));

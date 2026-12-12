@@ -101,6 +101,17 @@ def as_typescript(rule):
             if rule.kind == "cut_once"
             else {}
         ),
+        # Written only on a "compact" route (Claude Code's), as `roomRuleFor` writes them.
+        **(
+            {
+                "kind": rule.kind,
+                "compactAt": rule.compact_at,
+                "window": rule.window,
+                "keepRecent": rule.keep_recent,
+            }
+            if rule.kind == "compact"
+            else {}
+        ),
     }
 
 

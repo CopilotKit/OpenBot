@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict
 
 from context_window import WINDOW_RESERVE_TOKENS, clear_trigger_for, context_window_of
-from model_call_policy import CONTEXT_ROOM, room_rule_of, rule_window
+from model_call_policy import CONTEXT_ROOM, compact_window, room_rule_of, rule_window
 
 # shared/recall-earlier-results.ts and shared/tool-search.ts.
 RECALL_EARLIER_RESULTS = "recall_earlier_results"
@@ -168,9 +168,11 @@ class RoomRule:
     kind: str = "clear"
     # Where the rule is "cut_once": how each result is cut once, as it arrives (`cut_result`).
     cut: dict[str, Any] | None = None
-    # Where the rule is "cut_once": where the provider's own compaction runs, and the window.
+    # Where the rule is "cut_once" or "compact": where the compaction runs, and the window.
     compact_at: float | None = None
     window: float | None = None
+    # Where the rule is "compact" (Claude Code's): the newest tokens a compaction keeps word for word.
+    keep_recent: int | None = None
 
 
 def room_rule_for(
@@ -183,8 +185,19 @@ def room_rule_for(
 ) -> RoomRule:
     """The one place a route's rule is picked, for every engine (`roomRuleFor` in the TypeScript,
     which says why): "clear" past the trigger of `context_window.py`, as before; "cut_once" on the
-    OpenAI routes, Codex's rule."""
+    OpenAI routes, Codex's rule; "compact" on the Claude routes, Claude Code's rule: nothing
+    cleared below the hard cap, the gateway compacting at `compact_at`."""
     policy = room_rule_of(route)
+    if policy["kind"] == "compact":
+        tokens = compact_window(policy, model, context_window_of(window))
+        return replace(
+            room_rule(tokens - policy["hard_cap_buffer_tokens"], table),
+            recall=policy["read_back"],
+            kind="compact",
+            compact_at=tokens - policy["buffer_tokens"],
+            window=tokens,
+            keep_recent=policy["keep_recent_tokens"],
+        )
     if policy["kind"] != "cut_once":
         return room_rule(clear_trigger_for(window, price_cliff_tokens), table, native)
     listed = context_window_of(window)
@@ -1277,7 +1290,11 @@ def steps_aside(
         return None
     if route["context"].get("native_compaction") and compaction_on:
         return "compaction"
-    if route["context"].get("native_clearing") and clearing_sent:
+    if (
+        route["context"].get("native_clearing")
+        and clearing_sent
+        and room_rule_of(route)["kind"] != "compact"
+    ):
         return "clearing"
     return None
 
@@ -1305,6 +1322,9 @@ def anthropic_clearing(
     table = CONTEXT_ROOM if table is None else table
     native = ((route or {}).get("context") or {}).get("native_clearing")
     if not native or native.get("kind") != "anthropic_context_editing":
+        return None
+    # Never on a Claude Code ("compact") route: it sends no clearing (see the TypeScript).
+    if room_rule_of(route)["kind"] == "compact":
         return None
     edit: dict[str, Any] = {
         "type": native["edit"],

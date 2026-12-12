@@ -319,7 +319,7 @@ export type ContextRoom = {
 };
 
 /** The kinds of rule a route keeps a long run's history by (`room_rules` in the file). */
-export const ROOM_RULE_KINDS = ["clear", "cut_once"] as const;
+export const ROOM_RULE_KINDS = ["clear", "cut_once", "compact"] as const;
 export type RoomRuleKind = (typeof ROOM_RULE_KINDS)[number];
 
 /** The rule a route names where it names none. */
@@ -360,6 +360,31 @@ export type RoomRulePolicy =
       /** The window the rule counts in, by model, first match wins. */
       readonly windows: PerModel<{ readonly tokens: number }>;
       /** The window of a model `windows` doesn't name. */
+      readonly fallback_window_tokens: number;
+      readonly sources: readonly string[];
+    }
+  | {
+      /**
+       * Claude Code's: nothing cleared mid-run; near the auto-compact window the model gateway
+       * compacts with a summary asked on the same prefix, the newest messages kept word for word.
+       */
+      readonly kind: "compact";
+      /**
+       * Claude Code's `auto` window by model, first match wins (400,000 on the native-1M models); a
+       * model none names counts in its own window.
+       */
+      readonly auto_windows: PerModel<{ readonly tokens: number }>;
+      /** Kept free below the window: compaction runs at the window less this. */
+      readonly buffer_tokens: number;
+      /** Where nothing compacted, the room clears at the window less this, as a last resort. */
+      readonly hard_cap_buffer_tokens: number;
+      /** The newest messages a compaction keeps word for word, in tokens. Observed, not documented. */
+      readonly keep_recent_tokens: number;
+      /** How the summary is asked for. */
+      readonly summary: "same_prefix";
+      /** Whether the Bot is offered tools that read a summarized result back. */
+      readonly read_back: boolean;
+      /** The window of a model neither its listing nor the windows table names. */
       readonly fallback_window_tokens: number;
       readonly sources: readonly string[];
     };
@@ -712,6 +737,30 @@ function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
           `${where}.windows[${index}].tokens`,
         );
     }
+    if (kind === "compact") {
+      requirePerModel(rule, "auto_windows", where);
+      for (const [index, entry] of (rule.auto_windows as Json[]).entries())
+        requirePositive(
+          (entry as JsonObject).tokens,
+          `${where}.auto_windows[${index}].tokens`,
+        );
+      for (const key of [
+        "buffer_tokens",
+        "hard_cap_buffer_tokens",
+        "keep_recent_tokens",
+        "fallback_window_tokens",
+      ] as const)
+        requirePositive(rule[key], `${where}.${key}`);
+      if (
+        (rule.hard_cap_buffer_tokens as number) > (rule.buffer_tokens as number)
+      )
+        fail(
+          `${where}.hard_cap_buffer_tokens must not pass buffer_tokens: the hard cap comes after compaction.`,
+        );
+      requireOneOf(rule, "summary", where, ["same_prefix"] as const);
+      if (typeof rule.read_back !== "boolean")
+        fail(`${where}.read_back must be true or false.`);
+    }
     rules.set(name, { ...(rule as unknown as RoomRulePolicy), name });
   }
   if (rules.get(DEFAULT_ROOM_RULE)?.kind !== "clear")
@@ -753,6 +802,21 @@ export function ruleWindow(
   model: string | undefined,
 ): number {
   return firstFor(rule.windows, model)?.tokens ?? rule.fallback_window_tokens;
+}
+
+/**
+ * The window a `compact` rule (Claude Code's) counts in for this model: the model's own window (its
+ * listing's, else the windows table's, else the rule's fallback), held to Claude Code's `auto`
+ * window where the rule names one for the model (400,000 on the native-1M models).
+ */
+export function compactWindow(
+  rule: Extract<RoomRulePolicy, { kind: "compact" }>,
+  model: string | undefined,
+  window: number | undefined,
+): number {
+  const own = window ?? rule.fallback_window_tokens;
+  const auto = firstFor(rule.auto_windows, model)?.tokens;
+  return auto === undefined ? own : Math.min(own, auto);
 }
 
 /** Every model window in the table, in the order it is matched. */

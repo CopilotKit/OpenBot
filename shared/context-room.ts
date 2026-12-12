@@ -59,6 +59,7 @@ import {
   type ResultCut,
   type RoomRuleKind,
   type RoutePolicy,
+  compactWindow,
   roomRuleOf,
   ruleWindow,
 } from "./model-call-policy";
@@ -324,8 +325,14 @@ export type RoomRule = {
    * resort where nothing compacted.
    */
   readonly compactAt?: number;
-  /** Where the rule is `cut_once`: the window it counts in. */
+  /** Where the rule is `cut_once` or `compact`: the window it counts in. */
   readonly window?: number;
+  /**
+   * Where the rule is `compact` (Claude Code's): how many tokens of the newest messages a compaction
+   * keeps word for word. Its `compactAt` is where the model gateway compacts; the room clears only
+   * past `trigger`, the hard cap, as a last resort where nothing compacted.
+   */
+  readonly keepRecent?: number;
 };
 
 /** What a route's rule is asked with: the route, the run's model and what is known of its window. */
@@ -350,10 +357,33 @@ export type RoomQuestion = {
  *   ({@link cutResult}); nothing cleared below the hard cap (95% of the rule's window), where the
  *   room clears only as a last resort; the provider's compaction at 90% (`compactAt`), sent by the
  *   model gateway; a cut result's whole kept under the handle its marker names ({@link cutNote}).
+ * - `compact` (the Claude routes, Claude Code's own rule): nothing cleared mid-run, so every request
+ *   starts with the one before; at the auto-compact window less its buffer (`compactAt`: about
+ *   367,000 on a native-1M model) the model gateway compacts with a summary asked on the same
+ *   prefix, keeping the newest `keepRecent` tokens word for word; the room clears only past the hard
+ *   cap (`trigger`), as a last resort where no gateway compacted. Never the provider's own clearing
+ *   ({@link anthropicClearing}), whatever the row offers. Read-back stays (`recall_earlier_results`).
  */
 export function roomRuleFor(question: RoomQuestion): RoomRule {
   const table = question.table ?? CONTEXT_ROOM;
   const policy = roomRuleOf(question.route);
+  if (policy.kind === "compact") {
+    const window = compactWindow(
+      policy,
+      question.model,
+      contextWindowOf(question.window),
+    );
+    const cap = window - policy.hard_cap_buffer_tokens;
+    return {
+      // Never the provider's own clearing on a compact route: the room makes no room below the cap.
+      ...roomRule(cap, table),
+      recall: policy.read_back,
+      kind: "compact",
+      compactAt: window - policy.buffer_tokens,
+      window,
+      keepRecent: policy.keep_recent_tokens,
+    };
+  }
   if (policy.kind !== "cut_once")
     return roomRule(
       clearTriggerFor(question.window, question.priceCliffTokens),
@@ -413,6 +443,7 @@ export function ruleAtLevel(
     ...(base.cut ? { cut: base.cut } : {}),
     ...(base.compactAt !== undefined ? { compactAt: base.compactAt } : {}),
     ...(base.window !== undefined ? { window: base.window } : {}),
+    ...(base.keepRecent !== undefined ? { keepRecent: base.keepRecent } : {}),
   };
 }
 
@@ -1655,7 +1686,13 @@ export function stepsAside(
   if (!route) return undefined;
   if (route.context.native_compaction && options.compactionOn)
     return "compaction";
-  if (route.context.native_clearing && options.clearingSent) return "clearing";
+  if (
+    route.context.native_clearing &&
+    options.clearingSent &&
+    // A compact route (Claude Code's) never sends the provider's clearing ({@link anthropicClearing}).
+    roomRuleOf(route).kind !== "compact"
+  )
+    return "clearing";
   return undefined;
 }
 
@@ -1708,6 +1745,12 @@ export function anthropicClearing(
   | undefined {
   const native = route?.context.native_clearing;
   if (native?.kind !== "anthropic_context_editing") return undefined;
+  /*
+   * Never on a route whose rule is Claude Code's (`compact`): Claude Code sends no clear_tool_uses
+   * edit (its recorded requests carry only clear_thinking_20251015, 12 Dec 2026), so the history
+   * only grows until the gateway compacts it. The row still says what the provider offers.
+   */
+  if (roomRuleOf(route).kind === "compact") return undefined;
   return {
     beta: native.beta,
     contextManagement: {
