@@ -10075,9 +10075,27 @@ var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
 var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
 var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
 var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+var NOTE_FIELD = "openbot_note";
 function withoutNotes(text, card = true) {
   const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
-  return card ? outer.replace(UNSEEN_CARD_NOTE, "") : outer;
+  if (!card)
+    return outer;
+  return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
+}
+function withoutNoteField(text) {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{"))
+    return;
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return;
+  const { [NOTE_FIELD]: note, ...answer } = parsed;
+  return typeof note === "string" && note.startsWith(UNSEEN_CARD_OPENING) ? JSON.stringify(answer) : text;
 }
 function encodedString(text) {
   const trimmed = text.trim();
