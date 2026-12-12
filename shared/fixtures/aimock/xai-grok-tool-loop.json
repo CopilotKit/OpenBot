@@ -1,0 +1,48 @@
+{
+  "_readme": "A Grok model's tool loop and second turn, for aimock to replay strictly on xAI's Responses API: 'Weather in Paris, then Berlin?' answered in three steps (two get_weather calls, then the answer), then 'And the difference?'. Written from xAI's own docs (Troubleshooting reasoning, Function calling, read 2026-12-11), because the xAI team has no credits to record against (David, 12 Dec). Re-record by hand when it has: llmock --record --provider-openai https://api.x.ai with XAI's key, model grok-4.7, the same prompts, then replace these entries. Read by agent-langgraph-ts/test/grok-responses.test.ts and the server's Grok tests.",
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "Weather in Paris, then Berlin?",
+        "hasToolResult": false
+      },
+      "response": {
+        "reasoning": "The person wants Paris first, then Berlin: look up Paris.",
+        "toolCalls": [
+          {
+            "name": "get_weather",
+            "arguments": { "city": "Paris" },
+            "id": "call-grok-paris"
+          }
+        ]
+      }
+    },
+    {
+      "match": { "toolResultContains": "\"city\":\"Paris\"" },
+      "response": {
+        "reasoning": "Paris is in; now Berlin.",
+        "toolCalls": [
+          {
+            "name": "get_weather",
+            "arguments": { "city": "Berlin" },
+            "id": "call-grok-berlin"
+          }
+        ]
+      }
+    },
+    {
+      "match": { "toolResultContains": "\"city\":\"Berlin\"" },
+      "response": {
+        "reasoning": "Both cities found; answer.",
+        "content": "Paris is 15°C and Berlin 11°C."
+      }
+    },
+    {
+      "match": { "userMessage": "And the difference?", "hasToolResult": false },
+      "response": {
+        "reasoning": "15 minus 11.",
+        "content": "Four degrees."
+      }
+    }
+  ]
+}

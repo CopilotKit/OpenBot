@@ -10,12 +10,19 @@
  * (legacy) and Troubleshooting reasoning, read 2026-12-11). Until 11 Dec 2026 this engine sent every
  * Grok call to Chat Completions: the provider table names xAI's wire, and the engine never read it.
  *
- * The provider is shared/testing/xai-fake.ts: xAI's wire as its docs describe it, refusals included.
+ * xAI is aimock, replaying a Grok tool loop strictly (shared/testing/xai-replay.ts): no test calls a
+ * real model provider.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { LLMock } from "@copilotkit/aimock";
 import { ChatOpenAI } from "@langchain/openai";
-import { cachedShare, xaiFake } from "../../shared/testing/xai-fake.ts";
+import {
+  givesBackEveryItem,
+  inputOf,
+  onlyAppends,
+  xaiReplay,
+} from "../../shared/testing/xai-replay.ts";
 import { chatModel, openAIRouteOf } from "../src/models.ts";
 import { promptCacheKey } from "../src/prompt-cache-key.ts";
 import {
@@ -26,14 +33,13 @@ import {
   withEngine,
 } from "./helpers.ts";
 
+const ASK = "Weather in Paris, then Berlin?";
+
 test("through the gateway, a run on xAI's row asks xAI's Responses API stateless, with the Bot's effort and its conversation's key", async () => {
-  const xai = await xaiFake(() => ({
-    reasoning: "The person asks about the weather; call the tool.",
-    calls: [{ name: "get_weather", arguments: '{"city":"Paris"}' }],
-  }));
+  const xai = await xaiReplay(LLMock);
   try {
     const env = {
-      // The fake stands where the gateway would, answering `/v1/responses` as xAI does behind it.
+      // aimock stands where the gateway would, answering `/v1/responses` as xAI does behind it.
       OPENBOT_MODEL_GATEWAY_URL: xai.base.replace(/\/v1$/, ""),
       BOT_PROVIDER: "openai",
       OPENAI_API_KEY: "",
@@ -43,6 +49,14 @@ test("through the gateway, a run on xAI's row asks xAI's Responses API stateless
         base,
         conversation({
           threadId: "grok-thread",
+          messages: [
+            {
+              id: "standing-role:test-bot",
+              role: "system",
+              content: "You are Test Bot.",
+            },
+            { id: "u1", role: "user", content: ASK },
+          ],
           tools: [WEATHER_TOOL],
           forwardedProps: {
             openbotModel: { model: "grok-4.7", reasoningEffort: "high" },
@@ -66,30 +80,26 @@ test("through the gateway, a run on xAI's row asks xAI's Responses API stateless
     // Stateless, as xAI's row says: nothing stored at xAI, the reasoning asked back.
     assert.equal(sent?.body.store, false);
     assert.deepEqual(sent?.body.include, ["reasoning.encrypted_content"]);
-    // The Bot's own effort, never lowered (decision 4 on the speed page).
+    // The Bot's own effort, never lowered.
     assert.deepEqual(sent?.body.reasoning, { effort: "high" });
     // The conversation's key, which the gateway also sends as `x-grok-conv-id`.
     assert.equal(sent?.body.prompt_cache_key, promptCacheKey("grok-thread"));
     assert.equal(sent?.body.previous_response_id, undefined);
+    // xAI handed back its encrypted reasoning, for the next step to give back.
+    assert.ok(
+      sent?.output.some(
+        (item) =>
+          item.type === "reasoning" &&
+          typeof item.encrypted_content === "string",
+      ),
+    );
   } finally {
     await xai.close();
   }
 });
 
-test("within a run, every step gives back the reasoning xAI returned, which xAI decrypts, and reads the conversation from cache", async () => {
-  const xai = await xaiFake((_, index) =>
-    index < 2
-      ? {
-          reasoning: `Step ${index + 1}: look up the next city.`,
-          calls: [
-            {
-              name: "get_weather",
-              arguments: JSON.stringify({ city: index ? "Berlin" : "Paris" }),
-            },
-          ],
-        }
-      : { reasoning: "Both found; answer.", text: "Paris 15°C, Berlin 11°C." },
-  );
+test("within a run, every step gives back every item xAI returned, reasoning unchanged, and only appends to what it sent", async () => {
+  const xai = await xaiReplay(LLMock);
   try {
     const model = chatModel(
       {
@@ -116,7 +126,7 @@ test("within a run, every step gives back the reasoning xAI returned, which xAI 
         role: "system",
         content: `You are Test Bot. ${"Standing instructions. ".repeat(400)}`,
       },
-      { role: "user", content: "Weather in Paris, then Berlin?" },
+      { role: "user", content: ASK },
     ];
     const key = promptCacheKey("grok-loop");
     for (let step = 0; step < 3; step++) {
@@ -128,23 +138,27 @@ test("within a run, every step gives back the reasoning xAI returned, which xAI 
         (history as unknown[]).push({
           role: "tool",
           tool_call_id: call.id,
-          content: JSON.stringify({ celsius: step ? 11 : 15 }),
+          content: JSON.stringify({
+            city: call.args.city,
+            celsius: call.args.city === "Paris" ? 15 : 11,
+          }),
         });
     }
-    assert.equal(xai.requests.length, 3);
-    for (const sent of xai.requests) assert.equal(sent.status, 200);
-    // Steps 2 and 3 carry every reasoning item xAI returned before them, unchanged.
-    for (const [index, sent] of xai.requests.entries()) {
-      const carried = (sent.body.input as { type?: string }[]).filter(
-        (item) => item.type === "reasoning",
-      );
-      assert.equal(carried.length, index, `step ${index + 1}`);
-    }
-    assert.equal(xai.droppedReasoning, 0);
-    assert.equal(xai.unmatchedResults, 0);
-    // After step 2, 90% and more of each step's input is read from cache.
-    for (const sent of xai.requests.slice(1))
-      assert.ok(cachedShare(sent) >= 0.9, `cached ${cachedShare(sent)}`);
+    assert.deepEqual(
+      xai.requests.map((sent) => sent.status),
+      [200, 200, 200],
+    );
+    // Steps 2 and 3 give back every item xAI returned before them, reasoning byte for byte.
+    assert.deepEqual(givesBackEveryItem(xai.requests), []);
+    assert.deepEqual(
+      xai.requests.map(
+        (sent) =>
+          inputOf(sent).filter((item) => item.type === "reasoning").length,
+      ),
+      [0, 1, 2],
+    );
+    // And only append, so xAI reads each step from cache up to its new items.
+    assert.deepEqual(onlyAppends(xai.requests), []);
   } finally {
     await xai.close();
   }
