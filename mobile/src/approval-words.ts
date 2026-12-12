@@ -272,6 +272,14 @@ function routinesAsk(tool: string, target: unknown): string | undefined {
       return name ? `change the check-in ${name}` : "change a check-in";
     case "delete_check_in":
       return name ? `remove the check-in ${name}` : "remove a check-in";
+    case "update_trigger":
+      return name
+        ? `change a trigger on the goal ${name}`
+        : "change a goal's trigger";
+    case "disconnect_github_events":
+      return name
+        ? `stop ${name} sending events to your goals`
+        : "stop a repository sending events to your goals";
     default:
       return undefined;
   }
@@ -885,6 +893,25 @@ export function approvalDetails(
 }
 
 /**
+ * An app action's lines, with what its id names first: who a draft goes to, its subject, a file's
+ * name, as the server described it (`target.item`; `approvalItemOf` in shared/tool-name.ts). A
+ * "Send draft on Gmail" card showed only the draft's id (staging, 12 Dec 2026).
+ */
+export function actionDetails(
+  target: unknown,
+  args: unknown,
+): { label: string; value: string }[] {
+  const item =
+    target && typeof target === "object" && !Array.isArray(target)
+      ? (target as { item?: unknown }).item
+      : undefined;
+  return [...approvalDetails(item), ...approvalDetails(args)].filter(
+    (line, index, all) =>
+      all.findIndex((other) => other.label === line.label) === index,
+  );
+}
+
+/**
  * What the decision card in a chat shows under the request's title. `caption` is why it asks, or
  * the change's summary when nothing says why. `lead` is the summary when the caption is taken: a
  * routine's Run now never drops "…now, for real", which Needs you shows too. `lines` are what the
@@ -900,7 +927,8 @@ export function approvalCard(action: ApprovalActionWords): {
 } {
   const caption = approvalCaption(action);
   const change = approvalChange(action.target, action.toolRef);
-  if (!change) return { caption, lines: approvalDetails(action.args) };
+  if (!change)
+    return { caption, lines: actionDetails(action.target, action.args) };
   if (!change.values) return { caption: caption ?? change.summary, lines: [] };
   return {
     caption: caption ?? change.summary,

@@ -1,8 +1,10 @@
 import { dateTimeFormat, formatDate } from "@openbot/shared/time-text";
 import {
   type Icon,
+  IconAlertTriangle,
   IconBrain,
   IconBrowser,
+  IconCircleCheck,
   IconDeviceDesktop,
   IconFolder,
   IconKey,
@@ -16,6 +18,13 @@ import {
   PluginLogo,
 } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { useOpenAppPage } from "@/lib/connections/open-app-page";
 import { relativeTime } from "@/lib/relative-time";
 import { OwnRow, OwnSection } from "./own-rows";
@@ -88,6 +97,14 @@ type Folder = { id: string; folder: string; botId?: string; botName: string };
 /** A site a person signed a Bot's browser in to, as the Bot's Computer page lists it. */
 type SignIn = { site: string; host?: string; signedInAt?: string };
 type Done = { kind: string; label: string; detail?: string | null };
+/** What `check_key` found: the app page's Re-check, in its words. */
+type KeyCheck = {
+  app: { id: string; name: string };
+  verified: boolean;
+  verifiedAt: string | null;
+  /** The read-only action the check spent, or null when the app offers none. */
+  checkedWith: string | null;
+};
 
 export type ConnectionsOutput = {
   action?: string;
@@ -106,6 +123,7 @@ export type ConnectionsOutput = {
   browsers?: Browser[];
   folders?: Folder[];
   signIns?: { bot: { id: string; name: string }; sites: SignIn[] };
+  keyCheck?: KeyCheck;
   done?: Done;
   screen?: { label: string; path: string };
 };
@@ -117,6 +135,8 @@ const ACT: Record<
     title: (label: string | undefined) => string;
     icon: Icon;
     done: string;
+    running?: string;
+    refused?: string;
   }
 > = {
   disconnect_app: {
@@ -191,6 +211,15 @@ const ACT: Record<
     title: (label) => (label ? `Sign out of ${label}` : "Sign out of a site"),
     icon: IconWorld,
     done: "Signed out",
+  },
+  // The app page's Re-check: it changes nothing at the app, so the badge says what it did.
+  check_key: {
+    title: (label) =>
+      label ? `Check your ${label} key` : "Check an app's key",
+    icon: IconKey,
+    done: "Checked",
+    running: "Checking",
+    refused: "Not checked",
   },
 };
 
@@ -572,6 +601,55 @@ function browserLine(browser: Browser): string {
   return `${own ? "Your OpenBot browser, connected " : "Connected "}${connectedOn.format(at)}${from}, ${browserUse(browser)}`;
 }
 
+/**
+ * What a key check found, as the app's page says it beside Re-check: the app's mark, whether the key
+ * answered, and when it last passed. The check is never shown as more than it was: one read-only
+ * call, named, or nothing called at all for an app that offers no such call.
+ */
+function KeyVerdict({ check }: { check: KeyCheck }) {
+  const { app } = check;
+  const passed = check.verified && check.checkedWith !== null;
+  const line = passed
+    ? `Your key works. ${app.name} answered one read-only call just now.`
+    : check.checkedWith === null
+      ? `Nothing was called: ${app.name} offers no read-only call to check a key with.`
+      : `Your key didn't pass the check. Reconnect ${app.name} with a new key on Apps.`;
+  const last = onDay(check.verifiedAt);
+  // The app's row as its own list draws it (`OwnRow`): its mark on a tile, then what the check found.
+  return (
+    <Item
+      className="items-start gap-3 px-3 py-2.5"
+      data-key-check={passed ? "passed" : "not-passed"}
+      size="sm"
+      variant="outline"
+    >
+      <ItemMedia variant="icon">
+        <AppMark id={app.id} name={app.name} />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="w-auto gap-1.5 [overflow-wrap:anywhere]">
+          {passed ? (
+            <IconCircleCheck
+              aria-hidden
+              className="size-4 shrink-0 text-success"
+            />
+          ) : (
+            <IconAlertTriangle
+              aria-hidden
+              className="size-4 shrink-0 text-warning"
+            />
+          )}
+          {app.name}
+        </ItemTitle>
+        <ItemDescription className="line-clamp-none">{line}</ItemDescription>
+        {last ? (
+          <p className="text-muted-foreground text-xs">Last checked {last}</p>
+        ) : null}
+      </ItemContent>
+    </Item>
+  );
+}
+
 export function ManageMyConnectionsCard({
   args,
   output,
@@ -610,7 +688,11 @@ export function ManageMyConnectionsCard({
       change={change}
       icon={act.icon}
       state={cardState}
-      stateLabels={{ done: act.done }}
+      stateLabels={{
+        done: act.done,
+        ...(act.running ? { running: act.running } : {}),
+        ...(act.refused ? { refused: act.refused } : {}),
+      }}
       title={act.title(label)}
       {...(reason ? { reason } : {})}
       {...(state === "done" && read.screen
@@ -622,7 +704,9 @@ export function ManageMyConnectionsCard({
           }
         : {})}
     >
-      {state === "done" && read.done?.detail && !change?.summary ? (
+      {state === "done" && read.keyCheck ? (
+        <KeyVerdict check={read.keyCheck} />
+      ) : state === "done" && read.done?.detail && !change?.summary ? (
         <p className="text-muted-foreground text-sm">{read.done.detail}</p>
       ) : null}
     </SettingsChangeCard>

@@ -54,6 +54,11 @@ class RunTools:
     # Nobody watches this run (`openbotUnattended`: a routine, a task, a check-in), so a model call
     # waits out a longer wait the provider asks for (shared/model-retry.json, longestAskedWaitMs).
     unattended: bool = False
+    # The caller turned this step's tools off and its route turns them off with tool_choice "none"
+    # (`openbotToolChoice`, shared/model-call-policy.json `tools.off_step`): the tools still go, as
+    # the step before sent them, so the provider's cache holds, with tool_choice "none". A step whose
+    # tools are off on another route keeps them as they are, and its caller refuses any call.
+    tool_choice_none: bool = False
     # Gemini's thought signature for each call this run knows of, by call id: those the thread
     # carried as a call's `encryptedValue`, and those the model gave in this run
     # (thought_signatures.py).
@@ -483,6 +488,7 @@ class ToolAwareAgent(WholeThreadAgent):
             effort=effort,
             send_once=props.get("openbotSendOnce") is True,
             unattended=props.get("openbotUnattended") is True,
+            tool_choice_none=props.get("openbotToolChoice") == "none",
             signatures=from_thread(input.messages or []),
         )
         # The maintained endpoint clones this subclass per request. ContextVar
@@ -780,13 +786,18 @@ def bind_tools(model, cache: bool = False):
     Marked, the tools go in Anthropic's own shape with the last one ending the cached tools, and the
     request carries the top-level mark for the conversation (prompt_cache.py).
     """
-    tools = current_tools().tools
+    run = current_tools()
+    tools = run.tools
+    # Tools off, the route's way: the same tools, and tool_choice "none" (RunTools.tool_choice_none).
+    choice = {"tool_choice": "none"} if run.tool_choice_none and tools else {}
     if cache:
         from .prompt_cache import EPHEMERAL, cached_tools
 
         if not tools:
             return model.bind(cache_control=dict(EPHEMERAL))
-        return model.bind_tools(cached_tools(tools), cache_control=dict(EPHEMERAL))
+        return model.bind_tools(
+            cached_tools(tools), cache_control=dict(EPHEMERAL), **choice
+        )
     if not tools:
         return model
     return model.bind_tools(
@@ -800,7 +811,8 @@ def bind_tools(model, cache: bool = False):
                 },
             }
             for tool in tools
-        ]
+        ],
+        **choice,
     )
 
 

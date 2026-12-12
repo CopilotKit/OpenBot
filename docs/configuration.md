@@ -424,6 +424,17 @@ request. An error shape may name the tries the model gateway makes before the re
 reasoning carried from earlier steps taken out. OpenAI's flagged 400 takes both. A refusal with no
 tries named stands at once, and the run is tried once more from the start.
 
+`sampling` says which sampling settings (`temperature`, `top_p`, `top_k`) each model family takes.
+Claude 4.7 and later, Claude Mythos Preview, and any Claude model called with API version
+2026-10-21 or later refuse all three with a 400; Claude 4.1 to 4.6 refuse `temperature` and `top_p`
+together. OpenAI's reasoning models (the o-series, GPT-5 and later) refuse `temperature` and `top_p`
+unless the request sets reasoning effort `none` itself, and a ChatGPT plan refuses them on every
+model. The rule is written by version, not as a list of models, so a Claude model released
+tomorrow is covered today, and a Claude model id it can't read is taken to refuse them, since
+leaving a setting out costs nothing. `samplingToDrop` (`sampling_to_drop` in Python) names the
+settings a request carries that its model refuses, so the caller leaves them out rather than fail
+the call. A family the table says nothing about takes all three.
+
 TypeScript reads it through `shared/model-call-policy.ts` (`routeFor`), Python through
 `shared/model_call_policy.py` (`route_for`), and any other language straight as JSON; both readers
 are held to the same real addresses in `shared/fixtures/model-call-routes.json`, and to the same
