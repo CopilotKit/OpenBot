@@ -162,7 +162,7 @@ jobs:
       - id: flaky
         uses: $/.github/actions/flaky-tests-list
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -213,7 +213,7 @@ jobs:
       # everything the app of the published launcherApi gives it. See scripts/check-launcher-inputs.ts.
       - name: Every recorded Desktop launch still starts this release's server
         run: bun scripts/check-launcher-inputs.ts
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -474,7 +474,7 @@ jobs:
         run: VERSION="$(jq -r .version release-policy.json)" bun scripts/release-manifest.ts --validate-policy --before-publish
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -522,7 +522,7 @@ jobs:
       # resolve fails here and not on a phone.
       - run: npm run --prefix mobile bundle
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -644,16 +644,19 @@ jobs:
       - run: |
           mapfile -t files < <(bun scripts/browser-files.ts app-browser)
           [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser"; exit 1; }
+          # THROWAWAY repeat proof for #3707: only the files that used .resolves, ten times each, no retry.
+          REPEATED='/(a2ui-canvas|ai-connection-dialog|artifact-kinds-browser|artifacts-screens|boot-screen|desktop-window-sign-in|free-runs-heads-up-layout|long-turn-reopen|memory-sources-picker-browser|older-safari-build|plan-notices-layout|plan-notices-trial-layout|transcript-table-end|whole-load-copy)\.test\.tsx?$'
+          mapfile -t files < <(printf '%s\n' "${files[@]}" | grep -E "$REPEATED")
+          echo "repeating ${#files[@]} files: ${files[*]}"
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
-          bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
+            bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --rerun-each=10 "${files[@]}"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -854,14 +857,19 @@ jobs:
       - run: |
           mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)
           [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser-webkit"; exit 1; }
+          # THROWAWAY repeat proof for #3707: only the files that used .resolves, dealt one by one to the
+          # eight shards, ten times each, no retry.
+          REPEATED='/(a2ui-canvas|ai-connection-dialog|artifact-kinds-browser|artifacts-screens|boot-screen|desktop-window-sign-in|free-runs-heads-up-layout|long-turn-reopen|memory-sources-picker-browser|older-safari-build|plan-notices-layout|plan-notices-trial-layout|transcript-table-end|whole-load-copy)\.test\.tsx?$'
+          mapfile -t files < <(printf '%s\n' "${files[@]}" | grep -E "$REPEATED" | awk -v s="${{ matrix.shard }}" '(NR - 1) % 8 == s - 1')
+          echo "repeating ${#files[@]} files: ${files[*]}"
+          [ "${#files[@]}" -gt 0 ] || exit 0
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
-          bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 --shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings "${files[@]}"
+            bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --rerun-each=10 "${files[@]}"
       # This shard's own durations, which the run wrote over the engine's record: download every
       # shard's and merge them to refresh it (scripts/browser-timings.ts).
       - if: ${{ !cancelled() }}
@@ -887,7 +895,7 @@ jobs:
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 app/tests/connect-your-ai.test.tsx -t "copies with one press"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -958,7 +966,7 @@ jobs:
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 src/setupLayout.browser.test.ts -t "the key field and the tab row"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1010,7 +1018,7 @@ jobs:
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1083,7 +1091,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1194,7 +1202,7 @@ jobs:
           CHANGED_BASE: ${{ needs.changes.outputs.changed_base }}
         run: bun scripts/ci-run-tests.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1244,7 +1252,7 @@ jobs:
           list: ${{ needs.changes.outputs.flaky_tests }}
       - run: bun scripts/flaky-tests.ts run -- bun --config=tests/support/no-preload.toml test --retry=1 app/tests/build-cache.test.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1276,7 +1284,7 @@ jobs:
       - run: npm test
         working-directory: agent-langgraph-ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1352,7 +1360,7 @@ jobs:
           bun scripts/flaky-tests.ts run --junit "$RUNNER_TEMP/pytest.xml" -- \
             python -m pytest "$HARNESS/tests" -q --reruns 1 -o junit_family=xunit1 --junitxml "$RUNNER_TEMP/pytest.xml"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1405,7 +1413,7 @@ jobs:
           "$compose" -f docker-compose.yml -f desktop/src-tauri/telemetry.compose.yml --env-file /dev/null config --format json >/dev/null
           PICKED_HARNESS_IMAGE=openbot-agent-langgraph-agui:test "$compose" --env-file /dev/null --profile harness config --format json >/dev/null
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1430,7 +1438,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1491,7 +1499,7 @@ jobs:
       - id: list
         run: echo "components=$(jq -c . .github/published-images.json)" >> "$GITHUB_OUTPUT"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1538,7 +1546,7 @@ jobs:
           cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,ignore-error=true,scope={0}-amd64', matrix.image) || '' }}
           provenance: false
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1662,7 +1670,7 @@ jobs:
           RUN: ${{ steps.check.outputs.run }}
         run: bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/runs/$RUN/cancel" > /dev/null || true
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
@@ -1702,7 +1710,7 @@ jobs:
           RULESET_ID: "28439267"
         run: bun scripts/required-checks.ts check
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
-      - if: failure()
+      - if: false # THROWAWAY: let every leg finish
         uses: $/.github/actions/stop-on-failure
         with:
           runner: depot-ubuntu-24.04-4
