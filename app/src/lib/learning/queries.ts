@@ -20,7 +20,6 @@ import {
   getPublishedSkill,
   getRecordingTitles,
   listLearningProposals,
-  listOrganizationLearningRuns,
   listPersonalLearningProposals,
   listPersonLearningProposals,
   listPublishedSkills,
@@ -280,30 +279,6 @@ export function learningProposalQueryOptions(
             }),
         },
       ),
-  });
-}
-
-/** The analysis runs of a Bot's space, or the default, newest first. */
-export function learningRunsQueryOptions(agentId?: string) {
-  return queryOptions({
-    queryKey: learningKeys.runs(agentId),
-    retry: false,
-    queryFn: async ({
-      signal,
-    }): Promise<{ containerId: string | null; runs: LearningRunSummary[] }> => {
-      const [containerId, runs] = await Promise.all([
-        spaceFor(agentId, signal),
-        everyPage(async (params) => {
-          const page = await listOrganizationLearningRuns(
-            organizationId(),
-            { ...forBot(agentId), ...params },
-            { signal, fallback: "Couldn't load analysis runs. Try again." },
-          );
-          return { items: page.runs, nextCursor: page.nextCursor };
-        }),
-      ]);
-      return { containerId, runs };
-    },
   });
 }
 

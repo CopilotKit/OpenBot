@@ -9,8 +9,9 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { APPROVED_NOT_WRITTEN } from "@/lib/learning/display";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import {
@@ -317,6 +318,107 @@ test("an admin's automatic learning lists what waits, publishing to every Bot is
   expect(
     failed?.getByText("This didn't work. Ask your Bot to try again."),
   ).toBeTruthy();
+});
+
+/*
+ * Learning learns on its own now, with no run to start or follow (api/openapi/learning.yaml
+ * deprecates the runs). A Learn now a Bot ran before that is still its own card when the
+ * conversation is read again, with what the server wrote and nothing about a run in progress.
+ */
+test("a Learn now read back from history is its card, saying nothing about a run in progress", async () => {
+  const view = draw([
+    {
+      id: "call-old-learn-now",
+      ask: "Learn now.",
+      tool: "review_learned_skills",
+      args: { scope: "organization", action: "learn_now" },
+      result: ranResult({
+        kind: "learned_skills",
+        scope: "organization",
+        action: "learn_now",
+        subject: {
+          kind: "run",
+          id: null,
+          title: "Learn now",
+          description: null,
+          person: null,
+        },
+        status: "started",
+        screens: [{ label: "Automatic learning", path: "/admin/learning" }],
+        summary: "Look for new skills in finished conversations now",
+        before: { run: null },
+        after: { run: "started", bot: null },
+        changes: [{ label: "Learn now", before: null, after: "Started" }],
+        affected: "Nobody yet: what it finds waits for review",
+      }),
+    },
+  ]);
+  await view.findByText("Started");
+  const [card] = cardsOf(view.container);
+  expect(card).toBeTruthy();
+  expect(card?.querySelector("[data-subject=run]")).toBeTruthy();
+  expect(card?.textContent).not.toMatch(/in progress/i);
+});
+
+/*
+ * FOUND ON A REAL INTELLIGENCE 0.18.1 (2026-12-12): approving a skill for the organization said
+ * "Published" and "Each of them uses it from its next conversation." while 0.18 writes the skill
+ * later and the approval named none. The card says "Published" only once the result names the skill
+ * (`publishedSkillId`), as the Automatic learning page does; a result from before the field keeps
+ * reading as it did.
+ */
+test("an organization approval whose skill isn't written yet is never called published", async () => {
+  const approval = (publishedSkillId?: string | null) => ({
+    id: `call-approve-${String(publishedSkillId)}`,
+    ask: "Publish carrier delay notice.",
+    tool: "review_learned_skills" as const,
+    args: { scope: "organization", action: "approve", id: "p-7" },
+    result: ranResult({
+      kind: "learned_skills",
+      scope: "organization",
+      action: "approve",
+      subject: {
+        kind: "proposal",
+        id: "p-7",
+        title: "carrier-delay-notice",
+        description: "Writes the customer notice for a delay.",
+        person: null,
+      },
+      status: "approved",
+      ...(publishedSkillId === undefined ? {} : { publishedSkillId }),
+      screens: [{ label: "Automatic learning", path: "/admin/learning" }],
+      summary:
+        "Publish Carrier delay notice to every Bot in Northwind Freight.",
+      before: { status: "pending_review" },
+      after: { status: "approved" },
+      changes: [],
+      affected: "Every Bot in Northwind Freight (23 Bots).",
+    }),
+  });
+  for (const [publishedSkillId, published] of [
+    [null, false],
+    ["skill-1", true],
+    [undefined, true],
+  ] as const) {
+    const view = draw([approval(publishedSkillId)]);
+    const [card] = await waitFor(() => {
+      const cards = cardsOf(view.container);
+      expect(cards).toHaveLength(1);
+      return cards;
+    });
+    const text = card?.textContent ?? "";
+    if (published) {
+      expect(text).toContain("Published");
+      expect(text).toContain("uses it from its next conversation");
+    } else {
+      expect(text).toContain(APPROVED_NOT_WRITTEN.row);
+      expect(text).not.toContain("Published");
+      // No sentence about using it at all: nothing can, until the skill is published.
+      expect(text).not.toContain("next conversation");
+      expect(text).not.toContain("may use it");
+    }
+    cleanup();
+  }
 });
 
 test("memory reads as the Memory page, and a change shows the fact, its old words and its switch", async () => {

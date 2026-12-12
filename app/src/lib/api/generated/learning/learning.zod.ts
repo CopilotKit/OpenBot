@@ -828,7 +828,7 @@ export const ListPersonalLearningProposalsResponse = zod.object({
                 .string()
                 .nullable()
                 .describe(
-                  "The skill an approval published. Null until approved.",
+                  "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
                 ),
             })
             .describe(
@@ -1293,7 +1293,7 @@ export const GetPersonLearningReviewResponse = zod.object({
                 .string()
                 .nullable()
                 .describe(
-                  "The skill an approval published. Null until approved.",
+                  "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
                 ),
             })
             .describe(
@@ -1452,7 +1452,9 @@ export const ListPersonLearningProposalsResponse = zod.object({
           publishedSkillId: zod
             .string()
             .nullable()
-            .describe("The skill an approval published. Null until approved."),
+            .describe(
+              "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
+            ),
         })
         .describe(
           "A skill change Learning proposed in a space, waiting for review or reviewed.",
@@ -1833,7 +1835,9 @@ export const ListLearningProposalsResponse = zod.object({
           publishedSkillId: zod
             .string()
             .nullable()
-            .describe("The skill an approval published. Null until approved."),
+            .describe(
+              "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
+            ),
         })
         .describe(
           "A skill change Learning proposed in a space, waiting for review or reviewed.",
@@ -1894,7 +1898,9 @@ export const GetLearningProposalResponse = zod
     publishedSkillId: zod
       .string()
       .nullable()
-      .describe("The skill an approval published. Null until approved."),
+      .describe(
+        "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
+      ),
   })
   .describe(
     "A skill change Learning proposed in a space, waiting for review or reviewed.",
@@ -2132,8 +2138,9 @@ export const GetLearningEvidenceResponse = zod.object({
 });
 
 /**
- * Return one page of the runs over the space every Bot learns into, or over one Bot's own, newest first, each with why it stopped if it failed. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
- * @summary List Learning's runs over a space
+ * Deprecated, with nothing to use instead: Learning now learns from finished conversations on its own, so a backend that works that way has no runs, and this answers an empty page. Read the proposals (listLearningProposals) for what it learned. Return one page of the runs over the space every Bot learns into, or over one Bot's own, newest first, each with why it stopped if it failed. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @deprecated
+ * @summary List Learning's runs over a space (deprecated)
  */
 
 export const ListOrganizationLearningRunsParams = zod.object({
@@ -2234,8 +2241,9 @@ export const ListOrganizationLearningRunsResponse = zod.object({
 });
 
 /**
- * Start Learning over the space every Bot learns into, or over one Bot's own, on every finished conversation not yet learned from. A run already going is answered instead of starting another. Only an administrator may. Recorded on the audit trail.
- * @summary Learn now in a space
+ * Deprecated, with nothing to use instead: Learning now learns from finished conversations on its own, so a backend that works that way has nothing to start, and starts nothing. Start Learning over the space every Bot learns into, or over one Bot's own, on every finished conversation not yet learned from. A run already going is answered instead of starting another. Only an administrator may. Recorded on the audit trail.
+ * @deprecated
+ * @summary Learn now in a space (deprecated)
  */
 
 export const StartOrganizationLearningRunParams = zod.object({
@@ -2364,7 +2372,9 @@ export const GetPersonLearningProposalResponse = zod
     publishedSkillId: zod
       .string()
       .nullable()
-      .describe("The skill an approval published. Null until approved."),
+      .describe(
+        "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
+      ),
   })
   .describe(
     "A skill change Learning proposed in a space, waiting for review or reviewed.",
@@ -2659,8 +2669,9 @@ export const GetPersonLearningEvidenceResponse = zod.object({
 });
 
 /**
- * Start Learning over one of the person's own spaces. Only the person themselves may, and only where they review their own (an administrator's choice, and always in a single-person OpenBot). A run already going is answered instead of starting another. Recorded on the audit trail.
- * @summary Learn now in a person's space
+ * Deprecated, with nothing to use instead: Learning now learns from finished conversations on its own, so a backend that works that way has nothing to start, and starts nothing. Start Learning over one of the person's own spaces. Only the person themselves may, and only where they review their own (an administrator's choice, and always in a single-person OpenBot). A run already going is answered instead of starting another. Recorded on the audit trail.
+ * @deprecated
+ * @summary Learn now in a person's space (deprecated)
  */
 
 export const startPersonLearningRunPathPersonIdMax = 200;

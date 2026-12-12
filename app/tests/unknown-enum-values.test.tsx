@@ -22,7 +22,6 @@ import { triggersNote } from "@/components/responsibilities/triggers";
 import { runStatusOf as pageRunStatus } from "@/components/routines/routine-page";
 import { runStatusOf as listRunStatus } from "@/components/routines/routine-runs";
 import { deliveryLine } from "@/components/settings/devices";
-import { latestRunLine } from "@/components/settings/learning-review";
 import { TaskBoardRow, TaskRow } from "@/components/tasks/task-row";
 import { knownRole } from "@/lib/auth/roles";
 import type { CapabilityAnswer } from "@/lib/capability-changes/queries";
@@ -44,7 +43,7 @@ import type { ResponsibilityRecord } from "@/lib/responsibilities";
 import { orderTasks } from "@/lib/tasks/groups";
 import type { BotTask } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
-import { proposalStatusWord, runTitle } from "@/routes/_authed/admin/learning";
+import { proposalStatusWord } from "@/routes/_authed/admin/learning";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -296,33 +295,21 @@ test("a routine run in a status the app doesn't know is not called Skipped", () 
   }
 });
 
-test("a Learning run or proposal in a status the app doesn't know says nothing about where it stands", () => {
-  const line = latestRunLine({ status: unknown("paused"), failure: null });
-  expect(line).not.toContain("undefined");
-  expect(line).toBe("");
+// Learning's runs are no longer shown anywhere (api/openapi/learning.yaml deprecates them).
+test("a Learning proposal in a status the app doesn't know says nothing about where it stands", () => {
+  expect(proposalStatusWord({ status: "archived" })).toBeNull();
   expect(
-    latestRunLine({
-      status: unknown("paused"),
-      failure: "It ran out of time.",
-    }),
-  ).toBe("It ran out of time.");
-  expect(latestRunLine({ status: "succeeded", failure: null })).toBe(
-    "Latest run finished.",
-  );
-  const title = runTitle({
-    status: unknown("paused"),
-    triggerSource: "manual",
-  });
-  saysWhole(title);
-  expect(title).toBe("Manual");
-  expect(runTitle({ status: "queued", triggerSource: "automatic" })).toBe(
-    "Queued · Automatic",
-  );
-  expect(proposalStatusWord("archived")).toBeNull();
-  expect(proposalStatusWord("approved")).toBe("Published");
-  expect(decidedNote("archived", false, "Published.")).toBeNull();
-  expect(decidedNote("approved", false, "Published.")).toBe("Published.");
-  expect(decidedNote("rejected", true, "Published.")).toBe(
+    proposalStatusWord({ status: "approved", publishedSkillId: "skill-1" }),
+  ).toBe("Published");
+  expect(decidedNote({ status: "archived" }, false, "Published.")).toBeNull();
+  expect(
+    decidedNote(
+      { status: "approved", publishedSkillId: "skill-1" },
+      false,
+      "Published.",
+    ),
+  ).toBe("Published.");
+  expect(decidedNote({ status: "rejected" }, true, "Published.")).toBe(
     "Rejected. The skill stays.",
   );
 });

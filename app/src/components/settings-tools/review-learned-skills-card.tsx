@@ -15,7 +15,8 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import { skillTitle } from "@/lib/learning/display";
+import { APPROVED_NOT_WRITTEN } from "@/lib/learning/display";
+import { proposalState, skillTitle } from "@/lib/learning/display";
 import { CardRows, ChangeRows } from "./admin-card-parts";
 import { changeViewOf } from "./admin-tool-results";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
@@ -158,15 +159,37 @@ export function reviewTitle(
   }
 }
 
+/**
+ * Whether an approval's skill isn't written yet: the result says it was approved and names no
+ * published skill (`publishedSkillId` null), as on Intelligence 0.18, where the skill is written
+ * after the approval. A result from before the field existed says nothing, and reads as it always did.
+ */
+export function approvedNotWritten(output: unknown): boolean {
+  if (!isObject(output) || !Object.hasOwn(output, "publishedSkillId"))
+    return false;
+  return (
+    proposalState({
+      status: text(output.status),
+      publishedSkillId: output.publishedSkillId as string | null,
+    }) === "approved"
+  );
+}
+
 /** The badge, in the review's own words: Approved, Published, Rejected, Shared. */
 function labelsOf(
   action: Action | null,
   scope: "mine" | "organization",
+  notWritten = false,
 ): Partial<Record<SettingsChangeState, string>> | undefined {
   switch (action) {
     case "approve":
       return scope === "organization"
-        ? { running: "Publishing", done: "Published", refused: "Not published" }
+        ? {
+            running: "Publishing",
+            // "Published" only once the skill is: the same words as the Automatic learning page.
+            done: notWritten ? APPROVED_NOT_WRITTEN.row : "Published",
+            refused: "Not published",
+          }
         : { running: "Approving", done: "Approved", refused: "Not approved" };
     case "reject":
       return {
@@ -294,6 +317,10 @@ function SubjectRow({
       </CardRows>
     );
   }
+  /*
+   * A Learn now from before Learning learned on its own, drawn as it was asked for when a conversation
+   * is read again. Nothing about a run in progress: there are no runs to follow now.
+   */
   if (subject.kind === "run")
     return (
       <CardRows>
@@ -305,12 +332,11 @@ function SubjectRow({
             <ItemTitle className="line-clamp-2 w-auto">
               {subject.title}
             </ItemTitle>
-            <ItemDescription className="line-clamp-none">
-              {subject.description ??
-                (status === "started"
-                  ? "Learning in progress. Proposed skills show up for review when it finishes."
-                  : null)}
-            </ItemDescription>
+            {subject.description ? (
+              <ItemDescription className="line-clamp-none">
+                {subject.description}
+              </ItemDescription>
+            ) : null}
           </ItemContent>
         </Item>
       </CardRows>
@@ -380,6 +406,7 @@ function ReviewBody({
   value,
   change,
   made,
+  notWritten = false,
 }: {
   action: Action | null;
   scope: "mine" | "organization";
@@ -388,15 +415,21 @@ function ReviewBody({
   value: unknown;
   change: unknown;
   made: boolean;
+  /** The approval's skill isn't written yet (`approvedNotWritten`). */
+  notWritten?: boolean;
 }) {
   const view = changeViewOf(change);
   const wide = reachesEveryone(action, scope, status, value);
+  /*
+   * No note for an approval whose skill isn't written yet: no Bot uses anything until a skill is
+   * published, so any sentence about using it would be untrue.
+   */
   const reach = (
     <Reach
       affected={view?.affected.summary ? view.affected : null}
       made={made}
       wide={wide}
-      {...(wide ? { note: everyoneNote(action, scope) } : {})}
+      {...(wide && !notWritten ? { note: everyoneNote(action, scope) } : {})}
     />
   );
   return (
@@ -436,7 +469,8 @@ export function ReviewLearnedSkillsCard({
   const status = text(output?.status) || null;
   const view = changeViewOf(output);
   const link = state === "done" ? screenLinkOf(output?.screens) : undefined;
-  const labels = labelsOf(action, scope);
+  const notWritten = state === "done" && approvedNotWritten(output);
+  const labels = labelsOf(action, scope, notWritten);
   const shown = state === "done" && (subject || view);
   return (
     <SettingsChangeCard
@@ -453,6 +487,7 @@ export function ReviewLearnedSkillsCard({
               action={action}
               change={output}
               made
+              notWritten={notWritten}
               scope={scope}
               status={status}
               subject={subject}

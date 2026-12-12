@@ -67,7 +67,6 @@ const POLLS: Record<string, number> = {
   "lib/tasks/queries.ts": 3,
   "lib/windows-computer/machines.ts": 1,
   "lib/windows-computer/queries.ts": 1,
-  "routes/_authed/admin/learning.tsx": 1,
 };
 
 function timerReads(): Record<string, number> {

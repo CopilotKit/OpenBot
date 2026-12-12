@@ -13,11 +13,7 @@ import {
 } from "@/components/admin/controls/people-learning";
 import { SkillSharingSection } from "@/components/admin/controls/skill-sharing-section";
 import { TeamPage, YourOwnLearning } from "@/components/edition/for-a-team";
-import {
-  IconChevronRight,
-  IconHistory,
-  IconSparkles,
-} from "@/components/icons";
+import { IconChevronRight, IconSparkles } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -50,10 +46,13 @@ import { useBotListScope } from "@/lib/agents/list-scope";
 import { botLabels, labelWithOwner } from "@/lib/agents/owners";
 import { type AgentProfile, botsByIdQueryOptions } from "@/lib/agents/queries";
 import {
+  APPROVED_NOT_WRITTEN,
   containerIdFor,
   containerName,
   containerNameLimit,
   containerTitle,
+  type ProposalState,
+  proposalState,
   skillTitle,
 } from "@/lib/learning/display";
 import {
@@ -61,10 +60,8 @@ import {
   type LearningParticipation,
   reviewLearningProposalMutationOptions,
   saveLearningSettings,
-  startLearningRunMutationOptions,
 } from "@/lib/learning/mutations";
 import {
-  type LearningRunSummary,
   learnedSkillsQueryOptions,
   learningAutomaticQueryOptions,
   learningDeliveryQueryOptions,
@@ -73,7 +70,6 @@ import {
   learningOverviewQueryOptions,
   learningProposalQueryOptions,
   learningProposalsQueryOptions,
-  learningRunsQueryOptions,
   learningSettingsQueryOptions,
 } from "@/lib/learning/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
@@ -99,11 +95,16 @@ function defaultWords(own: string | null, organization: string | undefined) {
       };
 }
 
-/** How one Bot takes part in Learning: the default space, none, or a space of its own. */
+/**
+ * How one Bot takes part in Learning: the default space, or a space of its own.
+ *
+ * NO "LEAVE OUT OF LEARNING". Intelligence 0.18 learns from every finished conversation of an
+ * organization that has Learning, whatever space it is in, so leaving a Bot out did nothing. The
+ * setting stays in the API for released apps (`bots[id]: null`); this page no longer offers it.
+ */
 function participation(own: string | null, organization: string | undefined) {
   return [
     { value: "inherit", label: defaultWords(own, organization).use },
-    { value: "exclude", label: "Leave out of Learning" },
     { value: "container", label: "Use a specific container" },
   ];
 }
@@ -235,10 +236,10 @@ function BotParticipation({
   organization: string | undefined;
 }) {
   const override = settings.bots[id];
-  const mode = !Object.hasOwn(settings.bots, id)
-    ? "inherit"
-    : override === null
-      ? "exclude"
+  // A Bot saved as left out (null) learns into the default all the same, and reads as it does.
+  const mode =
+    !Object.hasOwn(settings.bots, id) || override === null
+      ? "inherit"
       : "container";
   return (
     <div className="grid gap-3 rounded-lg border p-4">
@@ -485,7 +486,7 @@ export function LearningPage() {
             )}
             <p className="text-muted-foreground text-sm">
               {own === null
-                ? "With no default, Bots without their own container are left out. IDs are 1 to 64 lowercase letters, numbers and single hyphens."
+                ? "IDs are 1 to 64 lowercase letters, numbers and single hyphens."
                 : `Leave the ID empty to use this organization's default. IDs are 1 to ${containerNameLimit(own)} lowercase letters, numbers and single hyphens.`}{" "}
               Leave revision empty to use the latest published skills.
             </p>
@@ -625,13 +626,10 @@ export function LearningPage() {
                   ),
                 )}
               </dl>
-              <p className="text-sm">
-                {snapshot.hasActiveRun
-                  ? "An analysis is running."
-                  : snapshot.latestRunStatus
-                    ? `Latest analysis: ${snapshot.latestRunStatus}.`
-                    : "No analysis has run yet."}
-              </p>
+              {/*
+               * No line about analysis runs: Learning learns from finished conversations on its
+               * own, with no run to start or follow (api/openapi/learning.yaml deprecates the runs).
+               */}
               {/* Links into Intelligence's dashboard, where there is one to link to. */}
               {(snapshot.links.learning || snapshot.links.candidates) && (
                 <div className="flex flex-wrap gap-4 text-sm underline">
@@ -700,10 +698,9 @@ export function LearningPage() {
             onClick={() => {
               void overview.refetch();
               if (selected) void delivery.refetch();
-              // The sections below read the same container, and a run only moves on when read again.
+              // The sections below read the same container.
               for (const key of [
                 learningKeys.proposals(selected || undefined),
-                learningKeys.runs(selected || undefined),
                 learningKeys.skills(selected || undefined),
               ])
                 void queryClient.invalidateQueries({ queryKey: key });
@@ -719,7 +716,6 @@ export function LearningPage() {
         </div>
       </PageSection>
       <ProposedSkills agentId={selected || undefined} />
-      <AnalysisRuns agentId={selected || undefined} />
       <PublishedSkills agentId={selected || undefined} />
       <WhoApprovesSection />
       <PeopleProposalsSection />
@@ -729,25 +725,34 @@ export function LearningPage() {
   );
 }
 
-const STATUS: Partial<Record<string, string>> = {
+const STATUS: Record<ProposalState, string> = {
   pending_review: "To review",
-  approved: "Published",
+  published: "Published",
+  approved: APPROVED_NOT_WRITTEN.row,
   rejected: "Rejected",
 };
 
-/** A proposal's status in a word. Nothing for one a newer server sends that this app doesn't know. */
-export function proposalStatusWord(status: string): string | null {
-  return STATUS[status] ?? null;
+/**
+ * A proposal's status in a word: "Published" only once the server names the skill it published
+ * (`proposalState`). Nothing for a status a newer server sends that this app doesn't know.
+ */
+export function proposalStatusWord(proposal: {
+  status: string;
+  operation?: string;
+  publishedSkillId?: string | null;
+}): string | null {
+  const state = proposalState(proposal);
+  return state ? STATUS[state] : null;
 }
 
 /**
  * The skills Intelligence proposed for the container shown above, to approve (which publishes it to
- * that container's Bots) or reject, and Learn now. Here because a bundled Intelligence has no
- * dashboard of its own to do it in.
+ * that container's Bots) or reject. Here because a bundled Intelligence has no dashboard of its own
+ * to do it in. No Learn now: Learning learns from finished conversations on its own, and has no run
+ * to start (api/openapi/learning.yaml deprecates startOrganizationLearningRun).
  */
 function ProposedSkills({ agentId }: { agentId?: string }) {
   const proposals = useQuery(learningProposalsQueryOptions(agentId));
-  const learnNow = useMutation(startLearningRunMutationOptions(appQueryClient));
   const review = useMutation(
     reviewLearningProposalMutationOptions(appQueryClient),
   );
@@ -757,28 +762,7 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
     <PageSection
       title="Proposed skills"
       description="Approve a skill to publish it to the Bots that use this container. Each decision is recorded in the audit log."
-      action={
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={!containerId || learnNow.isPending}
-          onClick={() => learnNow.mutate(agentId)}
-        >
-          {learnNow.isPending ? "Starting…" : "Learn now"}
-        </Button>
-      }
     >
-      {learnNow.isSuccess && (
-        <p role="status" className="mt-4 text-sm">
-          Learning started. New skills appear here when it finishes.
-        </p>
-      )}
-      {learnNow.error && (
-        <p role="alert" className="mt-4 text-destructive text-sm">
-          {failureSaid(learnNow.error)}
-        </p>
-      )}
       {proposals.isPending ? null : proposals.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {failureSaid(proposals.error)}
@@ -791,7 +775,7 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
       ) : proposals.data.proposals.length === 0 ? (
         <PageEmpty icon={IconSparkles} title="No proposed skills yet">
           OpenBot proposes skills once it has learned from finished
-          conversations. Learn now starts it.
+          conversations.
         </PageEmpty>
       ) : (
         <PageRows>
@@ -812,7 +796,7 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-sm">
-                    {proposalStatusWord(proposal.status)}
+                    {proposalStatusWord(proposal)}
                   </span>
                   <IconChevronRight className="size-4 text-muted-foreground" />
                 </ItemActions>
@@ -823,7 +807,7 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
       )}
       {open && (
         <ProposalDialog
-          decided={review.data?.status}
+          decided={review.data}
           deciding={review.isPending}
           error={review.error}
           load={learningProposalQueryOptions(open, agentId)}
@@ -839,131 +823,6 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
             })
           }
         />
-      )}
-    </PageSection>
-  );
-}
-
-const RUN_STATUS: Partial<Record<string, string>> = {
-  queued: "Queued",
-  freezing: "Starting",
-  batching: "Analyzing",
-  reducing: "Analyzing",
-  finalizing: "Finishing",
-  succeeded: "Finished",
-  failed: "Failed",
-};
-
-const FAILURES: Record<string, string> = {
-  LEARNING_MODEL_NOT_CONFIGURED:
-    "The backend has no model set up for Learning yet.",
-  LEARNING_NOT_ENABLED: "Learning isn't turned on in the backend.",
-  LEARNING_CONTAINER_NOT_FOUND: "The backend no longer has this container.",
-};
-
-/** What an admin reads for a failed run. The code itself stays in the row's title. */
-function failureSentence(code: string | null): string {
-  return (code && FAILURES[code]) || "The run failed.";
-}
-
-/**
- * How often the runs are read while one is going. A run takes minutes, and every read goes through the organization's
- * one project key, which the backend limits, so this is unhurried.
- */
-const RUN_POLL_MS = 30_000;
-
-/** Re-read the runs every so often while one is still going, so Queued does not outlive the run. */
-export function runPollInterval(
-  runs: Pick<LearningRunSummary, "status">[] | undefined,
-): number | false {
-  return runs?.some(
-    (run) => run.status !== "succeeded" && run.status !== "failed",
-  )
-    ? RUN_POLL_MS
-    : false;
-}
-
-/**
- * A run's title: where it stands, and whether somebody started it. A status a newer server sends that
- * this app doesn't know is left out.
- */
-export function runTitle(
-  run: Pick<LearningRunSummary, "status" | "triggerSource">,
-): string {
-  return [
-    RUN_STATUS[run.status],
-    run.triggerSource === "manual" ? "Manual" : "Automatic",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-/** One line saying how many skills and insights a run produced, for the counts it has. */
-function runCounts(run: LearningRunSummary): string | null {
-  const counts = [
-    run.proposalCount !== null ? `${run.proposalCount} proposed` : null,
-    run.insightCount !== null
-      ? `${run.insightCount} ${run.insightCount === 1 ? "insight" : "insights"}`
-      : null,
-  ].filter((count) => count !== null);
-  return counts.length > 0 ? counts.join(", ") : null;
-}
-
-/** The times a run started and finished, as the reader's local time. */
-function runTimes(run: LearningRunSummary): string | null {
-  const times = [
-    run.startedAt ? `Started ${formatDateTime(run.startedAt)}` : null,
-    run.completedAt ? `Finished ${formatDateTime(run.completedAt)}` : null,
-  ].filter((time) => time !== null);
-  return times.length > 0 ? times.join(". ") : null;
-}
-
-/** The analysis runs of the container shown above, newest first, so no dashboard is needed to see one fail. */
-function AnalysisRuns({ agentId }: { agentId?: string }) {
-  const runs = useQuery({
-    ...learningRunsQueryOptions(agentId),
-    refetchInterval: (query) => runPollInterval(query.state.data?.runs),
-  });
-  return (
-    <PageSection
-      title="Analysis runs"
-      description="Each run looks at finished conversations and proposes skills."
-    >
-      {runs.isPending ? null : runs.error ? (
-        <p role="alert" className="mt-4 text-destructive text-sm">
-          {failureSaid(runs.error)}
-        </p>
-      ) : !runs.data.containerId ? (
-        <PageEmpty icon={IconHistory} title="No container">
-          Choose a container under Participation to see its analysis runs.
-        </PageEmpty>
-      ) : runs.data.runs.length === 0 ? (
-        <PageEmpty icon={IconHistory} title="No analysis runs yet">
-          A run appears here once Learning has analyzed conversations.
-        </PageEmpty>
-      ) : (
-        <PageRows>
-          {runs.data.runs.map((run, index) => (
-            <Fragment key={run.id}>
-              {index > 0 ? <Separator /> : null}
-              <Item size="sm">
-                <ItemContent>
-                  <ItemTitle>{runTitle(run)}</ItemTitle>
-                  {[runTimes(run), runCounts(run)]
-                    .filter((line) => line !== null)
-                    .map((line) => (
-                      <ItemDescription key={line}>{line}</ItemDescription>
-                    ))}
-                  {run.status === "failed" ? (
-                    <ItemDescription title={run.failureCode ?? undefined}>
-                      {failureSentence(run.failureCode)}
-                    </ItemDescription>
-                  ) : null}
-                </ItemContent>
-              </Item>
-            </Fragment>
-          ))}
-        </PageRows>
       )}
     </PageSection>
   );

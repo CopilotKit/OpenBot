@@ -638,6 +638,34 @@ export const CALLS: Call[] = [
     result:
       "Error: The vendor reported an error: Learning is busy with another run.",
   },
+  // A Learn now that ran before Learning learned on its own, read back from history.
+  {
+    id: "call-organization-learn-now-history",
+    scene: "organization",
+    ask: "Learn now.",
+    tool: "review_learned_skills",
+    args: { scope: "organization", action: "learn_now" },
+    state: "done",
+    result: ranResult({
+      kind: "learned_skills",
+      scope: "organization",
+      action: "learn_now",
+      subject: {
+        kind: "run",
+        id: null,
+        title: "Learn now",
+        description: null,
+        person: null,
+      },
+      status: "started",
+      screens: [{ label: "Automatic learning", path: "/admin/learning" }],
+      summary: "Look for new skills in finished conversations now",
+      before: { run: null },
+      after: { run: "started", bot: null },
+      changes: [{ label: "Learn now", before: null, after: "Started" }],
+      affected: "Nobody yet: what it finds waits for review",
+    }),
+  },
   // Memory: read it, change a memory (waiting, then done), turn one off, add a source.
   {
     id: "call-memory-read",

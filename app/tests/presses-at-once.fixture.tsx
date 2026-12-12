@@ -36,9 +36,9 @@ import { LearningPage } from "@/routes/_authed/admin/learning";
  * - `/bots/expenses/access`: a Bot's Skills and access, with Your apps and Your skills;
  * - `/skills/tide-report`: a skill's page, with the Bots of yours that carry it;
  * - `/routines/schedules/routine-1`: a routine's page, with Run now;
- * - `/skills`: the Learning part of Skills, with Learn now, a proposal to approve and Approve new
- *   skills automatically;
- * - `/admin/learning`: Admin → Automatic learning, with Learn now and a proposal to approve;
+ * - `/skills`: the Learning part of Skills, with a proposal to approve and Approve new skills
+ *   automatically;
+ * - `/admin/learning`: Admin → Automatic learning, with a proposal to approve;
  * - `/settings/computer`: Settings → Computer's This computer, with the update banner over it.
  *
  * What the server answers, and when, comes from the test. Inside OpenBot Desktop the desktop app

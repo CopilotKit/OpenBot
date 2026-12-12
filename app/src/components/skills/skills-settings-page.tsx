@@ -14,7 +14,10 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
-import { LearningReview } from "@/components/settings/learning-review";
+import {
+  LearningReview,
+  useLearningReviewShown,
+} from "@/components/settings/learning-review";
 import {
   LearningSharing,
   SkillMark,
@@ -110,6 +113,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
    */
   const heldAbove =
     loaded && !writtenKnown && isHeld([skillList.error, me.error]);
+  const reviewShown = useLearningReviewShown(heldAbove);
   const skills = skillList.data ?? [];
   /*
    * The server has already left out skills this person may not see. Theirs are the ones they own;
@@ -304,29 +308,32 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         <LearningSharing
           afterSkills={
             <>
-              <PageSection title="Learning">
-                {browser.data?.available && (
-                  <PageRows>
-                    <Item render={<Link to="/browser" />} size="sm">
-                      <ItemMedia variant="icon">
-                        <IconChalkboardTeacher />
-                      </ItemMedia>
-                      <ItemContent>
-                        <ItemTitle>Record a task</ItemTitle>
-                        <ItemDescription>
-                          Show a Bot a task once in your browser. When Learning
-                          is on, OpenBot automatically checks your recording for
-                          skills.
-                        </ItemDescription>
-                      </ItemContent>
-                      <ItemActions>
-                        <IconChevronRight className="size-4 text-muted-foreground" />
-                      </ItemActions>
-                    </Item>
-                  </PageRows>
-                )}
-                <LearningReview heldAbove={heldAbove} />
-              </PageSection>
+              {/* No heading with nothing under it: a team member's review can be empty. */}
+              {browser.data?.available || reviewShown ? (
+                <PageSection title="Learning">
+                  {browser.data?.available && (
+                    <PageRows>
+                      <Item render={<Link to="/browser" />} size="sm">
+                        <ItemMedia variant="icon">
+                          <IconChalkboardTeacher />
+                        </ItemMedia>
+                        <ItemContent>
+                          <ItemTitle>Record a task</ItemTitle>
+                          <ItemDescription>
+                            Show a Bot a task once in your browser. When
+                            Learning is on, OpenBot automatically checks your
+                            recording for skills.
+                          </ItemDescription>
+                        </ItemContent>
+                        <ItemActions>
+                          <IconChevronRight className="size-4 text-muted-foreground" />
+                        </ItemActions>
+                      </Item>
+                    </PageRows>
+                  )}
+                  <LearningReview heldAbove={heldAbove} />
+                </PageSection>
+              ) : null}
               {workspace}
             </>
           }

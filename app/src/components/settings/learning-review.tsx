@@ -1,11 +1,7 @@
 import type { LearningProposal } from "@openbot/shared/learning";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
-import {
-  IconChevronRight,
-  IconMessageCircle,
-  IconVideo,
-} from "@/components/icons";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";
 import {
@@ -13,7 +9,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -23,21 +18,13 @@ import { skillTitle } from "@/lib/learning/display";
 import {
   reviewPersonalProposalMutationOptions,
   saveAutoApproveMutationOptions,
-  startPersonalLearningRunMutationOptions,
 } from "@/lib/learning/mutations";
 import {
-  type LearningRunSummary,
   learningKeys,
   personalProposalQueryOptions,
   personalReviewQueryOptions,
 } from "@/lib/learning/queries";
-import {
-  type Failure,
-  failureOf,
-  failureSaid,
-  isHeld,
-  tooManyRequests,
-} from "@/lib/load-failure";
+import { failureSaid, isHeld, tooManyRequests } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 /** What a proposal would do to the Skills, in the person's words. */
@@ -52,52 +39,6 @@ function operationLabel(proposal: LearningProposal): string {
   }
 }
 
-const RUN_STATUS: Partial<Record<string, string>> = {
-  queued: "queued",
-  freezing: "starting",
-  batching: "analyzing",
-  reducing: "analyzing",
-  finalizing: "finishing",
-  succeeded: "finished",
-  failed: "failed",
-};
-
-/**
- * What a group's row says about its latest run: where it stands, and why it failed when it did. A
- * status a newer server sends that this app doesn't know is left out.
- */
-export function latestRunLine(
-  run: Pick<LearningRunSummary, "status" | "failure">,
-): string {
-  const status = RUN_STATUS[run.status];
-  return [status ? `Latest run ${status}.` : null, run.failure]
-    .filter(Boolean)
-    .join(" ");
-}
-
-type StartState = {
-  pending: boolean;
-  started: { from: string | null } | null;
-  /** Kept whole, so a hold is said calmly (lib/load-failure.tsx). */
-  error: Failure | null;
-};
-
-/** Whether a run is going for one group: one it started and has not seen finish, or one the review shows running. */
-function learningInProgress(
-  group: { latestRun: LearningRunSummary | null },
-  state: StartState | undefined,
-): boolean {
-  if (state?.pending) return true;
-  const run = group.latestRun;
-  const running =
-    run !== null && run.status !== "succeeded" && run.status !== "failed";
-  if (running) return true;
-  // A newer run than the one there was at the click, and it is over: the run it started has finished.
-  const finished = run !== null && run.id !== state?.started?.from;
-  return state?.started != null && !finished;
-}
-
-/** Why Learn now couldn't start Learning for one group. */
 /**
  * What the review says over what it last read, when reading it again failed. The backend refuses with 429 when the
  * organization's one project key is over its limit, which every person's reads share: that is a wait, not a fault.
@@ -108,18 +49,37 @@ function staleSentence(error: Error): string {
     : error.message;
 }
 
-function GroupError({ state }: { state: StartState | undefined }) {
-  if (!state || state.pending || !state.error) return null;
+/**
+ * Whether {@link LearningReview} draws anything for this read of the review: an alert, a stale note,
+ * a proposal waiting, automatic approval, or a note about a space. A team member whose spaces propose
+ * nothing (every person on Intelligence 0.18, where what Learning makes is the organization's) gets
+ * nothing, so the page around it can leave out a heading with nothing under it.
+ */
+export function useLearningReviewShown(heldAbove = false): boolean {
+  const review = useQuery(personalReviewQueryOptions());
+  if (review.isPending) return false;
+  if (!review.data) return !(heldAbove && isHeld(review.error));
+  if (review.error || tooManyRequests(review.failureReason)) return true;
+  const { spaces, autoApprove } = review.data;
   return (
-    <p className="mt-4 text-destructive text-sm" role="alert">
-      {failureSaid(state.error)}
-    </p>
+    autoApprove !== null ||
+    spaces.some(
+      (space) =>
+        space.proposals === null ||
+        Boolean(space.unavailable) ||
+        space.proposals.some(
+          (proposal) => proposal.status === "pending_review",
+        ),
+    )
   );
 }
 
 /**
  * Settings, Learning: the skills Learning proposed from the person's own recordings. Where people approve their own,
  * a row opens a dialog with Approve and Reject; where admins do, the same dialog is read-only.
+ *
+ * No Learn now and no run status: Learning learns from finished conversations on its own, with no run to start or
+ * follow (api/openapi/learning.yaml deprecates startPersonLearningRun).
  */
 export function LearningReview({
   heldAbove = false,
@@ -134,18 +94,12 @@ export function LearningReview({
   const decide = useMutation(
     reviewPersonalProposalMutationOptions(queryClient),
   );
-  const learnNow = useMutation(
-    startPersonalLearningRunMutationOptions(queryClient),
-  );
   const saveAutoApprove = useMutation(
     saveAutoApproveMutationOptions(queryClient),
   );
   const [open, setOpen] = useState<{ container: string; id: string } | null>(
     null,
   );
-  // One Learn now covers a whole group: every source is tried, and the button waits for all of them.
-  // Each group keeps its own state, keyed by label. `from` is the group's latest run when it started.
-  const [starting, setStarting] = useState<Record<string, StartState>>({});
   // When a refetch finds fewer proposals waiting, some were approved on their own: Your skills shows them now.
   const waitingCount = review.data?.spaces.reduce(
     (count, source) =>
@@ -171,26 +125,6 @@ export function LearningReview({
       queryClient.invalidateQueries({ queryKey: learningKeys.personal });
     previousWaiting.current = waitingCount;
   }, [waitingCount]);
-  // A run Learn now started may not be listed at once; read the review again until it is, so the button comes back.
-  const awaitingRun = Object.entries(starting).some(([label, state]) => {
-    if (state.started === null) return false;
-    const runs = (review.data?.spaces ?? [])
-      .filter((source) => source.label === label)
-      .map((source) => source.latestRun)
-      .filter((run) => run !== null);
-    const latest = runs.reduce<LearningRunSummary | null>(
-      (newest, run) =>
-        !newest || run.createdAt > newest.createdAt ? run : newest,
-      null,
-    );
-    return latest === null || latest.id === state.started.from;
-  });
-  const refetchReview = review.refetch;
-  useEffect(() => {
-    if (!awaitingRun) return;
-    const timer = setInterval(() => void refetchReview(), 30_000);
-    return () => clearInterval(timer);
-  }, [awaitingRun, refetchReview]);
   if (review.isPending) return null;
   // A read that failed after one that answered leaves what that one said on screen, with why it may be out of date.
   if (!review.data) {
@@ -220,133 +154,23 @@ export function LearningReview({
     (source) => source.proposals === null && !source.unavailable,
   );
   const unavailable = sources.some((source) => source.unavailable);
-  // Sources that share a label are one group: the same words to the person, one Learn now.
-  const groups: {
-    kind: "recordings" | "conversations";
-    label: string;
-    containers: string[];
-    latestRun: LearningRunSummary | null;
-    waiting: { container: string; proposal: LearningProposal }[];
-  }[] = [];
-  for (const source of sources) {
-    let group = groups.find((candidate) => candidate.label === source.label);
-    if (!group) {
-      group = {
-        kind: source.kind,
-        label: source.label,
-        containers: [],
-        latestRun: null,
-        waiting: [],
-      };
-      groups.push(group);
-    }
-    group.containers.push(source.containerId);
-    if (
-      source.latestRun &&
-      (!group.latestRun ||
-        source.latestRun.createdAt > group.latestRun.createdAt)
-    )
-      group.latestRun = source.latestRun;
-    for (const proposal of source.proposals ?? [])
-      if (proposal.status === "pending_review")
-        group.waiting.push({ container: source.containerId, proposal });
-  }
+  // What waits for review: the spaces that share a label together, in the order the labels first come.
+  const labels = [...new Set(sources.map((source) => source.label))];
+  const waiting = labels.flatMap((label) =>
+    sources
+      .filter((source) => source.label === label)
+      .flatMap((source) =>
+        (source.proposals ?? [])
+          .filter((proposal) => proposal.status === "pending_review")
+          .map((proposal) => ({ container: source.containerId, proposal })),
+      ),
+  );
   const description = canReview
     ? "Approve a skill to publish it to your Bots."
     : "An admin reviews these. You can read what Learning proposes here.";
-  const learnNowFor = async (group: {
-    label: string;
-    containers: string[];
-  }) => {
-    const from =
-      groups.find((candidate) => candidate.label === group.label)?.latestRun
-        ?.id ?? null;
-    setStarting((all) => ({
-      ...all,
-      [group.label]: { pending: true, started: null, error: null },
-    }));
-    let started = false;
-    let error: Failure | null = null;
-    for (const container of group.containers) {
-      try {
-        await learnNow.mutateAsync(container);
-        started = true;
-      } catch (failure) {
-        error = failureOf(failure, String(failure));
-      }
-    }
-    setStarting((all) => ({
-      ...all,
-      [group.label]: {
-        pending: false,
-        started: started ? { from } : null,
-        error,
-      },
-    }));
-  };
 
-  const waiting = groups.flatMap((group) => group.waiting);
   return (
     <>
-      {canReview && groups.length > 0 && (
-        <PageRows>
-          {groups.map((group, index) => {
-            const title =
-              group.kind === "recordings"
-                ? "Learn from saved recordings"
-                : "Learn from finished conversations";
-            const busy = learningInProgress(group, starting[group.label]);
-            const needsLabel = groups.some(
-              (other) =>
-                other.kind === group.kind && other.label !== group.label,
-            );
-            return (
-              <Fragment key={group.label}>
-                {index > 0 && <Separator />}
-                <Item
-                  className="cursor-pointer text-left focus-visible:bg-muted"
-                  size="sm"
-                  render={
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => learnNowFor(group)}
-                    />
-                  }
-                >
-                  <ItemMedia variant="icon">
-                    {group.kind === "recordings" ? (
-                      <IconVideo />
-                    ) : (
-                      <IconMessageCircle />
-                    )}
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle>
-                      {title}
-                      {needsLabel && ` · ${group.label}`}
-                    </ItemTitle>
-                    <ItemDescription>
-                      {group.kind === "recordings"
-                        ? "Check tasks you’ve already recorded for reusable skills."
-                        : "Check completed chats for reusable skills."}
-                      {busy && (
-                        <span className="block">Learning in progress…</span>
-                      )}
-                      {group.latestRun && (
-                        <span className="block">
-                          {latestRunLine(group.latestRun)}
-                        </span>
-                      )}
-                    </ItemDescription>
-                  </ItemContent>
-                </Item>
-                <GroupError state={starting[group.label]} />
-              </Fragment>
-            );
-          })}
-        </PageRows>
-      )}
       {waiting.length > 0 && (
         <PageSection title="Proposed skills" description={description}>
           <PageRows>
@@ -434,7 +258,7 @@ export function LearningReview({
       )}
       {open && (
         <ProposalDialog
-          decided={decide.data?.status}
+          decided={decide.data}
           deciding={decide.isPending}
           error={decide.error}
           load={personalProposalQueryOptions(open.container, open.id)}
