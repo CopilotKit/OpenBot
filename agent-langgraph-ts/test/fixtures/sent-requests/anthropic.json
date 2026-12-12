@@ -72,7 +72,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -84,7 +87,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -198,7 +201,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -210,7 +216,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -243,8 +249,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -351,7 +358,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -363,7 +373,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -396,8 +406,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -423,8 +434,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -437,7 +449,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -545,7 +557,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -557,7 +572,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -590,8 +605,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -617,8 +633,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -631,7 +648,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -767,7 +784,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -779,7 +799,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -812,8 +832,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -839,8 +860,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -853,7 +875,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -880,8 +902,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 2."
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
             },
             {
               "type": "tool_use",
@@ -907,8 +930,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 3."
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
             },
             {
               "type": "tool_use",
@@ -1015,7 +1039,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -1027,7 +1054,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1060,8 +1087,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -1087,8 +1115,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -1101,7 +1130,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -1128,8 +1157,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 2."
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
             },
             {
               "type": "tool_use",
@@ -1155,8 +1185,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 3."
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
             },
             {
               "type": "tool_use",
@@ -1182,8 +1213,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 4."
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
             },
             {
               "type": "tool_use",
@@ -1290,7 +1322,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -1302,7 +1337,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1335,8 +1370,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -1362,8 +1398,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -1376,7 +1413,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -1403,8 +1440,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 2."
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
             },
             {
               "type": "tool_use",
@@ -1430,8 +1468,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 3."
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
             },
             {
               "type": "tool_use",
@@ -1457,8 +1496,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 4."
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
             },
             {
               "type": "tool_use",
@@ -1484,8 +1524,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 5."
+              "type": "thinking",
+              "thinking": "Thinking 5.",
+              "signature": "thought-5"
             },
             {
               "type": "tool_use",
@@ -1592,7 +1633,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -1604,7 +1648,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1637,8 +1681,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -1664,8 +1709,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -1678,7 +1724,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -1705,8 +1751,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 2."
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
             },
             {
               "type": "tool_use",
@@ -1732,8 +1779,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 3."
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
             },
             {
               "type": "tool_use",
@@ -1759,8 +1807,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 4."
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
             },
             {
               "type": "tool_use",
@@ -1786,8 +1835,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 5."
+              "type": "thinking",
+              "thinking": "Thinking 5.",
+              "signature": "thought-5"
             },
             {
               "type": "tool_use",
@@ -1811,7 +1861,17 @@
         },
         {
           "role": "assistant",
-          "content": "Thinking 6.\n\nParis is sunny, the email is sent."
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 6.",
+              "signature": "thought-6"
+            },
+            {
+              "type": "text",
+              "text": "Paris is sunny, the email is sent."
+            }
+          ]
         },
         {
           "role": "user",
@@ -1902,7 +1962,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -1914,7 +1977,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1947,8 +2010,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -1974,8 +2038,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -1988,7 +2053,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -2015,8 +2080,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 2."
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
             },
             {
               "type": "tool_use",
@@ -2042,8 +2108,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 3."
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
             },
             {
               "type": "tool_use",
@@ -2069,8 +2136,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 4."
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
             },
             {
               "type": "tool_use",
@@ -2096,8 +2164,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 5."
+              "type": "thinking",
+              "thinking": "Thinking 5.",
+              "signature": "thought-5"
             },
             {
               "type": "tool_use",
@@ -2121,7 +2190,17 @@
         },
         {
           "role": "assistant",
-          "content": "Thinking 6.\n\nParis is sunny, the email is sent."
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 6.",
+              "signature": "thought-6"
+            },
+            {
+              "type": "text",
+              "text": "Paris is sunny, the email is sent."
+            }
+          ]
         },
         {
           "role": "user",
@@ -2131,8 +2210,13 @@
           "role": "assistant",
           "content": [
             {
+              "type": "thinking",
+              "thinking": "Thinking 7.",
+              "signature": "thought-7"
+            },
+            {
               "type": "text",
-              "text": "Thinking 7.\n\nChecking tomorrow."
+              "text": "Checking tomorrow."
             },
             {
               "type": "tool_use",

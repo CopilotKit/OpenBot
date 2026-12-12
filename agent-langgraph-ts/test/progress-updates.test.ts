@@ -10,6 +10,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { preservesThinking } from "../src/thinking-binding.ts";
 import { fakeProvider, type Responder } from "./fake-provider.ts";
 import {
   conversation,
@@ -69,11 +70,16 @@ test("Claude that writes progress updates is asked for their text, beside its ef
     });
     const sent = provider.requests;
     assert.equal(sent.length, writes.length + before.length);
+    // Beside it, on a model with preserved thinking, the binding control (thinking-binding.ts).
+    const bound = (model: string) =>
+      preservesThinking(model)
+        ? { block_binding: { prefix_mismatch_behavior: "drop_block" } }
+        : {};
     for (const [index, model] of writes.entries()) {
       const { body, headers } = sent[index]!;
       assert.deepEqual(
         body.thinking,
-        { type: "adaptive", display: "updates" },
+        { type: "adaptive", display: "updates", ...bound(model) },
         model,
       );
       assert.deepEqual(body.output_config, { effort: "xhigh" }, model);
@@ -84,7 +90,11 @@ test("Claude that writes progress updates is asked for their text, beside its ef
     }
     for (const [index, [model, type]] of before.entries()) {
       const { body, headers } = sent[writes.length + index]!;
-      assert.deepEqual(body.thinking, type ? { type } : undefined, model);
+      assert.deepEqual(
+        body.thinking,
+        type ? { type, ...bound(model) } : undefined,
+        model,
+      );
       const betas = String(headers["anthropic-beta"] ?? "").split(",");
       assert.ok(!betas.includes(BETA), `${model}: ${betas}`);
       assert.ok(betas.includes(CONTEXT_EDITING_BETA), `${model}: ${betas}`);
@@ -241,7 +251,11 @@ test("Claude behind a proxy that refuses the progress updates' beta: asked as be
     });
     assert.equal(provider.requests.length, 3, "refused once, not every run");
     for (const { body, headers } of provider.requests.slice(1)) {
-      assert.deepEqual(body.thinking, { type: "adaptive" });
+      // Only the progress updates go: the binding control stays (thinking-binding.ts).
+      assert.deepEqual(body.thinking, {
+        type: "adaptive",
+        block_binding: { prefix_mismatch_behavior: "drop_block" },
+      });
       const betas = String(headers["anthropic-beta"] ?? "");
       assert.ok(!betas.includes(BETA));
       assert.ok(betas.includes(CONTEXT_EDITING_BETA), "context editing stays");

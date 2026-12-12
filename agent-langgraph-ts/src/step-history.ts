@@ -19,7 +19,8 @@
  * run.ts runs the steps; step-tools.ts says which tools each is bound with.
  */
 import { randomUUID } from "node:crypto";
-import type { Message, RunAgentInput } from "@ag-ui/core";
+import type { BaseEvent, Message, RunAgentInput } from "@ag-ui/core";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
   AIMessage,
   type AIMessageChunk,
@@ -43,55 +44,57 @@ import {
   earlierSaid,
   estimateTokens,
   harderTrigger,
+  keepLatestStep,
+  keepLevel,
   LAST_STAGE,
   needsEarlierMade,
   nextStage,
+  RECALL,
   roomFor,
+  roomReport,
+  runReport,
+  startingLevel,
 } from "./context-room.ts";
 import { MessageTooLongError, WindowTooSmallError } from "./errors.ts";
 import { forGemini } from "./history.ts";
 import { remindersFor, withReminders } from "./progress-reminder.ts";
 import { progressWords } from "./progress-updates.ts";
 import { cachesPrompt, withCachedInstructions } from "./prompt-cache.ts";
+import { reasoningOf } from "./reasoning.ts";
 import { CONTINUE } from "./retry.ts";
 import { type Carry, counted, type RunContext } from "./run-context.ts";
 import { signatureOf, signedSteps } from "./thought-signatures.ts";
 
-/**
- * The stage each thread's turn last had to be cleared to, so a turn carried on in run after run
- * (each step of a long task is a run of its own) starts there instead of being refused as too long
- * first, every step. FOUND ON A 300-STEP TURN: every run began at stage 0, and the provider refused
- * the first request of 293 of them. A new message from the person starts the thread at 0 again.
- * Held for the most recent threads only; a thread forgotten starts at 0, as every run once did.
- */
-const stages = new Map<string, RunContext["room"]>();
-const MOST_THREADS = 1_000;
+/** Where each run's room started, by the room it holds, for what the run hands back. */
+const started = new WeakMap<RunContext["room"], RunContext["room"]>();
 
 /**
  * Where a run starts: the stage its thread's turn last needed, and the trigger that stage lowered
- * (`harderTrigger`), never above the run's own.
+ * (`harderTrigger`), never above the run's own. Kept by the server with the thread and forwarded
+ * (`forwardedProps.openbotContextRoom`), else in this process (`startingLevel`, context-room.ts).
  */
 export function startingRoom(
   input: RunAgentInput,
   trigger: number,
 ): RunContext["room"] {
-  const latest = input.messages?.at(-1);
-  if (!input.threadId || !latest || latest.role === "user")
-    return { stage: 0, trigger, accepted: 0 };
-  const kept = stages.get(input.threadId);
-  return kept
-    ? { ...kept, trigger: Math.min(kept.trigger, trigger) }
-    : { stage: 0, trigger, accepted: 0 };
+  const room = startingLevel(input, trigger);
+  started.set(room, { ...room });
+  return room;
 }
 
-export function keepStage(threadId: string, room: RunContext["room"]): void {
-  if (!threadId) return;
-  stages.delete(threadId);
-  if (room.stage > 0 || room.accepted > 0) stages.set(threadId, { ...room });
-  if (stages.size > MOST_THREADS) {
-    const oldest = stages.keys().next().value;
-    if (oldest !== undefined) stages.delete(oldest);
-  }
+/**
+ * The room a run hands back for its thread: the level the turn ended at, where it moved, and what
+ * its first model call came to, as the CUSTOM `openbot.context_room` event the server keeps; kept in
+ * this process too where no server keeps it.
+ */
+export function keepStage(input: RunAgentInput, run: RunContext): void {
+  keepLevel(input, run.room);
+  const report = runReport(
+    started.get(run.room) ?? run.room,
+    run.room,
+    run.firstCallTokens,
+  );
+  if (report) run.emit(roomReport(report) as BaseEvent);
 }
 
 /** Whether a step said a line to the person: its words, Claude's progress updates included. */
@@ -136,6 +139,7 @@ export function fitKnownWindow(
       roomFor(messages, {
         stage: run.room.stage,
         clearsOnServer: false,
+        serverMadeRoom: run.serverMadeRoom,
         extraChars: toolChars,
         trigger: run.room.trigger,
       }),
@@ -173,9 +177,13 @@ export async function stepMessages(
     : undefined;
   // Only what this call sends is cleared: the run's own thread stays whole, for recall and for
   // the snapshot it hands back.
+  // Anthropic's clearing never clears this step's own results (context-room.ts).
+  keepLatestStep(run.model, messages);
   const room = roomFor(messages, {
     stage: run.room.stage,
     clearsOnServer: clearsOnServer(run.model),
+    serverMadeRoom: run.serverMadeRoom,
+    recall: run.tools.some((tool) => tool.name === RECALL),
     extraChars: toolChars,
     trigger: run.room.trigger,
     ...(summary ? { summary } : {}),
@@ -286,6 +294,8 @@ export function clearHarder(
       ...(after ? { limit: after.window } : {}),
     }),
   );
+  // Handed back at once, so the server keeps it for the turn even if the run then fails.
+  run.emit(roomReport({ level: { ...run.room } }) as BaseEvent);
 }
 
 /**
@@ -314,7 +324,7 @@ async function summaryFor(
         ))
           reply = reply ? reply.concat(chunk) : chunk;
         if (!reply) return "";
-        counted(run, reply);
+        counted(run, reply, false);
         const content = reply.content as unknown;
         return typeof content === "string"
           ? content
@@ -424,14 +434,18 @@ export function keptStep(
 export function asAgui(
   message: BaseMessage,
   progressUpdates: boolean,
+  model: BaseChatModel,
 ): Message | undefined {
   const type = message.getType();
   if (type === "ai") {
     const ai = message as AIMessage;
     const calls = ai.tool_calls ?? [];
+    // A snapshot restates a message whole: its reasoning with it, or the caller loses it (AG-UI).
+    const reasoning = reasoningOf(ai, model);
     return {
       id: ai.id ?? randomUUID(),
       role: "assistant",
+      ...(reasoning ? { encryptedValue: reasoning } : {}),
       content: progressUpdates ? progressWords(ai.content) : ai.text,
       ...(calls.length
         ? {

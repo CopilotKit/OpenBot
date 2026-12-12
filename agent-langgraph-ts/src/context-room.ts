@@ -2,47 +2,43 @@
  * Room in the conversation: what keeps a long run inside the model's window.
  *
  * A Bot on a long task piles up tool results. Its instructions and tools stay at about ten thousand
- * tokens; nearly everything else a late step sends is old tool output, and nothing trimmed it, so a
- * run of a few hundred steps grew past the model's window and the provider refused it. The rule here
- * is the one Claude itself uses (Anthropic's context editing, `clear_tool_uses_20250919`):
+ * tokens; nearly everything else a late step sends is old tool output, so past a point old results
+ * must go from what is sent. The rule is the one every engine keeps, written once in
+ * shared/context-room.ts, with the numbers of the provider table (`context_room` in
+ * shared/model-call-policy.json): the newest results whole, older ones as a short preview and the
+ * handle that reads them back (`previewNote`), cleared in batches that pay for the cache miss and
+ * held from then on, and old steps left out whole (`leftOutNote`) once notes alone fill the room.
  *
- *  1. On Claude, Anthropic clears old tool results on its side. Every request carries the edit and
- *     its beta, and the whole history. A proxy in front of Claude that refuses the field is
- *     remembered for the life of the process and gets rule 2 instead.
- *  2. On every other provider the rule runs here, before each model call: past the trigger, the
- *     oldest tool results become a short note naming their call until what is sent is down to
- *     60% of it, never the last 10, and only if that frees at least 20,000 tokens. The trigger is
- *     150,000 input tokens, Anthropic's default compaction trigger, where the server says the
- *     window of the model it chose for the run (`openbotContextWindow`), earlier on a window too
- *     small for that, and 100,000 where nobody says (shared/context-window.ts). Anthropic is told
- *     the same trigger. Then the boundary holds until what is sent passes the trigger again, so the
- *     provider's prompt cache is
- *     broken once per clearing rather than on every step (`heldClearing`). `search_tools` results
- *     are never cleared, because they say which tools the Bot may call. Each call keeps a result, so
- *     no provider sees an orphan.
- *  3. If the provider still refuses as too big, its words are read for what is over and by how much
+ *  1. WHERE THE SERVER MADE ROOM. OpenBot's server makes room in what it sends every Bot, counted in
+ *     the provider's own tokens, and keeps the thread's room in its database. It forwards each run
+ *     what it applied (`forwardedProps.openbotContextRoom`). Then a step's first try is sent as it
+ *     came (`serverMadeRoom`): clearing it again here would count differently from the server and
+ *     move what the provider cached a step apart from it.
+ *  2. A RUN NOTHING WAS FORWARDED FOR (the engine on its own). The rule runs here, before each model
+ *     call: the thread is replayed request by request as it grew (`replayedRoom`), so every step lands
+ *     on the same cleared results, in the same words, and the boundary moves only when the trigger is
+ *     passed again. The trigger is 150,000 input tokens, earlier on a small window
+ *     (shared/context-window.ts).
+ *  3. ON CLAUDE, Anthropic clears old tool results on its side (`clear_tool_uses_20250919`), with the
+ *     same numbers (`anthropicClearing`): the table's keep, or the latest step's results where it made
+ *     more, and the least a clearing must free. The request goes whole. A proxy in front of Claude that
+ *     refuses the field is remembered for the life of the process and gets rule 2 instead. Where the
+ *     server made room and did not step aside for Anthropic's clearing, it is not sent.
+ *  4. If the provider still refuses as too big, its words are read for what is over and by how much
  *     (shared/context-overflow.ts), and the limit it named is remembered for the model
  *     (shared/learned-window.ts), so later runs start inside it:
  *      - the answer's budget over: the same call is asked again with a smaller one;
- *      - what every request carries (the instructions and the tools) already past the limit, as on
- *        Groq's free tier: no room made can fit it, and the run ends at once with
- *        OPENBOT_MODEL_WINDOW_TOO_SMALL and the provider's words;
- *      - else the same call is retried, cleared harder, up to three times, under the room the
- *        provider's numbers leave. The hard stages give up what was said before the person's latest
- *        message for a summary made by the run's own model (shared/context-summary.ts), as Claude
- *        Code compacts, and go straight there where clearing old results can't fit it
- *        (`nextStage`). The stage that worked is where the rest of the run starts. A run is one step
- *        and its recalls, since every other call ends it for the caller to answer, so the stage is
- *        kept by thread (`startingStage` in run.ts) and the run that carries the turn on starts
- *        there. The person's next message starts the thread at stage 0 again.
+ *      - what every request carries already past the limit: no room made can fit it, and the run ends
+ *        at once with OPENBOT_MODEL_WINDOW_TOO_SMALL and the provider's words;
+ *      - else the same call is retried, cleared harder (shared `harderRule`: fewer results kept, any
+ *        size of clearing, the boundary let go of), up to three times, under the room the provider's
+ *        numbers leave. The hard stages give up what was said before the person's latest message for a
+ *        summary made by the run's own model (shared/context-summary.ts), as Claude Code compacts. The
+ *        stage that worked is the turn's level: the server keeps it with the thread and forwards it to
+ *        the run that carries the turn on, so that run starts there.
  *
  * Only what is SENT is cut. The thread the run holds, and hands back, stays whole, and
  * `recall_earlier_results` reads a cleared result back from it.
- *
- * Summarising old turns on the provider's side (Anthropic's `compact_20260112`, OpenAI's compaction
- * item) is left out on purpose: its block would have to be carried in the stored thread, which does
- * not keep it, so every step would summarise again. The summary here is ours, kept by what it
- * summarizes, so every step of a turn is sent the same words.
  */
 import type { Tool } from "@ag-ui/core";
 import { ChatAnthropic } from "@langchain/anthropic";
@@ -55,14 +51,39 @@ import {
   ToolMessage,
 } from "@langchain/core/messages";
 import { type Overflow, readOverflow } from "../../shared/context-overflow.ts";
+import {
+  anthropicClearing,
+  CONTEXT_ROOM_EVENT,
+  EMPTY_ROOM,
+  type HeldRoom,
+  harderRule,
+  heldAfter,
+  IMAGE_TOKENS,
+  LEFT_OUT_ID,
+  leftOutNote,
+  levelOf,
+  planRoom,
+  type RoomEntry,
+  type RoomPlan,
+  type RoomReport,
+  type RoomRule,
+  readForwardedRoom,
+  roomRule,
+  withLevel,
+} from "../../shared/context-room.ts";
 import { type Said, summaryNote } from "../../shared/context-summary.ts";
 import {
   CONTEXT_WINDOW_PROP,
   contextWindowOf,
   UNKNOWN_WINDOW_TRIGGER_TOKENS,
 } from "../../shared/context-window.ts";
+import {
+  CONTEXT_ROOM,
+  type RoutePolicy,
+  routeFor,
+  routePolicy,
+} from "../../shared/model-call-policy.ts";
 import { RECALL_EARLIER_RESULTS } from "../../shared/recall-earlier-results.ts";
-import { SEARCH_TOOLS } from "../../shared/tool-search.ts";
 import { links, providerWords, statusOf } from "./errors.ts";
 
 /**
@@ -71,51 +92,12 @@ import { links, providerWords, statusOf } from "./errors.ts";
  * at 150,000, or earlier on a small window (`clearTriggerFor`, shared/context-window.ts).
  */
 export const CLEAR_TRIGGER_TOKENS = UNKNOWN_WINDOW_TRIGGER_TOKENS;
-/**
- * Down to this share of the trigger, and then the boundary is held until the trigger is passed
- * again, so the prefix a provider caches changes once in a long stretch of steps instead of on
- * every one: 60,000 on the 100,000 trigger.
- */
-export const LOW_WATERMARK_SHARE = 0.6;
-export const LOW_WATERMARK_TOKENS = CLEAR_TRIGGER_TOKENS * LOW_WATERMARK_SHARE;
-/**
- * The tool results that stay whole. Ten rather than Anthropic's default of three: a Bot is told to
- * batch about five reads at once, and a step must see the whole of its latest batch.
- */
-export const KEEP_RESULTS = 10;
-/** Clearing breaks the provider's prompt cache, so it is done only when it frees this much. */
-export const CLEAR_AT_LEAST_TOKENS = 20_000;
-/** Results never cleared: what `search_tools` found is the list of tools the Bot may call. */
-export const NEVER_CLEARED = [SEARCH_TOOLS];
 
 /**
- * Characters per token for the estimate. Measured on a real request a provider refused as too long:
- * tool output is dense with JSON, ids and numbers, which tokenise far tighter than prose.
+ * Characters per token, only where no provider counted the request: the table's, measured on the
+ * tool results of real office tasks (`chars_per_token_fallback`).
  */
-export const CHARS_PER_TOKEN = 2.3;
-/** An image, counted as about what a provider charges for a screenshot. */
-export const IMAGE_TOKENS = 1_600;
-
-export const CONTEXT_EDITING_BETA = "context-management-2025-06-27";
-/** Anthropic's context editing, with the same numbers as the local rule, past `trigger`. */
-export function contextEditingFor(trigger: number) {
-  return {
-    edits: [
-      {
-        type: "clear_tool_uses_20250919" as const,
-        trigger: { type: "input_tokens" as const, value: trigger },
-        keep: { type: "tool_uses" as const, value: KEEP_RESULTS },
-        clear_at_least: {
-          type: "input_tokens" as const,
-          value: CLEAR_AT_LEAST_TOKENS,
-        },
-        exclude_tools: NEVER_CLEARED,
-      },
-    ],
-  };
-}
-/** Anthropic's context editing on a model whose window nobody said. */
-export const CONTEXT_EDITING = contextEditingFor(CLEAR_TRIGGER_TOKENS);
+export const CHARS_PER_TOKEN = CONTEXT_ROOM.chars_per_token_fallback;
 
 /** The window the server says the run's model has, or undefined: `openbotContextWindow`. */
 export function runContextWindow(
@@ -126,29 +108,26 @@ export function runContextWindow(
 
 export const RECALL = RECALL_EARLIER_RESULTS;
 
-/** What a cleared result says in its place. */
-export function clearedNote(callId: string): string {
-  return `[This result was cleared to make room in the conversation. Call ${RECALL} with call_id "${callId}" to read it again.]`;
-}
-
 export const CUT_NOTE =
   "[The rest of this message was cut to make room in the conversation.]";
 /** How much of an earlier message a hard retry keeps. */
 export const CUT_AT = 2_000;
 
-type Stage = {
-  keep: number;
-  trigger: number;
-  atLeast: number;
-  /** Cut earlier messages, old reasoning and long earlier call arguments too. */
-  cut: boolean;
-};
+/**
+ * Stage 0 is every call's rule (the table's, `roomRule`). Stages 1 to 3 are the retries after a
+ * provider still refused the request as too long, each harder than the last (`harderRule`), as Claude
+ * Code retries; from stage 2 on, what was said before the person's latest message is given up too.
+ */
+export const LAST_STAGE = 3;
+function cuts(stage: number): boolean {
+  return Math.min(stage, LAST_STAGE) >= 2;
+}
 
 /**
  * After a provider refuses a request as too long and the turn has had no smaller request taken,
  * the rest of the turn clears past a quarter of what it refused (or of the trigger before, if less):
  * decisively smaller, as Claude Code compacts a prompt the API refused, so the call asked again
- * fits the first time. The same share OpenBot uses when it makes room in what every Bot is sent.
+ * fits the first time.
  */
 export const HARDER_SHARE = 0.25;
 
@@ -163,9 +142,8 @@ export const UNDER_REFUSED_SHARE = 0.9;
  * turn has had a request taken (`accepted`, the largest), the window lies between the two, so: the
  * least of the trigger, what was taken and just under what was refused. Else a quarter of what was
  * refused. Then held like stage 0, so a turn refused once does not rewrite the provider's cache on
- * every later step, and has as much room as it can to grow between clearings. FOUND ON OPENBOT
- * CLOUD, 8 Dec 2026: a harder stage cleared every result but the last three on every later step,
- * so a turn refused once rewrote its cache on every call.
+ * every later step. FOUND ON OPENBOT CLOUD, 8 Dec 2026: a harder stage cleared every result but the
+ * last three on every later step, so a turn refused once rewrote its cache on every call.
  */
 export function harderTrigger(
   trigger: number,
@@ -178,25 +156,6 @@ export function harderTrigger(
       : Math.min(trigger, refused) * HARDER_SHARE,
   );
 }
-
-/**
- * Stage 0 is every call's rule. Stages 1 to 3 are the retries after a provider still refused the
- * request as too long, each harder than the last, as Claude Code retries. Every stage clears past
- * its run's trigger (`RunContext.room.trigger`), which a refusal lowers (`harderTrigger`); these
- * triggers are where nobody says one.
- */
-export const STAGES: readonly Stage[] = [
-  {
-    keep: KEEP_RESULTS,
-    trigger: CLEAR_TRIGGER_TOKENS,
-    atLeast: CLEAR_AT_LEAST_TOKENS,
-    cut: false,
-  },
-  { keep: 3, trigger: CLEAR_TRIGGER_TOKENS, atLeast: 0, cut: false },
-  { keep: 1, trigger: CLEAR_TRIGGER_TOKENS, atLeast: 0, cut: true },
-  { keep: 0, trigger: CLEAR_TRIGGER_TOKENS, atLeast: 0, cut: true },
-];
-export const LAST_STAGE = STAGES.length - 1;
 
 type Part = Record<string, unknown>;
 
@@ -235,11 +194,7 @@ function sizeOf(message: BaseMessage): { chars: number; images: number } {
   return { chars, images };
 }
 
-/**
- * A call's name and arguments, as OpenBot counts a call it sends a Bot when it makes room in what
- * every Bot is sent, so the two make room at the same place and not a few steps apart, which would
- * rewrite the provider's cache twice as often.
- */
+/** A call's name and arguments, as OpenBot counts a call it sends a Bot when it makes room. */
 function callChars(
   calls: readonly { name?: string; args?: unknown }[],
 ): number {
@@ -296,142 +251,177 @@ function resultText(content: unknown): string {
   return JSON.stringify(content ?? "");
 }
 
+/** A result's words, its pictures counted apart. */
+function resultWords(content: unknown): { text: string; images: number } {
+  if (!Array.isArray(content)) return { text: resultText(content), images: 0 };
+  const parts = content as Part[];
+  return {
+    text: resultText(parts.filter((part) => !part || !isImage(part))),
+    images: parts.filter((part) => part && isImage(part)).length,
+  };
+}
+
+/** Whether a message is the note that says where earlier steps were left out. */
+function isLeftOutNote(message: BaseMessage): boolean {
+  return message.getType() === "human" && message.id === LEFT_OUT_ID;
+}
+
+/**
+ * The conversation as the shared rule reads it: every message but the instructions, which no room
+ * takes anything out of, counted as the engine counts a request (`conversationTokens`).
+ */
+function conversationOf(messages: readonly BaseMessage[]): BaseMessage[] {
+  return messages.filter((message) => message.getType() !== "system");
+}
+
+/** The conversation as the shared rule's entries. */
+export function entriesOf(conversation: readonly BaseMessage[]): RoomEntry[] {
+  const calls = callsById(conversation);
+  return conversation.map((message): RoomEntry => {
+    const type = message.getType();
+    if (type === "tool") {
+      const result = message as ToolMessage;
+      const { text, images } = resultWords(result.content);
+      return {
+        kind: "result",
+        callId: result.tool_call_id,
+        tool: calls.get(result.tool_call_id)?.name ?? result.name ?? "",
+        text,
+        ...(images ? { images } : {}),
+      };
+    }
+    const size = sizeOf(message);
+    const base = {
+      kind: "other" as const,
+      chars: size.chars,
+      ...(size.images ? { images: size.images } : {}),
+    };
+    if (type === "human" && !isLeftOutNote(message))
+      return {
+        ...base,
+        fromPerson: true,
+        ...(message.id ? { id: message.id } : {}),
+      };
+    const ids = ((message as AIMessage).tool_calls ?? [])
+      .map((call) => call.id)
+      .filter((id): id is string => !!id);
+    if (type === "ai" && ids.length) return { ...base, callIds: ids };
+    return base;
+  });
+}
+
+/**
+ * The room a run with nothing forwarded holds: the thread replayed request by request as it grew,
+ * each request planned by the shared rule with what the ones before it cleared, which lands on the
+ * same cleared results, in the same words, on every step of a turn. FOUND IN THE WASTE AUDIT AFTER
+ * 1.2.7: worked out afresh on each step, each new result pushed one more out, so the prefix the
+ * provider caches changed on every step of a long task.
+ */
+function replayedRoom(
+  conversation: readonly BaseMessage[],
+  entries: readonly RoomEntry[],
+  rule: RoomRule,
+  extraChars: number,
+): HeldRoom {
+  let held: HeldRoom = EMPTY_ROOM;
+  // Every step the model made was answered to the request of everything before it.
+  for (const [at, message] of conversation.entries()) {
+    if (at === 0 || message.getType() !== "ai") continue;
+    held = heldAfter(
+      held,
+      planRoom(entries.slice(0, at), held, rule, extraChars),
+    );
+  }
+  return held;
+}
+
 /** A result as its note: the same call, its words replaced. */
-function noteFor(result: ToolMessage): ToolMessage {
+function noteFor(result: ToolMessage, note: string): ToolMessage {
   return new ToolMessage({
     ...(result.id ? { id: result.id } : {}),
-    content: clearedNote(result.tool_call_id),
+    content: note,
     tool_call_id: result.tool_call_id,
     ...(result.name ? { name: result.name } : {}),
     ...(result.status ? { status: result.status } : {}),
   });
 }
 
-/**
- * The tokens clearing each tool result would free, by its index: none for a result never cleared
- * (`search_tools`) or one already as short as its note (or already cleared).
- */
-function savings(messages: readonly BaseMessage[]): Map<number, number> {
-  const names = callsById(messages);
-  const saved = new Map<number, number>();
-  for (const [index, message] of messages.entries()) {
-    if (message.getType() !== "tool") continue;
-    const result = message as ToolMessage;
-    const name = result.name ?? names.get(result.tool_call_id)?.name ?? "";
-    if (NEVER_CLEARED.includes(name)) continue;
-    const size = sizeOf(result);
-    const gain =
-      tokensOf(size.chars, size.images) -
-      tokensOf(clearedNote(result.tool_call_id).length);
-    if (gain > 0) saved.set(index, gain);
-  }
-  return saved;
+/** How many steps a note on left-out steps already in the messages says were left out. */
+function leftOutAlready(messages: readonly BaseMessage[]): number {
+  const note = messages.find(isLeftOutNote);
+  const count = note
+    ? /^\[(\d+) earlier steps/.exec(resultText(note.content))?.[1]
+    : undefined;
+  return count ? Number(count) : 0;
 }
 
-function withNotes(
+/**
+ * The messages a plan sends: every cleared result as its note, every step left out gone, and the
+ * note on left-out steps right after the person's latest message, counting any the server left out
+ * before. The same array when nothing is taken out.
+ */
+function sentMessages(
   messages: readonly BaseMessage[],
-  cleared: ReadonlySet<number>,
+  plan: RoomPlan,
+  recall: boolean,
 ): readonly BaseMessage[] {
-  if (cleared.size === 0) return messages;
-  return messages.map((message, index) =>
-    cleared.has(index) ? noteFor(message as ToolMessage) : message,
-  );
-}
-
-/**
- * The tool results a step clears, with the boundary held still between clearings.
- *
- * Clearing changes what the provider has cached from the first cleared result on. FOUND IN THE
- * WASTE AUDIT AFTER 1.2.7: past the trigger every step cleared all but the last `keep` results, so
- * each new result pushed one more out, the prefix changed at a new place on every step and the cache
- * from there on was written again, every step, for the rest of a long task. Now a step past the
- * trigger clears the oldest results until what is sent is down to `low`, and then nothing more is
- * cleared, and the prefix stays exactly as it was, until what is sent passes the trigger again.
- *
- * A run is one step and holds nothing from the steps before it, so the boundary is worked out from
- * the thread alone: the thread is replayed message by message as it grew, clearing wherever the rule
- * above would have, which lands on the same boundary on every step of a turn and moves it only when
- * the trigger is passed again.
- */
-function heldClearing(
-  messages: readonly BaseMessage[],
-  stage: Pick<Stage, "keep" | "trigger" | "atLeast"> & { low: number },
-  extraChars: number,
-): Set<number> {
-  const saved = savings(messages);
-  const results: number[] = [];
-  const cleared = new Set<number>();
-  /** The next result that may be cleared, in thread order. */
-  let next = 0;
-  let sent = tokensOf(extraChars);
-  for (const [index, message] of messages.entries()) {
-    /*
-     * The conversation and the tools, as OpenBot counts what it sends every Bot when it makes room
-     * there, not the instructions: a turn OpenBot carries is held under the same trigger there, and
-     * counted alike here it is not cleared again a few steps earlier at other places. The
-     * instructions fit the room the trigger leaves below the window.
-     */
-    if (message.getType() === "system") continue;
-    const size = sizeOf(message);
-    sent += tokensOf(size.chars, size.images);
-    if (message.getType() === "tool") results.push(index);
-    if (sent < stage.trigger) continue;
-    // The last `keep` results of the thread as it stood then stay whole.
-    const limit = Math.max(0, results.length - stage.keep);
-    let freed = 0;
-    let to = next;
-    const batch: number[] = [];
-    for (; to < limit && sent - freed > stage.low; to += 1) {
-      const at = results[to];
-      const gain = at === undefined ? undefined : saved.get(at);
-      if (at === undefined || !gain) continue;
-      freed += gain;
-      batch.push(at);
+  if (plan.notes.size === 0 && plan.leftOut.size === 0) return messages;
+  const already = leftOutAlready(messages);
+  const sending = messages.flatMap((message): BaseMessage[] => {
+    const type = message.getType();
+    if (type === "tool") {
+      const result = message as ToolMessage;
+      if (plan.leftOut.has(result.tool_call_id)) return [];
+      const note = plan.notes.get(result.tool_call_id);
+      return note === undefined ? [message] : [noteFor(result, note)];
     }
-    // Clearing breaks the cache, so it is done only when it frees enough to be worth it.
-    if (batch.length === 0 || freed < stage.atLeast) continue;
-    for (const at of batch) cleared.add(at);
-    sent -= freed;
-    next = to;
-  }
-  return cleared;
+    if (plan.leftOutSteps > 0 && isLeftOutNote(message)) return [];
+    const calls = (message as AIMessage).tool_calls ?? [];
+    if (
+      type === "ai" &&
+      calls.length &&
+      calls.every((call) => call.id && plan.leftOut.has(call.id))
+    )
+      return [];
+    return [message];
+  });
+  if (plan.leftOutSteps === 0) return sending;
+  const ask = latestAsk(sending);
+  const note = new HumanMessage({
+    id: LEFT_OUT_ID,
+    content: leftOutNote(already + plan.leftOutSteps, recall),
+  });
+  return [...sending.slice(0, ask + 1), note, ...sending.slice(ask + 1)];
+}
+
+/** The shared rule at a stage: stage 0 the table's, each later one harder, past `trigger`. */
+function ruleAt(stage: number, trigger: number, recall: boolean): RoomRule {
+  const rule =
+    stage > 0
+      ? harderRule(trigger, Math.min(stage, LAST_STAGE))
+      : roomRule(trigger);
+  return { ...rule, recall };
 }
 
 /**
- * The messages with old tool results replaced by their notes, the same array when nothing is
- * cleared. With a `trigger`: past it, the oldest results down to `low` tokens, the boundary then
- * held until the trigger is passed again (`heldClearing`), each clearing only if it frees `atLeast`.
- * Without one (a harder retry): every result but the last `keep`, if that frees `atLeast`.
+ * The messages with old tool results replaced by their notes and old steps left out, by the shared
+ * rule at `stage`, held from step to step (`replayedRoom`). The same array when nothing is cleared.
  */
 export function clearOldResults(
   messages: readonly BaseMessage[],
-  stage: Pick<Stage, "keep" | "trigger" | "atLeast"> & { low?: number },
+  options: { stage: number; trigger: number; recall?: boolean },
   extraChars = 0,
 ): readonly BaseMessage[] {
-  if (stage.trigger > 0)
-    return withNotes(
-      messages,
-      heldClearing(
-        messages,
-        { ...stage, low: stage.low ?? LOW_WATERMARK_TOKENS },
-        extraChars,
-      ),
-    );
-  const saved = savings(messages);
-  const results: number[] = [];
-  for (const [index, message] of messages.entries())
-    if (message.getType() === "tool") results.push(index);
-  const kept = new Set(stage.keep > 0 ? results.slice(-stage.keep) : []);
-  const cleared = new Set<number>();
-  let freed = 0;
-  for (const index of results) {
-    const gain = saved.get(index);
-    if (kept.has(index) || !gain) continue;
-    freed += gain;
-    cleared.add(index);
-  }
-  if (freed < stage.atLeast) return messages;
-  return withNotes(messages, cleared);
+  const recall = options.recall ?? true;
+  const rule = ruleAt(options.stage, options.trigger, recall);
+  const conversation = conversationOf(messages);
+  const entries = entriesOf(conversation);
+  const held = replayedRoom(conversation, entries, rule, extraChars);
+  return sentMessages(
+    messages,
+    planRoom(entries, held, rule, extraChars),
+    recall,
+  );
 }
 
 function cutText(text: string): string {
@@ -465,9 +455,7 @@ function cutContent(content: unknown, dropReasoning: boolean): unknown {
 export function cutEarlier(
   messages: readonly BaseMessage[],
 ): readonly BaseMessage[] {
-  let latest = -1;
-  for (const [index, message] of messages.entries())
-    if (message.getType() === "human") latest = index;
+  const latest = latestAsk(messages);
   return messages.map((message, index) => {
     if (index >= latest) return message;
     const type = message.getType();
@@ -493,20 +481,28 @@ export function cutEarlier(
 }
 
 /**
- * What one model call is sent at this stage. With Anthropic clearing on its side, the first try is
- * the whole thread; every retry is cleared here as well.
+ * What one model call is sent at this stage. A first try goes as it came where the room was made
+ * before it reached here: by OpenBot's server (`serverMadeRoom`), or by Anthropic on its side
+ * (`clearsOnServer`). Every other request, and every retry, is made room in here.
  */
 export function roomFor(
   messages: readonly BaseMessage[],
   options: {
     stage: number;
     clearsOnServer: boolean;
+    /**
+     * The server made room in these messages by the shared rule, counted in the provider's own
+     * tokens, and forwarded what it applied (`forwardedProps.openbotContextRoom`).
+     */
+    serverMadeRoom?: boolean;
     extraChars?: number;
     /**
      * The trigger: the run's model's (`clearTriggerFor`), else `CLEAR_TRIGGER_TOKENS`, lowered by
      * each refusal (`harderTrigger`). Every stage clears past it, held between clearings.
      */
     trigger?: number;
+    /** Whether the run offers `recall_earlier_results`, so a note says how to read a result back. */
+    recall?: boolean;
     /**
      * The summary of what was said before the person's latest message, where a hard stage gives
      * that up (`needsEarlierMade`): it stands in that place, as Claude Code compacts. Without one,
@@ -515,14 +511,21 @@ export function roomFor(
     summary?: string;
   },
 ): BaseMessage[] {
-  if (options.stage === 0 && options.clearsOnServer) return [...messages];
-  const chosen: Stage = STAGES[Math.min(options.stage, LAST_STAGE)];
-  const trigger = options.trigger || chosen.trigger;
-  const stage = { ...chosen, trigger, low: trigger * LOW_WATERMARK_SHARE };
-  const cleared = clearOldResults(messages, stage, options.extraChars ?? 0);
+  if (options.stage === 0 && (options.clearsOnServer || options.serverMadeRoom))
+    return [...messages];
+  const trigger = options.trigger || CLEAR_TRIGGER_TOKENS;
+  const cleared = clearOldResults(
+    messages,
+    {
+      stage: options.stage,
+      trigger,
+      ...(options.recall === undefined ? {} : { recall: options.recall }),
+    },
+    options.extraChars ?? 0,
+  );
   // Cut only once the conversation has passed the trigger, so the cut too holds from step to step.
   const cut =
-    stage.cut &&
+    cuts(options.stage) &&
     conversationTokens(messages, options.extraChars ?? 0) > trigger;
   if (!cut) return [...cleared];
   return options.summary
@@ -545,7 +548,7 @@ export function nextStage(
   bound?: number,
 ): number {
   let next = Math.min(stage + 1, LAST_STAGE);
-  while (next < LAST_STAGE && !STAGES[next]?.cut) {
+  while (next < LAST_STAGE && !cuts(next)) {
     const sent = roomFor(messages, {
       stage: next,
       clearsOnServer: false,
@@ -558,15 +561,125 @@ export function nextStage(
   return next;
 }
 
-/** About how many tokens of conversation a request holds, as `heldClearing` counts it. */
+/** About how many tokens of conversation a request holds, the instructions left out. */
 export function conversationTokens(
   messages: readonly BaseMessage[],
   extraChars = 0,
 ): number {
-  return estimateTokens(
-    messages.filter((message) => message.getType() !== "system"),
-    extraChars,
+  return estimateTokens(conversationOf(messages), extraChars);
+}
+
+// ---- the room's AG-UI report ----
+
+/**
+ * The CUSTOM event a run hands its room back to the server in (shared/context-room.ts): the level a
+ * refusal took the turn to, and what its first model call came to in the provider's own count. The
+ * server keeps it with the thread and forwards it to the run that carries the turn on.
+ */
+export function roomReport(report: RoomReport): {
+  type: "CUSTOM";
+  name: string;
+  value: RoomReport;
+} {
+  return { type: "CUSTOM", name: CONTEXT_ROOM_EVENT, value: report };
+}
+
+/** How hard a run clears what it sends: its stage, the trigger it clears past, the most taken. */
+export type RoomLevel = { stage: number; trigger: number; accepted: number };
+
+/** A run as the level reads it: its thread, what was forwarded, and its messages. */
+export type LevelInput = {
+  readonly threadId?: string;
+  readonly forwardedProps?: unknown;
+  readonly messages?: readonly { id?: string; role?: string }[];
+};
+
+/** The turn a run belongs to: the id of the person's latest message (not the note on left-out steps). */
+function turnOfRun(input: LevelInput): string | undefined {
+  return input.messages?.findLast(
+    (message) => message.role === "user" && message.id !== LEFT_OUT_ID,
+  )?.id;
+}
+
+/**
+ * The level of each thread's turn, for a run nothing was forwarded for (the engine on its own, with
+ * no server keeping it): this process's memory, for the most recent threads only.
+ */
+const standaloneLevels = new Map<string, HeldRoom>();
+const MOST_THREADS = 1_000;
+
+/**
+ * Where a run starts: the level kept for its thread's turn, the turn being the person's latest
+ * message, never past the run's own `trigger`; else stage 0. Kept by the server with the thread
+ * (`forwardedProps.openbotContextRoom`, from the run's report, `runReport`) wherever it forwards a
+ * room; else in this process (`keepLevel`). FOUND ON A 300-STEP TURN: every run began at stage 0,
+ * and the provider refused the first request of 293 of them. Kept only in an engine copy's memory, a
+ * step that landed on another copy, or after a restart, started again: so the server keeps it.
+ */
+export function startingLevel(input: LevelInput, trigger: number): RoomLevel {
+  // A run that answers the person's new message begins their turn: nothing of another one carries.
+  const latest = input.messages?.findLast(
+    (message) => message.id !== LEFT_OUT_ID,
   );
+  if (!latest || latest.role === "user")
+    return { stage: 0, trigger, accepted: 0 };
+  const forwarded = readForwardedRoom(input.forwardedProps);
+  const held = forwarded
+    ? forwarded.held
+    : input.threadId
+      ? standaloneLevels.get(input.threadId)
+      : undefined;
+  return levelOf(held, turnOfRun(input), trigger);
+}
+
+/** Keep a run's level for its thread's next run, where no server keeps it (nothing forwarded). */
+export function keepLevel(input: LevelInput, level: RoomLevel): void {
+  if (!input.threadId || readForwardedRoom(input.forwardedProps)) return;
+  standaloneLevels.delete(input.threadId);
+  const room = withLevel(EMPTY_ROOM, turnOfRun(input), level);
+  if (room.level) standaloneLevels.set(input.threadId, room);
+  if (standaloneLevels.size > MOST_THREADS) {
+    const oldest = standaloneLevels.keys().next().value;
+    if (oldest !== undefined) standaloneLevels.delete(oldest);
+  }
+}
+
+/**
+ * What a run hands back about its room, or undefined where it has nothing to say: the level it ended
+ * at where that moved from where it started (a refusal, or a larger request taken), and what its first
+ * model call came to in the provider's own count.
+ */
+export function runReport(
+  started: RoomLevel,
+  ended: RoomLevel,
+  firstCallTokens: number | undefined,
+): RoomReport | undefined {
+  const moved =
+    ended.stage !== started.stage ||
+    ended.trigger !== started.trigger ||
+    ended.accepted !== started.accepted;
+  const level = moved
+    ? {
+        stage: ended.stage,
+        trigger: Math.floor(ended.trigger),
+        accepted: Math.floor(ended.accepted),
+      }
+    : undefined;
+  if (!level && !firstCallTokens) return undefined;
+  return {
+    ...(level ? { level } : {}),
+    ...(firstCallTokens ? { firstCallTokens } : {}),
+  };
+}
+
+/** The input tokens a model call's answer says the request came to, cached included, if any. */
+export function inputTokensOf(message: {
+  usage_metadata?: { input_tokens?: number };
+}): number | undefined {
+  const tokens = message.usage_metadata?.input_tokens;
+  return typeof tokens === "number" && Number.isFinite(tokens) && tokens > 0
+    ? tokens
+    : undefined;
 }
 
 // ---- Anthropic's context editing ----
@@ -579,17 +692,80 @@ function addressOf(model: ChatAnthropic): string {
 }
 
 /**
- * A Claude model with Anthropic's context editing on, past `trigger`, unless its address has
- * refused it.
+ * The table's row for a Claude model this engine calls: the route its address takes, where that row
+ * speaks Anthropic's Messages API; else Anthropic's own, whose wire this engine speaks at any address
+ * (OpenBot's gateway, a Claude plan, a proxy in front of Claude).
+ */
+export function anthropicRoute(
+  model: ChatAnthropic,
+  signIn?: string,
+): RoutePolicy {
+  const found = routeFor({
+    ...(signIn ? { signIn } : {}),
+    provider: "anthropic",
+    baseUrl: model.apiUrl,
+    model: model.model,
+  });
+  return found.wire === "anthropic.messages"
+    ? found
+    : routePolicy("anthropic-api");
+}
+
+/** The beta every Claude route's clearing goes under, for a proxy that refuses it. */
+const CLEARING_BETAS = new Set(
+  (["anthropic-api", "claude-plan", "bedrock-claude"] as const)
+    .map((id) => routePolicy(id).context.native_clearing?.beta)
+    .filter((beta): beta is string => !!beta),
+);
+
+const routes = new WeakMap<ChatAnthropic, RoutePolicy>();
+const triggers = new WeakMap<ChatAnthropic, number>();
+
+/**
+ * A Claude model with Anthropic's context editing on, past `trigger`, with the table's numbers for
+ * its route (shared `anthropicClearing`), unless its address has refused it.
  */
 export function withContextEditing(
   model: ChatAnthropic,
   trigger: number = CLEAR_TRIGGER_TOKENS,
+  route: RoutePolicy = anthropicRoute(model),
 ): ChatAnthropic {
   if (editingRefused.has(addressOf(model))) return model;
-  model.contextManagement = contextEditingFor(trigger);
-  model.betas = [...(model.betas ?? []), CONTEXT_EDITING_BETA];
+  const clearing = anthropicClearing(route, trigger);
+  if (!clearing) return model;
+  routes.set(model, route);
+  triggers.set(model, trigger);
+  model.contextManagement = clearing.contextManagement as never;
+  model.betas = [...(model.betas ?? []), clearing.beta];
   return model;
+}
+
+/** How many results the latest step made: the calls of the last step that called any. */
+export function latestStepResults(messages: readonly BaseMessage[]): number {
+  for (let at = messages.length - 1; at >= 0; at -= 1) {
+    const message = messages[at];
+    if (message?.getType() !== "ai") continue;
+    const calls = (message as AIMessage).tool_calls?.length ?? 0;
+    if (calls > 0) return calls;
+  }
+  return 0;
+}
+
+/**
+ * Anthropic's clearing for this step: it keeps the table's number of results, or every result of
+ * the latest step where it made more, as the room never clears the latest step's.
+ */
+export function keepLatestStep(
+  model: BaseChatModel,
+  messages: readonly BaseMessage[],
+): void {
+  if (!(model instanceof ChatAnthropic) || !model.contextManagement) return;
+  const clearing = anthropicClearing(
+    routes.get(model) ?? anthropicRoute(model),
+    triggers.get(model) ?? CLEAR_TRIGGER_TOKENS,
+    latestStepResults(messages),
+  );
+  if (clearing) model.contextManagement = clearing.contextManagement as never;
 }
 
 /** Whether this model's provider clears old tool results itself. */
@@ -602,9 +778,7 @@ export function stopContextEditing(model: BaseChatModel): void {
   if (!(model instanceof ChatAnthropic)) return;
   editingRefused.add(addressOf(model));
   model.contextManagement = undefined;
-  model.betas = (model.betas ?? []).filter(
-    (beta) => beta !== CONTEXT_EDITING_BETA,
-  );
+  model.betas = (model.betas ?? []).filter((beta) => !CLEARING_BETAS.has(beta));
 }
 
 function wordsOf(link: Record<string, unknown>): string {
@@ -661,11 +835,12 @@ export function tooLong(error: unknown): string | undefined {
 
 // ---- summarizing the earlier part ----
 
-/** Where the person's latest message is, or -1. */
+/** Where the person's latest message is, or -1. The note on left-out steps is not theirs. */
 function latestAsk(messages: readonly BaseMessage[]): number {
   let latest = -1;
   for (const [index, message] of messages.entries())
-    if (message.getType() === "human") latest = index;
+    if (message.getType() === "human" && !isLeftOutNote(message))
+      latest = index;
   return latest;
 }
 
@@ -678,9 +853,8 @@ export function needsEarlierMade(
   messages: readonly BaseMessage[],
   options: { stage: number; trigger?: number; extraChars?: number },
 ): boolean {
-  const chosen: Stage = STAGES[Math.min(options.stage, LAST_STAGE)];
-  if (!chosen.cut) return false;
-  const trigger = options.trigger || chosen.trigger;
+  if (!cuts(options.stage)) return false;
+  const trigger = options.trigger || CLEAR_TRIGGER_TOKENS;
   if (conversationTokens(messages, options.extraChars ?? 0) <= trigger)
     return false;
   return earlier(messages).length > 0;

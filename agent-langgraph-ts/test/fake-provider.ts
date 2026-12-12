@@ -34,12 +34,19 @@ export type Call = {
  * progress update carries its summary.
  */
 export type Thinking = { thinking: string; signature: string };
+/**
+ * A Responses API reasoning item, before the step's words and calls. Its `encrypted_content` is
+ * sent only when the request asked for it (`include: ["reasoning.encrypted_content"]`), as OpenAI
+ * sends it.
+ */
+export type Reasoning = { id: string; encrypted: string; summary?: string };
 export type Turn =
   | {
       text?: string;
       calls?: Call[];
       stop?: string;
       thinking?: Thinking[];
+      reasoning?: Reasoning[];
       /**
        * The connection is reset part way (a TCP RST, so the engine's fetch reads `ECONNRESET`, as on
        * OpenBot Cloud when a provider's stream broke under a call): the stream is sent up to and
@@ -225,7 +232,7 @@ function chatCompletions(
 function responses(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; cut?: true },
+  turn: { text?: string; calls?: Call[]; reasoning?: Reasoning[]; cut?: true },
 ) {
   const model = String(body.model ?? "model");
   const output: Record<string, unknown>[] = [];
@@ -243,6 +250,32 @@ function responses(
     type: "response.created",
     response: { ...shell, status: "in_progress", output: [] },
   });
+  const encrypted =
+    Array.isArray(body.include) &&
+    body.include.includes("reasoning.encrypted_content");
+  for (const reasoning of turn.reasoning ?? []) {
+    const index = output.length;
+    const summary = reasoning.summary
+      ? [{ type: "summary_text", text: reasoning.summary }]
+      : [];
+    const item = {
+      id: reasoning.id,
+      type: "reasoning",
+      summary,
+      ...(encrypted ? { encrypted_content: reasoning.encrypted } : {}),
+    };
+    events.push({
+      type: "response.output_item.added",
+      output_index: index,
+      item: { id: reasoning.id, type: "reasoning", summary: [] },
+    });
+    events.push({
+      type: "response.output_item.done",
+      output_index: index,
+      item,
+    });
+    output.push(item);
+  }
   if (turn.text) {
     const item = {
       id: "msg_fake",
@@ -775,9 +808,74 @@ function geminiRefusal(
   return undefined;
 }
 
+/**
+ * OpenAI's refusal of a stateless Responses request (`store: false`) that sends a reasoning item
+ * back by id alone: nothing was kept, so there is nothing for the id to name. OpenAI's words.
+ */
+function responsesRefusal(
+  recorded: Recorded,
+): { status: number; body: unknown } | undefined {
+  if (!recorded.path.endsWith("/responses")) return undefined;
+  if (recorded.body.store !== false) return undefined;
+  const bare = ((recorded.body.input ?? []) as Record<string, unknown>[]).find(
+    (item) => item.type === "reasoning" && !item.encrypted_content,
+  );
+  if (!bare) return undefined;
+  return {
+    status: 404,
+    body: {
+      error: {
+        message: `Item with id '${String(bare.id)}' not found. Items are not persisted when \`store\` is set to false. Try again with \`store\` set to true, or remove this item from your input.`,
+        type: "invalid_request_error",
+        param: "input",
+        code: null,
+      },
+    },
+  };
+}
+
+/**
+ * Anthropic's refusal of a thinking block sent back with a signature it never issued, in its words:
+ * a block must come back complete and unmodified.
+ */
+function anthropicRefusal(
+  recorded: Recorded,
+  signed: ReadonlySet<string>,
+): { status: number; body: unknown } | undefined {
+  if (!recorded.path.endsWith("/messages")) return undefined;
+  for (const [index, message] of (
+    (recorded.body.messages ?? []) as {
+      role?: string;
+      content?: unknown;
+    }[]
+  ).entries()) {
+    if (message.role !== "assistant" || !Array.isArray(message.content))
+      continue;
+    for (const [at, block] of (
+      message.content as Record<string, unknown>[]
+    ).entries()) {
+      if (block.type !== "thinking") continue;
+      if (signed.has(String(block.signature))) continue;
+      return {
+        status: 400,
+        body: {
+          type: "error",
+          error: {
+            type: "invalid_request_error",
+            message: `messages.${index}.content.${at}: Invalid \`signature\` in \`thinking\` block`,
+          },
+        },
+      };
+    }
+  }
+  return undefined;
+}
+
 export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
   const requests: Recorded[] = [];
   const issued: Issued = { byId: new Map(), all: new Set() };
+  /** Every thinking signature this provider gave out. */
+  const signed = new Set<string>();
   const server: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -790,7 +888,10 @@ export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
       raw,
     };
     requests.push(recorded);
-    const refused = geminiRefusal(recorded, issued);
+    const refused =
+      geminiRefusal(recorded, issued) ??
+      responsesRefusal(recorded) ??
+      anthropicRefusal(recorded, signed);
     if (refused) {
       recorded.refused = refused.body;
       response.writeHead(refused.status, {
@@ -810,6 +911,7 @@ export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
     }
     if ("streamError" in turn)
       return streamedError(response, path, recorded.body, turn);
+    for (const block of turn.thinking ?? []) signed.add(block.signature);
     for (const call of turn.calls ?? []) {
       if (!call.signature) continue;
       issued.all.add(call.signature);
