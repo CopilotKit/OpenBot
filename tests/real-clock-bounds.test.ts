@@ -85,6 +85,33 @@ test("compiles in time", () => {
   const took = performance.now() - t0;
   expect(took).toBeLessThan(500);
 });
+
+async function race() {
+  const started = Date.now();
+  await start();
+  const readySeconds = (Date.now() - started) / 1000;
+  return { readySeconds };
+}
+
+test("a leg is ready before its build ends", async () => {
+  const leg = await race();
+  expect(leg.readySeconds).toBeLessThan(4);
+});
+
+async function run() {
+  const began = performance.now();
+  await go();
+  return { code: 0, seconds: Math.round(performance.now() - began) / 1000 };
+}
+
+test("a stalled install is stopped at its limit", async () => {
+  const result = await run();
+  expect(result.seconds).toBeLessThan(15);
+});
+
+test("the check is due within the hour", () => {
+  expect(Math.round((next.getTime() - Date.now()) / 60_000)).toBeLessThanOrEqual(60);
+});
 `,
   );
   fixture(
@@ -106,6 +133,12 @@ test("held for exactly the wait it asked for", async () => {
 
 test("a message naming Date.now() - started is not code", () => {
   expect(count("Date.now() - started")).toBeLessThan(3);
+});
+
+test("a fixture's dates made off the clock are data, not a measure", () => {
+  const row = { startedAt: Date.now() - 2_000, seconds: 3 };
+  expect(iso(Date.now() - 60 * 60_000).length).toBeLessThan(40);
+  expect(row.seconds).toBeLessThan(5);
 });
 `,
   );
@@ -666,6 +699,11 @@ test("every flaky shape is seen, through a variable and two directories down", (
     [14, "remaining", "toBeGreaterThan"],
     [18, "two-sided", "toBeLessThan"],
     [25, "elapsed", "toBeLessThan"],
+    // FOUND ON CI (12 Dec 2026): a difference in brackets, scaled to seconds and carried out of a
+    // helper by name or as an object's property, or rounded inside a call.
+    [37, "elapsed", "toBeLessThan"],
+    [48, "elapsed", "toBeLessThan"],
+    [52, "remaining", "toBeLessThanOrEqual"],
   ]);
 });
 
