@@ -366,7 +366,7 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
     ) as Record<"first" | "second" | "child" | "start", number>;
 
   test("every test file starts at that moment of the moved day, and its clock runs forward from there, in a process it spawns too", () => {
-    // Two files, run as scripts/test-ci.ts runs the serial lane in such a leg.
+    // Two files, run as scripts/test-ci.ts runs the parallel lane in such a leg.
     const run = runScript([
       "run",
       "--days",
@@ -376,7 +376,7 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
       "--",
       "bun",
       "test",
-      ...laneSchedule({ DATE_BOMB_AT: "23:58:30" }).serial,
+      laneSchedule({ DATE_BOMB_AT: "23:58:30" }).parallel,
       "./scripts/date-bomb.fixtures/time-of-day.fixture.ts",
       "./scripts/date-bomb.fixtures/one-second.fixture.ts",
     ]);

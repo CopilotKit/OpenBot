@@ -170,8 +170,8 @@ if (file && at && Number.isFinite(days)) {
   } catch {
     // Not a test run: a script or a server the tests started. Its clock reads the same file.
   }
-  // Run before each test file's own code, with each file in a fresh global (--isolate, or
-  // --parallel, which scripts/test-ci-lanes.ts gives such a leg).
+  // Run before each test file's own code where each file loads in a fresh global (--parallel, which
+  // scripts/test-ci-lanes.ts gives such a leg's parallel lane, or --isolate); once per run otherwise.
   const realNow = legRealNow();
   if (testRun && realNow !== undefined && !underAnotherTestRun(file))
     writeFileSync(file, `${timeOfDayOffset(realNow, days, at)}\n`);

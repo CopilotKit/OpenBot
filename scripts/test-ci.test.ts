@@ -216,6 +216,8 @@ test("runs in a worker", () => {
     "TEST_COUNT_DIR",
     "BUN_TEST_WORKER_ID",
     "GITHUB_STEP_SUMMARY",
+    // The lanes CI runs, even inside a Date bomb time-of-day leg (laneSchedule).
+    "DATE_BOMB_AT",
   ])
     delete env[name];
   const proc = Bun.spawn(

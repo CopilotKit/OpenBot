@@ -136,7 +136,7 @@ async function runLane(lane: Lane): Promise<LaneRun | undefined> {
       "bun",
       "run",
       "test",
-      ...(lane === "parallel" ? [schedule.parallel] : schedule.serial),
+      ...(lane === "parallel" ? [schedule.parallel] : []),
       "--retry=1",
       ...(shard ? [`--shard=${shard.index}/${shard.count}`] : []),
       ...(seed ? [`--seed=${seed}`] : []),
