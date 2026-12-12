@@ -6,28 +6,28 @@ Google's OpenAI-compatible address, which serves Chat Completions and answers th
 (Agent Framework's `OpenAIChatClient` is the Responses API), so every Gemini model failed with
 "An internal error has occurred while streaming events."
 
-The fake below replays Google's own answers, byte for byte, as captured from
+aimock replays Google's own answers, frame for frame, as captured from
 `generativelanguage.googleapis.com/v1beta/openai/chat/completions` on 2026-12-10
 (shared/fixtures/gemini-openai-compat): usage on the content chunk, a last chunk holding only the
-thought signature with finish_reason "stop", and a tool call whole in one chunk.
+thought signature with finish_reason "stop", and a tool call whole in one chunk. They are served on
+Chat Completions alone, so a Responses API request finds no answer, as at Google.
 """
 
 import importlib
+import json
 import sys
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock
 from gemini_signatures import GEMINI_SKIP_SIGNATURE
 from harness_contract import (
     GEMINI_MODEL,
     LOOK_UP_ORDER,
-    _serving,
     check_gemini_handback,
     gemini_environment,
     run_events,
@@ -53,31 +53,21 @@ def app_for(monkeypatch):
     return app_for
 
 
-def _google(stream: str, seen: list[str]) -> FastAPI:
-    """Google's OpenAI-compatible endpoint, answering every Chat Completions request with `stream`."""
-    app = FastAPI()
-    body = (CAPTURED / stream).read_bytes()
-
-    @app.post("/v1/chat/completions")
-    async def chat(request: Request):
-        seen.append(request.url.path)
-        return Response(body, media_type="text/event-stream")
-
-    # Google serves no Responses API: this is its answer to one.
-    @app.post("/v1/responses")
-    async def responses(request: Request):
-        seen.append(request.url.path)
-        return JSONResponse([{"error": {"code": 404, "status": "NOT_FOUND"}}], status_code=404)
-
-    return app
+def _captured(stream: str) -> list[dict]:
+    """The frames of a stream Google sent, in order (its closing `[DONE]` is the wire's own)."""
+    lines = (CAPTURED / stream).read_text().splitlines()
+    return [json.loads(line[len("data: ") :]) for line in lines if line.startswith("data: {")]
 
 
 def _run(app_for, stream: str, run: dict) -> tuple[list[dict], list[str]]:
-    seen: list[str] = []
-    with _serving(_google(stream, seen)) as base:
-        environment = {**gemini_environment(base), "OPENAI_BASE_URL": f"{base}/v1"}
-        with TestClient(app_for(environment)) as client:
+    """`run` on a Gemini model whose every Chat Completions answer is the captured `stream`. Answers
+    the run's events and the route of each request the model provider received."""
+    # Passed through as Google sent it, on Chat Completions only: nothing answers another route.
+    google = [{"match": {}, "response": {"raw": {"wire": "openai-chat", "events": _captured(stream)}}}]
+    with aimock(google) as mock:
+        with TestClient(app_for(gemini_environment(mock.url))) as client:
             response = client.post("/", json=run, headers={"x-openbot-agent-token": TOKEN})
+        seen = [entry["path"].split("?")[0] for entry in mock.journal()]
     assert response.status_code == 200, response.text
     return run_events(response.text), seen
 
@@ -87,10 +77,10 @@ def test_a_gemini_model_answers(app_for):
     asked = {"id": "u1", "role": "user", "content": "Reply with the single word OK."}
     events, seen = _run(app_for, f"{GEMINI_MODEL}.text.stream.sse", tool_call_run("t", [asked]))
 
-    assert seen == ["/v1/chat/completions"]
+    assert seen == ["/api/model-provider/v1/chat/completions"]
     types = [e["type"] for e in events]
     assert "RUN_ERROR" not in types and "RUN_FINISHED" in types, events
-    text = "".join(e.get("delta", "") for e in events if e["type"] == "TEXT_MESSAGE_CONTENT")
+    text ="".join(e.get("delta", "") for e in events if e["type"] == "TEXT_MESSAGE_CONTENT")
     assert text == "OK"
 
 
@@ -98,7 +88,7 @@ def test_a_gemini_tool_call_reaches_the_thread(app_for):
     asked = {"id": "u1", "role": "user", "content": "What is the status of order 42?"}
     events, seen = _run(app_for, f"{GEMINI_MODEL}.tool-call.stream.sse", tool_call_run("t", [asked]))
 
-    assert seen == ["/v1/chat/completions"]
+    assert seen == ["/api/model-provider/v1/chat/completions"]
     types = [e["type"] for e in events]
     assert "RUN_ERROR" not in types and "RUN_FINISHED" in types, events
     [started] = [e for e in events if e["type"] == "TOOL_CALL_START"]

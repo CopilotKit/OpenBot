@@ -1,18 +1,13 @@
 import importlib
-import json
-import socket
 import sys
-import threading
-import time
 from pathlib import Path
 
 import pytest
-import uvicorn
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock
 
 TOKEN = "test-token"
 RUN = {
@@ -26,143 +21,28 @@ RUN = {
 }
 
 
-def _sse(events):
-    async def stream():
-        for event in events:
-            yield event
-
-    return StreamingResponse(stream(), media_type="text/event-stream")
-
-
-def _provider_app(seen, bodies):
-    app = FastAPI()
-
-    @app.post("/v1/chat/completions")
-    async def openai_chat(request: Request):
-        body = await request.json()
-        seen.append(("openai", body["model"]))
-        bodies.append(body)
-        # Strict OpenAI-compatible endpoints (including Google's Gemini endpoint) reject unknown
-        # Agno-internal fields under `tools[i].function` such as `external_execution`.
-        for idx, tool in enumerate(body.get("tools") or []):
-            fn = tool.get("function") if isinstance(tool, dict) else None
-            if isinstance(fn, dict):
-                for forbidden in ("external_execution", "requires_confirmation", "approval_type"):
-                    if forbidden in fn:
-                        return JSONResponse(
-                            {
-                                "error": {
-                                    "code": 400,
-                                    "message": (
-                                        f'Invalid JSON payload received. Unknown name "{forbidden}"'
-                                        f" at 'tools[{idx}].function': Cannot find field."
-                                    ),
-                                    "status": "INVALID_ARGUMENT",
-                                }
-                            },
-                            status_code=400,
-                        )
-        if not body.get("stream"):
-            return JSONResponse(
-                {
-                    "id": "c",
-                    "object": "chat.completion",
-                    "created": 0,
-                    "model": body["model"],
-                    "choices": [
-                        {
-                            "index": 0,
-                            "finish_reason": "stop",
-                            "message": {"role": "assistant", "content": "hello"},
-                        }
-                    ],
-                }
-            )
-        chunk = {
-            "id": "c",
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": body["model"],
-            "choices": [
-                {
-                    "index": 0,
-                    "delta": {"role": "assistant", "content": "hello"},
-                    "finish_reason": None,
-                }
-            ],
-        }
-        done = {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
-        return _sse(
-            [f"data: {json.dumps(chunk)}\n\n", f"data: {json.dumps(done)}\n\n", "data: [DONE]\n\n"]
-        )
-
-    @app.post("/v1/messages")
-    async def anthropic_messages(request: Request):
-        body = await request.json()
-        seen.append(("anthropic", body["model"]))
-        bodies.append(body)
-        # What Anthropic answers for Claude 4.5 and 4.6 (Haiku, Sonnet and Opus), word for word
-        # from the model-compatibility run: they take a temperature or a `top_p`, never both.
-        if "temperature" in body and "top_p" in body:
-            return JSONResponse(
-                {
-                    "type": "error",
-                    "error": {
-                        "type": "invalid_request_error",
-                        "message": "`temperature` and `top_p` cannot both be specified for this model.",
-                    },
-                },
-                status_code=400,
-            )
-        message = {
-            "id": "msg",
-            "type": "message",
-            "role": "assistant",
-            "model": body["model"],
-            "stop_sequence": None,
-        }
-        if not body.get("stream"):
-            return JSONResponse(
-                {
-                    **message,
-                    "content": [{"type": "text", "text": "hello"}],
-                    "stop_reason": "end_turn",
-                    "usage": {"input_tokens": 1, "output_tokens": 1},
-                }
-            )
-        events = [
-            ("message_start", {"type": "message_start", "message": {**message, "content": [], "stop_reason": None, "usage": {"input_tokens": 1, "output_tokens": 0}}}),
-            ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
-            ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "hello"}}),
-            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-            ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 1}}),
-            ("message_stop", {"type": "message_stop"}),
-        ]
-        return _sse([f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events])
-
-    return app
-
-
 @pytest.fixture
 def provider():
-    seen = []
-    bodies = []
-    # Bound here and handed to the server, so the port is never free for another process.
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    port = listener.getsockname()[1]
-    server = uvicorn.Server(
-        uvicorn.Config(_provider_app(seen, bodies), log_level="error")
-    )
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started and time.monotonic() < deadline:
-        time.sleep(0.01)
-    yield f"http://127.0.0.1:{port}", seen, bodies
-    server.should_exit = True
-    thread.join(timeout=10)
-    listener.close()
+    """The model providers, on aimock (shared/aimock.py): each answers "hello" in its own wire."""
+    with aimock([{"match": {}, "response": {"content": "hello"}}]) as mock:
+        yield mock
+
+
+def _received(mock):
+    """Each request the providers received, oldest first: `(wire, model)` and its body as the client
+    sent it. A request on any other route is named by its path, so it shows up in `seen` too."""
+    seen, bodies = [], []
+    for entry in mock.journal():
+        route = entry["path"].split("?")[0]
+        if route.endswith("/v1/messages"):
+            wire, body = "anthropic", entry["requestBody"]
+        elif route.endswith("/chat/completions"):
+            wire, body = "openai", entry["body"]
+        else:
+            wire, body = route, entry.get("requestBody") or entry.get("body") or {}
+        seen.append((wire, body.get("model")))
+        bodies.append(body)
+    return seen, bodies
 
 
 CHOICES = {
@@ -226,19 +106,22 @@ CHOICES = {
 
 @pytest.mark.parametrize("choice", list(CHOICES))
 def test_a_run_reaches_the_model_the_setup_screen_chose(monkeypatch, provider, choice):
-    base, seen, _ = provider
     environment, expected = CHOICES[choice]
-    response = _run(monkeypatch, environment(base))
+    response = _run(monkeypatch, environment(provider.url))
+    seen, _ = _received(provider)
 
     assert response.status_code == 200
     assert '"RUN_FINISHED"' in response.text
     assert '"RUN_ERROR"' not in response.text
+    assert "hello" in response.text
     assert seen == [expected]
 
 
 # The Claude models the picker lists that take a temperature or a `top_p` but not both. Agno sends
 # both on every request (0.7 and 1.0), so every run on one of them was refused before this Bot
-# answered.
+# answered. Anthropic answers 400 "`temperature` and `top_p` cannot both be specified for this
+# model.", and so does aimock (strict, from 1.52.5): the request is checked as the provider takes
+# it, answered and not refused, and as it was sent.
 CLAUDE_TAKING_ONE_SAMPLING_PARAM = [
     "claude-haiku-4-5",
     "claude-opus-4-5",
@@ -250,29 +133,34 @@ CLAUDE_TAKING_ONE_SAMPLING_PARAM = [
 
 @pytest.mark.parametrize("model", CLAUDE_TAKING_ONE_SAMPLING_PARAM)
 def test_a_claude_model_is_sent_a_temperature_and_no_top_p(monkeypatch, provider, model):
-    base, seen, bodies = provider
     response = _run(
         monkeypatch,
         {
             "BOT_PROVIDER": "anthropic",
             "BOT_MODEL": model,
             "ANTHROPIC_API_KEY": "test-key",
-            "ANTHROPIC_BASE_URL": base,
+            "ANTHROPIC_BASE_URL": provider.url,
             "OPENAI_API_KEY": "",
             "OPENAI_BASE_URL": "",
         },
     )
+    seen, bodies = _received(provider)
 
     assert response.status_code == 200
     assert '"RUN_ERROR"' not in response.text
     assert '"RUN_FINISHED"' in response.text
     assert seen == [("anthropic", model)]
+    # Answered: aimock refuses both together, 400, as Anthropic does.
+    assert [entry["response"]["status"] for entry in provider.journal()] == [200]
     assert bodies[0]["temperature"] == 0.7
     assert "top_p" not in bodies[0]
 
 
 def test_frontend_tools_strip_agno_internal_keys_for_strict_endpoints(monkeypatch, provider):
-    base, seen, bodies = provider
+    # Strict OpenAI-compatible endpoints (Google's Gemini endpoint among them) refuse unknown fields
+    # under `tools[i].function`, such as Agno's own `external_execution`: 400 `Invalid JSON payload
+    # received. Unknown name "external_execution" at 'tools[0].function'`. What is checked is the
+    # tool as it was sent.
     run_with_tool = {
         **RUN,
         "tools": [
@@ -289,11 +177,12 @@ def test_frontend_tools_strip_agno_internal_keys_for_strict_endpoints(monkeypatc
             "BOT_PROVIDER": "",
             "BOT_MODEL": "gemini-3.8-flash",
             "OPENAI_API_KEY": "test-key",
-            "OPENAI_BASE_URL": f"{base}/v1",
+            "OPENAI_BASE_URL": f"{provider.url}/v1",
             "ANTHROPIC_API_KEY": "",
         },
         run_with_tool,
     )
+    seen, bodies = _received(provider)
 
     assert response.status_code == 200
     assert '"RUN_ERROR"' not in response.text
@@ -303,9 +192,8 @@ def test_frontend_tools_strip_agno_internal_keys_for_strict_endpoints(monkeypatc
     assert len(sent_tools) == 1
     fn = sent_tools[0]["function"]
     assert fn["name"] == "lookup"
-    assert "external_execution" not in fn
-    assert "requires_confirmation" not in fn
-    assert "approval_type" not in fn
+    # Only the fields Chat Completions defines for a function.
+    assert set(fn) <= {"name", "description", "parameters", "strict"}, sorted(fn)
 
 
 def _run(monkeypatch, environment, run=RUN):
