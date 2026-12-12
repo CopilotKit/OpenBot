@@ -830,7 +830,16 @@ export function narrowPullRequest(
 
   if (browser) {
     const webkitList = fullBrowserFiles(deps, ["app-browser-webkit"]);
-    const picked = files.filter(isBrowser);
+    // decideSuite left the changed browser tests (and those naming a changed test or doc) to the
+    // full jobs it saw running; turned off here, those jobs no longer run them, so they run here.
+    // Before, a pull request that only added a browser test while main's workflow change had not
+    // passed yet ran it nowhere in a browser (#3661).
+    const picked = [
+      ...new Set([
+        ...files.filter(isBrowser),
+        ...testsNamedBy(changed, deps, true).filter(isBrowser),
+      ]),
+    ];
     const chromium = timings("scripts/browser-timings/chromium.json");
     const webkit = timings("scripts/browser-timings/webkit.json");
     const ms = picked.reduce(
@@ -1051,6 +1060,31 @@ function decideFrom(
   return decision;
 }
 
+/**
+ * The test files `changes` owe a run: each changed test, and each test that names a changed file
+ * by its path or its name. With `testsAndDocsOnly`, only changed tests and docs are named, for a job
+ * that runs whole and so answers a change to code itself.
+ */
+function testsNamedBy(
+  changes: Change[],
+  deps: Pick<Deps, "mentions">,
+  testsAndDocsOnly: boolean,
+): string[] {
+  const named = changes
+    .filter(
+      (change) =>
+        !manualOnly(change.path) &&
+        (!testsAndDocsOnly || isTestFile(change.path) || isDocs(change.path)),
+    )
+    .map((change) => change.path);
+  return [
+    ...changes
+      .filter((change) => !change.deleted && isBunTest(change.path))
+      .map((change) => change.path),
+    ...deps.mentions(named),
+  ].filter(isBunTest);
+}
+
 /** The suite, and the test files that run on their own when it does not. */
 function decideSuite(
   decision: Decision,
@@ -1089,25 +1123,8 @@ function decideSuite(
     covered?: { has: (file: string) => boolean },
   ) => {
     if (!changes) return;
-    const named = changes
-      .filter(
-        (change) =>
-          !manualOnly(change.path) &&
-          (!fullJob || isTestFile(change.path) || isDocs(change.path)),
-      )
-      .map((change) => change.path);
-    const files = [
-      ...changes
-        .filter((change) => !change.deleted && isBunTest(change.path))
-        .map((change) => change.path),
-      ...deps.mentions(named),
-    ];
-    for (const file of files) {
-      if (
-        isBunTest(file) &&
-        isBrowserTest(file, deps) === browser &&
-        !covered?.has(file)
-      ) {
+    for (const file of testsNamedBy(changes, deps, fullJob)) {
+      if (isBrowserTest(file, deps) === browser && !covered?.has(file)) {
         candidates.add(file);
         if (forceWebKit && !file.startsWith("desktop/")) webkit.add(file);
       }
