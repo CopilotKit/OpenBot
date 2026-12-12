@@ -101,8 +101,49 @@ export function reasoningFamily(
   return undefined;
 }
 
+/**
+ * A block the provider ran itself inside Claude's turn: its call (`server_tool_use`) and its result
+ * (`tool_search_tool_result` and every other `*_tool_result` an assistant turn carries; a
+ * `tool_result` is the caller's). Anthropic's tool search runs this way, so the model searches and
+ * calls what it found in one response, and "on the next request, pass the assistant's content back
+ * unchanged, including the server_tool_use and tool_search_tool_result blocks"
+ * (platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool, read 12 Dec 2026). Kept
+ * with the step's thinking, so every later step sends them back as the model wrote them.
+ */
+function providerRan(type: unknown): boolean {
+  const name = String(type ?? "");
+  return (
+    name === "server_tool_use" ||
+    (name.endsWith("_tool_result") && name !== "tool_result")
+  );
+}
+
 /** A block of Claude's content as it is sent back: its own fields, without LangChain's stream index. */
-function anthropicPart(block: Part): Part | undefined {
+function anthropicPart(
+  block: Part,
+  /** A streamed call's input, gathered from its `input_json_delta` parts, by the block's index. */
+  inputs: ReadonlyMap<unknown, string> = new Map(),
+): Part | undefined {
+  if (block.type === "server_tool_use") {
+    if (typeof block.id !== "string") return undefined;
+    let input: unknown = block.input;
+    const streamed = inputs.get(block.index);
+    if (typeof input !== "object" || input === null) {
+      try {
+        input = JSON.parse(
+          streamed ?? (typeof input === "string" ? input : "") ?? "",
+        );
+      } catch {
+        // An input that can't be read can't go back unchanged: the step is kept without it.
+        return undefined;
+      }
+    }
+    return { type: "server_tool_use", id: block.id, name: block.name, input };
+  }
+  if (providerRan(block.type)) {
+    const { index: _index, ...rest } = block;
+    return rest;
+  }
   switch (block.type) {
     case "thinking":
       return {
@@ -155,14 +196,33 @@ export function reasoningOf(
   let parts: Part[] = [];
   if (family === "anthropic") {
     if (!Array.isArray(answer.content)) return undefined;
-    parts = (answer.content as Part[]).flatMap((block) => {
+    const blocks = answer.content as Part[];
+    // A streamed provider-run call's input arrives in parts beside it, by the block's index.
+    const inputs = new Map<unknown, string>();
+    for (const block of blocks)
+      if (
+        block &&
+        typeof block === "object" &&
+        block.type === "input_json_delta" &&
+        typeof block.input === "string"
+      )
+        inputs.set(
+          block.index,
+          `${inputs.get(block.index) ?? ""}${block.input}`,
+        );
+    parts = blocks.flatMap((block) => {
       const part =
-        block && typeof block === "object" ? anthropicPart(block) : undefined;
+        block && typeof block === "object"
+          ? anthropicPart(block, inputs)
+          : undefined;
       return part ? [part] : [];
     });
     if (
       !parts.some(
-        (part) => part.type === "thinking" || part.type === "redacted_thinking",
+        (part) =>
+          part.type === "thinking" ||
+          part.type === "redacted_thinking" ||
+          providerRan(part.type),
       )
     )
       return undefined;

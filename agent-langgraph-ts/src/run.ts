@@ -326,6 +326,8 @@ async function streamStep(
    * the chunks saw no call at all. A whole call is one piece of its own.
    */
   let wholeCalls = 0;
+  /** The response indexes of calls the provider runs itself (`server_tool_use`): never the Bot's. */
+  const providerRun = new Set<unknown>();
   const callPieces = (chunk: AIMessageChunk) => {
     if (chunk.tool_call_chunks?.length) return chunk.tool_call_chunks;
     return (chunk.tool_calls ?? []).map((call) => ({
@@ -394,7 +396,19 @@ async function streamStep(
       carry.said += delta;
       run.emit({ type: "TEXT_MESSAGE_CONTENT", messageId, delta } as BaseEvent);
     }
+    /*
+     * A CALL THE PROVIDER RUNS ITSELF IS NOT THE BOT'S TO RUN. Claude's tool search runs on Anthropic's
+     * servers inside the response (`server_tool_use`), and @langchain/anthropic streams its input as
+     * tool-call pieces at the block's index with no id or name. Read as a call, it took the id and name
+     * of the next real call, which was then started twice. Its block stays in the step's content
+     * (reasoning.ts carries it back); its pieces are not a call.
+     */
+    if (Array.isArray(chunk.content))
+      for (const part of chunk.content as { type?: unknown; index?: unknown }[])
+        if (part?.type === "server_tool_use" && part.index !== undefined)
+          providerRun.add(part.index);
     for (const piece of callPieces(chunk)) {
+      if (piece.index !== undefined && providerRun.has(piece.index)) continue;
       const slot = slotFor(piece);
       if (piece.id && !slot.id) slot.id = piece.id;
       if (piece.name && !slot.name) slot.name = piece.name;
