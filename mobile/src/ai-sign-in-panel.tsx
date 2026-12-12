@@ -2,8 +2,8 @@
  * A provider's sign-in on the phone (./ai-sign-in.ts): one button that opens the provider's page in the browser, and
  * then what the page asks for. ChatGPT and xAI give a code to enter or check there: it shows here first, and stays
  * until the person presses "Copy code and continue", which copies it and opens the page (./ai-sign-in.ts
- * `beginSignIn`); they finish on their own once the person approves; Claude shows a code once approved, which the person pastes here. Approved, it is connected as the
- * person's AI, and `onConnected` is told. An API key is the other way in, a tap away.
+ * `beginSignIn`); they finish on their own once the person approves. Claude shows a code once approved, which the
+ * person pastes here. Approved, it is connected as the person's AI, and `onConnected` is told. An API key is the other way in, a tap away.
  */
 import * as Clipboard from "expo-clipboard";
 import { Input } from "heroui-native/input";
