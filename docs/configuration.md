@@ -309,6 +309,18 @@ The AI this OpenBot sets for everyone is still set in its configuration, not in 
 OpenBot Cloud always lets each person connect their own, and there a person has to have one before
 Bots run for them.
 
+## Fast mode
+
+On a model reached with an OpenAI API key, a person can pick **Fast** under **Speed** in the
+conversation's model picker, beside its thinking levels: OpenAI then serves that conversation's runs
+at its faster tier, up to 2.5 times faster, at about twice the price per token
+([OpenAI's Fast mode](https://developers.openai.com/api/docs/guides/priority-processing)). It is off
+unless picked, it belongs to that one conversation's pick, and picking another model that doesn't
+offer it, or Standard, turns it off. Nothing turns it on for a whole connection or for everyone.
+Every model call a Bot makes through OpenBot on those runs asks for it, a Bot connected over AG-UI
+included, and a call that names its own `service_tier` is sent as it asked. A ChatGPT plan, a fine-tuned model and every
+other provider have no Fast mode here.
+
 ## The provider spec file
 
 `shared/model-providers.json` is one file, and every language in the box reads it: the TypeScript

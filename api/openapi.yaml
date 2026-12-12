@@ -38823,6 +38823,11 @@ components:
         defaultEffort:
           type: string
           description: The effort it thinks at when none is sent, when its provider says.
+        speedTiers:
+          type: array
+          description: 'The faster tiers a person may pick for it in a conversation (replaceModelChoice speedTier), at a higher price: fast, OpenAI''s Fast mode, on a model reached with an OpenAI API key. Absent when it has none. A client shows only the ones it knows.'
+          items:
+            type: string
     ImageModelOption:
       type: object
       description: One model a Bot can make pictures with (the generate_image tool). Never one of the models a Bot runs on.
@@ -38925,6 +38930,11 @@ components:
           type:
             - string
             - 'null'
+        speedTier:
+          type:
+            - string
+            - 'null'
+          description: 'The faster tier picked for the conversation''s model, one of its speedTiers (fast: OpenAI''s Fast mode, up to 2.5 times faster at twice the price). Null or absent: the provider''s standard speed, which is what every conversation runs at unless someone picks it. Null too while the pick can''t be used (its model no longer offers it).'
         defaultModel:
           type: object
           description: The Bot default saved when the conversation was created. Absent when it follows the deployment default.
@@ -38978,6 +38988,15 @@ components:
           maxLength: 40
           pattern: \S
           description: An effort the model takes, or null for its own. Trimmed, and read in lower case.
+        speedTier:
+          type:
+            - string
+            - 'null'
+          enum:
+            - default
+            - fast
+            - null
+          description: 'fast: ask the provider''s faster tier on every call of the conversation''s runs, which costs more (the model must list fast in its speedTiers). default, null or absent: standard speed. Every choice saved without it is at standard speed, so picking another model or effort turns it off unless it is sent again.'
         pinModel:
           type: boolean
           description: Keep an explicitly named model as an override even when it is the deployment's default. Omit to use the default as a reset.

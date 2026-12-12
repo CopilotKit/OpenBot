@@ -35,6 +35,7 @@ import {
 import {
   effortLabel,
   type ModelPick,
+  offersFast,
   shownEffort,
   switchModel,
   thinks,
@@ -73,7 +74,11 @@ type Choice =
       effort: string | null;
       label: string;
     }
-  | { kind: "heading"; connection: CatalogueConnection };
+  | { kind: "heading"; connection: CatalogueConnection }
+  /** Standard or Fast speed for the model in use, where it offers Fast mode (`speedTiers`). */
+  | { kind: "speed"; fast: boolean; label: string }
+  /** The heading over the speeds, under the efforts: never picked. */
+  | { kind: "speed-heading" };
 
 type ChoiceGroup = { value: "models" | "thinking"; items: Choice[] };
 
@@ -84,7 +89,11 @@ const sameChoice = (a: Choice, b: Choice) =>
       a.connection === b.connection
     : a.kind === "effort"
       ? b.kind === "effort" && a.effort === b.effort
-      : b.kind === "heading" && a.connection.id === b.connection.id;
+      : a.kind === "speed"
+        ? b.kind === "speed" && a.fast === b.fast
+        : a.kind === "speed-heading"
+          ? b.kind === "speed-heading"
+          : b.kind === "heading" && a.connection.id === b.connection.id;
 
 /**
  * The word beside OpenBot's own model, and beside a model's own effort: quiet text at the row's end,
@@ -269,12 +278,14 @@ export function ModelPicker({
     selected,
     selectedConnection,
     effort,
+    fast,
     shownDefault,
   }: {
     connections: CatalogueConnection[];
     selected: ModelOption | undefined;
     selectedConnection?: string;
     effort: string | null;
+    fast: boolean;
     shownDefault: string;
   }) =>
     shown === "all" ? (
@@ -288,6 +299,7 @@ export function ModelPicker({
         defaultModel={shownDefault}
         disabled={disabled || saving}
         effort={effort}
+        fast={fast}
         onChange={onChange}
         onAuto={onAuto}
         onModeChange={onModeChange}
@@ -338,6 +350,7 @@ export function ModelPicker({
       selected,
       selectedConnection: selected ? on?.id : undefined,
       effort: selected ? (value?.effort ?? null) : null,
+      fast: selected ? value?.fast === true : false,
       shownDefault: defaultModel ?? fallback?.default ?? catalogue.default,
     });
   }
@@ -350,6 +363,7 @@ export function ModelPicker({
     connections: [],
     selected,
     effort: value.model === selected.id ? value.effort : null,
+    fast: value.model === selected.id && value.fast === true,
     shownDefault: defaultModel ?? catalogue.default,
   });
 }
@@ -458,6 +472,7 @@ function Picker({
   selectedConnection,
   showValue,
   effort,
+  fast,
   onChange,
   disabled,
   stopped,
@@ -482,6 +497,8 @@ function Picker({
   selectedConnection?: string;
   showValue: boolean;
   effort: string | null;
+  /** Fast mode picked for the model in use (`ModelPick.fast`). */
+  fast: boolean;
   onChange: (pick: ModelPick) => void;
   disabled?: boolean;
   stopped: boolean;
@@ -578,17 +595,35 @@ function Picker({
           ])
         : catalogue.models.map((model) => ({ kind: "model", model })),
     };
-    if (!selected || (grouped && !selectedTab) || !thinks(selected))
+    const fastOffered = offersFast(selected);
+    if (
+      !selected ||
+      (grouped && !selectedTab) ||
+      (!thinks(selected) && !fastOffered)
+    )
       return [models];
-    const efforts: Choice[] = (selected.efforts ?? []).map((level) => ({
-      kind: "effort",
-      effort: level,
-      label: effortLabel(level),
-    }));
+    const efforts: Choice[] = thinks(selected)
+      ? (selected.efforts ?? []).map((level) => ({
+          kind: "effort",
+          effort: level,
+          label: effortLabel(level),
+        }))
+      : [];
     // A provider that does not say which effort is its default still has one: offer it by name.
-    if (!selected.defaultEffort)
+    if (thinks(selected) && !selected.defaultEffort)
       efforts.unshift({ kind: "effort", effort: null, label: "Default" });
-    const thinking: ChoiceGroup = { value: "thinking", items: efforts };
+    // Fast mode, under the efforts, where the model offers it: off (Standard) unless picked.
+    const speeds: Choice[] = fastOffered
+      ? [
+          { kind: "speed-heading" },
+          { kind: "speed", fast: false, label: "Standard" },
+          { kind: "speed", fast: true, label: "Fast" },
+        ]
+      : [];
+    const thinking: ChoiceGroup = {
+      value: "thinking",
+      items: [...efforts, ...speeds],
+    };
     return effortStep ? [thinking] : [models, thinking];
   }, [
     catalogue.models,
@@ -622,7 +657,11 @@ function Picker({
       ? "Model default"
       : null;
   const label = selected?.label ?? CHOOSE_A_MODEL;
-  const shown = effortText ? `${label} · ${effortText}` : label;
+  /** Fast mode on the model in use: said last on the trigger ("GPT-6.1 Sol · High · Fast"). */
+  const fastOn = fast && offersFast(selected);
+  const shown = [label, effortText, fastOn ? "Fast" : null]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <Combobox<Choice>
@@ -631,6 +670,8 @@ function Picker({
       // A connection's heading stays while any of its models does, and a stopped one's only unsearched.
       filter={(choice, typed) =>
         choice.kind === "effort" ||
+        choice.kind === "speed" ||
+        choice.kind === "speed-heading" ||
         (choice.kind === "heading"
           ? choice.connection.ready
             ? choice.connection.models.some((model) => matches(model, typed))
@@ -644,7 +685,9 @@ function Picker({
           ? choice.model.label
           : choice.kind === "heading"
             ? connectionName(choice.connection)
-            : choice.label
+            : choice.kind === "speed-heading"
+              ? "Speed"
+              : choice.label
       }
       inputValue={query}
       onInputValueChange={setQuery}
@@ -664,26 +707,45 @@ function Picker({
         onOpenChange(next);
       }}
       onValueChange={(choice) => {
-        if (!choice || choice.kind === "heading") return;
-        if (choice.kind === "effort" && !selected) return;
+        if (
+          !choice ||
+          choice.kind === "heading" ||
+          choice.kind === "speed-heading"
+        )
+          return;
+        if (choice.kind !== "model" && !selected) return;
         stayOpen.current = choice.kind === "model" && thinks(choice.model);
         picked.current = !stayOpen.current;
         const on = (connection: string | undefined) =>
           connection ? { connection } : {};
+        // Fast mode kept with an effort picked, and set by the speed rows.
+        const speed = (on: boolean) => (on ? { fast: true } : {});
         onChange(
           choice.kind === "model"
             ? {
                 ...switchModel(
-                  { model: selected?.id ?? choice.model.id, effort },
+                  {
+                    model: selected?.id ?? choice.model.id,
+                    effort,
+                    ...speed(fastOn),
+                  },
                   choice.model,
                 ),
                 ...on(choice.connection),
               }
-            : {
-                model: selected?.id ?? "",
-                effort: choice.effort,
-                ...on(selectedConnection),
-              },
+            : choice.kind === "effort"
+              ? {
+                  model: selected?.id ?? "",
+                  effort: choice.effort,
+                  ...speed(fastOn),
+                  ...on(selectedConnection),
+                }
+              : {
+                  model: selected?.id ?? "",
+                  effort,
+                  ...speed(choice.fast),
+                  ...on(selectedConnection),
+                },
         );
       }}
       open={open}
@@ -704,7 +766,7 @@ function Picker({
                   : effortText
                     ? `Model: ${selected.label}, thinking: ${effortText}`
                     : `Model: ${selected.label}`
-              }${stopped ? STOPPED_SAYS : ""}`}
+              }${fastOn ? ", Fast mode" : ""}${stopped ? STOPPED_SAYS : ""}`}
               className={cn(
                 showValue
                   ? "min-w-0 w-full justify-start gap-2 px-3 font-normal"
@@ -992,6 +1054,34 @@ function Picker({
                           <DefaultTag />
                         ) : null}
                         {choice.effort === running ? (
+                          <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
+                            <IconCheck />
+                          </span>
+                        ) : null}
+                      </ComboboxItem>
+                    ) : choice.kind === "speed-heading" ? (
+                      // Not an option: the name over the speeds, as "Thinking" is over the efforts.
+                      <div
+                        className={cn(
+                          "flex h-10 items-center px-2.5 text-muted-foreground text-xs",
+                          thinks(selected) && "mt-1 border-t",
+                        )}
+                        key="speed-heading"
+                      >
+                        <span className="font-medium">Speed</span>
+                      </div>
+                    ) : choice.kind === "speed" ? (
+                      <ComboboxItem
+                        // As an effort: it says itself whether it is in use, and draws its own check.
+                        aria-label={`Speed: ${choice.label}`}
+                        aria-selected={choice.fast === fastOn}
+                        className="h-9 pl-2.5"
+                        key={choice.fast ? "fast" : "standard"}
+                        value={choice}
+                      >
+                        <span className="min-w-0 truncate">{choice.label}</span>
+                        {choice.fast ? null : <DefaultTag />}
+                        {choice.fast === fastOn ? (
                           <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
                             <IconCheck />
                           </span>

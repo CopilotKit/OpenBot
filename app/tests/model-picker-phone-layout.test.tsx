@@ -221,11 +221,16 @@ describe.skipIf(!asked)("the composer's model picker", () => {
    * With a model that thinks, the popup is two columns (the models and the thinking levels); with
    * none, the models alone, a narrow column, which is where it hung past the message box.
    */
-  for (const alone of [false, true])
+  /*
+   * "alone": no model thinks. "fast": the model in use offers Fast mode, so its Speed rows sit under
+   * its thinking levels in the same column.
+   */
+  for (const variant of ["", "alone", "fast"] as const)
     for (const engine of engines)
       for (const theme of THEMES)
         for (const window of WINDOWS)
-          test(`names every model whole${alone ? ", the models alone," : ""} in ${engine}, ${theme}, ${window.width}px`, async () => {
+          test(`names every model whole${variant === "alone" ? ", the models alone," : variant === "fast" ? ", with Fast mode offered," : ""} in ${engine}, ${theme}, ${window.width}px`, async () => {
+            const alone = variant === "alone";
             const browser = browsers.get(engine);
             if (!browser) throw new Error(`no ${engine}`);
             const page = await browser.newPage({
@@ -254,7 +259,9 @@ describe.skipIf(!asked)("the composer's model picker", () => {
               });
             });
             try {
-              await page.goto(`${ORIGIN}/${alone ? "?thinking=none" : ""}`);
+              await page.goto(
+                `${ORIGIN}/${alone ? "?thinking=none" : variant === "fast" ? "?fast=1" : ""}`,
+              );
               const trigger = page.getByRole("combobox", { name: /^Model:/ });
               await trigger.waitFor();
               await restyle(page);
@@ -271,7 +278,7 @@ describe.skipIf(!asked)("the composer's model picker", () => {
                 await page.screenshot({
                   path: join(
                     shots,
-                    `model-picker${alone ? "-alone" : ""}-${engine}-${theme}-${window.width}.png`,
+                    `model-picker${variant ? `-${variant}` : ""}-${engine}-${theme}-${window.width}.png`,
                   ),
                 });
               }
@@ -294,6 +301,23 @@ describe.skipIf(!asked)("the composer's model picker", () => {
               // Never hanging past the message box: started from the button's left, it did by 150px.
               expect(drawn.alongTheBox).toBe(true);
               expect(drawn.sideways).toBe(false);
+              if (variant === "fast") {
+                // Standard and Fast, under the levels, each inside the popup and reachable.
+                const popup = await page
+                  .locator("[data-slot=combobox-content]")
+                  .boundingBox();
+                for (const name of ["Speed: Standard", "Speed: Fast"]) {
+                  const option = page.getByRole("option", { name });
+                  await option.scrollIntoViewIfNeeded();
+                  const box = await option.boundingBox();
+                  expect(
+                    box !== null &&
+                      popup !== null &&
+                      box.x >= popup.x - 0.5 &&
+                      box.x + box.width <= popup.x + popup.width + 0.5,
+                  ).toBe(true);
+                }
+              }
             } finally {
               await page.close();
             }
