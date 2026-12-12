@@ -245,6 +245,30 @@ every time. A Bot never signs out on its own in a routine, a goal or a hand-off.
 site also signs it out of the other sites on the same domain (admin.example.com and www.example.com
 go together), and the card names each of them.
 
+## Restore a Bot's computer from a saved copy
+
+Where your OpenBot keeps saved copies of computers, it saves each Bot computer's files and browser
+sign-ins once a day and keeps the last 7. To go back to one, open the Bot's page, and on its
+**Settings** tab open **Computer**. Under **Saved copies**, press **Restore** beside the day, then
+**Restore it**. OpenBot saves the computer as it is now first, so you can go back again. Every Bot
+on that computer waits until it's back, in a few minutes, and so do routines.
+
+You can also ask a Bot: "What saved copies does your computer have?" or "Put Scout's computer back
+to Wednesday." It lists the copies in the conversation, and a restore shows you the day it goes back
+to and waits for you to allow it, every time. A Bot never restores a computer on its own in a
+routine, a goal or a hand-off. Only an admin, or the person whose computer it is when they own the
+Bot, can restore it.
+
+## Stop a task a Bot handed to another Bot
+
+When a Bot hands part of your work to another Bot, the task shows on the Bot's **Activity** tab
+while it runs. Press **Stop** on its row to stop it. Only your task stops: tasks the same Bots run
+for other people keep going.
+
+You can also ask a Bot: "Stop the invoice job you gave Research Helper." It names the task and the
+Bot doing it, and waits for you to allow it. In a routine or a goal nobody is watching, it asks you
+on the card instead of stopping it by itself.
+
 ## When your Windows computer is asleep
 
 Where OpenBot made a Windows computer for you, it puts it to sleep while nobody uses it: it is
