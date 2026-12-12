@@ -96,8 +96,11 @@
               "message_bot",
               "ask_person",
               "read_ui_guide",
+              "read_guide",
               "read_skill",
-              "copilotkit_read_skill_file"
+              "copilotkit_load_skill",
+              "copilotkit_read_skill_file",
+              "mcp__openbot-settings__how_do_i"
             ]
           }
         ]
@@ -230,8 +233,11 @@
               "message_bot",
               "ask_person",
               "read_ui_guide",
+              "read_guide",
               "read_skill",
-              "copilotkit_read_skill_file"
+              "copilotkit_load_skill",
+              "copilotkit_read_skill_file",
+              "mcp__openbot-settings__how_do_i"
             ]
           }
         ]
@@ -392,8 +398,11 @@
               "message_bot",
               "ask_person",
               "read_ui_guide",
+              "read_guide",
               "read_skill",
-              "copilotkit_read_skill_file"
+              "copilotkit_load_skill",
+              "copilotkit_read_skill_file",
+              "mcp__openbot-settings__how_do_i"
             ]
           }
         ]
@@ -596,8 +605,11 @@
               "message_bot",
               "ask_person",
               "read_ui_guide",
+              "read_guide",
               "read_skill",
-              "copilotkit_read_skill_file"
+              "copilotkit_load_skill",
+              "copilotkit_read_skill_file",
+              "mcp__openbot-settings__how_do_i"
             ]
           }
         ]
@@ -828,8 +840,11 @@
               "message_bot",
               "ask_person",
               "read_ui_guide",
+              "read_guide",
               "read_skill",
-              "copilotkit_read_skill_file"
+              "copilotkit_load_skill",
+              "copilotkit_read_skill_file",
+              "mcp__openbot-settings__how_do_i"
             ]
           }
         ]
@@ -1088,8 +1103,11 @@
               "message_bot",
               "ask_person",
               "read_ui_guide",
+              "read_guide",
               "read_skill",
-              "copilotkit_read_skill_file"
+              "copilotkit_load_skill",
+              "copilotkit_read_skill_file",
+              "mcp__openbot-settings__how_do_i"
             ]
           }
         ]
@@ -1376,8 +1394,11 @@
               "message_bot",
               "ask_person",
               "read_ui_guide",
+              "read_guide",
               "read_skill",
-              "copilotkit_read_skill_file"
+              "copilotkit_load_skill",
+              "copilotkit_read_skill_file",
+              "mcp__openbot-settings__how_do_i"
             ]
           }
         ]
@@ -1692,8 +1713,11 @@
               "message_bot",
               "ask_person",
               "read_ui_guide",
+              "read_guide",
               "read_skill",
-              "copilotkit_read_skill_file"
+              "copilotkit_load_skill",
+              "copilotkit_read_skill_file",
+              "mcp__openbot-settings__how_do_i"
             ]
           }
         ]
@@ -2026,8 +2050,11 @@
               "message_bot",
               "ask_person",
               "read_ui_guide",
+              "read_guide",
               "read_skill",
-              "copilotkit_read_skill_file"
+              "copilotkit_load_skill",
+              "copilotkit_read_skill_file",
+              "mcp__openbot-settings__how_do_i"
             ]
           }
         ]

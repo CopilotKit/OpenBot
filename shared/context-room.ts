@@ -68,11 +68,22 @@ export const IMAGE_TOKENS = 1_600;
  * FOUND IN THE ROOM'S LONG-RUN TEST: kept whole, a 300-step task's sixty searches came to about 50,000
  * tokens that nothing could ever take out.
  */
-/** The tools that read a guide or a skill's instructions: kept whole like an answer ({@link KEPT_WHOLE}). */
+/**
+ * The tools that read a guide or a skill's instructions: kept whole like an answer ({@link KEPT_WHOLE}),
+ * and read once in a conversation: the server answers a repeat whose answer is unchanged and still in
+ * view with a short note pointing to the first (the toolkit's `already-shown.ts`), as Claude Code
+ * answers a skill invoked again with identical content with "a short note that the skill is already
+ * loaded rather than a second copy" (code.claude.com/docs/en/skills, Skill content lifecycle, read
+ * 12 Dec 2026). FOUND ON CANDIDATE 4 (PX-53): `read_guide` gave the artifacts and documents guides
+ * twice at full length in one conversation.
+ */
 export const GUIDE_READS: readonly string[] = [
   "read_ui_guide",
+  "read_guide",
   "read_skill",
+  "copilotkit_load_skill",
   "copilotkit_read_skill_file",
+  "mcp__openbot-settings__how_do_i",
 ];
 
 export const NEVER_CLEARED: readonly string[] = [
