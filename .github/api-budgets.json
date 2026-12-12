@@ -29,7 +29,20 @@
     "rest": 1,
     "graphql": 0
   },
-  "stop-on-failure stop, before its cancels": { "rest": 4, "graphql": 0 },
+  "stop-on-failure start in CI, on a pull request's first head": {
+    "rest": 0,
+    "graphql": 0
+  },
+  "stop-on-failure stop, before its cancels": { "rest": 3, "graphql": 0 },
+  "stop-on-failure stop of a one-job run, before its cancels": {
+    "rest": 2,
+    "graphql": 0
+  },
+  "stop-on-failure later stop of the same run attempt": {
+    "rest": 0,
+    "graphql": 0
+  },
+  "stop-on-failure per cancel": { "rest": 1, "graphql": 0 },
   "zizmor online audits, per run whose added uses: lines passed today": {
     "rest": 0,
     "graphql": 0
