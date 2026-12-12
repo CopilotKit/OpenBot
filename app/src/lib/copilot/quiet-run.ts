@@ -5,6 +5,7 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import type { RealtimeTrouble } from "./realtime-trouble";
+import { onServerSaysNoRun, runUnheard } from "./run-truth";
 
 /**
  * A run that has gone quiet, and whether it is still a run.
@@ -557,6 +558,13 @@ export function watchQuietRun(options: {
   troubleMs?: number;
   /** How long an ask on trouble waits for its answer ({@link TROUBLE_ANSWER_MS}). */
   troubleAnswerMs?: number;
+  /**
+   * The conversation the run is in. Given, what the server says of its run elsewhere reaches the
+   * watch (`run-truth.ts`): told no run is going (a message handed mid-turn answered 409), the server
+   * is asked at once; and a run the server says is going with nothing of it heard here is said
+   * (`runUnheard`), so the page can say it is reconnecting.
+   */
+  conversationId?: string;
 }): {
   heard: () => void;
   /**
@@ -628,6 +636,8 @@ export function watchQuietRun(options: {
           // Not when asked a moment after the page was shown again: see `onWake` above.
           if (answer === "live") {
             unanswered = 0;
+            if (!askedOnWake && options.conversationId !== undefined)
+              runUnheard(options.conversationId);
             if (
               askedOnWake ||
               silentAfter === undefined ||
@@ -670,8 +680,20 @@ export function watchQuietRun(options: {
     clearTimeout(troubleTimer);
     forgetWakes();
     forgetTrouble();
+    forgetNoRun();
     settle(outcome);
   };
+  /*
+   * THE SERVER SAID NO RUN IS GOING (`serverSaysNoRun`): asked at once, as on trouble, and its answer
+   * taken as a quiet period's would be. Not while an ask is out, whose answer is as new.
+   */
+  const forgetNoRun =
+    options.conversationId === undefined
+      ? () => {}
+      : onServerSaysNoRun(options.conversationId, () => {
+          if (stopped || asking) return;
+          wait(0);
+        });
   const askOnTrouble = () => {
     troubleTimer = undefined;
     if (stopped || resting || heardSinceTrouble || troubleAsking || !realtime)
@@ -685,7 +707,11 @@ export function watchQuietRun(options: {
         troubleAsking = false;
         if (stopped || resting || heardSinceTrouble) return;
         // A run going, nothing of it heard, and the socket still gone: joined again.
-        if (answer === "live" && realtime.down()) return end("silent");
+        if (answer === "live" && realtime.down()) {
+          if (options.conversationId !== undefined)
+            runUnheard(options.conversationId);
+          return end("silent");
+        }
         // The run ended while nothing of it could reach here: read back now, not a quiet period on.
         if (answer === "over") return end("over");
       });
@@ -723,6 +749,7 @@ export function watchQuietRun(options: {
       clearTimeout(troubleTimer);
       forgetWakes();
       forgetTrouble();
+      forgetNoRun();
     },
     over,
   };
